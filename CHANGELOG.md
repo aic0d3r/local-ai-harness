@@ -3,6 +3,11 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## Unreleased
+
+### Changed
+- README headings say what each section covers ("Install on Linux and Windows", "Which engine for your hardware", "Efficiency: fewer tokens per turn"); links to the old `#install`, `#efficiency` and `#what-setup-picks-for-you` anchors now land at the top of the README.
+
 ## 2.5.1 - 2026-11-28
 
 The "Stop LLM servers" shortcut stops Strata in Docker and strix-llama.cpp; doc corrections.
