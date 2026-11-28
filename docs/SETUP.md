@@ -48,7 +48,8 @@ The full walkthrough of `./setup.sh`, the `./harness` commands and `./start.sh`.
      `rollback` row in `./harness config` puts it back on the previous version (Strata: Docker only; osmos rebuilds the previous tag and checks it) or keeps the new one and deletes the older versions. A passing upgrade keeps only the new version and the rollback;
      `./harness prune` deletes older engine versions already on disk (lists them, asks once). `start.sh` repeats the one-line notice,
      and `./harness update-check` runs it on demand;
-   - voice.
+   - voice (`--voice`): Lemonade's whisper (speech to text) on Vulkan and kokoro (text to speech) on the CPU. Lemonade is
+     the native OS package, so the OS updates it; `--doctor` prints its version and the update command when GitHub has a newer one.
 
    Serena language servers for the languages found in your project are enabled automatically in `.serena/project.yml`
    (restart serena to load them).
@@ -84,7 +85,11 @@ also works after setup: startup defaults point at the engine you chose, and exis
 | `./harness recommend` | pick an engine and model for the detected hardware |
 | `./harness use <engine>[/<model>]` | switch pi to another engine or model; in a terminal, if that engine is down (halogen, gufo, Strata, osmos, CIRU, strix-llama.cpp) it offers to stop the engine holding the GPU memory, download what is missing and start it. Without a terminal it only switches to what is already up |
 | `./harness status` | engine up/down, model, NPU, saved tuning, sidecar state |
-| `./harness config` | menu of saved answers (engine, model, weights, agent, sidecar, voice, update check, sudo hints) plus a `running` row that stops engines; change one, applied right away |
+| `./harness config` | menu of saved answers (engine, model, weights, agent, sidecar, voice, update check, sudo hints) plus a `running` row that stops engines; change one, applied right away. While they apply it also shows `upgrade` (a newer engine release), `rollback` (after an upgrade: back to the previous version, or keep the new one and delete the old) and `old versions` (disk held by older engine images) |
+| `./harness update-check [engine]` | check for a newer release of the active (or named) engine and print the offer |
+| `./harness prune [engine] [--yes]` | delete older halogen, gufo, Strata or strix-llama.cpp images and NPU backups, keeping the version in force and the rollback; lists them and asks once |
+| `./harness endpoint URL [...]` | = `./setup.sh --endpoint`: use any OpenAI-compatible server as the main engine |
+| `./harness refresh` | re-install for the saved engine without questions (what `/harness-update` runs after an update) |
 | `./harness tune` | re-run the speed probe and re-size the limits |
 | `./harness monitor` | live speed for the active engine: halogen and Strata dashboards; on any other engine, the prefill/decode of each pi reply (see [Operations](OPS.md#watching-speed-prefill--decode)) |
 | `./harness bench` | fixed-protocol speed benchmark (`bench-v1`, 2K/8K/32K), saved to `harness-bench.json`; compare only with other `bench` runs |

@@ -52,6 +52,17 @@ Strata is not the upgrade, because its pitch is NVIDIA/AMD desktop GPUs. To run 
 memory heap), then `server/start-gufo-flashnext.sh` (UD-Q4_K_XL + MTP, `:8080`) and `./setup.sh --gufo` to wire pi to
 it. Full numbers: [ENGINES.md](ENGINES.md#what-breaks-on-another-engine).
 
+**Inkling 2 Mini: which engine (2026-11-28).** `bench-v1`, same day and power profile, greedy, one engine at a time:
+
+| engine | decode, short code | decode, prose | prefill 2K / 8K / 32K | decode at 32K | context |
+|---|---|---|---|---|---|
+| **CIRU v1.7.0 (DFlash 2)** | **95.6 t/s** | **58.0** | **2,197 / 2,168 / 1,904** | **64.8** | 1M, vision |
+| osmos v0.19.0 (inkling-2-mini pack) | 46.8 | 39.3 | 1,105 / 1,107 / 996 | 44.9 | 1M, vision |
+| Strata 0.2.20 (SQ-20, 2026-11-24) | 38.8 | 28.8 | 831 / 827 / 694 | 18.0 | 128K, text only |
+
+CIRU is the route's first engine. Its decode varies more between runs (DFlash 2's acceptance depends on the text). Details
+and quant notes: [ENGINES.md](ENGINES.md#ciru-inkling-2-mini).
+
 **Abliterated weights on Strata** (2026-11-08, Strata 0.2.12, the Orca `orca-uncensored/` shards: UD-Q4_K_XL layout, not
 IQ4, so slower than the table above, as abliterated GGUFs are on halogen too). 128k ctx, thinking off, one run each, GPU
 at full power (85 W median); not the `halogen-cmp.py` battery, so compare within this table only:

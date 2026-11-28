@@ -1,4 +1,4 @@
-# Local AI Harness for Coding Agents
+# Local AI Harness: run a coding agent on a local LLM
 
 **Install, update and switch local LLM engines and models.**
 
@@ -12,20 +12,20 @@ Run a coding agent on a local LLM on your own hardware: no API key, your code st
 - **Switch:** halogen, gufo, Strata, osmos, CIRU, strix-llama.cpp, plain llama.cpp, vLLM, Ollama, LM Studio or a cloud model;
   stock or abliterated weights for Qwen3.8 Flash-Next, Qwen3.8-27B and DeepSeek-V4.1-Flash. One menu, limits re-sized
   on every switch.
-- **Plus:** fewer tokens per turn ([efficiency](#efficiency)), crash recovery ([how](docs/SETUP.md#crash-recovery)) and
+- **Plus:** fewer tokens per turn ([efficiency](#efficiency-fewer-tokens-per-turn)), crash recovery ([how](docs/SETUP.md#crash-recovery)) and
   NPU side jobs on Strix Halo.
 
 <div align="center">
 
 [![Release](https://img.shields.io/github/v/release/aic0d3r/local-ai-harness)](https://github.com/aic0d3r/local-ai-harness/releases/latest)
-[![Hardware](https://img.shields.io/badge/hardware-any%20%7C%20Strix%20Halo%20tuned-orange)](#what-setup-picks-for-you)
+[![Hardware](https://img.shields.io/badge/hardware-any%20%7C%20Strix%20Halo%20tuned-orange)](#which-engine-for-your-hardware-strix-halo-nvidia-amd-apple)
 [![Cloud](https://img.shields.io/badge/cloud-optional-blueviolet)](docs/ENGINES.md#cloud-models-are-a-supported-hybrid)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Install](#install) •
+[Install](#install-on-linux-and-windows) •
 [Daily use](#daily-use) •
-[What setup picks](#what-setup-picks-for-you) •
-[Efficiency](#efficiency) •
+[Which engine](#which-engine-for-your-hardware-strix-halo-nvidia-amd-apple) •
+[Efficiency](#efficiency-fewer-tokens-per-turn) •
 [Docs](#documentation)
 
 </div>
@@ -39,7 +39,7 @@ hardware (halogen, Strata, gufo, osmos, strix-llama.cpp), switches between them 
 llama.cpp you already run, and re-sizes the coding agent's limits for each engine and model. Keep Ollama: it is one of
 the engines you can switch to.
 
-## Install
+## Install on Linux and Windows
 
 Needs [pi](https://pi.dev) (`curl -fsSL https://pi.dev/install.sh | sh`) and [uv](https://docs.astral.sh/uv) for search.
 Optional, for the symbol tools: `uv tool install -p 3.13 serena-agent`.
@@ -87,7 +87,7 @@ All commands and uninstall: [docs/SETUP.md](docs/SETUP.md).
 search, a daily `git fetch` for harness updates (`HARNESS_NO_UPDATE_CHECK=1` turns it off), the engine release check if
 you enable it, and downloads you confirm. Cloud models work as a [hybrid](docs/ENGINES.md#cloud-models-are-a-supported-hybrid).
 
-## What setup picks for you
+## Which engine for your hardware: Strix Halo, NVIDIA, AMD, Apple
 
 Setup recommends an engine for your hardware. Only Strix Halo is measured here. Off halogen you lose the NPU tools
 ([list](docs/ENGINES.md#what-breaks-on-another-engine)).
@@ -102,7 +102,7 @@ Setup recommends an engine for your hardware. Only Strix Halo is measured here. 
 
 Speeds: [BENCHMARKS.md](docs/BENCHMARKS.md#engines-on-strix-halo) and [ENGINES.md](docs/ENGINES.md).
 
-## Efficiency
+## Efficiency: fewer tokens per turn
 
 Every layer keeps tokens off the main model: faster prefill locally, a smaller bill on cloud.
 
