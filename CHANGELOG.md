@@ -3,10 +3,15 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
-## Unreleased
+## 2.5.3 - 2026-11-29
+
+Cloud-model sessions commit without stopping to ask you for a message, and the repo map stays in the prompt across turns and on resume, so the prompt cache holds.
 
 ### Changed
 - `commit` in a cloud-model session no longer stops to ask you for a message: it uses the ling-tiny sidecar if it is already up (it never starts it), and otherwise asks the calling model to write the message in the house style and pass it as `message`. Typing `/commit` in a cloud session now starts the sidecar; before, it gave the same refusal, which pointed back at `/commit`. In a local session with the sidecar down, it still asks you.
+
+### Fixed
+- The repo map dropped out of the system prompt from turn 2 (pi rebuilds the sections each turn), and a resumed session (`-c`, Paseo) skipped it on its first turn; both re-prefilled the whole session instead of hitting the prompt cache. The map is now set again every turn, and a resume reuses the cached map when the tracked files are unchanged. `tests/prompt-stability.sh` checks it (image read, bash turn, then a `-c` resume) and runs in CI against pi 1.7.0.
 
 ## 2.5.2 - 2026-11-29
 
