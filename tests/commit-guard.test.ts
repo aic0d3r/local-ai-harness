@@ -14,11 +14,11 @@ test("isDirectCommit", () => {
 	expect(isDirectCommit("git commit --amend --no-edit")).toBe(false);
 });
 
-test("commit refusals hand the message back to the user, never to the calling model", () => {
-	for (const m of [CLOUD_NO_SIDECAR, SIDECAR_DOWN]) {
-		expect(m).not.toContain("Retry");
-		expect(m).toContain("Ask the user");
-	}
+test("local sidecar-down hands the message to the user; cloud asks the model for `message` in house style", () => {
+	expect(SIDECAR_DOWN).toContain("Ask the user");
+	expect(CLOUD_NO_SIDECAR).not.toContain("Ask the user");
+	expect(CLOUD_NO_SIDECAR).toContain("`message`");
+	expect(CLOUD_NO_SIDECAR).toContain("72");
 });
 
 test("tidyMessage splits long subject", () => {

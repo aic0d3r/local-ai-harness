@@ -51,16 +51,18 @@ export const tidyMessage = (msg: string): string => {
 
 const SIDECAR = profile().sidecarUrl;
 
-// dead ends that must hand the decision back to the user: never tell the calling model to write the message itself (`message` is for dictated text only)
-export const CLOUD_NO_SIDECAR = "Not committing: this session runs a cloud model, which does not load the local sidecar for commits. Ask the user to run /commit, or to dictate the exact message.";
+// cloud model: offloading ~60 tokens buys nothing, so the calling model writes the message itself
+export const CLOUD_NO_SIDECAR = "Not committed yet: this cloud session does not load the local sidecar. Write the message yourself and call commit again with `message`. Subject: one verb (Add|Fix|Update|Prevent|Stop|Drop|Remove|Rename|Use|Document), then the component, then the effect, <=72 chars, no trailing period. Body only if non-trivial: 2-4 plain lines, what and why.";
+// local session, sidecar down: the main model must not write it, so hand the decision back to the user
 export const SIDECAR_DOWN = "commit failed: ling-tiny sidecar is down and could not be started (journalctl --user -u ling-tiny). Ask the user to start it or to dictate the exact message.";
 
 export default function (pi: ExtensionAPI) {
 	if (!sidecarOn()) return; // opted out (./setup.sh --no-sidecar): the main model does this work
 	// nothing-at-boot policy leaves the sidecar down after a reboot: start the unit on demand
-	const ensureSidecar = async (notify: (m: string, l?: string) => string): Promise<boolean> => {
+	const ensureSidecar = async (notify: (m: string, l?: string) => string, start = true): Promise<boolean> => {
 		const up = () => fetch(`${SIDECAR}/health`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
 		if (await up()) return true;
+		if (!start) return false;
 		notify("Sidecar down, starting ling-tiny.service...", "info");
 		if ((await pi.exec("systemctl", ["--user", "start", "ling-tiny.service"])).code !== 0) return false;
 		for (let i = 0; i < 60; i++) { if (await up()) return true; await new Promise((r) => setTimeout(r, 500)); }
@@ -92,7 +94,8 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	// returns the outcome so the tool caller (the model) sees failures, not just the UI
-	const runCommit = async (extra: string, ctx: any, message = "", dir = ""): Promise<string> => {
+	// fromUser: a typed /commit is consent to load the sidecar, even in a cloud session
+	const runCommit = async (extra: string, ctx: any, message = "", dir = "", fromUser = false): Promise<string> => {
 		// interlinked sibling repos: commit somewhere other than the session cwd
 		const cwd = dir ? path.resolve(dir.replace(/^~(?=\/|$)/, os.homedir())) : undefined;
 		const git = (args: string[]) => pi.exec("git", args, { cwd });
@@ -125,11 +128,9 @@ export default function (pi: ExtensionAPI) {
 		}
 		const fullDiff = [stat, untrackedBlock, diff].join("\n").slice(0, 24000);
 		if (!fullDiff.trim()) return notify("Nothing to commit: no diff, staged changes, or untracked files.", "warning");
-		// cloud model: never load the local sidecar for a commit; the calling model writes the message
-		if (!message && !isMain(ctx))
-			return notify(CLOUD_NO_SIDECAR, "warning");
-		if (!message && !(await ensureSidecar(notify)))
-			return notify(SIDECAR_DOWN, "error");
+		// cloud tool call: use the sidecar only if already up, never start it; else the calling model writes the message
+		if (!message && !(await ensureSidecar(notify, fromUser || isMain(ctx))))
+			return isMain(ctx) || fromUser ? notify(SIDECAR_DOWN, "error") : notify(CLOUD_NO_SIDECAR, "warning");
 
 		if (!message) notify(`Generating commit message with ${TINY_MODEL}...`, "info");
 		const prompt = `Write a git commit message for the working-tree changes below.
@@ -168,7 +169,7 @@ ${fullDiff}
 
 	pi.registerCommand("commit", {
 		description: "Generate commit message with tiny from the working-tree diff and commit",
-		handler: async (args: any, ctx: any) => { await runCommit((args ?? "").trim(), ctx); },
+		handler: async (args: any, ctx: any) => { await runCommit((args ?? "").trim(), ctx, "", "", true); },
 	});
 
 	// enforce "tiny always writes the message": block direct git commits from tool
@@ -190,7 +191,7 @@ ${fullDiff}
 			type: "object",
 			properties: {
 				extra: { type: "string", description: "Optional extra instructions for the commit message" },
-				message: { type: "string", description: "Exact commit message to use verbatim (skips the sidecar). Only when the user dictated the message." },
+				message: { type: "string", description: "Exact commit message to use verbatim (skips the sidecar). Use when the user dictated one, or when this tool asks you to write it." },
 				cwd: { type: "string", description: "Repo directory to commit in (default: session cwd). Use for sibling repos instead of git -C." },
 			},
 		},

@@ -3,6 +3,11 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## Unreleased
+
+### Changed
+- `commit` in a cloud-model session no longer stops to ask you for a message: it uses the ling-tiny sidecar if it is already up (it never starts it), and otherwise asks the calling model to write the message in the house style and pass it as `message`. Typing `/commit` in a cloud session now starts the sidecar; before, it gave the same refusal, which pointed back at `/commit`. In a local session with the sidecar down, it still asks you.
+
 ## 2.5.2 - 2026-11-29
 
 Setup recommends Inkling 2 Mini below 128 GB (CIRU with its KV pool sized to the memory left, Strata elsewhere) and adds up VRAM across NVIDIA cards; README and site rewritten around it.
