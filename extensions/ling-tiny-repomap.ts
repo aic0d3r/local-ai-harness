@@ -96,11 +96,12 @@ export default function (pi: ExtensionAPI) {
 		if (autoFired) { if (section && opts?.sections && isMain(ctx)) opts.sections.repo_map = section; return; }
 		autoFired = true;
 		// local halogen only: cloud models explore cheaply and the map would just bloat their
-		// system prompt; a resumed session (prior messages) already holds what the map would say.
+		// system prompt. A resumed session (prior messages) reuses a cached map so its prompt matches the one it was
+		// started with (a cache hit), but never builds one: its history already holds what a new map would say.
 		// /repomap still works on demand.
 		if (!isMain(ctx)) return;
 		const prior: any[] = (ctx as any).sessionManager?.getBranch?.() ?? [];
-		if (prior.some((e) => e?.type === "message" && e.message?.role === "assistant")) return;
+		const resumed = prior.some((e) => e?.type === "message" && e.message?.role === "assistant");
 		const fs = await import("node:fs/promises");
 		try {
 			// freshness cache: reuse the map while the tracked file set is unchanged
@@ -116,6 +117,7 @@ export default function (pi: ExtensionAPI) {
 					cached = true;
 				}
 			} catch {}
+			if (!map && resumed) return;
 			if (!map) {
 				ctx.ui.notify(`[${TINY_MODEL}] building repo map...`, "info");
 				map = await buildRepoMap(pi, ctx);

@@ -27,6 +27,13 @@ jobs:
           for t in tests/test_*.py; do echo "== $t"; python3 "$t" || exit 1; done
       - name: Extension tests (bun)
         run: bun test tests/
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: Prompt cache stays stable across turns and resume (real pi + every extension, stub engine)
+        run: |
+          npm i -g @earendil-works/pi-coding-agent@1.7.0 # pinned like the actions: bump on purpose
+          bash tests/prompt-stability.sh
       - name: shellcheck (errors only; the existing warnings are tracked separately)
         run: shellcheck -S error setup.sh start.sh harness scripts/*.sh server/*.sh tests/*.sh
 
