@@ -84,16 +84,16 @@ def main():
     local, cloud = (ACCENT, "local, this box"), (CLOUD, "cloud, z.ai API")
 
     # TTFT and GLM decode: runs 2026-10-07..10 (docs/local-vs-cloud-model-comparison.md);
-    # Flash-Next decode: ./harness bench, bench-v1, 2026-11-23, 70 W.
+    # Flash-Next decode: ./harness tune on halogen 0.21.0, bench-v1, 2026-11-28 (docs/BENCHMARKS.md).
     ttft = [("Flash-Next (local)", 0.03, ACCENT), ("glm-5.3-flashx", 1.36, CLOUD)]
-    decode = [("Flash-Next (local)", 74.1, ACCENT), ("glm-5.3-flash", 45, CLOUD),
+    decode = [("Flash-Next (local)", 71.4, ACCENT), ("glm-5.3-flash", 45, CLOUD),
               ("glm-5.3", 74, CLOUD), ("glm-5.3-flashx", 151, CLOUD)]
     chart("local-vs-cloud.png",
           f"Local Flash-Next starts answering ~{round(ttft[1][1] / ttft[0][1])}x sooner than the cloud",
           f"Qwen3.8 Flash-Next 125B on an {RIG} vs z.ai GLM 5.3 tiers",
           [(ttft, "Time to first token, warm turn  ·  lower is better", lambda v: f"{v:.2f} s", True),
            (decode, "Decode speed  ·  higher is better", lambda v: f"{v:g} t/s", False)],
-          [local, cloud], "Oct 7-10, 2026 runs; Flash-Next decode from ./harness bench (bench-v1), Nov 23, 2026")
+          [local, cloud], "Oct 7-10, 2026 runs; Flash-Next decode from ./harness tune (bench-v1), halogen 0.21.0, Nov 28, 2026")
 
     # docs/local-vs-cloud-model-comparison.md, Results table (runs 1-8).
     runs = [("glm-5.3-flash (opencode)", 68, "wrong", "wrong mechanism"),
@@ -153,12 +153,16 @@ def main():
             lv("8 tools, not 25: cold turn", pct(31.4, 17.5), "31.4 s → 17.5 s"),
             lv("semble-first search", 22, "wall time"),
             lv("serena-first routing", 16, "wall time")]
-    chart("efficiency-levers.png", f"Every layer keeps tokens off the main model: up to {best}% less",
-          "Same task with and without each lever, on Strix Halo; the faint track is the cost without it",
-          [(tokens, "Tokens per task  ·  % less", lambda v: f"{v}%", None, 100),
-           (time, "Time spent waiting  ·  % less", lambda v: f"{v}%", None, 100)],
+    # share right with the lever; the note keeps the raw counts (small samples: 18 queries, 6 tasks)
+    right = [("semble: code search top-3", round(17 / 18 * 100), shade(60), "17/18, was 13/18"),
+             ("semble-first routing", 100, shade(60), "6/6 tasks, was 5/6")]
+    chart("efficiency-levers.png", f"Faster turns, better searches, {best}% fewer tokens",
+          "Same task with and without each lever, on Strix Halo; the faint track is the full scale",
+          [(time, "Time spent waiting  ·  % less", lambda v: f"{v}%", None, 100),
+           (right, "Right answers  ·  % correct with the lever", lambda v: f"{v}%", None, 100),
+           (tokens, "Tokens per task  ·  % less", lambda v: f"{v}%", None, 100)],
           [], "Oct-Nov 2026 runs; every number with its run in docs/BENCHMARKS.md#efficiency-levers",
-          height=9.5, left=0.24, hspace=0.25)
+          height=11.5, left=0.24, hspace=0.3)
 
 
 if __name__ == "__main__":

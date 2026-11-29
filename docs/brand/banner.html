@@ -21,7 +21,7 @@ body::before{content:"";position:absolute;inset:0;pointer-events:none;
 .top em{font-style:normal;color:var(--acc);border:1px solid var(--acc);border-radius:6px;padding:4px 12px;margin-left:8px;font-size:.82em}
 .main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.92fr);gap:4vw;align-items:center;position:relative;min-height:0}
 .copy{display:flex;flex-direction:column;gap:3.4vh}
-h1{font:800 clamp(60px,7.4vw,100px)/.96 "Fira Sans Condensed",sans-serif;letter-spacing:-.015em;text-wrap:balance}
+h1{font:800 clamp(54px,5.4vw,84px)/.96 "Fira Sans Condensed",sans-serif;letter-spacing:-.015em;text-wrap:balance}
 h1 em{font-style:normal;color:var(--acc);display:block}
 .sub{font:400 clamp(21px,2vw,28px)/1.4 "Fira Sans",sans-serif;color:var(--mute);max-width:34ch}
 .sub strong{color:var(--ink);font-weight:500}
@@ -35,17 +35,13 @@ h1 em{font-style:normal;color:var(--acc);display:block}
 .term-h{display:flex;justify-content:space-between;padding:16px 26px;border-bottom:1px solid var(--line);
   font:500 clamp(15px,1.4vw,18px) var(--mono);color:var(--mute)}
 .term-h b{color:var(--ink);font-weight:500}
-.list{list-style:none;padding:14px 14px 16px;display:grid;gap:6px}
-.eng{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:16px;
-  padding:clamp(11px,1.8vh,14px) 18px;border-radius:10px;
-  font:500 clamp(20px,2vw,27px)/1.1 var(--mono)}
-.eng span{font:400 clamp(15px,1.4vw,19px) "Fira Sans",sans-serif;color:var(--mute)}
-.dot{width:14px;height:14px;border-radius:50%;border:2px solid var(--mute)}
-.on{background:var(--acc);color:#1a0d03}
-.on span{color:#3b1d0a}
-.on .dot{border-color:#1a0d03;background:#1a0d03;box-shadow:inset 0 0 0 3px var(--acc)}
-.foot{display:flex;justify-content:space-between;padding:14px 26px 18px;border-top:1px solid var(--line);
-  font:500 clamp(14px,1.3vw,17px) var(--mono);color:var(--cool)}
+/* the lines finish() in setup/harness.py prints, with the CIRU tune record of 2026-11-28 */
+.out{padding:clamp(14px,2.4vh,22px) 26px clamp(16px,2.8vh,26px);display:grid;gap:clamp(4px,.9vh,8px);
+  font:400 clamp(15px,1.45vw,20px)/1.35 var(--mono);color:var(--mute);white-space:pre}
+.out b{color:var(--ink);font-weight:500}
+.out .ok{color:#7cc48a;font-weight:600;margin-top:clamp(8px,1.6vh,14px)}
+.out .hi{color:var(--acc);font-weight:600}
+.out .gap{margin-top:clamp(8px,1.6vh,14px)}
 </style>
 <body>
 <header class="top">
@@ -54,22 +50,13 @@ h1 em{font-style:normal;color:var(--acc);display:block}
 </header>
 <div class="main">
   <section class="copy">
-    <h1>One harness.<em>Every local engine.</em></h1>
-    <p class="sub"><strong>Detects your GPU and RAM</strong>, picks the engine and model, and sizes limits to your context window.</p>
-    <div class="cmd"><i>$</i> ./harness use strata</div>
+    <h1>Fastest engine for your GPU.<em>Agent re-tuned per switch.</em></h1>
+    <p class="sub"><strong>Detects your hardware</strong>, installs the fastest engine and model that fit, and sizes the coding agent for them.</p>
+    <div class="cmd"><i>$</i> ./harness setup</div>
   </section>
-  <section class="term" aria-label="Engines the harness switches between">
-    <div class="term-h"><b>$ ./harness use</b><span>pick an engine</span></div>
-    <ul class="list">
-      <li class="eng on"><i class="dot"></i>Strata<span>NVIDIA &amp; AMD GPUs</span></li>
-      <li class="eng"><i class="dot"></i>halogen<span>Strix Halo + NPU</span></li>
-      <li class="eng"><i class="dot"></i>gufo<span>open source</span></li>
-      <li class="eng"><i class="dot"></i>llama.cpp<span>full control</span></li>
-      <li class="eng"><i class="dot"></i>vLLM<span>OpenAI-compatible</span></li>
-      <li class="eng"><i class="dot"></i>Ollama<span>OpenAI-compatible</span></li>
-      <li class="eng"><i class="dot"></i>LM Studio<span>OpenAI-compatible</span></li>
-    </ul>
-    <div class="foot"><span>pi now points at Strata</span><span>tuned to your hardware</span></div>
+  <section class="term" aria-label="The end of ./harness setup on a Strix Halo">
+    <div class="term-h"><b>$ ./harness setup</b><span>Ryzen AI Max+ 395</span></div>
+    <div class="out"><span>hardware: 121 GB RAM, AMD GPU + NPU</span><span class="ok">ready</span><span>  engine   <b>CIRU v1.7.0 · Inkling 2 Mini</b></span><span>  context  <b>1M tokens</b></span><span>  speed    <span class="hi">95.4 t/s decode</span> · 2204 t/s</span><span>           prefill (measured 2026-11-28)</span><span class="gap"><b>next</b></span><span>  ./start.sh ~/your-project</span></div>
   </section>
 </div>
 </body></html>

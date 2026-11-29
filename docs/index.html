@@ -4,48 +4,60 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="google-site-verification" content="tAE8_aHhYqiSSeaeSD2Bg0ATEuQSCdjYFxvjz2CE1-c" />
-<title>Local AI Harness: run a coding agent on a local LLM</title>
-<meta name="description" content="Run a coding agent on a local LLM. One menu installs, updates and switches engines like Ollama, vLLM, llama.cpp and Strata. Tuned for AMD Strix Halo.">
+<title>Local AI Harness: the fastest local LLM engine for your GPU</title>
+<meta name="description" content="Installs the fastest local LLM engine for your GPU and tunes your coding agent to it. Inkling 2 Mini: 95.6 t/s, 1M context on Strix Halo. NVIDIA, AMD, Intel, Apple.">
 <link rel="canonical" href="https://aic0d3r.github.io/local-ai-harness/">
-<meta property="og:title" content="Local AI Harness: run a coding agent on a local LLM">
-<meta property="og:description" content="Run a coding agent on a local LLM. One menu installs, updates and switches engines like Ollama, vLLM, llama.cpp and Strata. Tuned for AMD Strix Halo.">
+<meta property="og:title" content="Local AI Harness: the fastest local LLM engine for your GPU">
+<meta property="og:description" content="Installs the fastest local LLM engine for your GPU and tunes your coding agent to it. Inkling 2 Mini: 95.6 t/s, 1M context on Strix Halo. NVIDIA, AMD, Intel, Apple.">
 <meta property="og:image" content="https://aic0d3r.github.io/local-ai-harness/brand/social-preview.png">
 <meta property="og:url" content="https://aic0d3r.github.io/local-ai-harness/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Local AI Harness">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"Local AI Harness","description":"Run a coding agent on a local LLM. One menu installs, updates and switches engines like Ollama, vLLM, llama.cpp and Strata. Tuned for AMD Strix Halo.","codeRepository":"https://github.com/aic0d3r/local-ai-harness","url":"https://aic0d3r.github.io/local-ai-harness/","keywords":"local LLM, coding agent, Strix Halo, Ryzen AI Max+ 395, Ollama, LM Studio, vLLM, llama.cpp, Qwen3.8, DeepSeek","programmingLanguage":["Python","TypeScript","Shell"],"license":"https://opensource.org/license/mit","author":{"@type":"Person","name":"aic0d3r","url":"https://github.com/aic0d3r"}}
+{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"Local AI Harness","description":"Installs the fastest local LLM engine for your GPU and tunes your coding agent to it. Inkling 2 Mini: 95.6 t/s, 1M context on Strix Halo. NVIDIA, AMD, Intel, Apple.","codeRepository":"https://github.com/aic0d3r/local-ai-harness","url":"https://aic0d3r.github.io/local-ai-harness/","keywords":"local LLM, coding agent, Strix Halo, Ryzen AI Max+ 395, Inkling 2 Mini, Strata, Ollama, LM Studio, vLLM, llama.cpp, Qwen3.8, DeepSeek","programmingLanguage":["Python","TypeScript","Shell"],"license":"https://opensource.org/license/mit","author":{"@type":"Person","name":"aic0d3r","url":"https://github.com/aic0d3r"}}
 </script>
 <style>
 body{font:16px/1.6 system-ui,sans-serif;max-width:46rem;margin:0 auto;padding:2rem 1rem;color:#222}
 h1{font-size:2rem;line-height:1.2}h2{font-size:1.4rem}img{max-width:100%;height:auto}a{color:#1d6fa5}
-pre{overflow-x:auto;padding:.75rem 1rem;background:#f1f1f1;border-radius:6px}
-@media(prefers-color-scheme:dark){body{background:#1b1e20;color:#e6e6e6}a{color:#6cb8e6}pre{background:#262a2d}}
+pre,.scroll{overflow-x:auto}pre{padding:.75rem 1rem;background:#f1f1f1;border-radius:6px}
+table{border-collapse:collapse;font-size:.95rem;min-width:36rem}th,td{border:1px solid #ccc;padding:.4rem .6rem;text-align:left;vertical-align:top}
+@media(prefers-color-scheme:dark){body{background:#1b1e20;color:#e6e6e6}a{color:#6cb8e6}pre{background:#262a2d}th,td{border-color:#444}}
 </style>
 </head>
 <body>
-<h1>Local AI Harness for Coding Agents</h1>
-<p><strong>Install, update and switch local LLM engines and models.</strong></p>
-<p>Run a coding agent on a local LLM, on whatever hardware you have. No API key, and your code stays on your machine. It installs and switches halogen, Strata, gufo, osmos, CIRU and strix-llama.cpp itself, and connects to llama.cpp, vLLM, Ollama, LM Studio or a cloud model. On AMD Strix Halo (Ryzen AI Max+ 395) it runs a 125B Qwen3.8 Flash-Next on the iGPU with 262k context, while NPU models screen and route prompts and a sidecar writes commits and summaries. Built on <a href="https://github.com/earendil-works/pi">pi</a>.</p>
+<h1>Local AI Harness: the fastest local LLM engine for your hardware, set up for coding</h1>
+<p><strong>NVIDIA, AMD, Intel Arc and Apple Silicon; tuned and measured on Strix Halo (Ryzen AI Max+ 395).</strong></p>
+<p>One interactive command finds your GPU, installs the fastest engine and the best model that fits, and sizes your coding agent (<a href="https://github.com/earendil-works/pi">pi</a>) to match: context window, output limit, compaction, thinking levels, vision. It asks before installing anything. No API key needed; cloud models are optional.</p>
+<p><strong>Inkling 2 Mini</strong> (26B MoE, 3.4B active) runs at 95.6 t/s with 1M context on a Ryzen AI Max+ 395 (<a href="https://github.com/aic0d3r/local-ai-harness/blob/master/docs/ENGINES.md#ciru-inkling-2-mini">measured</a>). Its model card puts it level with or ahead of Qwen3.8-27B on most coding benchmarks (<a href="https://goremy.ai/blog/articles/inkling-2-mini-review-benchmarks-vs-qwen-hands-on">review</a>).</p>
 <p><a href="https://github.com/aic0d3r/local-ai-harness">Source on GitHub</a> · <a href="https://github.com/aic0d3r/local-ai-harness/releases/latest">Releases</a> · <a href="windows.html">Windows setup (beta)</a> · <a href="https://github.com/aic0d3r/local-ai-harness/blob/master/docs/local-vs-cloud-model-comparison.md">Local vs cloud comparison</a></p>
-<img src="brand/hero.png" width="1600" height="640" alt="Local AI harness: one command, ./harness use, switches the coding agent between Strata, halogen, gufo, llama.cpp, vLLM, Ollama and LM Studio. Linux, Windows (beta)">
+<h2>Which engine for your hardware</h2>
+<div class="scroll"><table>
+<tr><th>your hardware</th><th>engine: model</th><th>speed</th></tr>
+<tr><td><strong>Strix Halo, 128 GB</strong></td><td>halogen: Qwen3.8 Flash-Next 125B (default, keeps the NPU tools), or CIRU: Inkling 2 Mini</td><td>Inkling 95.6 t/s, 1M context; Flash-Next 71.4 t/s, 256k (<a href="https://github.com/aic0d3r/local-ai-harness/blob/master/docs/BENCHMARKS.md#engines-on-strix-halo">measured</a>)</td></tr>
+<tr><td><strong>Strix Halo, 64 GB</strong></td><td>CIRU: Inkling 2 Mini, context sized to fit</td><td>not measured</td></tr>
+<tr><td><strong>NVIDIA RTX 20-50, AMD Radeon RX 7000/9000</strong></td><td>Strata: Inkling 2 Mini; Flash-Next from 128 GB VRAM</td><td>Strata's <a href="https://github.com/Niko1221/Strata/blob/main/docs/COMMUNITY_BENCHMARKS.md">reports</a>, not measured here</td></tr>
+<tr><td>Intel Arc, Apple Silicon, other</td><td>Strata, Ollama, LM Studio, vLLM or llama.cpp, started by you; setup connects to it</td><td>not measured</td></tr>
+</table></div>
+<img src="brand/hero.png" width="1600" height="640" alt="Fastest engine for your GPU, agent re-tuned per switch. ./harness setup on a Ryzen AI Max+ 395 ends with: engine CIRU v1.7.0, Inkling 2 Mini; context 1M tokens; speed 95.4 t/s decode, 2204 t/s prefill. Linux, Windows (beta)">
 <h2>What you get</h2>
 <ul>
-<li><strong>Install:</strong> detects your hardware, recommends an engine and model, then installs, starts and tunes it.</li>
-<li><strong>Update:</strong> checks for new engine releases; halogen, Strata, gufo, osmos and strix-llama.cpp upgrade from the menu and roll back if the new version fails its checks.</li>
-<li><strong>Switch:</strong> ten engines or a cloud model, stock or abliterated weights, one menu, limits re-sized on every switch.</li>
-<li><strong>Plus:</strong> crash recovery, NPU side jobs (prompt triage in about 120 ms, near-duplicate file scans), token-saving extensions and symbol-precise code tools.</li>
-<li>Logged benchmarks for engines and models.</li>
+<li><strong>Switch in one command:</strong> <code>./harness use &lt;engine&gt;</code>, or pick from a menu: ten engines or a cloud model. The agent re-tunes itself every time.</li>
+<li><strong>Stays fast:</strong> engine upgrades test themselves and roll back on failure. A slowdown over 5% gets flagged, with a one-step rollback.</li>
+<li><strong>Abliterated weights, one menu switch:</strong> refusal-removed Flash-Next, Qwen3.8-27B and DeepSeek-V4.1-Flash, for security work, exploit payloads or blunt copy that cautious models decline. <code>taint-gate</code> asks before risky commands once outside content is read (<a href="https://github.com/aic0d3r/local-ai-harness/blob/master/docs/ENGINES.md#abliterated-models">details</a>).</li>
+<li><strong>Faster turns, better answers:</strong> cold turns 44% faster, no waiting on compaction, code search right 6/6 vs 5/6, 94% fewer tokens to read a function.</li>
 </ul>
-<h2>Why not just Ollama or LM Studio?</h2>
-<p>Ollama and LM Studio each run models in their own engine. This harness installs and upgrades the engines tuned for your hardware (halogen, Strata, gufo, osmos, CIRU, strix-llama.cpp), switches between them and any Ollama, LM Studio, vLLM or llama.cpp you already run, and re-sizes the coding agent's limits for each engine and model. Keep Ollama: it is one of the engines you can switch to.</p>
+<h2>Why not just Ollama, LM Studio, llama-swap or Harbor?</h2>
+<p>Ollama and LM Studio run models in their own engine; llama-swap swaps models on a server; Harbor brings up a Docker stack of 30+ backends, but not Strata, gufo, osmos or CIRU, and gives pi only the server URL and model ids. This harness installs the fastest engine for your hardware, sizes the agent for each engine and model, and upgrades engines with rollback. Keep what you already run: Ollama, LM Studio, vLLM and llama.cpp are engines you can switch to.</p>
+<h2>Faster, more accurate, fewer tokens</h2>
+<p>Every layer takes work off the main model: shorter turns, searches that land on the right file, less prefill.</p>
+<img src="charts/efficiency-levers.png" width="1600" height="1150" loading="lazy" alt="Faster turns, better searches, 94% fewer tokens. Time spent waiting: compaction 54% less, cold turn 44%, semble search 22%, serena routing 16%. Right answers: semble code search 17/18 (was 13/18), semble-first routing 6/6 tasks (was 5/6). Tokens per task: serena function read 94% less, screenshot 83%, commit diff 62%, cold prompt 43%, semble and serena routing 38%">
 <h2>Install on Linux</h2>
 <p>Needs <a href="https://pi.dev">pi</a> and <a href="https://docs.astral.sh/uv">uv</a>. Setup asks every question first and installs nothing until you confirm.</p>
 <pre>git clone https://github.com/aic0d3r/local-ai-harness &amp;&amp; cd local-ai-harness
 ./harness setup             # detects your hardware, asks for a model, installs and starts its engine
 ./start.sh ~/my-project     # opens the coding agent on your project</pre>
-<p>On Windows, see the <a href="windows.html">Windows setup (beta)</a>.</p>
-<p>Install steps, the full stack and the evidence are in the <a href="https://github.com/aic0d3r/local-ai-harness#readme">README</a>.</p>
+<p><strong>Desktop and phone:</strong> <a href="https://github.com/getpaseo/paseo">Paseo</a> runs pi from a desktop app, iOS, Android or the web, so it uses the engine, models and limits the harness set up.</p>
+<p>On Windows, see the <a href="windows.html">Windows setup (beta)</a>. Full details: the <a href="https://github.com/aic0d3r/local-ai-harness#readme">README</a>.</p>
 </body>
 </html>

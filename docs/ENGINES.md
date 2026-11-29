@@ -357,9 +357,12 @@ for gufo are untested.
 The stock/abliterated answer applies to `flash-next` and both 27B quants; the rest (Strata's packs, Qwen3.6) have no
 abliterated build here, and the weights menu says so.
 
-**Recommendation off Strix Halo.** gufo targets Strix Halo (gfx1151) only, so every other AMD or NVIDIA box gets
-Strata, on the biggest ISTA pack whose RAM need fits (Strata's rule: experts + ~10 GB), Qwen3.6 Q4 from
-32 GB, nothing below that. An abliterated answer keeps `flash-next`. The engine launchers are bash, so they run on Linux only.
+**What setup recommends.** Flash-Next needs a 128 GB Strix Halo (halogen, or gufo without the NPU) or 128 GB+ of VRAM;
+below that it recommends Inkling 2 Mini. A smaller Strix Halo gets CIRU with its KV pool sized to the memory left (1M
+context from ~90 GB addressable; less is arithmetic, not measured), or Strata's 19.4 GB pack when even that does not fit.
+gufo and CIRU target Strix Halo (gfx1151) only, so every other AMD or NVIDIA box gets Strata: Inkling 2 Mini from 32 GB
+RAM, or with 128 GB+ VRAM the biggest Flash-Next ISTA pack whose RAM need fits (Strata's rule: experts + ~10 GB).
+Nothing below 32 GB RAM. An abliterated answer keeps `flash-next`. The engine launchers are bash, so they run on Linux only.
 Windows has a beta pi-side installer (`setup.ps1`, see the Windows paragraph above). On a Mac, run Strata natively and point pi
 at it with `./setup.sh --strata <url>`; nothing else here is set up for macOS.
 

@@ -110,9 +110,9 @@ def capacity():
     name, vram, fast = "", 0, float(h["ram_gb"])
     try:
         if h["gpu"] == "nvidia":
-            row = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], capture_output=True, text=True).stdout.splitlines()[0]
-            name, _, mib = row.rpartition(",")
-            name, vram = name.strip(), (int(mib) + 512) // 1024  # a "24 GB" card reports 24564 MiB
+            rows = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], capture_output=True, text=True).stdout.splitlines()
+            name = rows[0].rpartition(",")[0].strip()
+            vram = sum((int(r.rpartition(",")[2]) + 512) // 1024 for r in rows)  # every card; a "24 GB" card reports 24564 MiB
             fast = float(vram)
         elif h["gpu"] == "amd":
             pools = [sum(int(open(f"{c}/mem_info_{k}_total").read()) for k in ("vram", "gtt")) / 2**30 for c in glob.glob("/sys/class/drm/card[0-9]/device") if os.path.exists(f"{c}/mem_info_gtt_total")]
@@ -182,25 +182,35 @@ def gufo_ctx(quant, cap):
 
 def recommend(hw, cap):
     """-> {engine|None, model, quant, ctx, kv, tested, download_gb, why}. Table in config/profiles.json ("recommend" and
-    "catalog"). Only halogen on a Strix Halo with ~124 GB follows a measurement; the rest is arithmetic on published
+    "catalog"). Flash-Next on a 128 GB Strix Halo or 128 GB+ of VRAM, Inkling 2 Mini below that (CIRU on a Strix Halo,
+    Strata elsewhere). Only halogen on a Strix Halo with ~124 GB follows a measurement; the rest is arithmetic on published
     shard sizes or Strata's own docs and says tested=False. Context is a heuristic on spare memory (KV size per token is
-    unmeasured). gufo targets Strix Halo (gfx1151) only; every other AMD/NVIDIA box goes to Strata."""
+    unmeasured). gufo and CIRU target Strix Halo (gfx1151) only; every other AMD/NVIDIA box goes to Strata."""
     R = PROFILES["recommend"]
     fast, ram, vram = cap["fast_gb"], hw["ram_gb"], cap["vram_gb"]
     out = lambda **kw: {"engine": None, "model": None, "quant": None, "ctx": None, "kv": None, "tested": False, "download_gb": 0, **kw}
     none = lambda why: out(why=why)
     strix = "Strix Halo" in cap.get("gpu_name", "")
     if hw["gpu"] == "amd" and strix:
-        if hw["npu"] and ram >= R["halogen_min_ram_gb"]:
-            return out(engine="halogen", model=DEFAULT_MODEL, tested=True, download_gb=R["halogen_download_gb"],
-                       why=f"AMD NPU + GPU with {ram} GB shared memory: halogen runs the whole model and the NPU guard/triage/dedup tools (its launcher sets context and KV slots)")
-        for q in R["quants"]:
-            spare = fast - q["gib"] - R["extras_gb"]
-            ctx = ctx_for_spare(spare)
-            if ctx:
-                return out(engine="gufo", model=DEFAULT_MODEL, quant=q["name"], ctx=ctx, download_gb=int(q["gib"]) + R["extras_gb"] + 1,
-                           why=f"Strix Halo, {fast:.0f} GB addressable: {q['name']} ({q['gib']} GiB) leaves {spare:.0f} GB for context -> {ctx} tokens (gufo has no KV-cache flag)")
-        return none(f"Strix Halo with {fast:.0f} GB addressable: the smallest quant ({R['quants'][-1]['gib']} GiB) plus context does not fit")
+        if ram >= R["halogen_min_ram_gb"]:  # a 128 GB box (it reports ~121 GB): Flash-Next
+            if hw["npu"]:
+                return out(engine="halogen", model=DEFAULT_MODEL, tested=True, download_gb=R["halogen_download_gb"],
+                           why=f"AMD NPU + GPU with {ram} GB shared memory: halogen runs the whole model and the NPU guard/triage/dedup tools (its launcher sets context and KV slots)")
+            for q in R["quants"]:
+                spare = fast - q["gib"] - R["extras_gb"]
+                ctx = ctx_for_spare(spare)
+                if ctx:
+                    return out(engine="gufo", model=DEFAULT_MODEL, quant=q["name"], ctx=ctx, download_gb=int(q["gib"]) + R["extras_gb"] + 1,
+                               why=f"Strix Halo, {fast:.0f} GB addressable: {q['name']} ({q['gib']} GiB) leaves {spare:.0f} GB for context -> {ctx} tokens (gufo has no KV-cache flag)")
+        fit = ciru_fit(cap)
+        if fit:
+            return out(engine="ciru", model="inkling2-mini", ctx=fit[0], kv=f"{fit[1] // 1024} GiB", download_gb=R["ciru"]["download_gb"],
+                       why=f"Strix Halo, {fast:.0f} GB addressable: Inkling 2 Mini on CIRU, the fastest engine for it here; the KV pool is sized to what is left")
+        cat = catalog()
+        if ram >= cat["inkling2-mini"]["ram_gb"]:
+            return out(engine="strata", model="inkling2-mini", download_gb=cat["inkling2-mini"]["download_gb"],
+                       why=f"Strix Halo, {fast:.0f} GB addressable: too little for CIRU, so Inkling 2 Mini on Strata (19.4 GB pack, 128K context)")
+        return none(f"Strix Halo with {ram} GB RAM: under the {cat['inkling2-mini']['ram_gb']} GB Inkling 2 Mini needs")
     if hw["gpu"] in ("amd", "nvidia"):
         cat = catalog()
         # Strata does not state a VRAM minimum; the smallest card its published speeds list is 12 GB. Say so, do not refuse (0 = probe failed)
@@ -210,12 +220,23 @@ def recommend(hw, cap):
                 return none(f"{vram} GB VRAM + {ram} GB RAM: Strata's UD-Q4_K_XL (the abliterated weights) needs ~{R['strata_min_gb']} GB of RAM and VRAM together to keep every expert in memory (Strata's figure)")
             return out(engine="strata", model=DEFAULT_MODEL, download_gb=quant_gb(DEFAULT_QUANT),
                        why=f"{vram} GB VRAM + {ram} GB RAM: Strata runs the abliterated Flash-Next you chose (UD-Q4_K_XL layout).{small}")
-        for mid in R["strata_order"]:  # the biggest pack whose RAM need (experts + ~10 GB, Strata's rule) fits
+        order = R["strata_order"] if vram >= R["flash_next_min_vram_gb"] else R["inkling_order"]
+        for mid in order:  # the biggest pack whose RAM need (experts + ~10 GB, Strata's rule) fits
             if ram >= cat[mid]["ram_gb"]:
                 return out(engine="strata", model=mid, download_gb=cat[mid]["download_gb"],
-                           why=f"{vram} GB VRAM + {ram} GB RAM: {cat[mid]['label']} needs ~{cat[mid]['ram_gb']} GB RAM; Strata keeps what does not fit the card in RAM (and runs on Windows and Mac too).{small}")
-        return none(f"{ram} GB RAM is under the {cat[R['strata_order'][-1]]['ram_gb']} GB the smallest pack needs")
+                           why=f"{vram} GB VRAM + {ram} GB RAM: {cat[mid]['label'].split(' (')[0]} needs ~{cat[mid]['ram_gb']} GB RAM; Strata keeps what does not fit the card in RAM (and runs on Windows and Mac too).{small}")
+        return none(f"{ram} GB RAM is under the {cat[order[-1]]['ram_gb']} GB the smallest pack needs")
     return none(f"no supported GPU path on this box (gpu={hw['gpu']}); run Strata natively there and point pi at it: ./setup.sh --strata <url>")
+
+
+def ciru_fit(cap):
+    """(context, KV MiB) CIRU gets on this box's GPU-addressable memory, or None when its KV pool would be under kv_min_gib.
+    shortcut: below the measured 1M / 48 GiB launch this is arithmetic (profiles.json recommend.ciru); measure a 64 GB box."""
+    c = PROFILES["recommend"]["ciru"]
+    kv = min(c["kv_max_gib"], int(cap["fast_gb"] - c["base_gib"] - c["headroom_gib"]))
+    if kv < c["kv_min_gib"]:
+        return None
+    return min(1048576, kv * c["tokens_per_kv_gib"] // 65536 * 65536), kv * 1024
 
 
 def serves_other(engine, running):
@@ -241,6 +262,9 @@ def ask_route(esc=None):
     if not sys.stdin.isatty() or "Strix Halo" not in capacity().get("gpu_name", ""):
         return None
     hw, routes = hardware(), {k: v for k, v in PROFILES["routes"].items() if not k.startswith("_")}
+    if hw["ram_gb"] < PROFILES["recommend"]["halogen_min_ram_gb"]:  # under 128 GB: Inkling 2 Mini is the recommendation (recommend())
+        routes = {k: routes[k] for k in sorted(routes, key=lambda k: k != "inkling2")}
+        # shortcut: the Inkling row still offers CIRU when ciru_fit() says no (a small GTT pool); add the fit to best_engine if that happens
     other = "Pick an engine instead"
     cur = (active() or {}).get("engine")
     runs = lambda k: cur and menu_model(cur).startswith(routes[k]["model"] or "")  # noqa: E731
@@ -1562,6 +1586,10 @@ def start_engine(engine, running, plan=None, wait_s=900):
     pick = jget(PICK, {}) or {}
     if engine == "gufo" and pick.get("engine") == "gufo" and pick.get("ctx"):
         env.setdefault("GUFO_CTX", str(pick["ctx"]))  # the accepted hardware pick; an explicit GUFO_CTX still wins
+    fit = ciru_fit(capacity()) if engine == "ciru" else None
+    if fit:  # a 128 GB box gets CIRU's own defaults (1M, 48 GiB); a smaller one a KV pool that fits; explicit values still win
+        env.setdefault("CIRU_CTX", str(fit[0]))
+        env.setdefault("CIRU_KV_MIB", str(fit[1]))
     proc = subprocess.Popen(["bash", os.path.join(REPO, c["script"])], stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True, env=env)
     t0 = time.time()
     ready = (PROFILES["engines"][engine].get("ready") or "").strip()  # e.g. osmos lists its model while still loading

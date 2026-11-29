@@ -6,7 +6,14 @@
 ## Unreleased
 
 ### Changed
-- README headings say what each section covers ("Install on Linux and Windows", "Which engine for your hardware", "Efficiency: fewer tokens per turn"); links to the old `#install`, `#efficiency` and `#what-setup-picks-for-you` anchors now land at the top of the README.
+- Setup recommends Inkling 2 Mini below 128 GB: Flash-Next stays the pick on a 128 GB Strix Halo (halogen, or gufo without the NPU) and from 128 GB of VRAM; a smaller Strix Halo gets CIRU with its KV pool and context sized to the memory left (1M from ~90 GB; the smaller sizes are arithmetic, not measured), or Strata's 19.4 GB pack when CIRU does not fit; NVIDIA and AMD desktop GPUs under 128 GB of VRAM get Inkling 2 Mini on Strata instead of a Flash-Next ISTA pack. The Strix Halo model menu lists Inkling first below 128 GB. VRAM now adds up across NVIDIA cards. Tested in `tests/test_harness.py`.
+- README and site lead with the goal (the fastest local LLM engine for your hardware, set up for coding), Inkling 2 Mini's measured speed, and a hardware-to-engine table (Strix Halo measured here; NVIDIA/AMD on Strata with Strata's own reports; Intel Arc and Apple through an engine you start). The old hardware section is now "Other models and engines". Compares the harness with Ollama, LM Studio, llama-swap and Harbor on checkable facts.
+- New hero and social preview (`docs/brand/banner.html`): "Fastest engine for your GPU. Agent re-tuned per switch.", beside the real end of `./harness setup` on a Ryzen AI Max+ 395 (CIRU v1.7.0 · Inkling 2 Mini, 1M tokens, 95.4 t/s from the 2026-11-28 tune).
+- README and site list abliterated weights as a top feature (Flash-Next, Qwen3.8-27B, DeepSeek-V4.1-Flash; the models table gains an "abliterated" column) with the taint-gate that guards them.
+- README and site name [Paseo](https://github.com/getpaseo/paseo) for a desktop app or phone: it runs pi, so it uses what the harness set up. README speeds now quote the BENCHMARKS tables with one decimal (Inkling 95.6 t/s, osmos 46.8, Qwen3.6 85.3) instead of rounded figures.
+- The efficiency chart (`docs/charts/efficiency-levers.png`, `scripts/charts.py`) has three panels in the README's order: time spent waiting, right answers (semble 17/18 vs 13/18, routing 6/6 vs 5/6), tokens per task. The local-vs-cloud chart's Flash-Next decode is the logged 71.4 t/s instead of an unlogged 74.1. README and site copy tightened throughout; the site also shows the efficiency chart.
+- The efficiency section is now "Faster, more accurate, fewer tokens": wall time first (cold turn -44%, background compaction), then accuracy (semble 17/18 vs 13/18 top-3 hits, semble-first routing 6/6 vs 5/6 correct), then tokens. Flash-Next's headline speed is the latest `./harness tune` on halogen 0.21.0 (71.4 t/s, logged in BENCHMARKS.md), the same protocol as Inkling's 95.6.
+- README headings say what each section covers ("Install on Linux and Windows"); links to the old `#install`, `#efficiency` and `#what-setup-picks-for-you` anchors now land at the top of the README.
 
 ## 2.5.1 - 2026-11-28
 

@@ -626,6 +626,11 @@ h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if "Inkling" in
 assert h.ask_route() == ("ciru", "inkling2-mini") and h.osmos_inkling()  # CIRU first; osmos would serve the same answer
 h.choose = lambda q, o, y, esc=None, notes=(): o[-1]
 assert h.ask_route() is h.ENGINE_MENU
+# under 128 GB the Inkling row comes first: it is the recommendation there
+h.hardware = lambda: {"npu": False, "ram_gb": 64}
+h.choose = lambda q, o, y, esc=None, notes=(): o[0]
+assert h.ask_route() == ("ciru", "inkling2-mini")
+h.hardware = lambda: plain
 # Esc in the quant menu returns to the model menu, not out of it
 asked_q = []
 h.choose = lambda q, o, y, esc=None, notes=(): asked_q.append(q) or (h.BACK if q.startswith("Which Qwen3.8-27B") and len(asked_q) == 2 else next(x for x in o if ("Q8" in x if "Which Qwen3.8-27B" in q else "27B" in x)))
@@ -760,19 +765,27 @@ r = rec("amd", 124, 124.5, npu=True)
 assert r["engine"] == "halogen" and r["tested"], r
 r = rec("amd", 124, 124.5)          # same box without the NPU: gufo at the shipped default quant and context
 assert (r["engine"], r["quant"], r["ctx"], r["tested"]) == ("gufo", "UD-Q4_K_XL", 262144, False), r
-assert (rec("amd", 102, 102)["quant"], rec("amd", 102, 102)["ctx"]) == ("UD-Q3_K_XL", 262144)
-assert (rec("amd", 96, 96)["quant"], rec("amd", 96, 96)["ctx"]) == ("UD-Q3_K_XL", 65536)
-assert (rec("amd", 92, 92)["quant"], rec("amd", 92, 92)["ctx"]) == ("UD-IQ3_XXS", 65536)
+assert (rec("amd", 120, 102)["quant"], rec("amd", 120, 102)["ctx"]) == ("UD-Q3_K_XL", 262144)
+assert (rec("amd", 120, 96)["quant"], rec("amd", 120, 96)["ctx"]) == ("UD-Q3_K_XL", 65536)
+assert (rec("amd", 120, 92)["quant"], rec("amd", 120, 92)["ctx"]) == ("UD-IQ3_XXS", 65536)
+# under 128 GB: Inkling 2 Mini on CIRU, its KV pool sized to what is left (1M / 48 GiB = CIRU's own launch, measured at ~82 GiB)
+r = rec("amd", 96, 96)
+assert (r["engine"], r["model"], r["ctx"], r["kv"], r["tested"]) == ("ciru", "inkling2-mini", 1048576, "48 GiB", False), r
+assert h.ciru_fit({"fast_gb": 125.5}) == (1048576, 49152) and h.ciru_fit({"fast_gb": 60}) == (458752, 18432) and h.ciru_fit({"fast_gb": 49}) is None
+r = rec("amd", 64, 40)              # a small GTT pool: CIRU does not fit, Strata's 19.4 GB pack does
+assert (r["engine"], r["model"]) == ("strata", "inkling2-mini"), r
 assert [h.gufo_ctx(q, {"fast_gb": 124.5}) for q in ("UD-Q4_K_XL", "UD-Q3_K_XL")] == [262144, 262144] and h.gufo_ctx("UD-Q3_K_XL", {"fast_gb": 96}) == 65536
 assert h.gufo_ctx("UD-Q5_K_XL", {"fast_gb": 124.5}) == 65536 and h.gufo_ctx("nope", {"fast_gb": 96}) == 262144  # no fit -> smallest tier; unknown quant -> max
-assert rec("amd", 88, 88)["engine"] is None and rec("amd", 64, 64)["engine"] is None and rec("none", 128, 128, name="")["engine"] is None
-# every other AMD/NVIDIA box goes to Strata (gufo is Strix Halo only); the model is the biggest ISTA pack whose RAM need fits (Strata's rule),
-# Qwen3.6 below that, nothing under its 32 GB; abliterated needs the Unsloth layout; nothing here is measured
+assert rec("amd", 30, 30)["engine"] is None and rec("amd", 64, 64)["engine"] == "ciru" and rec("none", 128, 128, name="")["engine"] is None
+# every other AMD/NVIDIA box goes to Strata (gufo and CIRU are Strix Halo only): Inkling 2 Mini under 128 GB of VRAM; from 128 GB the
+# biggest Flash-Next ISTA pack whose RAM need fits (Strata's rule), Qwen3.6 below that; nothing under 32 GB RAM; abliterated needs the
+# Unsloth layout; nothing here is measured
 nv = lambda ram, vram=24, gpu="nvidia": rec(gpu, ram, vram, vram=vram, name="RTX 4090")
 r = nv(64)
-assert (r["engine"], r["model"], r["tested"]) == ("strata", "flash-next-iq3_s", False), r
-assert [nv(x)["model"] for x in (56, 48, 44, 40, 32)] == ["flash-next-iq3_xxs", "flash-next-iq2_xs", "flash-next-q2_0", "qwen36-q4", "qwen36-q4"]
-assert nv(30)["engine"] is None and nv(64, gpu="amd")["engine"] == "strata" and rec("apple", 64, 64, name="")["engine"] is None
+assert (r["engine"], r["model"], r["tested"]) == ("strata", "inkling2-mini", False), r
+assert nv(64, 128)["model"] == "flash-next-iq3_s"
+assert [nv(x, 128)["model"] for x in (56, 48, 44, 40, 32)] == ["flash-next-iq3_xxs", "flash-next-iq2_xs", "flash-next-q2_0", "qwen36-q4", "qwen36-q4"]
+assert nv(30)["engine"] is None and nv(30, 128)["engine"] is None and nv(64, gpu="amd")["engine"] == "strata" and rec("apple", 64, 64, name="")["engine"] is None
 assert all(m in h.catalog() for m in R["strata_order"])
 h.weights_pref, real_wp = (lambda: "abliterated"), h.weights_pref
 assert nv(64)["model"] == "flash-next" and nv(76, 8)["engine"] is None and nv(80, 8)["engine"] == "strata"  # Strata: ~88 GB keeps every UD-Q4_K_XL expert
@@ -786,7 +799,7 @@ for q in R["quants"]:
 assert h.quant_gb("nope") is None
 # accepting the gufo pick saves the quant (the launcher reads it) and the context (start_engine passes it); a repeat does not ask again
 saved = {n: getattr(h, n) for n in ("hardware", "capacity", "ask_yn", "PICK", "QUANT_FILE", "MODEL_FILE")}
-h.hardware, h.capacity = (lambda: {"gpu": "amd", "ram_gb": 96, "npu": False, "cpus": 8}), (lambda: {"gpu_name": "Strix Halo", "vram_gb": 0, "fast_gb": 96, "disk_free_gb": 500})
+h.hardware, h.capacity = (lambda: {"gpu": "amd", "ram_gb": 120, "npu": False, "cpus": 8}), (lambda: {"gpu_name": "Strix Halo", "vram_gb": 0, "fast_gb": 96, "disk_free_gb": 500})
 h.PICK, h.QUANT_FILE, h.MODEL_FILE = f"{AGENT}/pick.json", f"{AGENT}/quant", f"{AGENT}/model"
 asked = []
 h.ask_yn = lambda q, d=False, notes=(): asked.append(q) or True
@@ -800,7 +813,7 @@ assert h.hw_key("gufo", "m") != h.hw_key("strata", "m")
 # a discrete-GPU box: accepting the Strata pick saves its model; engines that cannot load it keep Flash-Next; the model joins the tune key
 h.hardware, h.capacity = (lambda: {"gpu": "nvidia", "ram_gb": 64, "npu": False, "cpus": 8}), (lambda: {"gpu_name": "RTX 4090", "vram_gb": 24, "fast_gb": 24, "disk_free_gb": 500})
 k_before = h.hw_key("strata", "m")
-assert h.offer_recommendation("strata") is True and h.model_pref() == "flash-next-iq3_s" and h.engine_model("strata") == "flash-next-iq3_s"
+assert h.offer_recommendation("strata") is True and h.model_pref() == "inkling2-mini" and h.engine_model("strata") == "inkling2-mini"
 assert h.engine_model("gufo") == h.engine_model("halogen") == "flash-next" and h.hw_key("strata", "m") != k_before and h.hw_key("gufo", "m") == h.hw_key("gufo", "m")
 n_asked = len(asked); assert h.offer_recommendation("strata") is True and len(asked) == n_asked  # same answer: not asked again
 sys.stdin = real_stdin

@@ -46,5 +46,5 @@ halogen is the only engine with NPU tools (guard, triage, dedup).
 ## Don't claim
 
 - Any llama.cpp vs halogen gap on Flash-Next (unmeasured).
-- 74.1 t/s (older chart number, not in the current bench log).
+- 74.1 t/s (older chart number, not in the current bench log; the current `./harness tune` figure is 71.4 t/s on halogen 0.21.0).
 - Numbers for hardware other than the rig above.

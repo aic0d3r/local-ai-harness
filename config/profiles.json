@@ -102,7 +102,7 @@
     }
   },
   "recommend": {
-    "_doc": "Hardware -> engine/quant/context table behind ./harness recommend. gib = size of the shards on unsloth/Qwen3.8-Flash-Next-GGUF (best first); only gufo reads the quant (halogen and Strata ship one fixed weight set here). Anything not measured on a Strix Halo 124 GB box is marked untested.",
+    "_doc": "Hardware -> engine/quant/context table behind ./harness recommend. gib = size of the shards on unsloth/Qwen3.8-Flash-Next-GGUF (best first); only gufo reads the quant (halogen and Strata ship one fixed weight set here). Anything not measured on a Strix Halo 124 GB box is marked untested. Flash-Next only on a 128 GB Strix Halo (it reports ~121 GB: halogen_min_ram_gb) or flash_next_min_vram_gb of VRAM; below that Inkling 2 Mini: CIRU on a Strix Halo (ciru: ~82 GiB measured at 1M context with a 48 GiB KV pool, so ~34 GiB besides the pool; CIRU's README: 48 GiB of KV holds ~1.27M tokens), Strata elsewhere.",
     "quants": [
       { "name": "UD-Q5_K_XL", "gib": 147.4 },
       { "name": "UD-Q4_K_XL", "gib": 103.7 },
@@ -111,7 +111,9 @@
     ],
     "extras_gb": 4,
     "ctx_tiers": [ { "spare_gb": 14, "ctx": 262144 }, { "spare_gb": 11, "ctx": 131072 }, { "spare_gb": 8, "ctx": 65536 } ],
-    "halogen_min_ram_gb": 110, "strata_min_gb": 88, "strata_listed_vram_gb": 12, "strata_order": ["flash-next-iq3_s", "flash-next-iq3_xxs", "flash-next-iq2_xs", "flash-next-q2_0", "qwen36-q4"], "halogen_download_gb": 124
+    "halogen_min_ram_gb": 110, "strata_min_gb": 88, "strata_listed_vram_gb": 12, "strata_order": ["flash-next-iq3_s", "flash-next-iq3_xxs", "flash-next-iq2_xs", "flash-next-q2_0", "qwen36-q4"], "halogen_download_gb": 124,
+    "flash_next_min_vram_gb": 128, "inkling_order": ["inkling2-mini"],
+    "ciru": {"base_gib": 34, "headroom_gib": 8, "kv_min_gib": 8, "kv_max_gib": 48, "tokens_per_kv_gib": 26500, "download_gb": 43}
   },
   "catalog": {
     "_doc": "Models the wizard can set up, one saved answer (harness-model). engines = who can load it; tags = {engine: a few words for its model menu row}, what tells this row apart on that engine; halogen always serves its own Flash-Next checkpoint and ignores the answer. strata = [family, size] for Strata's `setup.sh --family F --model SIZE` (it downloads the files itself); run = the start script that setup writes; ram_gb = RAM Strata's docs say to plan for (experts + ~10 GB); download_gb = what setup fetches. Sizes are Strata's MODELS.md / DETAILS.md and the Hugging Face repos; none of the non-default rows has run here.",
