@@ -23,8 +23,38 @@ Measured on Strix Halo 128 GB ([benchmarks](docs/BENCHMARKS.md#engines-on-strix-
 
 Other hardware: not measured here.
 
-**Inkling 2 Mini** is the default on most hardware, level with or ahead of Qwen3.8-27B on most coding benchmarks
-([review](https://goremy.ai/blog/articles/inkling-2-mini-review-benchmarks-vs-qwen-hands-on), [engine notes](docs/ENGINES.md#ciru-inkling-2-mini)).
+**Inkling 2 Mini** is the default on most hardware. Vendor-published scores (Thinking Machines) put it ahead of Qwen3.8-27B
+on all four coding tests and three of four agentic tests, behind on terminal v2.1 and both knowledge tests
+([engine notes](docs/ENGINES.md#ciru-inkling-2-mini)). Not measured here; see the source note under the table.
+
+<details>
+<summary>Inkling 2 Mini vs Qwen3.8-27B, published scores</summary>
+
+| Category | Test | Inkling 2 Mini | Qwen3.8-27B | Winner |
+|---|---|---|---|---|
+| **Coding** | DeepSWE v1.1 | **48.2%** | 42.2% | Inkling |
+| | SWE-bench Pro v2 (Hard) | **77.9%** | 73.8% | Inkling |
+| | SWE-bench Multilingual | **73.7%** | 70.0% | Inkling |
+| | Vibe Code Bench v1.1 | **77.9%** | 64.9% | Inkling |
+| **Agentic / search** | BrowseComp (with compaction) | **79.0%** | 61.6% | Inkling |
+| | MCP Atlas (public) | **82.7%** | 77.3% | Inkling |
+| | JobBench | **49.6%** | 33.4% | Inkling |
+| | AutomationBench-AA | 41.8% | **48.2%** | Qwen |
+| **Terminal** | Terminal-Bench v2.1 | 71.6% | **73.0%** | Qwen |
+| | Terminal-Bench v4.0 | **5.6%** | **5.6%** | tie |
+| **Knowledge** | AA-Omniscience (score) | -8.6 | **-6.4** | Qwen |
+| | Non-hallucination rate | 63.4% | **71.4%** | Qwen |
+
+Source: [Thinking Machines model card](https://huggingface.co/thinkingmachines/Inkling-2-Mini) (public, released
+2026-11-20), section 5 "Evaluations". The card names the harness per test (Terminal-Bench v2.1 runs in pi). Vendor
+numbers, not re-run here.
+
+Independent checks: Vals AI measured Vibe Code Bench 77.92% and Vals Index 46.46%, matching the card; Artificial Analysis
+scores it 20 on its Intelligence Index, level with Qwen3.8-27B; Plotly's data-analytics exam gave 36 of 43 (one run).
+([Vals](https://www.vals.ai/models/thinkingmachines_inkling-2-mini), [Artificial Analysis](https://artificialanalysis.ai/models/inkling-2-mini),
+[Plotly](https://plotly.com/blog/inkling-2-mini-plotly-data-analytics-bench)).
+
+</details>
 
 - **Switch engines in one command.** `./harness use <engine>`, or a menu of ten engines and cloud models. The agent re-tunes itself each time.
 - **Stays fast.** Engine upgrades test themselves and roll back on failure; slowdowns over 5% get flagged.
