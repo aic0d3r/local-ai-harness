@@ -1,32 +1,36 @@
 # Local AI Harness: the fastest local LLM engine for your hardware, set up for coding
 
-**One command** finds your GPU, installs the fastest engine and the best model that fits, and tunes your coding agent
-([pi](https://github.com/earendil-works/pi)) to match: context window, output limit, compaction, thinking levels, vision.
+**One command** finds your GPU, installs the fastest engine and best-fitting model, and tunes your coding agent
+([pi](https://github.com/earendil-works/pi)) to match: context, output limit, compaction, thinking levels, vision.
 
-Works on **NVIDIA, AMD, Intel Arc and Apple Silicon**; tuned and measured on Strix Halo (Ryzen AI Max+ 395).
-Asks before installing anything. No API key needed. Cloud models are optional ([what reaches the internet](#daily-use)).
+Runs on **NVIDIA, AMD, Intel Arc, Apple Silicon**; tuned and measured on Strix Halo (Ryzen AI Max+ 395).
+Asks before installing. No API key. Cloud models optional ([what reaches the internet](#daily-use)).
 
 ## What you get
 
 | Your hardware | What runs |
 |---|---|
-| **Strix Halo, 128 GB** | halogen: Qwen3.8 Flash-Next 125B (keeps the NPU tools), or CIRU: Inkling 2 Mini |
+| **Strix Halo, 128 GB** | halogen: Qwen3.8 Flash-Next, CIRU: Inkling 2 Mini, or [osmos](docs/ENGINES.md#osmos-deepseek-v41-flash-from-the-ssd-1m-context-strix-halo): DeepSeek-V4.1-Flash (1M context) |
 | **Strix Halo, 64 GB** | CIRU: Inkling 2 Mini, context sized to fit |
-| **NVIDIA RTX 20-50**, **AMD Radeon RX 7000/9000** | Strata: Inkling 2 Mini; Flash-Next from 128 GB VRAM ([community reports](https://github.com/Niko1221/Strata/blob/main/docs/COMMUNITY_BENCHMARKS.md)) |
+| **NVIDIA RTX 20-50**, **AMD RX 7000/9000** | Strata: Inkling 2 Mini; Flash-Next w/ 128 GB VRAM ([community reports](https://github.com/Niko1221/Strata/blob/main/docs/COMMUNITY_BENCHMARKS.md)) |
 | Intel Arc, Apple Silicon, other | Strata, Ollama, LM Studio, vLLM or llama.cpp; you start it, setup connects |
 
-Measured on Strix Halo 128 GB: Flash-Next **71.4 t/s** (256k context), Inkling **95.6 t/s** (1M context)
-([benchmarks](docs/BENCHMARKS.md#engines-on-strix-halo)). Other rows are not measured here.
+Measured on Strix Halo 128 GB ([benchmarks](docs/BENCHMARKS.md#engines-on-strix-halo)):
 
-**Inkling 2 Mini** (26B MoE, 3.4B active) is the default model on most hardware and scores level with or ahead of
-Qwen3.8-27B on most coding benchmarks
+- Flash-Next: **71.4 t/s**, 256k context, keeps NPU tools
+- Inkling 2 Mini: **95.6 t/s**, 1M context
+- DeepSeek-V4.1-Flash: **36.9 t/s**, 1M context, from SSD, ~520 GB free
+
+Other hardware: not measured here.
+
+**Inkling 2 Mini** is the default on most hardware, level with or ahead of Qwen3.8-27B on most coding benchmarks
 ([review](https://goremy.ai/blog/articles/inkling-2-mini-review-benchmarks-vs-qwen-hands-on), [engine notes](docs/ENGINES.md#ciru-inkling-2-mini)).
 
 - **Switch engines in one command.** `./harness use <engine>`, or a menu of ten engines and cloud models. The agent re-tunes itself each time.
-- **Stays fast.** Engine upgrades test themselves and roll back on failure; a slowdown over 5% is flagged.
+- **Stays fast.** Engine upgrades test themselves and roll back on failure; slowdowns over 5% get flagged.
 - **Abliterated weights, one menu switch.** Refusal-removed Flash-Next, Qwen3.8-27B and DeepSeek-V4.1-Flash for security
   work and blunt copy that cautious models decline. `taint-gate` still asks before risky commands ([details](docs/ENGINES.md#abliterated-models)).
-- **Faster turns, better answers.** Cold starts 44% faster, no waiting on compaction, 94% fewer tokens to read a function
+- **Faster turns, better answers.** Cold turns 44% faster, no waiting on compaction, 94% fewer tokens to read a function
   ([details](#faster-more-accurate-fewer-tokens)).
 
 <div align="center">
@@ -100,8 +104,8 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1   # 3. offers Git and Pytho
 All commands and uninstall: [docs/SETUP.md](docs/SETUP.md).
 
 **Desktop and phone:** [Paseo](https://github.com/getpaseo/paseo) runs pi from a desktop app, iOS, Android or the web,
-so it uses the engine, models and limits the harness set up. A session open in Paseo and a terminal at once gets a
-warning.
+so it uses the engine, models and limits the harness set up. A session open in both Paseo and a terminal at once
+gets a warning.
 
 **What reaches the internet:** web search, a daily `git fetch` for harness updates (`HARNESS_NO_UPDATE_CHECK=1` turns
 it off), the engine release check if you enable it, and downloads you confirm. Nothing else. Cloud models are optional:
@@ -109,16 +113,16 @@ it off), the engine release check if you enable it, and downloads you confirm. N
 
 ## Other models and engines
 
-On Strix Halo, setup asks which model you want and picks its fastest engine. Off halogen you lose the NPU tools
+On Strix Halo, setup asks which model you want and picks its fastest engine. Off halogen, you lose the NPU tools
 ([list](docs/ENGINES.md#what-breaks-on-another-engine)).
 
 | model | engine on Strix Halo, measured here | abliterated |
 |---|---|---|
 | Inkling 2 Mini | CIRU: 95.6 t/s decode, 2,168 t/s prefill (osmos 46.8 / 1,107) | no |
-| Qwen3.8 Flash-Next 125B | halogen 71.4 t/s; open source: Strata decodes faster, gufo prefills faster | yes |
+| Qwen3.8 Flash-Next 125B | halogen 71.4 t/s; among open-source engines Strata decodes faster, gufo prefills faster | yes |
 | Qwen3.6-35B-A3B | strix-llama.cpp, 85.3 t/s | no |
 | Qwen3.8-27B | gufo | yes |
-| DeepSeek-V4.1-Flash (~768B) | osmos, 1M context from one box | yes |
+| DeepSeek-V4.1-Flash (~768B) | osmos, 1M context from SSD, 36.9 t/s | yes |
 
 Apple Silicon: run Strata natively and connect with `./setup.sh --strata <url>`; the launchers are Linux only. What setup
 recommends and why: [ENGINES.md](docs/ENGINES.md#strata-the-pick-for-nvidia-and-amd-desktop-gpus).
@@ -149,7 +153,7 @@ faster replies locally and a smaller bill on cloud.
 - Also: `rtk` output compression, `tool-trim`, `image-prune`, `/trim` (run it in a session: flags stale or duplicate AGENTS.md rules), a warm
   prompt cache and a prompt-injection gate.
 
-Each lever was measured as the same task with and without it, on an ASUS ROG Flow Z13 (Ryzen AI Max+ 395, 128 GB) at
+Each lever was measured on the same task with and without it, on an ASUS ROG Flow Z13 (Ryzen AI Max+ 395, 128 GB) at
 70 W: the screenshot cap on halogen, the prompt and routing levers on osmos. The samples are small (18 queries, 6
 tasks). Every run: [BENCHMARKS.md](docs/BENCHMARKS.md#efficiency-levers); the stack:
 [STRIX-HALO.md](docs/STRIX-HALO.md); extensions: [extensions/README.md](extensions/README.md).
@@ -167,8 +171,8 @@ tasks). Every run: [BENCHMARKS.md](docs/BENCHMARKS.md#efficiency-levers); the st
 
 ## Contributing
 
-Only Strix Halo is measured so far. Run `./harness bench` on your NVIDIA, AMD desktop or Apple machine and post the
-result in [Discussions](https://github.com/aic0d3r/local-ai-harness/discussions): it turns a "not measured here" into a
+Only Strix Halo is measured so far. Run `./harness bench` on an NVIDIA or AMD desktop GPU, or Apple Silicon, and
+post the result in [Discussions](https://github.com/aic0d3r/local-ai-harness/discussions): it turns a "not measured here" into a
 number. Bug reports and pull requests: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 If the harness saved you time, a star helps other local-model users find it.
