@@ -145,7 +145,7 @@ faster replies locally and a smaller bill on cloud.
 - **Screenshot cap (83%):** a phone screenshot costs 436 tokens on halogen instead of 2,552.
 - **Sidecar commits (62%):** the sidecar reads the diff, so the main model sees 7.1k tokens instead of 18.5k.
 - **Cold prompt (43%):** 13,968 tokens down to 7,952.
-- Also: `rtk` output compression, `tool-trim`, `image-prune`, `/trim` (flags stale or duplicate AGENTS.md rules), a warm
+- Also: `rtk` output compression, `tool-trim`, `image-prune`, `/trim` (run it in a session: flags stale or duplicate AGENTS.md rules), a warm
   prompt cache and a prompt-injection gate.
 
 Each lever was measured as the same task with and without it, on an ASUS ROG Flow Z13 (Ryzen AI Max+ 395, 128 GB) at
