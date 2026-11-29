@@ -17,7 +17,7 @@ Asks before installing. No API key. Cloud models optional ([what reaches the int
 
 Measured on Strix Halo 128 GB ([benchmarks](docs/BENCHMARKS.md#engines-on-strix-halo)):
 
-- Flash-Next: **71.4 t/s**, 256k context, keeps NPU tools
+- Flash-Next: **71.6 t/s**, 256k context, keeps NPU tools
 - Inkling 2 Mini: **95.6 t/s**, 1M context
 - DeepSeek-V4.1-Flash: **36.9 t/s**, 1M context, from SSD, ~520 GB free
 
@@ -119,7 +119,7 @@ On Strix Halo, setup asks which model you want and picks its fastest engine. Off
 | model | engine on Strix Halo, measured here | abliterated |
 |---|---|---|
 | Inkling 2 Mini | CIRU: 95.6 t/s decode, 2,168 t/s prefill (osmos 46.8 / 1,107) | no |
-| Qwen3.8 Flash-Next 125B | halogen 71.4 t/s; among open-source engines Strata decodes faster, gufo prefills faster | yes |
+| Qwen3.8 Flash-Next 125B | halogen 71.6 t/s; among open-source engines Strata decodes faster, gufo prefills faster | yes |
 | Qwen3.6-35B-A3B | strix-llama.cpp, 85.3 t/s | no |
 | Qwen3.8-27B | gufo | yes |
 | DeepSeek-V4.1-Flash (~768B) | osmos, 1M context from SSD, 36.9 t/s | yes |

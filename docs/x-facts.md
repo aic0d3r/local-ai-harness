@@ -11,7 +11,7 @@ Harness: https://github.com/aic0d3r/local-ai-harness (detects, installs, switche
 
 | engine | decode | prefill | context | source |
 |---|---|---|---|---|
-| halogen (closed, NPU+GPU) | 70.4 t/s stock, 71.6 abliterated, short prompt | ~1,760-1,840 t/s | 262k x 4 slots | ./harness tune, bench-v1, 2026-11-27 |
+| halogen (closed, NPU+GPU) | 71.6 t/s stock, 71.6 abliterated, short prompt | ~1,590-1,840 t/s | 262k x 4 slots | ./harness bench, bench-v1, 2026-11-29 |
 | halogen | 47-50 t/s at 2k-119k context | ~1,520 t/s cold (131k in 86 s) | 256k | BENCHMARKS.md, halogen 0.18.5 |
 | Strata (open) | 43 t/s battery, 32-36 at depth | ~990 t/s | 256k | BENCHMARKS.md, Strata 0.1.44.1 |
 | gufo (MIT) | 40 t/s battery, 29-32 at depth | ~1,270 t/s | 256k | BENCHMARKS.md, gufo 0.12.0 |
@@ -46,5 +46,5 @@ halogen is the only engine with NPU tools (guard, triage, dedup).
 ## Don't claim
 
 - Any llama.cpp vs halogen gap on Flash-Next (unmeasured).
-- 74.1 t/s (older chart number, not in the current bench log; the current `./harness tune` figure is 71.4 t/s on halogen 0.21.0).
+- 74.1 t/s (older chart number, not in the current bench log; the current `./harness bench` figure is 71.6 t/s on halogen 0.21.0).
 - Numbers for hardware other than the rig above.

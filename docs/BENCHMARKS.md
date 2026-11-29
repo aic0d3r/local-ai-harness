@@ -47,9 +47,10 @@ UD-IQ4_XS, 256k ctx):
 | NPU tools (guard, triage, dedup) | yes | no | no |
 | license | closed | open | **MIT** |
 
-**`./harness tune` on halogen 0.21.0** (2026-11-28, `bench-v1`, stock weights, 262k ctx, median of 3): **71.4 t/s**
-decode on short code, 1,857 t/s prefill at 8K. Same protocol as the Inkling 2 Mini table below (CIRU 95.6 t/s), not the
-battery above.
+**`./harness bench` on halogen 0.21.0** (2026-11-29, `bench-v1`, stock weights, 262k ctx, PL1 70 W, median of 3): **71.6 t/s**
+decode on short code (spread 1.9), 68.1 on prose; prefill 1,596 / 1,769 / 1,691 t/s at 2K / 8K / 32K; decode at those
+depths 70.6 / 71.3 / 70.7. The earlier `tune` on 2026-11-28 read 71.4 and 1,857 at 8K. Same protocol as the Inkling 2 Mini
+table below (CIRU 95.6 t/s), not the battery above.
 
 halogen stays the default on Strix Halo (fastest, NPU tools). Strata and gufo are the open alternatives; on this chip
 Strata is not the upgrade, because its pitch is NVIDIA/AMD desktop GPUs. To run gufo, stop halogen first (they share one
