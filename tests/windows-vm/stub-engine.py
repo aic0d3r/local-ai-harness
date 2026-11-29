@@ -2,7 +2,7 @@
 """A stand-in engine for the Windows VM: answers GET /v1/models like Strata so setup.ps1 has something to adopt.
   python3 tests/windows-vm/stub-engine.py [host] [port]     default 192.168.122.1 8080 (the libvirt NAT side of this box)
 In the guest:  .\\setup.ps1 -Url http://192.168.122.1:8080"""
-import http.server, json, sys
+import http.server, json, os, sys
 
 host, port = (sys.argv[1] if len(sys.argv) > 1 else "192.168.122.1"), int(sys.argv[2] if len(sys.argv) > 2 else 8080)
 BODY = json.dumps({"data": [{"id": "stub-model", "context_length": 65536, "architecture": {"input_modalities": ["text", "image"]}}]}).encode()
@@ -15,7 +15,10 @@ class H(http.server.BaseHTTPRequestHandler):
         (e.g. `tool:write:path=C:\\p\\a.css;;content=a{}`; `<NL>` in a value is a newline). No quotes, `|` or `\\n`: Windows PowerShell mangles
         quotes and the pi .cmd shim treats an unquoted `|` as a pipe. After any tool result it answers `RESULT: <what the tool
         returned>` (so the caller can read what the guards did); anything else -> `ok`."""
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        raw = self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}"
+        if os.environ.get("STUB_LOG"):  # one request body per line, for tests/prompt-stability.sh
+            with open(os.environ["STUB_LOG"], "ab") as f: f.write(raw.replace(b"\n", b" ") + b"\n")
+        body = json.loads(raw)
         text = lambda m: m.get("content") if isinstance(m.get("content"), str) else " ".join(p.get("text", "") for p in (m.get("content") or []))
         msgs = body.get("messages") or [{}]
         u = max(i for i, m in enumerate(msgs) if m.get("role") == "user")
