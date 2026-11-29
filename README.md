@@ -1,32 +1,33 @@
 # Local AI Harness: the fastest local LLM engine for your hardware, set up for coding
 
-**NVIDIA, AMD, Intel Arc and Apple Silicon; tuned and measured on Strix Halo (Ryzen AI Max+ 395).**
+**One command** finds your GPU, installs the fastest engine and the best model that fits, and tunes your coding agent
+([pi](https://github.com/earendil-works/pi)) to match: context window, output limit, compaction, thinking levels, vision.
 
-One interactive command finds your GPU, installs the fastest engine and the best model that fits, and sizes your coding agent
-([pi](https://github.com/earendil-works/pi)) to match: context window, output limit, compaction, thinking levels,
-vision. It asks before installing anything. No API key needed; cloud models are optional
-([what reaches the internet](#daily-use)).
+Works on **NVIDIA, AMD, Intel Arc and Apple Silicon**; tuned and measured on Strix Halo (Ryzen AI Max+ 395).
+Asks before installing anything. No API key needed. Cloud models are optional ([what reaches the internet](#daily-use)).
 
-**Inkling 2 Mini** (26B MoE, 3.4B active) runs at 95.6 t/s with 1M context on a Ryzen AI Max+ 395
-([measured](docs/ENGINES.md#ciru-inkling-2-mini)). Its model card puts it level with or ahead of Qwen3.8-27B on most
-coding benchmarks ([review](https://goremy.ai/blog/articles/inkling-2-mini-review-benchmarks-vs-qwen-hands-on)).
+## What you get
 
-| your hardware | engine: model | speed |
-|---|---|---|
-| **Strix Halo, 128 GB** | halogen: Qwen3.8 Flash-Next 125B (default, keeps the NPU tools), or CIRU: Inkling 2 Mini | Inkling 95.6 t/s, 1M context; Flash-Next 71.4 t/s, 256k ([measured](docs/BENCHMARKS.md#engines-on-strix-halo)) |
-| **Strix Halo, 64 GB** | CIRU: Inkling 2 Mini, context sized to fit | not measured |
-| **NVIDIA RTX 20-50, AMD Radeon RX 7000/9000** | Strata: Inkling 2 Mini; Flash-Next from 128 GB VRAM | Strata's [reports](https://github.com/Niko1221/Strata/blob/main/docs/COMMUNITY_BENCHMARKS.md), not measured here |
-| Intel Arc, Apple Silicon, other | Strata, Ollama, LM Studio, vLLM or llama.cpp, started by you; setup connects to it | not measured |
+| Your hardware | What runs |
+|---|---|
+| **Strix Halo, 128 GB** | halogen: Qwen3.8 Flash-Next 125B (keeps the NPU tools), or CIRU: Inkling 2 Mini |
+| **Strix Halo, 64 GB** | CIRU: Inkling 2 Mini, context sized to fit |
+| **NVIDIA RTX 20-50**, **AMD Radeon RX 7000/9000** | Strata: Inkling 2 Mini; Flash-Next from 128 GB VRAM ([community reports](https://github.com/Niko1221/Strata/blob/main/docs/COMMUNITY_BENCHMARKS.md)) |
+| Intel Arc, Apple Silicon, other | Strata, Ollama, LM Studio, vLLM or llama.cpp; you start it, setup connects |
 
-- **Switch in one command:** `./harness use <engine>`, or pick from a menu: ten engines or a cloud model. The agent
-  re-tunes itself every time.
-- **Stays fast:** engine upgrades test themselves and roll back on failure. A slowdown over 5% gets flagged, with a
-  one-step rollback.
-- **Abliterated weights, one menu switch:** refusal-removed Flash-Next, Qwen3.8-27B and DeepSeek-V4.1-Flash, for
-  security work, exploit payloads or blunt copy that cautious models decline. `taint-gate` asks before risky commands
-  once outside content is read ([details](docs/ENGINES.md#abliterated-models)).
-- **Faster turns, better answers:** cold turns 44% faster, no waiting on compaction, code search right 6/6 vs 5/6,
-  94% fewer tokens to read a function ([details](#faster-more-accurate-fewer-tokens)).
+Measured on Strix Halo 128 GB: Flash-Next **71.4 t/s** (256k context), Inkling **95.6 t/s** (1M context)
+([benchmarks](docs/BENCHMARKS.md#engines-on-strix-halo)). Other rows are not measured here.
+
+**Inkling 2 Mini** (26B MoE, 3.4B active) is the default model on most hardware and scores level with or ahead of
+Qwen3.8-27B on most coding benchmarks
+([review](https://goremy.ai/blog/articles/inkling-2-mini-review-benchmarks-vs-qwen-hands-on), [engine notes](docs/ENGINES.md#ciru-inkling-2-mini)).
+
+- **Switch engines in one command.** `./harness use <engine>`, or a menu of ten engines and cloud models. The agent re-tunes itself each time.
+- **Stays fast.** Engine upgrades test themselves and roll back on failure; a slowdown over 5% is flagged.
+- **Abliterated weights, one menu switch.** Refusal-removed Flash-Next, Qwen3.8-27B and DeepSeek-V4.1-Flash for security
+  work and blunt copy that cautious models decline. `taint-gate` still asks before risky commands ([details](docs/ENGINES.md#abliterated-models)).
+- **Faster turns, better answers.** Cold starts 44% faster, no waiting on compaction, 94% fewer tokens to read a function
+  ([details](#faster-more-accurate-fewer-tokens)).
 
 <div align="center">
 
