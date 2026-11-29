@@ -3,7 +3,9 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
-## Unreleased
+## 2.5.2 - 2026-11-29
+
+Setup recommends Inkling 2 Mini below 128 GB (CIRU with its KV pool sized to the memory left, Strata elsewhere) and adds up VRAM across NVIDIA cards; README and site rewritten around it.
 
 ### Changed
 - Setup recommends Inkling 2 Mini below 128 GB: Flash-Next stays the pick on a 128 GB Strix Halo (halogen, or gufo without the NPU) and from 128 GB of VRAM; a smaller Strix Halo gets CIRU with its KV pool and context sized to the memory left (1M from ~90 GB; the smaller sizes are arithmetic, not measured), or Strata's 19.4 GB pack when CIRU does not fit; NVIDIA and AMD desktop GPUs under 128 GB of VRAM get Inkling 2 Mini on Strata instead of a Flash-Next ISTA pack. The Strix Halo model menu lists Inkling first below 128 GB. VRAM now adds up across NVIDIA cards. Tested in `tests/test_harness.py`.
