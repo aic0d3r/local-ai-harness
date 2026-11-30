@@ -4,7 +4,10 @@
 #   ./scripts/halogen-top.sh --strata [url] [interval_s]   Strata (llama.cpp server, default
 #       http://127.0.0.1:8080): same dashboard minus the halogen-only prompt-cache panel
 #       (Strata's vLLM-style /metrics is mapped onto the same counters).
-#       HALOGEN_URL overrides the url for either engine.
+#   ./scripts/halogen-top.sh --vllm [url] [interval_s]   any vLLM-style /metrics (CIRU, osmos, vLLM; default
+#       http://127.0.0.1:8000): same dashboard minus the halogen-only prompt-cache panel. Prefill t/s counts only
+#       the tokens vLLM computed (prefix-cache hits excluded), timed per request, so it reads a little low.
+#       HALOGEN_URL overrides the url for any engine.
 #
 # halogen only bumps its token counters when a request *finishes*, so mid-request
 # there is no live t/s to show. Instead we show what is running right now (busy
@@ -17,10 +20,12 @@ import collections, datetime, json, os, shutil, signal, sys, time, urllib.reques
 
 _a = sys.argv[1:]
 STRATA = "--strata" in _a
-_a = [x for x in _a if x != "--strata"]
+VLLM = "--vllm" in _a
+_a = [x for x in _a if x not in ("--strata", "--vllm")]
+STRATA = STRATA and not VLLM
 _url = next((x for x in _a if x.startswith("http")), None)
 URL = (_url or os.environ.get("HALOGEN_URL") or
-       ("http://127.0.0.1:8080" if STRATA else "http://127.0.0.1:8731")).rstrip("/")
+       ("http://127.0.0.1:8080" if STRATA else "http://127.0.0.1:8000" if VLLM else "http://127.0.0.1:8731")).rstrip("/")
 
 
 def _num(x):
@@ -32,7 +37,7 @@ def _num(x):
 
 _nums = [x for x in _a if not x.startswith("http")]
 if any(_num(x) is None for x in _nums):
-    print("usage: halogen-top.sh [--strata] [http://host:port] [interval_s]", file=sys.stderr)
+    print("usage: halogen-top.sh [--strata|--vllm] [http://host:port] [interval_s]", file=sys.stderr)
     sys.exit(2)
 INTERVAL = max(0.2, float(_nums[0]) if _nums else 1.0)
 HIST = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
@@ -96,11 +101,32 @@ STRATA_MAP = {
 }
 
 
+# vLLM -> our KEYS names. Request-level sums move when a request finishes, like halogen's counters; prefill counts only
+# the tokens computed (not prefix-cache hits), so prompt_seconds matches them
+VLLM_MAP = {
+    "llamacpp:prompt_tokens_total": "vllm:request_prefill_kv_computed_tokens_sum",
+    "llamacpp:prompt_seconds_total": "vllm:request_prefill_time_seconds_sum",
+    "llamacpp:tokens_predicted_total": "vllm:request_generation_tokens_sum",
+    "llamacpp:tokens_predicted_seconds_total": "vllm:request_decode_time_seconds_sum",
+    **{k: v for k, v in STRATA_MAP.items() if k in (
+        "halogen:requests_total", "halogen:prompt_tokens_cached_total", "halogen:draft_tokens_accepted_total",
+        "halogen:draft_tokens_total", "llamacpp:kv_cache_usage_ratio", "llamacpp:requests_processing",
+        "halogen:kv_pool_waiting_for_room")},
+}
+
+
 def scrape():
     m = {}
     for line in get("/metrics?format=prometheus" if STRATA else "/metrics", js=False).splitlines():
         if line and not line.startswith("#"):
             name, _, val = line.rpartition(" ")
+            if VLLM:
+                name = name.split("{")[0]  # sum the label variants (finished_reason, engine)
+                try:
+                    m[name] = m.get(name, 0.0) + float(val)
+                except ValueError:
+                    pass
+                continue
             if STRATA and name.endswith("}") and "," not in name:
                 name = name.split("{")[0]  # keep only label-free families (drops histograms/per-gpu)
             try:
@@ -113,9 +139,13 @@ def scrape():
         # covers tokens actually read: subtract them or prefill t/s is wildly inflated.
         if "llamacpp:prompt_tokens_total" in m:
             m["llamacpp:prompt_tokens_total"] -= m.get("vllm:prefix_cache_hits_total", 0.0)
+    if VLLM:
+        m.update({k: m[v] for k, v in VLLM_MAP.items() if v in m})
     h, cache = {}, {}
     try:
-        h = get("/health")
+        h = get("/v1/models" if VLLM else "/health")
+        if VLLM:
+            h = {"model": h["data"][0]["id"]}
     except Exception:
         pass
     try:
@@ -297,8 +327,8 @@ def render(m, h, cache, offline):
     W = shutil.get_terminal_size((100, 30)).columns
     L = []
     up = time.time() - t0
-    hal = not STRATA  # halogen-only: hit/miss cache panel
-    model = h.get("model", "strata" if STRATA else "halogen")
+    hal = not (STRATA or VLLM)  # halogen-only: hit/miss cache panel
+    model = h.get("model", "strata" if STRATA else "vllm" if VLLM else "halogen")
     ver = (h.get("version") or {}).get("api", "")
     status = RED("● OFFLINE") if offline else GRN("● online")
     L.append(f" {B(model)} {DIM('v' + ver) if ver else ''}  {DIM(URL)}   {status}"
@@ -313,12 +343,12 @@ def render(m, h, cache, offline):
         inflight = int(h.get("in_flight", m.get("llamacpp:requests_processing", 0)))
         queued = int(h.get("queued", 0)) + int(m.get("halogen:kv_pool_waiting_for_room", 0))
         busy_s = float(h.get("busy_for_s", m.get("halogen:busy_for_seconds", 0)))
-        slots = h.get("slots", "?")
+        slots = h.get("slots", "?")  # vLLM has no fixed slot count
         if inflight:
             spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[tick % 10]
-            now = YEL(f"{spin} working") + f"  {B(inflight)}/{slots} slots busy  ·  busy {B(dur(busy_s))}"
+            now = YEL(f"{spin} working") + (f"  {B(inflight)} running" if VLLM else f"  {B(inflight)}/{slots} slots busy  ·  busy {B(dur(busy_s))}")
         else:
-            now = GRN("◦ idle") + f"  0/{slots} slots"
+            now = GRN("◦ idle") + ("" if VLLM else f"  0/{slots} slots")
         if queued:
             lw = float(h.get("longest_wait_s", 0) or 0)  # halogen 0.18.3+
             now += "  ·  " + RED(f"{queued} queued" + (f" (oldest {dur(lw)})" if lw >= 1 else ""))
@@ -327,7 +357,7 @@ def render(m, h, cache, offline):
         pool = cache.get("pool", {})
         pos = pool.get("positions") or m.get("halogen:kv_pool_positions", 0)
         used = pool.get("used") or kv * pos
-        L.append(row("KV pool", f"{bar(kv)} {kv*100:5.1f}%  {DIM(f'{human(used)} / {human(pos)} positions')}"))
+        L.append(row("KV pool", f"{bar(kv)} {kv*100:5.1f}%  {DIM(f'{human(used)} / {human(pos)} positions') if pos else ''}"))
         if inflight:
             L.append(f"{IND}{DIM('t/s only updates when a request finishes; LAST FINISHED is the newest one')}")
         L.append("")
@@ -387,7 +417,7 @@ def render(m, h, cache, offline):
         L.append(row("TOTALS",
                      f"{g('halogen:requests_total'):,.0f} requests  ·  "
                      f"{human(g(KEYS['prompt_tokens']))} prompt tok  ·  {human(g(KEYS['pred_tokens']))} generated"))
-        if not STRATA:
+        if not (STRATA or VLLM):
             nl = npu_line()
             if nl:
                 L.append(row("NPU", nl))

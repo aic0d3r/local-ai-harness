@@ -907,6 +907,16 @@ os.makedirs(f"{md}/.venv/bin"); os.symlink(sys.executable, f"{md}/.venv/bin/pyth
 sp = h.PROFILES["engines"]["strata"]["port"]  # the mock above moved it
 assert h.monitor_cmd("strata", once=True)[1:] == [f"{md}/strata.py", "monitor", "--url", f"http://127.0.0.1:{sp}", "--once"]
 assert h.monitor_cmd("strata", "http://nas:8080", True)[4] == "http://nas:8080"
+# any engine with a vLLM-style /metrics gets the dashboard in --vllm mode; once, or no vllm: families, gets none
+class _M:
+    def __init__(self, body): self.body = body
+    def read(self): return self.body
+_uo = h.urllib.request.urlopen
+h.urllib.request.urlopen = lambda *a, **k: _M(b'vllm:num_requests_running{engine="0"} 0.0\n')
+assert h.monitor_cmd("ciru")[2:] == ["--vllm", f"http://127.0.0.1:{h.PROFILES['engines']['ciru']['port']}"] and h.monitor_cmd("ciru", once=True) is None
+h.urllib.request.urlopen = lambda *a, **k: _M(b"llamacpp:requests_processing 0\n")
+assert h.monitor_cmd("ciru") is None
+h.urllib.request.urlopen = _uo
 # engines without one tail the per-reply speeds harness-status logs, as pi's footer shows them; a reply too short to rate is skipped
 r = {"t": "2026-01-01T12:34:56.000Z", "model": "m", "prompt": 9000, "cached": 40000, "ttft": 7.5, "out": 300, "pf_tps": 1200, "tps": 41.2}
 assert h.speed_row(r) == "12:34:56  speed pf 1.2k/s (9.0k tok, 7.5s) · 41 t/s", h.speed_row(r)

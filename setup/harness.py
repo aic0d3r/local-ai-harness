@@ -2368,12 +2368,18 @@ def offer_upgrade(eng, msg):
 def monitor_cmd(eng, url=None, once=False):
     """argv of the live monitor for an engine, or None. Strata: its own `strata monitor` (Textual, optional: Strata's
     venv has it when its setup installed the monitor requirements; --once needs none), else our scripts/halogen-top.sh
-    --strata. halogen: halogen-top.sh. Other engines have none."""
+    --strata. halogen: halogen-top.sh. Any other engine whose /metrics is vLLM-style (CIRU, osmos, vLLM): halogen-top.sh
+    --vllm (not for --once: that one's tail below prints and returns). Else none."""
     top = os.path.join(REPO, "scripts", "halogen-top.sh")
     if eng == "halogen":
         return ["bash", top, *([url] if url else [])]
     if eng != "strata":
-        return None
+        url = url or f"http://127.0.0.1:{PROFILES['engines'].get(eng, {}).get('port', 8000)}"
+        try:
+            vllm = not once and "vllm:" in urllib.request.urlopen(url.rstrip("/") + "/metrics", timeout=2).read().decode("utf-8", "ignore")
+        except (OSError, ValueError):
+            vllm = False  # down, or no /metrics
+        return ["bash", top, "--vllm", url] if vllm else None
     d = subprocess.run(["bash", os.path.join(REPO, "server", "start-strata.sh"), "--print-dir"], capture_output=True, text=True).stdout.strip()
     py = os.path.join(d, ".venv", "bin", "python")
     if d and os.path.isfile(os.path.join(d, "strata.py")) and os.access(py, os.X_OK) and (
