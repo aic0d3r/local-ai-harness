@@ -32,7 +32,7 @@ jobs:
           node-version: "24"
       - name: Prompt cache stays stable across turns and resume (real pi + every extension, stub engine)
         run: |
-          npm i -g @earendil-works/pi-coding-agent@1.7.0 # pinned like the actions: bump on purpose
+          npm i -g "@earendil-works/pi-coding-agent@$(python3 -c 'import json;print(json.load(open("config/tested-versions.json"))["pi"])')" # the pi --doctor calls tested: bump it there
           bash tests/prompt-stability.sh
       - name: shellcheck (errors only; the existing warnings are tracked separately)
         run: shellcheck -S error setup.sh start.sh harness scripts/*.sh server/*.sh tests/*.sh

@@ -53,4 +53,7 @@ It never installs, starts or upgrades an engine. Use Strata's own tools for that
 [Discussions](https://github.com/aic0d3r/local-ai-harness/discussions) or an issue, with the output of
 `.\setup.ps1` and your Windows build.
 
+Speed numbers from Windows are missing too. `py -3 setup\harness.py bench --share --url http://127.0.0.1:8080` prints
+one table row in about 30 seconds; it has not run on real Windows yet ([COMMUNITY-BENCH.md](COMMUNITY-BENCH.md)).
+
 More on engines and hardware: [ENGINES.md](ENGINES.md).

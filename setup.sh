@@ -178,6 +178,8 @@ if [ "$DOCTOR" = 1 ]; then
     MCP_DRIFT=$(python3 "$REPO/setup/mcp.py" check "$AGENT_DIR/mcp.json" 2>/dev/null)
     [ -n "$MCP_DRIFT" ] && warn "$MCP_DRIFT"
   fi
+  # upstream CLI drift: a warning only, the doctor's exit code stays about this install
+  while read -r L T; do if [ "$L" = warn ]; then warn "$T"; else ok "$T"; fi; done < <(python3 "$REPO/setup/versions.py" check "$AGENT_DIR/mcp.json" 2>/dev/null)
   fi
   if [ "$SIDECAR_ON" = 0 ]; then ok "sidecar off (opted out; ./setup.sh --sidecar turns it on)"
   elif tiny_up;                     then ok "sidecar up (:8090)"

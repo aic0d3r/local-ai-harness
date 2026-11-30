@@ -93,9 +93,11 @@ also works after setup: startup defaults point at the engine you chose, and exis
 | `./harness tune` | re-run the speed probe and re-size the limits |
 | `./harness monitor` | live speed for the active engine: halogen and Strata dashboards; on any other engine, the prefill/decode of each pi reply (see [Operations](OPS.md#watching-speed-prefill--decode)) |
 | `./harness bench` | fixed-protocol speed benchmark (`bench-v1`, 2K/8K/32K), saved to `harness-bench.json`; compare only with other `bench` runs |
+| `./harness bench --share [--url U] [--model M]` | ~30 s `share-v1` run (16k prefill, decode at that depth and at a short prompt) that prints a Markdown row and a hardware fingerprint to post; `--url` measures any OpenAI-compatible server without setup ([COMMUNITY-BENCH.md](COMMUNITY-BENCH.md)) |
+| `./harness serve [--export-env]` | start the saved engine and print its OpenAI-compatible URL, model, window and output limit for another agent; `--export-env` prints only `export` lines for `eval` |
 | `./harness verify` | ask the active engine for a live reply over HTTP; exit 0 only if it answered (the doctor's ready check) |
 | `./harness report` | what a bug report needs, as plain text to paste into an issue: versions, hardware, engine, model, context, measured speed, the doctor's failures. No prompts, keys or paths; home folder and user name redacted (`--no-doctor` skips the doctor run) |
-| `./setup.sh --doctor` | read-only health check of the whole install; exits 1 if any check fails (`--refusals` also checks the running model for over-refusal on 19 one-line tasks) |
+| `./setup.sh --doctor` | read-only health check of the whole install; exits 1 if any check fails. Also warns, without failing, when pi, serena-agent, uv or an MCP server differs from the version in `config/tested-versions.json` (`--refusals` also checks the running model for over-refusal on 19 one-line tasks) |
 | `./setup.sh --refresh-mcp` | reset the serena/semble MCP exposure and ensure the default DDG server (backs up `mcp.json` first) |
 
 ## Daily use

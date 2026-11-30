@@ -13,6 +13,8 @@
   ./harness detect                      print what was found (json)
   ./harness monitor [engine] [--url U]  live dashboard: Strata's own `strata monitor`, halogen-top.sh, else per-reply speeds pi logs
   ./harness recommend [--json]          best engine, weights quant and context for this hardware, and why
+  ./harness bench --share [--url U]     ~30 s speed run that prints a Markdown row + hardware fingerprint to post
+  ./harness serve [--export-env]        saved engine up; print its OpenAI-compatible URL, model and token budget for any agent
 
 Profiles live in config/profiles.json. Stdlib only. Never kills or restarts servers it did not launch.
 """
@@ -1050,14 +1052,14 @@ def hw_key(engine, model_id, weights=None, model=None):
     return hashlib.sha1(f"{engine}|{model_id}|{h['gpu']}|{h['ram_gb']}{w}".encode()).hexdigest()[:12]
 
 
-def stream_once(port, model_id, prompt, max_tokens, timeout=None):
+def stream_once(port, model_id, prompt, max_tokens, timeout=None, base=None, key=None):
     """-> (prompt_tokens, ttft_s, decode_tps) for one streamed chat completion. Decode counts tokens, not chunks: an
     engine that drafts (osmos, halogen/gufo with a drafter) verifies several tokens per chunk, and counting chunks
-    reported a third of the real rate."""
+    reported a third of the real rate. base/key: a server that is not one of ours on 127.0.0.1."""
     t0, first, n, ptok, ctok = time.time(), None, 0, 0, 0
     body = {"model": model_id, "stream": True, "max_tokens": max_tokens, "temperature": 0,
             "stream_options": {"include_usage": True}, "messages": [{"role": "user", "content": prompt}]}
-    for line in http(f"http://127.0.0.1:{port}/v1/chat/completions", body, timeout=timeout or TUNE_BUDGET_S):
+    for line in http(f"{base or f'http://127.0.0.1:{port}'}/v1/chat/completions", body, timeout=timeout or TUNE_BUDGET_S, key=key):
         line = line.decode().strip()
         if not line.startswith("data:") or line.endswith("[DONE]"):
             continue
@@ -1153,7 +1155,154 @@ def bench(engine, model_id, runs=3, depths=(2048, 8192, 32768), quick=False):
             "spread": {k: round(max(v) - min(v), 1) for k, v in cells.items()}}
 
 
+# ---------- bench --share: ~30 s, one Markdown row anyone can paste into the community table ----------
+SHARE_ID = "share-v1"  # its own protocol: never compare its numbers with bench-v1's
+SHARE_DEPTH, SHARE_SMALL = 16384, 4096
+SHARE_URL = "https://github.com/aic0d3r/local-ai-harness/discussions"  # shortcut: the Discussions index until the pinned results thread exists, then its URL
+SHARE_COLS = ("GPU", "Memory", "CPU", "RAM", "OS", "Engine", "Model", "Window", "Depth", "Prefill t/s", "Decode t/s @depth",
+              "Decode t/s", "Power", "Protocol", "Date")
+
+
+def run_out(*cmd):
+    """stdout of a probe command, '' when it is missing or fails (every fingerprint field is best effort)."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=15).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def fingerprint():
+    """Coarse hardware for a public row: model names and sizes only. No hostname, user name, path or serial goes in."""
+    import platform
+    h, c = hardware(), capacity()
+    gpu, ram, cpu = c["gpu_name"], h["ram_gb"], ""
+    try:
+        cpu = re.search(r"model name\s*:\s*(.+)", open("/proc/cpuinfo").read()).group(1)
+    except (OSError, AttributeError):
+        pass
+    unified = h["gpu"] == "apple" or "Strix Halo" in gpu or (h["gpu"] == "amd" and c["vram_gb"] < 8)  # an APU's VRAM is a BIOS carve-out
+    if sys.platform == "darwin":
+        cpu = gpu = run_out("sysctl", "-n", "machdep.cpu.brand_string")  # "Apple M3 Max": one chip
+        ram = int(run_out("sysctl", "-n", "hw.memsize") or 0) // 2**30
+        osname = f"macOS {platform.mac_ver()[0]}"
+    elif os.name == "nt":
+        q = lambda cls, f: run_out("powershell", "-NoProfile", "-Command", f"(Get-CimInstance {cls}).{f}").splitlines()
+        gpu, cpu = gpu or next(iter(q("Win32_VideoController", "Name")), ""), next(iter(q("Win32_Processor", "Name")), "")
+        ram = int(next(iter(q("Win32_ComputerSystem", "TotalPhysicalMemory")), "0") or 0) // 2**30
+        osname = f"Windows {platform.release()}"
+    else:
+        osname = "Linux " + ".".join(platform.release().split(".")[:2])
+        # MemTotal leaves out the kernel's share and an APU's carve-out: 121 GB + 4 GB VRAM is the 128 GB box people know
+        total = ram + (c["vram_gb"] if unified and h["gpu"] == "amd" else 0)
+        ram = next((s for s in (8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024) if s >= total), int(total)) if total else 0
+        if not gpu:  # Intel Arc and others capacity() does not name
+            vga = [l for l in run_out("lspci").splitlines() if re.search(r"VGA|Display|3D", l)]
+            gpu = vga[0].split(": ", 1)[-1] if vga else ""
+    drv = run_out("nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader").split(".")[0] if h["gpu"] == "nvidia" else ""
+    mem = f"{ram} GB unified" if unified else f"{c['vram_gb']:g} GB VRAM" if c["vram_gb"] else "?"
+    return {"gpu": re.sub(r"\s+", " ", gpu).strip() or "?", "memory": mem, "cpu": re.sub(r"\s+", " ", cpu).strip() or "?",
+            "ram": f"{ram} GB" if ram else "?", "os": osname + (f", driver {drv}" if drv else ""), "power": power_profile() or "?"}
+
+
+def server_engine(base, key):
+    """What a server you started says it is: 'Ollama 0.12.3', 'vLLM 0.11.0', 'llama.cpp b6500', 'LM Studio', else 'custom'."""
+    def get(path):
+        try:
+            return json.load(http(base + path, key=key, timeout=5))
+        except Exception:
+            return {}
+    owner = ((get("/v1/models").get("data") or [{}])[0]).get("owned_by", "")
+    if v := get("/api/version").get("version"):
+        return f"Ollama {v}"
+    if owner == "vllm":
+        return f"vLLM {get('/version').get('version', '')}".strip()
+    build = str(get("/props").get("build_info") or "")
+    if build:
+        return f"llama.cpp {build.split('-')[0]}"
+    return "LM Studio" if owner == "organization_owner" else owner if owner and owner not in ("system", "user", "owner", "library") else "custom"
+
+
+def share_bench(base, key, model_id, ctx):
+    """share-v1: warm-up, a short code answer (the decode everyone quotes), one cold prefill at 16k, then a code answer after it
+    (the prefix is cached: decode at depth). 4k instead when the window is under 32k, the 16k prompt is refused, or it takes over
+    60 s; the Depth cell carries the server's own token count, so a 4k (or a silently cut) row never passes for a 16k one."""
+    s = lambda p, n: stream_once(0, model_id, p, n, 600, base=base, key=key)
+    n = uuid.uuid4().hex[:8]
+    s(f"[{n}w] {BENCH_CODE}", 64)  # also loads the model on servers that load on first request (Ollama, LM Studio)
+    decode = s(f"[{n}] {BENCH_CODE}", 256)[2]
+
+    def cold(d):
+        prompt = f"[{n}] Read this and answer the question after it.\n{bench_text(d, f'{n}{d}')}"
+        return (prompt, *s(prompt, 1)[:2])
+    depth = SHARE_DEPTH if not ctx or ctx >= 2 * SHARE_DEPTH else SHARE_SMALL
+    try:
+        prompt, ptok, ttft = cold(depth)
+    except OSError:  # a window smaller than reported (or unreported) refuses the prompt; a very slow box times out
+        if depth == SHARE_SMALL:
+            raise
+        depth, (prompt, ptok, ttft) = SHARE_SMALL, cold(SHARE_SMALL)
+    if depth == SHARE_DEPTH and ttft > 60:
+        depth, (prompt, ptok, ttft) = SHARE_SMALL, cold(SHARE_SMALL)
+    at_depth = s(f"{prompt}\n\n{BENCH_CODE}", 256)[2]
+    return {"protocol": SHARE_ID, "depth": depth, "prompt_tokens": ptok, "prefill": round(ptok / ttft, 1) if ptok and ttft else 0,
+            "decode_at_depth": round(at_depth, 1), "decode": round(decode, 1), "when": time.strftime("%Y-%m-%d")}
+
+
+def share_row(r, fp, engine, model_id, ctx):
+    """Header, separator and one row: paste as is. Cells lose '|' and newlines; a model id that is a file path keeps its file name."""
+    cell = lambda v: " ".join(re.sub(r"[|\r\n]", " ", str(v)).split()) or "?"
+    depth = f"{r['prompt_tokens'] / 1000:.1f}k" if r["prompt_tokens"] else f"~{r['depth'] // 1024}k"
+    vals = (fp["gpu"], fp["memory"], fp["cpu"], fp["ram"], fp["os"], engine, re.split(r"[\\/]", model_id)[-1], ctx or "?", depth,
+            r["prefill"], r["decode_at_depth"], r["decode"], fp["power"], r["protocol"], r["when"])
+    line = lambda xs: "| " + " | ".join(map(cell, xs)) + " |"
+    return "\n".join((line(SHARE_COLS), "|" + "---|" * len(SHARE_COLS), line(vals)))
+
+
+def cmd_share(a):
+    """./harness bench --share [--url U] [--model M]: the active engine, the saved custom endpoint, or any OpenAI-compatible
+    server given by --url (no setup needed: Ollama, LM Studio, vLLM, llama.cpp)."""
+    p, eng, label = active() or {}, None, None
+    if a.url:
+        base = a.url.strip().rstrip("/")
+        base, key = base[:-3] if base.endswith("/v1") else base, a.key or os.environ.get("HARNESS_ENDPOINT_KEY") or None
+    elif p.get("engine") == CUSTOM and custom_endpoint():
+        ep = custom_endpoint()
+        base, key = ep["url"], ep["key"]
+    elif p.get("engine") in PROFILES["engines"]:
+        eng = p["engine"]
+        base, key = f"http://127.0.0.1:{PROFILES['engines'][eng]['port']}", engine_key(eng)
+        label = f"{ename(eng)} {installed_version(eng)}".strip()
+    else:
+        sys.exit("nothing to measure: give the server, e.g. ./harness bench --share --url http://127.0.0.1:11434 (Ollama), or run ./harness setup")
+    ids = served_models(PROFILES["engines"][eng]["port"], eng) if eng else served_models(0, base=base, key=key)
+    if not ids:
+        sys.exit(f"{base}/v1/models did not answer: start the server first" + (" (./start.sh)" if eng else ""))
+    mid = a.model or (p.get("model") if not a.url and p.get("model") in ids else ids[0])
+    if not a.model and len(ids) > 1 and (a.url or p.get("model") not in ids):
+        print(f"  {len(ids)} models listed; measuring {mid} (another: --model ID)")
+    ctx = server_ctx(0, base, key) if a.url else budget(eng or CUSTOM, mid)[0]
+    label = label or server_engine(base, key)
+    print(f"== {SHARE_ID}: {label} · {mid} (about 30 s; close other GPU work first) ==")
+    if urllib.parse.urlsplit(base).hostname not in ("127.0.0.1", "localhost", "::1"):
+        print(f"  ! {base} is another machine: the hardware columns describe this one. Fix them before posting.")
+    try:
+        r = share_bench(base, key, mid, ctx)
+    except OSError as e:
+        sys.exit(f"the server stopped answering mid-run ({e})")
+    if r["prompt_tokens"] and r["prompt_tokens"] < r["depth"] // 2:
+        print(f"  ! the server read only {r['prompt_tokens']} of ~{r['depth']} tokens: it cuts long prompts (Ollama: OLLAMA_CONTEXT_LENGTH=32768). Fix that and re-run before posting.")
+    print(f"  prefill  {r['prefill']:8.1f} t/s   decode at depth {r['decode_at_depth']:6.1f} t/s   decode {r['decode']:6.1f} t/s")
+    f = os.path.join(AGENT, "harness-bench.json")
+    c = jget(f, {})
+    c[f"{SHARE_ID}|{mid}|{r['when']} {time.strftime('%H:%M')}"] = r
+    jput(f, c)
+    print(f"\nPost this at {SHARE_URL} (the first two lines only if you start a new table):\n")
+    print(share_row(r, fingerprint(), label, mid, ctx))
+
+
 def cmd_bench(a):
+    if a.share:
+        return cmd_share(a)
     p = active() or sys.exit("no active profile: run ./harness setup")
     if p["engine"] == CUSTOM:
         sys.exit("./harness bench measures the engines this harness starts")
@@ -2719,6 +2868,54 @@ def cmd_verify(a):
     sys.exit(0 if ok else 1)
 
 
+def budget(eng, mid):
+    """-> (window, max output, compaction reserve) in tokens for any agent: what pi was set up with (models.json) when the server
+    will not say, the output limit derived from the window as apply() does when pi was never wired. 0 = unknown."""
+    prov = (active() or {}).get("provider") or PROFILES["engines"].get(eng, {}).get("provider")
+    ent = next((x for x in ((((jget(os.path.join(AGENT, "models.json"), {}) or {}).get("providers") or {}).get(prov) or {}).get("models") or [])
+                if x.get("id") == mid), {})
+    ep = custom_endpoint() if eng == CUSTOM else None
+    ctx = (server_ctx(0, ep["url"], ep["key"]) if ep else engine_ctx(eng) if eng in PROFILES["engines"] else 0) or ent.get("contextWindow") or 0
+    out = ent.get("maxTokens") or (int(min(model_profile(mid)["maxTokens"], max(1024, ctx // 8))) if ctx else 0)
+    return ctx, out, reserve_for(ctx) if ctx else 0
+
+
+def cmd_serve(a):
+    """./harness serve [--export-env]: the saved engine up and answering, then what any OpenAI-compatible agent (OpenCode, Aider,
+    Cline, Continue) needs: base URL, key, model, window, output budget. Never installs; the engine keeps running after it exits."""
+    import contextlib, shlex
+    p, eng = active() or {}, saved_engine()
+    if not eng or not p.get("model"):
+        sys.exit("not set up yet: run ./harness setup and pick no agent (or ./setup.sh --no-pi) to choose the engine and model. Nothing was started.")
+    mid, ep = p["model"], custom_endpoint()
+    with contextlib.redirect_stdout(sys.stderr if a.export_env else sys.stdout):  # --export-env: stdout is for eval, progress goes to stderr
+        if not ep:
+            running = {x["engine"]: x for x in detect()["engines"]}
+            if eng not in running:
+                plan = plan_start(eng, running, ask_start=False)
+                if plan is None or not start_engine(eng, running, plan):
+                    sys.exit(not_answering(eng))
+        ok, msg = live_reply(eng, mid)
+        print(msg)
+        if not ok:
+            sys.exit(1)
+    base, key = (ep["url"], ep["key"]) if ep else (f"http://127.0.0.1:{PROFILES['engines'][eng]['port']}", engine_key(eng))
+    ctx, out, reserve = budget(eng, mid)
+    if a.export_env:
+        for k, v in (("OPENAI_BASE_URL", f"{base}/v1"), ("OPENAI_API_BASE", f"{base}/v1"), ("OPENAI_API_KEY", key or "local"),
+                     ("HARNESS_MODEL", mid), ("HARNESS_CTX", ctx), ("HARNESS_MAX_OUTPUT", out)):
+            print(f"export {k}={shlex.quote(str(v))}")
+        return
+    rows = (("engine", f"custom endpoint · {mid}" if ep else versioned_title(eng, mid)),
+            ("base URL", f"{base}/v1  (OpenAI-compatible)"), ("model", mid),
+            ("API key", "set; ./harness serve --export-env prints it" if key else "none (a client that insists on one: any value)"),
+            ("context", f"{ctx} tokens; compact or trim before ~{ctx - reserve}, replies up to {out} tokens" if ctx else
+             "the server does not report its window: use what you started it with"))
+    for k, v in rows:
+        print(f"  {k:9s}{v}")
+    print('  the engine keeps running. Your agent\'s environment: eval "$(./harness serve --export-env)"')
+
+
 def probe_endpoint(url, key):
     """GET <url>/v1/models -> ([model dicts], '') or ([], why)."""
     try:
@@ -3276,7 +3473,7 @@ def main():
     import argparse
     ap = argparse.ArgumentParser(prog="harness")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for n, f in (("detect", cmd_detect), ("setup", cmd_setup), ("use", cmd_use), ("tune", cmd_tune), ("bench", cmd_bench), ("status", cmd_status), ("config", cmd_config), ("update-check", cmd_update_check), ("up", cmd_up), ("recommend", cmd_recommend), ("quant-info", cmd_quant_info), ("ctx-info", cmd_ctx_info), ("model-info", cmd_model_info), ("monitor", cmd_monitor), ("verify", cmd_verify), ("refresh", cmd_refresh), ("report", cmd_report), ("endpoint", cmd_endpoint), ("prune", cmd_prune)):
+    for n, f in (("detect", cmd_detect), ("setup", cmd_setup), ("use", cmd_use), ("tune", cmd_tune), ("bench", cmd_bench), ("status", cmd_status), ("config", cmd_config), ("update-check", cmd_update_check), ("up", cmd_up), ("recommend", cmd_recommend), ("quant-info", cmd_quant_info), ("ctx-info", cmd_ctx_info), ("model-info", cmd_model_info), ("monitor", cmd_monitor), ("verify", cmd_verify), ("refresh", cmd_refresh), ("report", cmd_report), ("endpoint", cmd_endpoint), ("prune", cmd_prune), ("serve", cmd_serve)):
         p = sub.add_parser(n)
         p.set_defaults(fn=f)
         if n in ("setup", "use"):
@@ -3289,8 +3486,14 @@ def main():
         if n == "bench":
             p.add_argument("--runs", type=int, default=3, help="repeats; the median is reported (default 3)")
             p.add_argument("--depths", default="2048,8192,32768", help="prompt depths in tokens (default 2048,8192,32768; those over half the window are skipped)")
+            p.add_argument("--share", action="store_true", help=f"~30 s {SHARE_ID} run (16k prefill + decode) that prints a Markdown row and hardware fingerprint to post")
+            p.add_argument("--url", help="--share: any OpenAI-compatible server, e.g. http://127.0.0.1:11434 (default: the active engine)")
+            p.add_argument("--model", help="--share: model id (default: the active one, else the server's first)")
+            p.add_argument("--key", help="--share --url: API key (or HARNESS_ENDPOINT_KEY)")
         if n == "recommend":
             p.add_argument("--json", action="store_true")
+        if n == "serve":
+            p.add_argument("--export-env", action="store_true", help="print only export lines (OPENAI_BASE_URL, OPENAI_API_KEY, HARNESS_MODEL, ...) for eval")
         if n == "monitor":
             p.add_argument("engine", nargs="?", help="default: the active engine")
             p.add_argument("--url", help="server root, e.g. a remote Strata (default: this box)")

@@ -2,18 +2,28 @@
 
 **One command** finds your GPU, installs the fastest engine and best-fitting model, and tunes your coding agent
 ([pi](https://github.com/earendil-works/pi)) to match: context, output limit, compaction, thinking levels, vision.
+On OpenCode, Aider or Cline? `./harness serve` hands them the same engine as an OpenAI-compatible endpoint, with upgrades
+and rollbacks ([details](#use-the-engine-with-another-agent)).
 
-Runs on **NVIDIA, AMD, Intel Arc, Apple Silicon**; tuned and measured on Strix Halo (Ryzen AI Max+ 395).
-Asks before installing. No API key. Cloud models optional ([what reaches the internet](#daily-use)).
+Tuned and measured on Strix Halo (Ryzen AI Max+ 395) under Linux. NVIDIA, AMD, Intel Arc and Apple Silicon connect to an
+engine you run; the status column says how far each is tested. Asks before installing. No API key. Cloud models optional ([what reaches the internet](#daily-use)).
 
 ## What you get
 
-| Your hardware | What runs |
+| Your hardware | What runs | Status |
+|---|---|---|
+| **Strix Halo, 128 GB** | halogen: Qwen3.8 Flash-Next, CIRU: Inkling 2 Mini, or [osmos](docs/ENGINES.md#osmos-deepseek-v41-flash-from-the-ssd-1m-context-strix-halo): DeepSeek-V4.1-Flash (1M context) | verified: measured here |
+| **Strix Halo, 64 GB** | CIRU: Inkling 2 Mini, context sized to fit | experimental: sized for 64 GB, not yet run on one |
+| **NVIDIA RTX 20-50**, **AMD RX 7000/9000** | Strata: Inkling 2 Mini; Flash-Next w/ 128 GB VRAM | community-tested via Strata ([its reports](https://github.com/Niko1221/Strata/blob/main/docs/COMMUNITY_BENCHMARKS.md)); no harness run yet |
+| Intel Arc, Apple Silicon, other | Strata, Ollama, LM Studio, vLLM or llama.cpp; you start it, setup connects | experimental: connect only |
+
+| OS | Status |
 |---|---|
-| **Strix Halo, 128 GB** | halogen: Qwen3.8 Flash-Next, CIRU: Inkling 2 Mini, or [osmos](docs/ENGINES.md#osmos-deepseek-v41-flash-from-the-ssd-1m-context-strix-halo): DeepSeek-V4.1-Flash (1M context) |
-| **Strix Halo, 64 GB** | CIRU: Inkling 2 Mini, context sized to fit |
-| **NVIDIA RTX 20-50**, **AMD RX 7000/9000** | Strata: Inkling 2 Mini; Flash-Next w/ 128 GB VRAM ([community reports](https://github.com/Niko1221/Strata/blob/main/docs/COMMUNITY_BENCHMARKS.md)) |
-| Intel Arc, Apple Silicon, other | Strata, Ollama, LM Studio, vLLM or llama.cpp; you start it, setup connects |
+| Linux | verified: `./harness setup` installs, starts, upgrades and rolls back the engines |
+| Windows | beta: `setup.ps1` wires pi to a Strata you run. Tested on a Windows 11 VM against a stub engine; no `./harness` wizard or engine launchers |
+| macOS | experimental: connect to an engine you run (`./setup.sh --strata <url>`); the launchers are Linux only |
+
+Native launchers for Windows and macOS: pull requests welcome ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
 Measured on Strix Halo 128 GB ([benchmarks](docs/BENCHMARKS.md#engines-on-strix-halo)):
 
@@ -21,7 +31,7 @@ Measured on Strix Halo 128 GB ([benchmarks](docs/BENCHMARKS.md#engines-on-strix-
 - Inkling 2 Mini: **95.6 t/s**, 1M context
 - DeepSeek-V4.1-Flash: **36.9 t/s**, 1M context, from SSD, ~520 GB free
 
-Other hardware: not measured here.
+Other hardware: not measured here yet. `./harness bench --share` measures yours in about 30 seconds ([post the row](#contributing)).
 
 **Inkling 2 Mini** is the default on most hardware. Vendor-published scores (Thinking Machines) put it ahead of Qwen3.8-27B
 on all four coding tests and three of four agentic tests, behind on terminal v2.1 and both knowledge tests
@@ -73,6 +83,7 @@ scores it 20 on its Intelligence Index, level with Qwen3.8-27B; Plotly's data-an
 [Install](#install-on-linux-and-windows) •
 [Daily use](#daily-use) •
 [Models](#other-models-and-engines) •
+[Other agents](#use-the-engine-with-another-agent) •
 [Faster](#faster-more-accurate-fewer-tokens) •
 [Docs](#documentation)
 
@@ -141,6 +152,19 @@ gets a warning.
 it off), the engine release check if you enable it, and downloads you confirm. Nothing else. Cloud models are optional:
 [hybrid setup](docs/ENGINES.md#cloud-models-are-a-supported-hybrid).
 
+## Use the engine with another agent
+
+The engine picker, upgrades and rollbacks work without pi. Run `./harness setup` and pick no agent (or `./setup.sh --no-pi`), then:
+
+```sh
+./harness serve                          # start the saved engine, print its URL, model, window and output limit
+eval "$(./harness serve --export-env)"   # OPENAI_BASE_URL, OPENAI_API_BASE, OPENAI_API_KEY, HARNESS_MODEL, HARNESS_CTX, HARNESS_MAX_OUTPUT
+```
+
+Any OpenAI-compatible client can use it: OpenCode, Aider, Cline, Continue. Aider reads those variables directly
+(`aider --model openai/$HARNESS_MODEL`); OpenCode and Cline take the base URL and model in their provider settings. The
+harness writes no config for other agents. After `./harness config` switches the engine or model, run `serve` again.
+
 ## Other models and engines
 
 On Strix Halo, setup asks which model you want and picks its fastest engine. Off halogen, you lose the NPU tools
@@ -205,9 +229,11 @@ tasks). Every run: [BENCHMARKS.md](docs/BENCHMARKS.md#efficiency-levers); the st
 
 ## Contributing
 
-Only Strix Halo is measured so far. Run `./harness bench` on an NVIDIA or AMD desktop GPU, or Apple Silicon, and
-post the result in [Discussions](https://github.com/aic0d3r/local-ai-harness/discussions): it turns a "not measured here" into a
-number. Bug reports and pull requests: [CONTRIBUTING.md](CONTRIBUTING.md).
+Only Strix Halo is measured so far. `./harness bench --share` takes about 30 seconds and prints one table row: prefill
+at 16k tokens, decode at that depth and at a short prompt, plus GPU, memory, CPU and OS (no hostname or user name). It
+runs against any OpenAI-compatible server with no setup, e.g. Ollama: `./harness bench --share --url http://127.0.0.1:11434`.
+Post the row in [Discussions](https://github.com/aic0d3r/local-ai-harness/discussions) and it replaces a "not measured
+here" with a number. How the run works: [COMMUNITY-BENCH.md](docs/COMMUNITY-BENCH.md). Bug reports and pull requests: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 If the harness saved you time, a star helps other local-model users find it.
 
