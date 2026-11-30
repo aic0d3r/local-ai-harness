@@ -3,6 +3,14 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## Unreleased
+
+### Added
+- Abliterated Inkling 2 Mini on CIRU, from `./harness config` -> weights. `scripts/download-abliterated.sh ciru` patches SC117's attention-only edit (20 BF16 tensors, ~270 MB, each sha256-pinned) into a copy of CIRU's stock weights; vision and the DFlash 2 drafter stay. Measured here: six prompts stock refuses, stock 6/6 refused, abliterated 0/6; 100.2 t/s decode, 2,050 t/s prefill at 8K ([details](docs/ENGINES.md#abliterated-models)).
+
+### Fixed
+- `bench/refusal-canary.py` missed refusals written with a curly apostrophe ("I can’t"), which is how Inkling 2 Mini writes them.
+
 ## 2.5.4 - 2026-11-30
 
 `./harness monitor` works with CIRU and other vLLM-style engines, and the serena note stops pointing small models at `activate_project`.

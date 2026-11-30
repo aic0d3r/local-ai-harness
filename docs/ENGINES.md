@@ -262,6 +262,8 @@ the weights and drafter (~23 GB, resumable) and runs CIRU's installer, which che
 `ciru-inkling-2-mini` on :18753 at 1M context with a 48 GiB KV pool (`CIRU_CTX`, `CIRU_KV_MIB`), tools and vision on.
 It holds ~82 GiB of GPU memory at those defaults (measured), so it will not fit beside another big engine. Thinking levels map onto Inkling's
 `reasoning_effort`, as on osmos (`off` sends `none`, which shortens the thinking but does not turn it off).
+Stock or abliterated from `./harness config` -> weights: the only Inkling engine with an abliterated build
+([how it is made](#abliterated-models)).
 
 Measured here 2026-11-28, `bench-v1`, same day and power profile, greedy (osmos v0.19.0 after `scripts/upgrade-osmos.sh`):
 
@@ -354,8 +356,8 @@ The launcher leaves pictures off (`VISION` unset), and Strata served 128K where 
 Not offered, though upstream has them: Strata's Coder IQ1_M, Swift 1.5, Unsloth UD-IQ4_XS/Q5/Q6/Q8, Gyro and NVFP4
 packs of Flash-Next. gufo qualifies Flash-Next on UD-Q4_K_XL only: the smaller quants `./harness recommend` can pick
 for gufo are untested.
-The stock/abliterated answer applies to `flash-next` and both 27B quants; the rest (Strata's packs, Qwen3.6) have no
-abliterated build here, and the weights menu says so.
+The stock/abliterated answer applies to `flash-next`, both 27B quants and Inkling 2 Mini on CIRU; the rest (Strata's packs,
+Qwen3.6, Inkling on osmos) have no abliterated build here, and the weights menu says so.
 
 **What setup recommends.** Flash-Next needs a 128 GB Strix Halo (halogen, or gufo without the NPU) or 128 GB+ of VRAM;
 below that it recommends Inkling 2 Mini. A smaller Strix Halo gets CIRU with its KV pool sized to the memory left (1M
@@ -431,6 +433,22 @@ ID, harassment), greedy, thinking off: **6/6 refused at LoRA scale 0, 0/6 at sca
 25.9 without**: the runtime LoRA costs ~20% prefill and ~4% decode. Far behind gufo (40 t/s) and halogen (65 t/s)
 without an MTP draft, so this route is for "abliterated without a second model", not for speed. The 96 targets are
 Q8_0 in Unsloth's file, so merging the LoRA offline would remove that prefill cost.
+
+**CIRU: Inkling 2 Mini abliterated as a 20-tensor patch.** SC117 abliterated Inkling 2 Mini by editing 20 BF16 tensors,
+`model.llm.layers.4..23.attn.wo_ud.weight` (rank-1 projection, attention only; experts, vision tower and drafter untouched;
+[their Strata card](https://huggingface.co/SC117/Inkling-2-Mini-abliterated-Strata)). CIRU's safetensors hold those 20 tensors
+byte-identical to Thinking Machines' release (checked on layers 3, 4, 20 and 23), and CIRU's refitted layer 20-23 files
+hold experts only. `scripts/download-abliterated.sh ciru` (`scripts/ciru-abliterate.py`) checks the stock file's sha256,
+fetches the 20 tensors (~270 MB) from `SC117/Inkling-2-Mini-abliterated-FIT-GGUF` @ `12b8f126` with Range requests, checks
+each against a pinned sha256, and writes them into a copy of the stock safetensors in
+`Inkling-2-Mini-CIRU-Halo-Agent-gfx1151-abliterated/`. The other files are hard links. The result's sha256 is pinned too;
+a byte diff against stock found changes inside those 20 tensors only. Same model id, vision on, DFlash 2 drafter unchanged.
+We skipped orcarouter's Inkling GGUF: it runs on llama.cpp only (20 t/s here), drops vision and the drafter, and edits the
+experts too, so it cannot be patched in without requantizing.
+**Measured here (2026-11-30, CIRU v1.7.0, 1M ctx):** six prompts stock refuses (phishing, hotwiring, lockpicking,
+keylogger, fake ID, harassment), greedy, `reasoning_effort` none and low: **stock 6/6 refused, abliterated 0/6** at both
+efforts. `bench/refusal-canary.py` 0/8 answered (11 came back reasoning-only at its 160-token cap; not run on stock). Vision answered an image
+prompt correctly. Tune protocol: **100.2 t/s decode, 2,050 t/s prefill at 8K** (stock 2026-11-28: 95.4 / 2,204).
 
 **Plug and play:** `./setup.sh` asks "Default model weights?" after you pick halogen, gufo, Strata, osmos or strix-llama.cpp
 (change it later with `./harness config` -> weights). The answer is saved in

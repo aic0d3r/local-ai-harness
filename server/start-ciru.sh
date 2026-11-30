@@ -6,7 +6,10 @@
 #   server/start-ciru.sh --check     exit 1 and list what is missing (runtime, weights, drafter)
 #   server/start-ciru.sh --install   fetch and install what is missing (~20 GB venv, runtime, ~23 GB of weights); no sudo
 #   server/start-ciru.sh --print-dir the runtime checkout (the update check reads its tag)
+#   server/start-ciru.sh --print-model the safetensors the saved weights answer loads (it may not exist yet)
 # CIRU_TAG picks the release, CIRU_CTX / CIRU_KV_MIB the window and KV budget (defaults: CIRU's recommended DFlash 2 launch).
+# Weights: the saved answer (~/.pi/agent/harness-weights, CIRU_WEIGHTS overrides). abliterated = the stock folder with
+# SC117's 20 attention tensors patched in (scripts/download-abliterated.sh ciru), served under the same model id.
 set -u
 ENGINES=$([ -d "$HOME/LLMBench/engines" ] && echo "$HOME/LLMBench/engines" || echo "$HOME/coding")
 MODELS=${CIRU_MODELS:-$([ -d "$HOME/LLMBench/models" ] && echo "$HOME/LLMBench/models" || echo "$HOME/models")}
@@ -16,6 +19,9 @@ VENV=${CIRU_VENV:-$HOME/.venvs/inkling-halo}
 DEPS=$HOME/.local/share/inkling-halo/transformers-deps
 PREFIX=$HOME/.local/opt/inkling-halo-$TAG
 MODEL=$MODELS/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151
+PI_DIR=${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}
+WEIGHTS=${CIRU_WEIGHTS:-$(cat "$PI_DIR/harness-weights" 2>/dev/null)}
+SERVE=$MODEL; [ "$WEIGHTS" = abliterated ] && SERVE=$MODEL-abliterated
 DRAFT=$MODELS/Inkling-2-Mini-DFlash2
 PORT=${CIRU_PORT:-18753}
 REPO=https://github.com/ciru-ai/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151.git
@@ -26,11 +32,13 @@ missing() {  # one path a line; exit 1 when any
   [ -x "$VENV/bin/python" ] || m+=("$VENV/bin/python")
   [ -s "$MODEL/model-00001-of-00001.safetensors" ] && [ -f "$MODEL/WEIGHTS.sha256" ] || m+=("$MODEL")
   [ -f "$DRAFT/config.json" ] || m+=("$DRAFT")
+  [ "$SERVE" = "$MODEL" ] || [ -s "$SERVE/model-00001-of-00001.safetensors" ] || m+=("$SERVE")
   [ ${#m[@]} -eq 0 ] || { printf '%s\n' "${m[@]}"; return 1; }
 }
 
 case "${1:-}" in
   --print-dir) echo "$SRC"; exit 0 ;;
+  --print-model) echo "$SERVE/model-00001-of-00001.safetensors"; exit 0 ;;
   --check) missing; exit ;;
   --install)
     set -e
@@ -49,12 +57,12 @@ case "${1:-}" in
     # install.sh checks the bundle and weight checksums itself
     exec bash "$SRC/scripts/install.sh" --venv "$VENV" --transformers-deps "$DEPS" --prefix "$PREFIX" ;;
   "") ;;
-  *) echo "usage: $0 [--check|--install|--print-dir]" >&2; exit 2 ;;
+  *) echo "usage: $0 [--check|--install|--print-dir|--print-model]" >&2; exit 2 ;;
 esac
 
 if ! miss=$(missing); then
-  echo "ciru: not installed, missing: $(echo "$miss" | tr '\n' ' ')(run $0 --install)" >&2
+  echo "ciru: not installed, missing: $(echo "$miss" | tr '\n' ' ')(run $0 --install; abliterated: scripts/download-abliterated.sh ciru)" >&2
   exit 1
 fi
-exec "$PREFIX/serve.sh" --python "$VENV/bin/python" --model "$MODEL" --dflash2 "$DRAFT" --port "$PORT" \
+exec "$PREFIX/serve.sh" --python "$VENV/bin/python" --model "$SERVE" --dflash2 "$DRAFT" --port "$PORT" \
   --served-model-name ciru-inkling-2-mini --context "${CIRU_CTX:-1048576}" --kv-mib "${CIRU_KV_MIB:-49152}" --tools

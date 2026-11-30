@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fetch the abliterated weights the launchers use when the saved weights choice is "abliterated"
 # (docs/ENGINES.md#abliterated-models). Resumable; asks first unless --yes; exits 1 on abort/failure.
-#   scripts/download-abliterated.sh halogen|gufo|llamacpp [--yes]
+#   scripts/download-abliterated.sh halogen|gufo|llamacpp|ciru [--yes]
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 . "$REPO/scripts/lib-hf.sh"
@@ -27,7 +27,17 @@ case "$ENG" in
     DIR=$(dirname "$WANT"); GB=1
     # pinned (third-party repo: a later push must not change what runs); LLAMACPP_LORA_REV overrides
     ARGS=(nazeshinjite/Qwen3.8-Flash-Next-Abliterated-LoRA "$(basename "$WANT")" --revision "${LLAMACPP_LORA_REV:-dee8e0177e4e61efdaa3fb7128c40d6ab7a085d4}") ;;
-  *) echo "usage: $0 halogen|gufo|llamacpp [--yes]" >&2; exit 1 ;;
+  ciru)
+    # not a download: ~270 MB of SC117's edit patched into a copy of the stock CIRU folder (scripts/ciru-abliterate.py)
+    WANT=$(CIRU_WEIGHTS=abliterated bash "$REPO/server/start-ciru.sh" --print-model); DIR=$(dirname "$WANT")
+    STOCK=$(dirname "$(CIRU_WEIGHTS=stock bash "$REPO/server/start-ciru.sh" --print-model)")
+    [ -f "$WANT" ] && { echo "  already there: $DIR"; exit 0; }
+    AVAIL=$(free_gb "$DIR")
+    echo "  builds $DIR: the stock CIRU weights plus SC117's abliterated attention (~270 MB download, 19 GB written${AVAIL:+, free: ${AVAIL} GB})"
+    [ "${AVAIL:-999}" -lt 21 ] && { echo "  only ${AVAIL} GB free - free up at least 21 GB first" >&2; exit 1; }
+    if [ "${2:-}" != --yes ]; then prompt_yn "build it now?" n || { echo "  aborted" >&2; exit 1; }; fi
+    exec python3 "$REPO/scripts/ciru-abliterate.py" "$STOCK" "$DIR" ;;
+  *) echo "usage: $0 halogen|gufo|llamacpp|ciru [--yes]" >&2; exit 1 ;;
 esac
 # gufo also needs the shared MTP head beside the weights folder (the launcher's --mtp-model)
 # the weights against the repo's own sizes + sha256: the named files (halogen, llamacpp), or every .gguf that is there (gufo's

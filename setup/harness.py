@@ -1008,7 +1008,7 @@ def hw_key(engine, model_id, weights=None, model=None):
     """weights/model: the key a result had under other answers (speeds() reads old results back); default the saved ones."""
     h = hardware()
     m = model or engine_model(engine)
-    abl = engine in WEIGHTS_ENGINES and m in ABLITERATED and (weights or weights_pref()) == "abliterated"
+    abl = engine in WEIGHTS_ENGINES and has_abl(engine, m) and (weights or weights_pref()) == "abliterated"
     w = "|abliterated" if abl else ""  # stock keeps its old key
     if m != DEFAULT_MODEL:
         w = "|" + m + w  # another model is another speed
@@ -1046,7 +1046,7 @@ def tune(engine, model_id):
     decode_tps is short-code decode at near-zero context; its prefill_tps is at the 8K depth. Compare it only with bench's cells."""
     ctx = engine_ctx(engine)
     res = {"engine": engine, "model": model_id, "ctx": ctx, "when": time.strftime("%Y-%m-%d"), "protocol": BENCH_ID,
-           **({"weights": weights_pref()} if engine in WEIGHTS_ASK and catalog_id(model_id) in ABLITERATED else {})}  # only these have an abliterated build
+           **({"weights": weights_pref()} if has_abl(engine, catalog_id(model_id)) else {})}  # only these have an abliterated build
     try:
         b = bench(engine, model_id, runs=3, quick=True)
     except Exception as ex:
@@ -1198,7 +1198,7 @@ def speeds(engine, model=None):
         if v.get("engine") != engine or not v.get("decode_tps") or (model and catalog_id(v.get("model")) != catalog_id(model)):
             continue
         w = v.get("weights")
-        if catalog_id(v.get("model")) not in ABLITERATED:
+        if not has_abl(engine, catalog_id(v.get("model"))):
             w = ""  # no abliterated build of the other models: older results labelled one by the saved answer
         elif not w:  # results before "weights" was saved: the weights are only in the key
             keys = {x: hw_key(engine, v.get("model"), x, catalog_id(v.get("model"))) for x in ("stock", "abliterated")}
@@ -1323,10 +1323,16 @@ def halogen_ckpt():
 # ---------- weights (stock / abliterated), one saved answer the halogen and gufo launchers read ----------
 WEIGHTS = os.path.join(AGENT, "harness-weights")
 WEIGHTS_ENGINES = {"halogen": ("--print-ckpt", 89), "gufo": ("--print-model", 112), "osmos": ("--print-weights", 1),
-                   "llamacpp": ("--print-lora", 1)}  # launcher flag, download GB (llamacpp: a 2.3 MB LoRA over the stock GGUF)
+                   "llamacpp": ("--print-lora", 1), "ciru": ("--print-model", 1)}  # launcher flag, download GB (llamacpp: a 2.3 MB LoRA over
+# the stock GGUF; ciru: ~0.3 GB of SC117's edit patched into a copy of the stock weights)
 WEIGHTS_ASK = (*WEIGHTS_ENGINES, "strata")  # strata: the answer picks which model scripts/install-strata.sh installs and starts
 WEIGHTS_LABELS = {"stock": "stock Qwen3.8-Flash-Next (default)",
                   "abliterated": "abliterated (refusals removed; docs/ENGINES.md)"}
+
+
+def has_abl(engine, m):
+    """engine loads an abliterated build of catalog model m: the Qwen rows on the engines that ask, Inkling on CIRU only."""
+    return engine == "ciru" or engine in WEIGHTS_ASK and m in ABLITERATED
 
 
 def weights_pref():
@@ -1360,14 +1366,14 @@ def weights_labels(engine):
 
 def ask_weights(engine, back=False):
     """Which weights the engine loads by default; current answer first. -> True if the answer changed, or BACK.
-    Not asked for a model without an abliterated build (Qwen3.6, Strata's packs, Inkling): the model menu switches to one."""
+    Not asked for a model without an abliterated build (Qwen3.6, Strata's packs, Inkling off CIRU): the model menu switches to one."""
     m = engine_model(engine)
     if engine not in WEIGHTS_ASK or not sys.stdin.isatty() or engine == "osmos" and osmos_inkling() or \
             engine in ("gufo", "strata", "llamacpp") and m not in ABLITERATED:
         return False
     cur = weights_pref()
     labels = {"stock": f"stock {quant_of(m)} (Unsloth)", "abliterated": f"abliterated {quant_of(m)} (huihui-ai; refusals removed)"} \
-        if m != DEFAULT_MODEL else weights_labels(engine)
+        if m != DEFAULT_MODEL and engine != "ciru" else weights_labels(engine)
     opts = sorted(labels, key=lambda k: k != cur)
     measured = speeds(engine, m)  # this model only: another model's speed is not what these weights give
     got = " · ".join(f"{w + ' ' if w else ''}{tps(v['decode_tps'])}" for w, v in measured.items() if w != "?")
@@ -1527,17 +1533,18 @@ def plan_start(engine, running, ask_start=True, ask=True):
                       "fetched and checked by libosmos's installer"):
             return None
         plan["osmos_pack"] = True
-    if engine == "ciru" and subprocess.run(["bash", os.path.join(REPO, c["script"]), "--check"], capture_output=True).returncode:
+    if engine == "ciru" and subprocess.run(["bash", os.path.join(REPO, c["script"]), "--check"], capture_output=True,
+                                           env=dict(os.environ, CIRU_WEIGHTS="stock")).returncode:  # the abliterated folder is asked below
         free = shutil.disk_usage(os.path.expanduser("~")).free // 2**30
         if not yes(f"Install CIRU? its vLLM ROCm runtime (a Python venv, ~20 GB) and Inkling 2 Mini with the DFlash 2 drafter (~23 GB), "
                    f"{free} GB free, no sudo; CIRU's installer checks every checksum"):
             return None
         plan["ciru_install"] = True
-    gb = weights_download_gb(engine) if engine in WEIGHTS_ENGINES and not own and weights_pref() != "stock" else 0
+    gb = weights_download_gb(engine) if engine in WEIGHTS_ENGINES and (not own or engine == "ciru") and weights_pref() != "stock" else 0
     if gb:
         free = shutil.disk_usage(os.path.expanduser("~")).free // 2**30
         if not yes(f"Download the {weights_pref()} {ename(engine)} weights? not on this box yet{' (or their MTP head)' * (engine == 'gufo')}; "
-                      f"~{gb} GB, {free} GB free, resumable"):
+                      f"~{gb} GB{', written into a 19 GB copy of the stock weights' * (engine == 'ciru')}, {free} GB free, resumable"):
             return None
         plan["weights"], plan["weights_gb"] = engine, gb
     if engine == "osmos" and not osmos_inkling() and weights_pref() == "abliterated" and weights_file(engine) == "stock":
@@ -1555,6 +1562,8 @@ def prepare_start(plan, running):
         return False
     if dl and subprocess.run(["bash", os.path.join(REPO, "scripts", "download-halogen.sh"), "--yes"]).returncode:
         return False
+    if plan.pop("ciru_install", False) and subprocess.run(["bash", os.path.join(REPO, PROFILES["engines"]["ciru"]["script"]), "--install"]).returncode:
+        return False  # before the weights: abliterated CIRU is patched from the stock folder
     if wd and subprocess.run(["bash", os.path.join(REPO, "scripts", "download-abliterated.sh"), wd, "--yes"]).returncode:
         return False  # before the install: abliterated Strata installs on top of gufo's shards
     g27 = plan.pop("g27", False)
@@ -1562,8 +1571,6 @@ def prepare_start(plan, running):
     if g27 and subprocess.run(["bash", os.path.join(REPO, "scripts", "download-qwen38-27b.sh"), "--yes"], env=dict(os.environ, GUFO_FAMILY=g27)).returncode:
         return False
     if plan.pop("osmos_pack", False) and subprocess.run(["bash", os.path.join(REPO, PROFILES["engines"]["osmos"]["script"]), "--install"]).returncode:
-        return False
-    if plan.pop("ciru_install", False) and subprocess.run(["bash", os.path.join(REPO, PROFILES["engines"]["ciru"]["script"]), "--install"]).returncode:
         return False
     sq = plan.pop("stock", False)
     if sq and subprocess.run(["bash", os.path.join(REPO, "scripts", "download-stock.sh"), "--yes"], env=dict(os.environ, GUFO_QUANT=sq)).returncode:
@@ -1723,7 +1730,7 @@ def pick_engine(d, yes, want=None, on_pick=None, esc=None, engine_first=False, a
             if ask_model(eng, back=True) is BACK:
                 continue
         # weights stock/abliterated only mean something for a model with an abliterated build
-        weights_changed = ask_weights(eng, back=True) if engine_model(eng) in ABLITERATED else False
+        weights_changed = ask_weights(eng, back=True) if has_abl(eng, engine_model(eng)) else False
         if weights_changed is BACK:
             continue
         upgrading = on_pick(eng) if on_pick else False
@@ -2538,8 +2545,8 @@ def choices_items(eng=None):
     saved preference for the Qwen engines is not shown as what osmos runs."""
     ink = eng == "ciru" or eng == "osmos" and osmos_inkling()
     model = model_name("inkling2-mini") if ink else PROFILES["engines"].get(eng or "", {}).get("model_label") or model_pref()
-    # the weights answer means nothing to a model without an abliterated build (the 27B, Qwen3.6, Inkling)
-    weights = [] if ink or eng in ("gufo", "strata", "llamacpp") and engine_model(eng) not in ABLITERATED else [f"weights {weights_pref()}"]
+    # the weights answer means nothing to a model without an abliterated build (Qwen3.6, Inkling off CIRU)
+    weights = [] if ink and eng != "ciru" or eng in ("gufo", "strata", "llamacpp") and engine_model(eng) not in ABLITERATED else [f"weights {weights_pref()}"]
     return [f"model {model}", *weights, f"sidecar {'off' if sidecar_pref() == '0' else 'on'}",
             f"voice {'on' if jget(EXTRAS, {}).get('voice') else 'off'}", f"update check {'on' if update_pref() == '1' else 'off'}"]
 
@@ -2745,7 +2752,7 @@ def speed_line(eng, mod, tuned, weights=None):
     """'59.5 t/s decode · 1564 t/s prefill (stock, measured 2026-11-27)' plus the other weights' last decode, for the ready
     screen and ./harness config. weights: the ones tuned is for (default your answer)."""
     w = weights if weights in WEIGHTS_LABELS else weights_pref()
-    abl = eng in WEIGHTS_ASK and catalog_id(mod) in ABLITERATED  # only these have a weights answer worth naming
+    abl = has_abl(eng, catalog_id(mod))  # only these have a weights answer worth naming
     s = (f"{tps(tuned['decode_tps'])} decode · {tuned['prefill_tps']} t/s prefill "
          f"({w + ', ' if abl else ''}measured {tuned.get('when', 'now')})") if tuned.get("decode_tps") else "not measured yet (./harness tune)"
     if abl:  # the other weights' last result beside this one
@@ -3080,7 +3087,7 @@ def cmd_config(a):
             notes.append("! osmos runs the other weights until its next start")
         elif own:
             notes.append(f"{ename(eng)} runs {engine_title(eng, p.get('model')).split(' · ', 1)[1]} only; other engines offer other models")
-        no_abl = eng in ("gufo", "strata", "llamacpp") and engine_model(eng) not in ABLITERATED or eng == "osmos" and osmos_inkling() or eng == "ciru"
+        no_abl = eng in ("gufo", "strata", "llamacpp") and engine_model(eng) not in ABLITERATED or eng == "osmos" and osmos_inkling()
         live = {e["engine"]: e["port"] for e in running_engines()}
         ours = [e for e in live if PROFILES["engines"][e].get("script")]  # vllm, ollama, lmstudio, your own llama-server: not ours to stop
         tiny = sidecar_up()

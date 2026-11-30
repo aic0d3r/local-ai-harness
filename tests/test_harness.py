@@ -324,9 +324,22 @@ assert h.engine_model("gufo") == h.engine_model("halogen") == "flash-next"  # an
 sp = h.entries.model_profile("inkling-2-mini-sq-20", h.PROFILES)  # Strata's build does not think: no effort is sent, the release's temperature stays
 assert sp["reasoning"] is False and "compat" not in sp and "thinkingLevelMap" not in sp and sp["samplingParams"] == {"temperature": 1.0} and sp["maxTokens"] == 4096, sp
 assert h.entries.model_profile("osmos-inkling-2-mini", h.PROFILES)["reasoning"] is True
-# ...and on CIRU, which loads nothing else: Inkling whatever the saved answer, no weights answer, osmos's thinking profile
+# ...and on CIRU, which loads nothing else: Inkling whatever the saved answer, osmos's thinking profile, and the only Inkling
+# engine with a weights answer (SC117's attention edit patched into its folder); Strata and osmos keep none for Inkling
 assert h.engine_model("ciru") == "inkling2-mini" and h.engine_title("ciru", "ciru-inkling-2-mini") == "CIRU · Inkling 2 Mini"
-assert "Inkling 2 Mini" in h.choices_line("ciru") and "weights" not in h.choices_line("ciru")
+assert "Inkling 2 Mini" in h.choices_line("ciru") and "weights" in h.choices_line("ciru")
+assert h.has_abl("ciru", "inkling2-mini") and not h.has_abl("strata", "inkling2-mini") and not h.has_abl("osmos", "inkling2-mini")
+assert h.hw_key("ciru", "ciru-inkling-2-mini", "stock") != h.hw_key("ciru", "ciru-inkling-2-mini", "abliterated")  # tune keeps them apart
+assert "SC117" in h.weights_labels("ciru")["abliterated"]
+for w, d in (("stock", "Inkling-2-Mini-CIRU-Halo-Agent-gfx1151"), ("abliterated", "Inkling-2-Mini-CIRU-Halo-Agent-gfx1151-abliterated")):
+    out = subprocess.run(["bash", os.path.join(h.REPO, "server", "start-ciru.sh"), "--print-model"], capture_output=True, text=True,
+                         env=dict(os.environ, CIRU_MODELS="/m", CIRU_WEIGHTS=w)).stdout.strip()
+    assert out == f"/m/{d}/model-00001-of-00001.safetensors", out
+# the patcher refuses a stock file that is not CIRU's pinned one (its offsets would be wrong) and leaves no folder behind
+_src, _dst = tempfile.mkdtemp(), tempfile.mktemp()
+open(os.path.join(_src, "model-00001-of-00001.safetensors"), "wb").write(b"not the release")
+_r = subprocess.run([sys.executable, os.path.join(h.REPO, "scripts", "ciru-abliterate.py"), _src, _dst], capture_output=True, text=True)
+assert _r.returncode == 1 and "pinned edit offsets" in _r.stderr and not os.path.exists(_dst) and not os.path.exists(_dst + ".partial"), _r.stderr
 assert h.entries.model_profile("ciru-inkling-2-mini", h.PROFILES) == h.entries.model_profile("osmos-inkling-2-mini", h.PROFILES)
 open(h.MODEL_FILE, "w").write("deepseek\n")
 assert h.engine_model("ciru") == "inkling2-mini" and h.engine_title("ciru", None) == "CIRU · Inkling 2 Mini"

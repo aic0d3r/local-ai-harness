@@ -58,7 +58,7 @@ scores it 20 on its Intelligence Index, level with Qwen3.8-27B; Plotly's data-an
 
 - **Switch engines in one command.** `./harness use <engine>`, or a menu of ten engines and cloud models. The agent re-tunes itself each time.
 - **Stays fast.** Engine upgrades test themselves and roll back on failure; slowdowns over 5% get flagged.
-- **Abliterated weights, one menu switch.** Refusal-removed Flash-Next, Qwen3.8-27B and DeepSeek-V4.1-Flash for security
+- **Abliterated weights, one menu switch.** Refusal-removed Flash-Next, Qwen3.8-27B, DeepSeek-V4.1-Flash and Inkling 2 Mini (CIRU) for security
   work and blunt copy that cautious models decline. `taint-gate` still asks before risky commands ([details](docs/ENGINES.md#abliterated-models)).
 - **Faster turns, better answers.** Cold turns 44% faster, no waiting on compaction, 94% fewer tokens to read a function
   ([details](#faster-more-accurate-fewer-tokens)).
@@ -148,7 +148,7 @@ On Strix Halo, setup asks which model you want and picks its fastest engine. Off
 
 | model | engine on Strix Halo, measured here | abliterated |
 |---|---|---|
-| Inkling 2 Mini | CIRU: 95.6 t/s decode, 2,168 t/s prefill (osmos 46.8 / 1,107) | no |
+| Inkling 2 Mini | CIRU: 95.6 t/s decode, 2,168 t/s prefill (osmos 46.8 / 1,107) | yes (CIRU) |
 | Qwen3.8 Flash-Next 125B | halogen 71.6 t/s; among open-source engines Strata decodes faster, gufo prefills faster | yes |
 | Qwen3.6-35B-A3B | strix-llama.cpp, 85.3 t/s | no |
 | Qwen3.8-27B | gufo | yes |
