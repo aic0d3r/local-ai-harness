@@ -3,13 +3,18 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
-## Unreleased
+## 2.5.4 - 2026-11-30
+
+`./harness monitor` works with CIRU and other vLLM-style engines, and the serena note stops pointing small models at `activate_project`.
 
 ### Added
 - `./harness monitor` shows the live dashboard (decode and prefill t/s, KV cache, queue, spec-decode accept rate) for CIRU and any other engine with a vLLM-style `/metrics` (osmos, vLLM), through `scripts/halogen-top.sh --vllm`. Before, those engines only had the per-reply speed tail.
 
 ### Changed
 - The serena server note and `config/AGENTS.md` no longer say to call `activate_project` first: serena already opens the cwd project (`--project-from-cwd`), and small models called it with guessed arguments that failed. On Inkling 2 Mini, 12 runs an arm: 0 activation calls instead of 1, 13% fewer output tokens, same time and answers. `setup.sh` updates the old note in an existing `mcp.json`, and an unedited older `AGENTS.md`. Details in [BENCHMARKS.md](docs/BENCHMARKS.md#prompt-prefix-and-tool-routing-2026-11-22).
+
+### Fixed
+- The setup summary keeps the command line under a warning (for example `pi install ...` for an unpinned package) instead of dropping it.
 
 ## 2.5.3 - 2026-11-29
 
