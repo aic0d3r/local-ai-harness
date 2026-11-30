@@ -2,8 +2,8 @@
 
 **One command** finds your GPU, installs the fastest engine and best-fitting model, and tunes your coding agent
 ([pi](https://github.com/earendil-works/pi)) to match: context, output limit, compaction, thinking levels, vision.
-On OpenCode, Aider or Cline? `./harness serve` hands them the same engine as an OpenAI-compatible endpoint, with upgrades
-and rollbacks ([details](#use-the-engine-with-another-agent)).
+On Claude Code, Codex CLI or OpenCode? `./harness serve` hands them the same engine, with upgrades and rollbacks; its
+bridge speaks the Anthropic and Responses APIs Claude Code and Codex need ([details](#use-the-engine-with-another-agent)).
 
 Tuned and measured on Strix Halo (Ryzen AI Max+ 395) under Linux. NVIDIA, AMD, Intel Arc and Apple Silicon connect to an
 engine you run; the status column says how far each is tested. Asks before installing. No API key. Cloud models optional ([what reaches the internet](#daily-use)).
@@ -150,20 +150,29 @@ gets a warning.
 
 **What reaches the internet:** web search, a daily `git fetch` for harness updates (`HARNESS_NO_UPDATE_CHECK=1` turns
 it off), the engine release check if you enable it, and downloads you confirm. Nothing else. Cloud models are optional:
-[hybrid setup](docs/ENGINES.md#cloud-models-are-a-supported-hybrid).
-
-## Use the engine with another agent
+[hybrid setup](docs/ENG## Use the engine with another agent
 
 The engine picker, upgrades and rollbacks work without pi. Run `./harness setup` and pick no agent (or `./setup.sh --no-pi`), then:
 
 ```sh
-./harness serve                          # start the saved engine, print its URL, model, window and output limit
-eval "$(./harness serve --export-env)"   # OPENAI_BASE_URL, OPENAI_API_BASE, OPENAI_API_KEY, HARNESS_MODEL, HARNESS_CTX, HARNESS_MAX_OUTPUT
+./harness serve                          # start the saved engine, print its URL and token budget, run the bridge (Ctrl-C stops it)
+eval "$(./harness serve --export-env)"   # in the client's shell: OPENAI_*, ANTHROPIC_*, CLAUDE_CODE_MAX_*, HARNESS_MODEL, HARNESS_CTX
 ```
 
-Any OpenAI-compatible client can use it: OpenCode, Aider, Cline, Continue. Aider reads those variables directly
-(`aider --model openai/$HARNESS_MODEL`); OpenCode and Cline take the base URL and model in their provider settings. The
-harness writes no config for other agents. After `./harness config` switches the engine or model, run `serve` again.
+| client | how it connects |
+|---|---|
+| Claude Code | the bridge on 127.0.0.1:8788 speaks Anthropic Messages; `eval` the env above, then run `claude` |
+| Codex CLI | the bridge speaks the Responses API; `serve` prints the five-line `~/.codex/config.toml` provider block |
+| OpenCode, Aider, Continue | straight to the engine's OpenAI-compatible URL; Aider: `aider --model openai/$HARNESS_MODEL` |
+| Gemini CLI | not supported: it talks to Gemini models only |
+
+Most of the engines here speak only chat completions (osmos answers 404 to `/v1/messages` and `/v1/responses`), so the
+bridge translates text, images, tool calls and streaming. It drops reasoning and server-side tools such as web search.
+Measured on osmos with Inkling 2 Mini: Claude Code 2.1.332 wrote a file and ran `cat` (Write and Bash tools, 30 s); Codex
+0.172.0 ran shell commands and edited a file with `apply_patch` (12 s). The `eval` sets `ANTHROPIC_*` for that shell only,
+so run it in a shell you keep for the local model. After `./harness config` switches the engine or model, run `serve` again.
+
+tches the engine or model, run `serve` again.
 
 ## Other models and engines
 

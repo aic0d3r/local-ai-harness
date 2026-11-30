@@ -84,15 +84,18 @@ json.dump({"providers": {"custom": {"apiKey": "s3cret", "models": [{"id": "m1", 
 assert h.budget("custom", "m1") == (40000, 5000, 10000)
 err = io.StringIO()
 with contextlib.redirect_stderr(err):
-    env = run(h.cmd_serve, export_env=True)
+    env = run(h.cmd_serve, export_env=True, port=8788)
 lines = dict(l[len("export "):].split("=", 1) for l in env.splitlines())
-assert lines["OPENAI_BASE_URL"] == f"{URL}/v1" and lines["OPENAI_API_KEY"] == "s3cret" and lines["HARNESS_CTX"] == "40000" and lines["HARNESS_MAX_OUTPUT"] == "5000", env
+assert lines["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:8788" and lines["ANTHROPIC_AUTH_TOKEN"] == "s3cret" and lines["OPENAI_BASE_URL"] == f"{URL}/v1" and lines["OPENAI_API_KEY"] == "s3cret" and lines["HARNESS_CTX"] == "40000" and lines["HARNESS_MAX_OUTPUT"] == "5000" and lines["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] == "40000", env
 assert "answered" in err.getvalue(), err.getvalue()
-human = run(h.cmd_serve, export_env=False)
+BOUND = []
+h.apiproxy.server = lambda *a: BOUND.append(a) or types.SimpleNamespace(serve_forever=lambda: None)  # the bridge runs until Ctrl-C
+human = run(h.cmd_serve, export_env=False, port=8788)
+assert BOUND == [(URL, "s3cret", "m1", 8788)] and 'wire_api = "responses"' in human and "model_context_window = 40000" in human, (BOUND, human)
 assert "s3cret" not in human and "replies up to 5000" in human and f"{URL}/v1" in human, human
 os.remove(os.path.join(AGENT, "harness-profile.json"))
 try:
-    h.cmd_serve(types.SimpleNamespace(export_env=False)); raise AssertionError("serve without a profile must stop")
+    h.cmd_serve(types.SimpleNamespace(export_env=False, port=8788)); raise AssertionError("serve without a profile must stop")
 except SystemExit as e:
     assert "not set up yet" in str(e)
 print("ok")

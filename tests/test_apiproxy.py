@@ -1,0 +1,115 @@
+"""setup/apiproxy.py: Anthropic Messages and Responses requests through the bridge to a mock chat-completions-only engine."""
+import json, os, sys, threading, urllib.error, urllib.request, http.server
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "setup"))
+import apiproxy as p
+
+SEEN = []  # chat requests the engine got
+TOOL = {"on": False}  # the engine answers with a tool call instead of text
+
+
+class Engine(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        b = b'{"data":[{"id":"served-model"}]}'
+        self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_POST(self):
+        assert self.headers.get("Authorization") == "Bearer k", self.headers
+        req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        SEEN.append(req)
+        usage = {"prompt_tokens": 11, "completion_tokens": 3}
+        if not req["stream"]:
+            msg = {"role": "assistant", "content": None, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "Bash", "arguments": '{"command":"ls"}'}}]} \
+                if TOOL["on"] else {"role": "assistant", "content": "hi"}
+            b = json.dumps({"choices": [{"message": msg, "finish_reason": "tool_calls" if TOOL["on"] else "stop"}], "usage": usage}).encode()
+            self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
+        self.send_response(200); self.end_headers()
+        if TOOL["on"]:  # name and id first, arguments in pieces, as llama.cpp streams them
+            chunks = [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "apply_patch", "arguments": ""}}]}}]},
+                      {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": '{"input": "*** Begin'}}]}}]},
+                      {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": ' Patch"}'}}]}, "finish_reason": "tool_calls"}]}]
+        else:
+            chunks = [{"choices": [{"delta": {"content": "he"}}]}, {"choices": [{"delta": {"content": "llo"}, "finish_reason": "stop"}]}]
+        for c in chunks + [{"choices": [], "usage": usage}]:
+            self.wfile.write(f"data: {json.dumps(c)}\n\n".encode())
+        self.wfile.write(b"data: [DONE]\n\n")
+
+
+eng = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Engine)
+threading.Thread(target=eng.serve_forever, daemon=True).start()
+br = p.server(f"http://127.0.0.1:{eng.server_port}", "k", "served-model", 0)
+threading.Thread(target=br.serve_forever, daemon=True).start()
+B = f"http://127.0.0.1:{br.server_port}"
+
+
+def post(path, body, auth=("x-api-key", "k")):
+    r = urllib.request.urlopen(urllib.request.Request(B + path, json.dumps(body).encode(), {"Content-Type": "application/json", auth[0]: auth[1]}))
+    return r.read().decode()
+
+
+def sse(text):
+    return [(e.split("\n")[0][len("event: "):], json.loads(e.split("\n")[1][len("data: "):])) for e in text.strip().split("\n\n")]
+
+
+# translation alone: Anthropic history with a tool round trip and an image
+c = p.anthropic_to_chat({"system": [{"type": "text", "text": "S", "cache_control": {"type": "ephemeral"}}], "max_tokens": 9, "tool_choice": {"type": "any"},
+                         "tools": [{"name": "Bash", "input_schema": {"type": "object"}}, {"type": "web_search_20250305", "name": "web_search"}],
+                         "messages": [{"role": "user", "content": "q"},
+                                      {"role": "assistant", "content": [{"type": "thinking", "thinking": "t"}, {"type": "text", "text": "run"},
+                                                                        {"type": "tool_use", "id": "u1", "name": "Bash", "input": {"command": "ls"}}]},
+                                      {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "u1", "content": [{"type": "text", "text": "a.txt"}]},
+                                                                   {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAA"}}]}]}, "m")
+assert [m["role"] for m in c["messages"]] == ["system", "user", "assistant", "tool", "user"], c
+assert c["messages"][0]["content"] == "S" and c["messages"][2]["content"] == "run" and c["messages"][2]["tool_calls"][0]["function"]["arguments"] == '{"command": "ls"}'
+assert c["messages"][3] == {"role": "tool", "tool_call_id": "u1", "content": "a.txt"} and c["messages"][4]["content"][0]["image_url"]["url"] == "data:image/png;base64,AAA"
+assert [t["function"]["name"] for t in c["tools"]] == ["Bash"] and c["tool_choice"] == "required" and c["max_tokens"] == 9 and c["model"] == "m"
+
+# Responses history: developer -> system, a call and its output, a custom (freeform) tool as a one-string function
+r = p.responses_to_chat({"instructions": "I", "max_output_tokens": 5, "tools": [{"type": "custom", "name": "apply_patch"}, {"type": "web_search"}],
+                         "input": [{"type": "message", "role": "developer", "content": [{"type": "input_text", "text": "D"}]},
+                                   {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "U"}]},
+                                   {"type": "reasoning", "summary": []},
+                                   {"type": "custom_tool_call", "call_id": "x1", "name": "apply_patch", "input": "*** Begin Patch"},
+                                   {"type": "custom_tool_call_output", "call_id": "x1", "output": "Done"}]}, "m")
+assert [m["role"] for m in r["messages"]] == ["system", "system", "user", "assistant", "tool"], r
+assert json.loads(r["messages"][3]["tool_calls"][0]["function"]["arguments"]) == {"input": "*** Begin Patch"} and r["max_tokens"] == 5
+assert r["tools"][0]["function"]["parameters"]["required"] == ["input"] and len(r["tools"]) == 1
+
+# Anthropic over HTTP: ?beta=true, any model name goes to the served model, plain and streamed
+a = json.loads(post("/v1/messages?beta=true", {"model": "claude-sonnet-4-5", "max_tokens": 50, "messages": [{"role": "user", "content": "hi"}]}))
+assert a["content"] == [{"type": "text", "text": "hi"}] and a["stop_reason"] == "end_turn" and a["usage"] == {"input_tokens": 11, "output_tokens": 3}, a
+assert SEEN[-1]["model"] == "served-model"
+ev = sse(post("/v1/messages", {"model": "x", "max_tokens": 50, "stream": True, "messages": [{"role": "user", "content": "hi"}]}))
+assert [e for e, _ in ev] == ["message_start", "content_block_start", "content_block_delta", "content_block_delta", "content_block_stop", "message_delta", "message_stop"], ev
+assert "".join(d["delta"]["text"] for e, d in ev if e == "content_block_delta") == "hello" and ev[5][1]["usage"]["output_tokens"] == 3
+assert SEEN[-1]["stream_options"] == {"include_usage": True}
+TOOL["on"] = True
+ev = sse(post("/v1/messages", {"model": "x", "max_tokens": 50, "stream": True, "messages": [{"role": "user", "content": "go"}]}))
+start = next(d for e, d in ev if e == "content_block_start")["content_block"]
+assert start == {"type": "tool_use", "id": "c1", "name": "apply_patch", "input": {}}, start
+assert json.loads("".join(d["delta"]["partial_json"] for e, d in ev if e == "content_block_delta")) == {"input": "*** Begin Patch"}
+assert ev[-2][1]["delta"]["stop_reason"] == "tool_use"
+a = json.loads(post("/v1/messages", {"model": "x", "max_tokens": 50, "messages": [{"role": "user", "content": "go"}]}))
+assert a["content"][0] == {"type": "tool_use", "id": "c1", "name": "Bash", "input": {"command": "ls"}} and a["stop_reason"] == "tool_use", a
+
+# Responses over HTTP: streamed custom tool call comes back as custom_tool_call; usage has every nested field Codex needs
+ev = sse(post("/v1/responses", {"model": "gpt-5", "stream": True, "tools": [{"type": "custom", "name": "apply_patch"}], "input": "go"}, ("Authorization", "Bearer k")))
+done = [d["item"] for e, d in ev if e == "response.output_item.done"]
+assert done[0]["type"] == "custom_tool_call" and done[0]["input"] == "*** Begin Patch" and done[0]["call_id"] == "c1", done
+u = ev[-1][1]["response"]["usage"]
+assert ev[-1][0] == "response.completed" and u["input_tokens_details"]["cached_tokens"] == 0 and u["output_tokens_details"]["reasoning_tokens"] == 0 and u["total_tokens"] == 14, u
+TOOL["on"] = False
+ev = sse(post("/v1/responses", {"model": "gpt-5", "stream": True, "input": "hi"}, ("Authorization", "Bearer k")))
+assert [e for e, _ in ev] == ["response.created", "response.output_item.added", "response.output_text.delta", "response.output_text.delta", "response.output_item.done", "response.completed"], ev
+assert ev[-2][1]["item"]["content"][0]["text"] == "hello"
+nr = json.loads(post("/v1/responses", {"model": "gpt-5", "input": "hi"}, ("Authorization", "Bearer k")))
+assert nr["output"][0]["content"][0]["text"] == "hi" and nr["status"] == "completed", nr
+
+# pass-through, the count estimate, and the engine's key guarding the bridge
+assert json.loads(urllib.request.urlopen(urllib.request.Request(B + "/v1/models", headers={"Authorization": "Bearer k"})).read())["data"][0]["id"] == "served-model"
+assert json.loads(post("/v1/messages/count_tokens", {"messages": [{"role": "user", "content": "x" * 400}]}))["input_tokens"] > 50
+try:
+    post("/v1/messages", {"messages": []}, ("x-api-key", "wrong")); raise AssertionError("a wrong key must be refused")
+except urllib.error.HTTPError as e:
+    assert e.code == 401 and json.load(e)["type"] == "error"
+print("ok")

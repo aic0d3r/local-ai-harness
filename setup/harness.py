@@ -14,12 +14,13 @@
   ./harness monitor [engine] [--url U]  live dashboard: Strata's own `strata monitor`, halogen-top.sh, else per-reply speeds pi logs
   ./harness recommend [--json]          best engine, weights quant and context for this hardware, and why
   ./harness bench --share [--url U]     ~30 s speed run that prints a Markdown row + hardware fingerprint to post
-  ./harness serve [--export-env]        saved engine up; print its OpenAI-compatible URL, model and token budget for any agent
+  ./harness serve [--export-env]        saved engine up; its OpenAI URL and token budget, plus a bridge for Claude Code and Codex
 
 Profiles live in config/profiles.json. Stdlib only. Never kills or restarts servers it did not launch.
 """
 import json, os, re, shutil, subprocess, sys, textwrap, time, urllib.parse, urllib.request, uuid, hashlib, glob
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import apiproxy
 import entries
 import jsonio
 import strata_doctor
@@ -2880,9 +2881,13 @@ def budget(eng, mid):
     return ctx, out, reserve_for(ctx) if ctx else 0
 
 
+BRIDGE_PORT = 8788  # ./harness serve's Anthropic/Responses bridge (setup/apiproxy.py)
+
+
 def cmd_serve(a):
-    """./harness serve [--export-env]: the saved engine up and answering, then what any OpenAI-compatible agent (OpenCode, Aider,
-    Cline, Continue) needs: base URL, key, model, window, output budget. Never installs; the engine keeps running after it exits."""
+    """./harness serve [--export-env] [--port N]: the saved engine up and answering, then what other agents need: the engine's
+    OpenAI-compatible URL (OpenCode, Aider, Continue), and in the foreground a bridge that speaks Anthropic Messages (Claude Code)
+    and the Responses API (Codex CLI) on 127.0.0.1. Never installs; the engine keeps running after it exits."""
     import contextlib, shlex
     p, eng = active() or {}, saved_engine()
     if not eng or not p.get("model"):
@@ -2901,11 +2906,19 @@ def cmd_serve(a):
             sys.exit(1)
     base, key = (ep["url"], ep["key"]) if ep else (f"http://127.0.0.1:{PROFILES['engines'][eng]['port']}", engine_key(eng))
     ctx, out, reserve = budget(eng, mid)
+    bridge = f"http://127.0.0.1:{a.port}"
     if a.export_env:
         for k, v in (("OPENAI_BASE_URL", f"{base}/v1"), ("OPENAI_API_BASE", f"{base}/v1"), ("OPENAI_API_KEY", key or "local"),
+                     ("ANTHROPIC_BASE_URL", bridge), ("ANTHROPIC_AUTH_TOKEN", key or "local"), ("ANTHROPIC_MODEL", mid),
+                     ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", ctx), ("CLAUDE_CODE_MAX_OUTPUT_TOKENS", out),  # Claude Code assumes 1M for a model it does not know
                      ("HARNESS_MODEL", mid), ("HARNESS_CTX", ctx), ("HARNESS_MAX_OUTPUT", out)):
-            print(f"export {k}={shlex.quote(str(v))}")
+            if v:  # unknown window: leave the client's own default
+                print(f"export {k}={shlex.quote(str(v))}")
         return
+    try:
+        srv = apiproxy.server(base, key, mid, a.port)
+    except OSError as e:
+        sys.exit(f"the bridge cannot listen on 127.0.0.1:{a.port} ({e.strerror}): another serve is running, or pick a port with --port")
     rows = (("engine", f"custom endpoint · {mid}" if ep else versioned_title(eng, mid)),
             ("base URL", f"{base}/v1  (OpenAI-compatible)"), ("model", mid),
             ("API key", "set; ./harness serve --export-env prints it" if key else "none (a client that insists on one: any value)"),
@@ -2913,7 +2926,23 @@ def cmd_serve(a):
              "the server does not report its window: use what you started it with"))
     for k, v in rows:
         print(f"  {k:9s}{v}")
-    print('  the engine keeps running. Your agent\'s environment: eval "$(./harness serve --export-env)"')
+    print(f"""
+  OpenCode, Aider, Continue: the base URL above.
+  Claude Code: eval "$(./harness serve --export-env)" in its shell, then claude (ANTHROPIC_BASE_URL={bridge}).
+  Codex CLI, in ~/.codex/config.toml:
+    model = "{mid}"
+    model_provider = "harness"{f"{chr(10)}    model_context_window = {ctx}" if ctx else ""}
+    [model_providers.harness]
+    name = "local-ai-harness"
+    base_url = "{bridge}/v1"
+    wire_api = "responses"
+    env_key = "OPENAI_API_KEY"
+
+  Bridge for Claude Code and Codex: {bridge} (Ctrl-C stops it; the engine keeps running)""", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\n  bridge stopped; the engine keeps running")
 
 
 def probe_endpoint(url, key):
@@ -3493,7 +3522,8 @@ def main():
         if n == "recommend":
             p.add_argument("--json", action="store_true")
         if n == "serve":
-            p.add_argument("--export-env", action="store_true", help="print only export lines (OPENAI_BASE_URL, OPENAI_API_KEY, HARNESS_MODEL, ...) for eval")
+            p.add_argument("--export-env", action="store_true", help="print only export lines (OPENAI_*, ANTHROPIC_*, HARNESS_MODEL, ...) for eval, then exit")
+            p.add_argument("--port", type=int, default=BRIDGE_PORT, help=f"the Claude Code / Codex bridge's port on 127.0.0.1 (default {BRIDGE_PORT})")
         if n == "monitor":
             p.add_argument("engine", nargs="?", help="default: the active engine")
             p.add_argument("--url", help="server root, e.g. a remote Strata (default: this box)")
