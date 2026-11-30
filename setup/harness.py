@@ -1215,7 +1215,7 @@ def catalog_id(served):
     qwen36-q4, from the catalog's own strata [family, size]): longest catalog id inside the served name, DEFAULT_MODEL
     when nothing matches."""
     norm = lambda s: re.sub(r"[^a-z0-9]", "", (s or "").lower())  # noqa: E731
-    # an id the catalog names exactly: CIRU's ciru-halo-agent, osmos's osmos-<pack> (osmos-inkling-2-mini-liberated-s is not stock Inkling)
+    # an id the catalog names exactly: osmos's osmos-<pack> (osmos-inkling-2-mini-liberated-s is not stock Inkling)
     exact = next((k for k, v in catalog().items() if served and served in (v.get("served"), v.get("osmos") and "osmos-" + v["osmos"])), None)
     if exact:
         return exact
@@ -1590,8 +1590,7 @@ def plan_start(engine, running, ask_start=True, ask=True):
     if engine == "ciru" and subprocess.run(["bash", os.path.join(REPO, c["script"]), "--check"], capture_output=True,
                                            env=dict(os.environ, CIRU_WEIGHTS="stock")).returncode:  # the abliterated folder is asked below
         free = shutil.disk_usage(os.path.expanduser("~")).free // 2**30
-        what = ("its v4 vLLM runtime (pinned ROCm SDK and wheels, ~35 GB with caches) and Ornith's G256 weights with the DFlash2 drafter (~26 GB)"
-                if m == "ornith-ciru" else f"its vLLM ROCm runtime (a Python venv, ~20 GB) and {model_name(m)} with the DFlash 2 drafter (~23 GB)")
+        what = f"its vLLM ROCm runtime (a Python venv, ~20 GB) and {model_name(m)} with the DFlash 2 drafter (~23 GB)"
         if not yes(f"Install CIRU for {model_name(m)}? {what}, {free} GB free, no sudo; CIRU's installer checks every checksum"):
             return None
         plan["ciru_install"] = True

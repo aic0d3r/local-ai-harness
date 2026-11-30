@@ -316,9 +316,7 @@ os.makedirs(orn_dir); open(f"{orn_dir}/Ornith-1.5-35B-Q4_K_M.gguf", "w").close()
 args = subprocess.run(["bash", lc], capture_output=True, text=True, env=orn_env).stdout
 assert "-m /models/Ornith-1.5-35B-Q4_K_M.gguf --alias ornith-q4" in args and "draft-mtp" in args, args
 assert h.catalog_id("ornith-q4") == "ornith-q4" and h.catalog_id("ornith-1.5-35b-a3b-q4_k_m") == "ornith-q4"
-assert h.entries.model_profile("ornith-q4", h.PROFILES)["reasoning"] and [e["engine"] for e in h.PROFILES["routes"]["ornith"]["engines"]] == ["ciru", "llamacpp", "strata"]
-# CIRU's Ornith serves a fixed id (ciru-halo-agent): it maps back to its catalog row and gets Ornith's profile
-assert h.catalog_id("ciru-halo-agent") == "ornith-ciru" and h.entries.model_profile("ciru-halo-agent", h.PROFILES)["samplingParams"]["temperature"] == 0.6
+assert h.entries.model_profile("ornith-q4", h.PROFILES)["reasoning"] and [e["engine"] for e in h.PROFILES["routes"]["ornith"]["engines"]] == ["llamacpp", "strata"]
 # osmos serves osmos-<pack>: each pack is its own row, not the stock Inkling or Flash-Next one (their tune results stay apart)
 assert [h.catalog_id(f"osmos-{p}") for p in ("inkling-2-mini", "inkling-2-mini-liberated-s", "qwen38-ud-iq3_xxs", "osmos-evo-inkling", "osmos-evo")] == \
     ["inkling2-mini", "inkling2-mini-liberated-s", "flash-next-ud-iq3_xxs", "inkling2-small", "flash-next"]  # osmos-evo: DeepSeek's results stay under the default id
@@ -384,7 +382,7 @@ assert h.entries.model_profile("osmos-inkling-2-mini", h.PROFILES)["reasoning"] 
 assert h.engine_model("ciru") == "inkling2-mini" and h.engine_title("ciru", "ciru-inkling-2-mini") == "CIRU · Inkling 2 Mini"
 assert "Inkling 2 Mini" in h.choices_line("ciru") and "weights" in h.choices_line("ciru")
 # CIRU's other builds: chosen by the saved answer, no weights answer (Tess and Ornith have no abliterated build)
-for mid in ("tess-4.5", "ornith-ciru"):
+for mid in ("tess-4.5",):
     open(h.MODEL_FILE, "w").write(mid + "\n")
     assert h.engine_model("ciru") == mid and "weights" not in h.choices_line("ciru") and not h.has_abl("ciru", mid), mid
 open(h.MODEL_FILE, "w").write("qwen36-q4\n")
@@ -393,14 +391,6 @@ cl = os.path.join(h.REPO, "server", "start-ciru.sh")
 cm = tempfile.mkdtemp()
 ce = lambda fam: dict(os.environ, CIRU_FAMILY=fam, CIRU_MODELS=cm, PI_CODING_AGENT_DIR=cm)  # noqa: E731
 assert subprocess.run(["bash", cl, "--print-model"], capture_output=True, text=True, env=ce("tess-4.5")).stdout.strip() == f"{cm}/Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151/model-00001-of-00001.safetensors"
-r = subprocess.run(["bash", cl, "--check"], capture_output=True, text=True, env=ce("ornith-ciru"))
-assert r.returncode == 1 and r.stdout.split() == [f"{cm}/Ornith1.5-Ciru-Halo-Agent/bundle/models/target", f"{cm}/Ornith1.5-Ciru-Halo-Agent/installed-runtime"], r
-od = f"{cm}/Ornith1.5-Ciru-Halo-Agent"
-os.makedirs(f"{od}/bundle/models/target"); os.makedirs(f"{od}/installed-runtime/venv/bin")
-open(f"{od}/bundle/models/target/config.json", "w").close()
-open(f"{od}/bundle/serve.sh", "w").write('echo "$@"\n'); open(f"{od}/installed-runtime/venv/bin/python", "w").close(); os.chmod(f"{od}/installed-runtime/venv/bin/python", 0o755)
-assert subprocess.run(["bash", cl, "--check"], capture_output=True, text=True, env=ce("ornith-ciru")).returncode == 0
-assert subprocess.run(["bash", cl], capture_output=True, text=True, env=ce("ornith-ciru")).stdout.strip() == "--host 127.0.0.1 --port 18753"
 assert h.has_abl("ciru", "inkling2-mini") and not h.has_abl("strata", "inkling2-mini") and not h.has_abl("osmos", "inkling2-mini")
 assert h.hw_key("ciru", "ciru-inkling-2-mini", "stock") != h.hw_key("ciru", "ciru-inkling-2-mini", "abliterated")  # tune keeps them apart
 assert "SC117" in h.weights_labels("ciru")["abliterated"]

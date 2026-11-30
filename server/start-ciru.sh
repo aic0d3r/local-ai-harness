@@ -12,7 +12,6 @@
 # SC117's 20 attention tensors patched in (scripts/download-abliterated.sh ciru), served under the same model id.
 # Other CIRU builds by the saved model answer (harness-model; CIRU_FAMILY overrides), none run here yet:
 #   tess-4.5               migtissera's Tess 4.5 (an Inkling fine-tune) on the v1.6.0 runtime its download bundles
-#   ornith-ciru            Ornith 1.5 on CIRU's v4 runtime: its own download, runtime and serve.sh (served as ciru-halo-agent)
 set -u
 ENGINES=$([ -d "$HOME/LLMBench/engines" ] && echo "$HOME/LLMBench/engines" || echo "$HOME/coding")
 MODELS=${CIRU_MODELS:-$([ -d "$HOME/LLMBench/models" ] && echo "$HOME/LLMBench/models" || echo "$HOME/models")}
@@ -35,23 +34,6 @@ case "$FAMILY" in
     HF_REPO=jcbtc/Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151 HF_REV=833dd7e97c5cfcae2b9e439cba46171364f58b95  # 2026-11-27
     MODEL=$MODELS/Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151
     SERVE=$MODEL NAME=ciru-tess-4.5 PREFIX=$HOME/.local/opt/tess-4.5-halo-v1.6.0 BUNDLED=1 ;;
-  ornith-ciru)
-    OD=$MODELS/Ornith1.5-Ciru-Halo-Agent
-    case "${1:-}" in
-      --print-dir) echo "$SRC"; exit 0 ;;
-      --print-model) echo "$OD/bundle/models/target"; exit 0 ;;
-      --check) m=(); [ -f "$OD/bundle/models/target/config.json" ] || m+=("$OD/bundle/models/target")
-               [ -x "$OD/installed-runtime/venv/bin/python" ] || m+=("$OD/installed-runtime")
-               [ ${#m[@]} -eq 0 ] || { printf '%s\n' "${m[@]}"; exit 1; }; exit 0 ;;
-      --install) set -e; . "$(dirname "$0")/../scripts/lib-hf.sh"; HF_BIN=$(command -v hf || echo "$VENV/bin/hf")
-                 hf_dl jcbtc/Ornith1.5-Ciru-Halo-Agent-vllm-strix-halo --revision 36a4d619bf399e8810287b6c3eb718e3923fd6ca --local-dir "$OD"  # v4.1.7, 2026-11-18
-                 # its installer refuses an existing folder: a finished runtime is kept, a half-made one has to go first
-                 [ -x "$OD/installed-runtime/venv/bin/python" ] || { rm -rf "$OD/installed-runtime"; bash "$OD/runtime/INSTALL-ORNITH-RUNTIME.sh" "$OD/installed-runtime"; }
-                 exit 0 ;;
-      "") [ -x "$OD/installed-runtime/venv/bin/python" ] || { echo "ciru: Ornith is not installed ($OD): run $0 --install" >&2; exit 1; }
-          exec bash "$OD/bundle/serve.sh" --host 127.0.0.1 --port "$PORT" ;;
-      *) echo "usage: $0 [--check|--install|--print-dir|--print-model]" >&2; exit 2 ;;
-    esac ;;
 esac
 
 missing() {  # one path a line; exit 1 when any
