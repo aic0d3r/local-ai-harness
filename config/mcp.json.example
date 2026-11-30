@@ -20,7 +20,7 @@
         "initial_instructions": "hidden",
         "*": "codemode"
       },
-      "description": "Serena LSP toolbox: symbol-precise code navigation, diagnostics, and edits (activate_project first)"
+      "description": "Serena LSP toolbox: symbol-precise code navigation, diagnostics, and edits"
     },
     "ddg": {
       "command": "uvx",

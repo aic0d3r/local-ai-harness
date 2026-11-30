@@ -36,6 +36,15 @@ put({"serena": {"command": "x", "args": ["--project-from-cwd"], "exposure": "hid
 mcp.cmd_migrate(p)
 assert get()["serena"]["toolExposure"] == custom and get()["serena"]["exposure"] == "hidden"
 
+# the old shipped serena note ("activate_project first") is updated; a user's own note is not
+put({"serena": {"args": ["--project-from-cwd"], "description": mcp.OLD_SERENA_DESC}, "ddg": {}, "semble": {}})
+mcp.cmd_migrate(p)
+assert get()["serena"]["description"] == mcp.SERENA_DESC
+put({"serena": {"args": ["--project-from-cwd"], "description": "mine"}, "ddg": {}, "semble": {}})
+mcp.cmd_migrate(p)
+mcp.cmd_refresh(p)
+assert get()["serena"]["description"] == "mine"
+
 # new writes pin every uvx tool (semble and ddg), so a re-pushed release cannot change what runs
 assert all("==" in a for a in mcp.SEMBLE_ARGS[1:2] + mcp.DDG_ARGS[1:2])
 print("ok")

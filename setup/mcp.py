@@ -18,7 +18,9 @@ import jsonio
 
 SERENA_COMMAND = "~/.local/bin/serena"
 SERENA_ARGS = ["start-mcp-server", "--project-from-cwd"]
-SERENA_DESC = "Serena LSP toolbox: symbol-precise code navigation, diagnostics, and edits (activate_project first)"
+SERENA_DESC = "Serena LSP toolbox: symbol-precise code navigation, diagnostics, and edits"
+# "activate_project first" made small models call it with guessed args; --project-from-cwd already activates
+OLD_SERENA_DESC = SERENA_DESC + " (activate_project first)"
 
 CORE_DIRECT = {
     "activate_project": "direct",
@@ -174,6 +176,10 @@ def cmd_migrate(path):
             args.append("--project-from-cwd")
             changed = True
             print("  serena: added --project-from-cwd (auto-activates the cwd project)")
+        if s.get("description") == OLD_SERENA_DESC:
+            s["description"] = SERENA_DESC
+            changed = True
+            print("  serena: dropped 'activate_project first' from its note (the cwd project is auto-activated)")
         te = s.get("toolExposure")
         if (s.get("exposure") == "hidden" and (te == OLD_GENERATED or te == OLD_16)) or (
                 s.get("exposure") == "codemode" and te == OLD_NINE):
@@ -218,7 +224,8 @@ def cmd_refresh(path):
         args.append("--project-from-cwd")
     s["exposure"] = "codemode"
     s["toolExposure"] = serena_exposure()
-    s.setdefault("description", SERENA_DESC)
+    if s.get("description", OLD_SERENA_DESC) == OLD_SERENA_DESC:
+        s["description"] = SERENA_DESC
 
     sm = servers.setdefault("semble", {})
     sm.setdefault("command", SEMBLE_COMMAND)

@@ -3,6 +3,11 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## Unreleased
+
+### Changed
+- The serena server note and `config/AGENTS.md` no longer say to call `activate_project` first: serena already opens the cwd project (`--project-from-cwd`), and small models called it with guessed arguments that failed. On Inkling 2 Mini, 12 runs an arm: 0 activation calls instead of 1, 13% fewer output tokens, same time and answers. `setup.sh` updates the old note in an existing `mcp.json`, and an unedited older `AGENTS.md`. Details in [BENCHMARKS.md](docs/BENCHMARKS.md#prompt-prefix-and-tool-routing-2026-11-22).
+
 ## 2.5.3 - 2026-11-29
 
 Cloud-model sessions commit without stopping to ask you for a message, and the repo map stays in the prompt across turns and on resume, so the prompt cache holds.

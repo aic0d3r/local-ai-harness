@@ -211,6 +211,40 @@ task names a symbol, not for search, docs, config, shell or languages without a 
 
 Limits: one run per question per arm, one model (osmos); not repeated on halogen or cloud models.
 
+**Why hidden tools cost no lookup: the call example in the rule** (2026-11-30, CIRU Inkling 2 Mini, thinking low; 6
+"where is X" questions on this repo and 6 on a private 377-file Go repo, 2 runs each, order alternated, one fresh
+session per run). Semble is a codemode tool; the only difference between the two configs is whether the semble line in
+`APPEND_SYSTEM.md` shows the call (`tools.mcp__semble__search({ query, repo: cwd })`) or only says "via codemode":
+
+| 24 runs each | with the call example | without it |
+|---|---|---|
+| runs with a lookup (`searchTools`/`describeTool`) | **0** | 16 (20 calls) |
+| semble calls that failed (a guessed name: `tools.semble(...)` is not a function) | **0** | 5 |
+| model time | **291 s** | 347 s (+19%) |
+| model turns | **129** | 150 |
+| output tokens | **14,262** | 16,379 (+15%) |
+| answers on the expected file | 24/24 | 24/24 |
+
+Without the example the model has only the tool's one-line server note, so it either looks the tool up first or guesses
+the name and fails; both cost a turn, ~2.3 s and ~90 output tokens a run on average. With the example it writes the call
+straight away. Declaring semble as a regular tool instead (same questions, 12 runs a repo) took the same model time
+(183.4 vs 183.0 s; 126.8 vs 120.6 s) and made every cold prompt ~1,865 tokens larger. So a hidden tool is free when its
+routing line carries the call, and that is why `config/APPEND_SYSTEM.md` shows the call for semble and serena.
+Inkling used semble in fewer runs when it was hidden (10/24 with the example, 19/24 when declared) and grepped
+instead, with no loss in answers on these questions. Limits: one small model; questions with fairly distinct keywords.
+
+The same A/B for the serena line (6 known-symbol questions: a body, callers, an outline; this repo and the Go repo, 2
+runs each, 12 runs an arm): neither arm did a lookup. Without the call examples Inkling used serena in 1/12 runs and
+read files with bash; with them, 4/12, model time 132 vs 139 s (noise), output tokens 9,173 vs 8,308 (-9%), all answers
+right in both. Both failed serena calls were `activate_project` with a guessed argument (`relative_path`,
+`projectPath`), prompted by "activate_project first" in the server note; serena starts with `--project-from-cwd`, and
+`find_symbol` worked without activating.
+
+Dropping that note (and the matching `AGENTS.md` line), same 6 questions, 12 runs an arm: `activate_project` calls 1 to
+0 (4 calls, 2 failed, across the 24 runs that had the note), serena used in 3/12 to 5/12 runs, turns 41 to 35, output
+tokens 9,483 to 8,232 (-13%), model time 129.5 vs 130.0 s, all answers right. Text read rose (64.7k to 90.0k chars):
+`find_referencing_symbols` also lists test callers. Shipped: `setup/mcp.py` updates the old note on migrate and refresh.
+
 ## Install & ops
 
 **Install: fully automated, one prompt total.** Clone github.com/aic0d3r/local-ai-harness (tagged releases, MIT, changelog in the repo) and run `./setup.sh --halogen auto` (Strix Halo; for other hardware or cloud models see [Engines](ENGINES.md)). It installs pi via npm if missing, pulls the pinned halogen image, and if you don't have the model files it downloads them for you: ~124 GB resumable (that's the one prompt you'll see; it checks your free space first), then the pinned strix-llama.cpp image for the sidecar, the tiny GGUF sha256-verified against Hugging Face, the extension suite, prompt templates, theme, and the systemd keep-alive unit. Your own model entries and pi settings are never touched. `./setup.sh --doctor` verifies every piece with live probes; `./setup.sh --uninstall` backs everything up and returns pi to stock in one command.

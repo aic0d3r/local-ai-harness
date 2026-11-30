@@ -361,6 +361,7 @@ def ask_config_path():
 # sha256 of every config/AGENTS.md shipped before the current one (git log -- config/AGENTS.md): a file still
 # byte-identical to one of them was never edited, so it is replaced; its serena/semble text named direct tools
 OLD_AGENTS = {
+    "413d9804055f68a97f210864f955ab4d8d7078cb459e59ea8d59db50baafca39",
     "6e62aaff482f8b90b393272d220f7d109d84bf9b5b0efd5038219a45875618b6",
     "747725312f0153ce82b8abd780ecb1ed7aa96e296abbc403662888d72118904e",
     "79bfa4ab00e70889f6df0b861768a60f671c2e6a522d483197fc7df210a6c6b0",
