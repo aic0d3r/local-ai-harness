@@ -3,7 +3,9 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
-## Unreleased
+## 2.6.0 - 2026-11-30
+
+`./harness serve` exposes the saved engine to Claude Code and Codex CLI, `./harness bench --share` measures your hardware in 30 seconds, and the model menu gains Ornith, Flint, Tess 4.5 and more.
 
 ### Added
 - `./harness bench --share`: a ~30 s `share-v1` run (16k prefill, decode at that depth and at a short prompt) that prints a Markdown row with a coarse hardware fingerprint (GPU, memory, CPU, RAM, OS, power profile; no hostname, user name or path) to post in Discussions. `--url` measures any OpenAI-compatible server without setup (Ollama, LM Studio, vLLM, llama.cpp) and names the engine the server reports. It drops to 4k on a small window or a slow box, and the Depth cell carries the server's own token count. Measured here: osmos with Inkling 2 Mini, 37 s, 1,182 t/s prefill at 20.9k, 45.8 t/s decode at that depth, 48.4 t/s short. [COMMUNITY-BENCH.md](docs/COMMUNITY-BENCH.md).
