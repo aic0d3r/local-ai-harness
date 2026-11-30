@@ -4,9 +4,12 @@
 //  - duplicate: the same rule, near word-for-word, in two loaded files (or a file and a skill description)
 //  - budget: AGENTS.md files + APPEND_SYSTEM over 10% of the cold prompt (system prompt + tool declarations)
 // Sources: loaded AGENTS.md files, APPEND_SYSTEM.md, skill descriptions (report only), and the repo's
-// config/ templates when pi runs inside the harness repo. /trim shows the report and a deletion-only diff,
-// applied only on a yes (originals kept as .bak). Lines with MUST/NEVER/"hard rule" are never proposed.
-// At the first prompt of a session a footer line appears only for findings /trim hasn't shown yet.
+// config/ templates when pi runs inside the harness repo. /trim shows the report, then walks each finding:
+// deletable blocks get delete / skip / ignore; report-only ones (hard rules, budget, skills) get hand-to-agent /
+// skip / ignore. Deletions are written with a .bak, then /reload is offered; handed-off findings go to the agent
+// as one prompt. Ignored ids live in prompt-lint-ignore.json and are hidden everywhere. Lines with
+// MUST/NEVER/"hard rule" are never auto-deleted. At the first prompt of a session a footer line appears only
+// for findings /trim hasn't shown yet.
 // Off switch: PROMPT_LINT_DISABLED=1.
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -17,6 +20,7 @@ import { ev } from "../harness-profile/index.ts";
 
 const AGENT = getAgentDir();
 const SEEN = path.join(AGENT, "prompt-lint-seen.json");
+const IGNORE = path.join(AGENT, "prompt-lint-ignore.json");
 const home = (p: string) => (p.startsWith("~/") ? path.join(os.homedir(), p.slice(2)) : p);
 const pretty = (p: string) => (p.startsWith(os.homedir() + path.sep) ? "~" + p.slice(os.homedir().length) : p);
 const read = (p: string) => { try { return fs.readFileSync(p, "utf8"); } catch { return null; } };
@@ -55,10 +59,24 @@ function gather(pi: ExtensionAPI, opts: any, systemPrompt: string) {
 	const findings: Finding[] = lint(sources, { servers: servers(cwd), tools: all.map((t: any) => t.name), exists: (p) => fs.existsSync(home(p)) });
 	const b = budget(instrChars, coldChars);
 	if (b) findings.push(b);
+	const muted = ids(IGNORE);
+	findings.splice(0, findings.length, ...findings.filter((f) => !muted.has(f.id)));
 	return { sources, files, findings, instrChars, coldChars, toolChars, tools: declared.length };
 }
 
-const seen = (): Set<string> => new Set(Array.isArray(json(SEEN)) ? json(SEEN) : []);
+const ids = (p: string): Set<string> => { const j = json(p); return new Set(Array.isArray(j) ? j : []); };
+const seen = () => ids(SEEN);
+
+function handoffPrompt(found: Finding[], files: Map<string, string>): string {
+	const list = found.map((f) => `- ${f.kind}: ${f.line ? `${files.get(f.source) ?? f.source}:${f.line}` : files.get(f.source) ?? f.source} - ${f.msg}`);
+	return [
+		"/trim (prompt-lint) flagged these in my always-loaded instructions; fix them with the smallest edits:",
+		...list,
+		"",
+		"Rules: stale lines -> delete or point at what exists now. Duplicates -> keep one copy. Budget -> condense wording, or move rarely-needed sections into a skill.",
+		"Skill findings refer to the skill's SKILL.md description. Lines with MUST/NEVER/hard rule: show me the change and ask before editing.",
+	].join("\n");
+}
 
 export default function promptLint(pi: ExtensionAPI) {
 	let checked = false;
@@ -88,18 +106,29 @@ export default function promptLint(pi: ExtensionAPI) {
 				...g.sources.filter((s) => !s.editable).sort((a, b) => b.text.length - a.text.length).slice(0, 3).filter((s) => s.text.length > 300).map((s) => `  ${s.name} description ~${tok(s.text.length)} (longest skills)`),
 			];
 			const lines = g.findings.map((f) => `${f.kind.padEnd(10)} ${f.line ? `${f.source}:${f.line}` : f.source}  ${f.msg}${f.del ? "" : f.kind === "budget" ? "" : g.files.has(f.source) ? "  [report only: hard rule]" : "  [report only]"}`);
-			const dels = new Map<string, Block[]>();
-			for (const f of g.findings) if (f.del) dels.set(f.source, [...(dels.get(f.source) ?? []), f.del]);
+			ev({ c: "prompt-lint", k: "report", findings: g.findings.length, deletable: g.findings.filter((f) => f.del).length });
+			const report = [g.findings.length ? `${g.findings.length} finding(s):` : "no stale or duplicate instructions found", ...lines, "", ...size].join("\n");
+			ctx.ui.notify(report, "info");
+			if (!ctx.hasUI || !g.findings.length) return;
+
+			// walk the findings one by one
+			const dels = new Map<string, Block[]>(), handoff: Finding[] = [], ignored = ids(IGNORE);
+			for (const [i, f] of g.findings.entries()) {
+				const where = f.line ? `${f.source}:${f.line}` : f.source;
+				const preview = f.del ? `\n\n${applyDeletions(g.sources.find((s) => s.name === f.source)!.text, [f.del]).diff}` : "";
+				const act = f.del ? "Delete" : "Hand to agent";
+				const pick = await ctx.ui.select(`[${i + 1}/${g.findings.length}] ${f.kind}  ${where}\n${f.msg}${preview}`, [act, "Skip", "Ignore forever", "Stop"]);
+				if (!pick || pick === "Stop") break;
+				if (pick === "Ignore forever") ignored.add(f.id);
+				else if (pick === "Hand to agent") handoff.push(f);
+				else if (pick === "Delete") dels.set(f.source, [...(dels.get(f.source) ?? []), f.del!]);
+			}
+			fs.writeFileSync(IGNORE, JSON.stringify([...ignored]));
+
 			const plans = [...dels].map(([name, blocks]) => {
 				const before = g.sources.find((s) => s.name === name)!.text;
 				return { name, file: g.files.get(name)!, before, ...applyDeletions(before, blocks) };
 			});
-			ev({ c: "prompt-lint", k: "report", findings: g.findings.length, deletable: plans.length });
-			const report = [g.findings.length ? `${g.findings.length} finding(s):` : "no stale or duplicate instructions found", ...lines, "", ...size].join("\n");
-			if (!plans.length) return ctx.ui.notify(report, "info");
-			ctx.ui.notify(`${report}\n\nproposed diff (deletions only):\n${plans.map((p) => `--- ${p.name}\n${p.diff}`).join("\n")}`, "info");
-			if (!ctx.hasUI || !(await ctx.ui.confirm("Apply the prompt-lint diff?", `${plans.length} file(s); originals are kept as .bak`))) return;
-
 			const done: string[] = [];
 			for (const p of plans) {
 				if (read(p.file) !== p.before) { ctx.ui.notify(`${p.name} changed since the check: skipped, run /trim again`, "warning"); continue; }
@@ -107,8 +136,14 @@ export default function promptLint(pi: ExtensionAPI) {
 				fs.writeFileSync(p.file, p.text);
 				done.push(p.name);
 			}
-			ev({ c: "prompt-lint", k: "applied", files: done.length, saved: plans.reduce((n, p) => n + p.before.length - p.text.length, 0) });
-			if (done.length) ctx.ui.notify(`updated ${done.join(", ")} (.bak kept). Takes effect in a new session or after /reload.`, "info");
+			ev({ c: "prompt-lint", k: "applied", files: done.length, saved: plans.reduce((n, p) => n + p.before.length - p.text.length, 0), handoff: handoff.length });
+			if (done.length) ctx.ui.notify(`updated ${done.join(", ")} (.bak kept)`, "info");
+
+			if (handoff.length) {
+				// the agent's edits need a /reload too, so don't reload under it
+				pi.sendUserMessage(handoffPrompt(handoff, g.files), { deliverAs: "followUp" });
+				if (done.length) ctx.ui.notify("run /reload once the agent's edits are done", "info");
+			} else if (done.length && (await ctx.ui.confirm("Reload now?", "Trimmed instructions take effect after /reload or in a new session"))) await ctx.reload();
 		},
 	});
 }

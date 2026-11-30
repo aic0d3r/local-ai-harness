@@ -118,8 +118,8 @@ also works after setup: startup defaults point at the engine you chose, and exis
 
 In the session: `read`/`edit`/`bash` as usual, `mcp__semble__search` for "where is X implemented", `commit` for a
 sidecar-written message, `triage` when a decision is a one-word call, and `/tune` to change compaction headroom, output
-budget, temperature or ubatch mid-session, and `/trim` to check AGENTS.md, APPEND_SYSTEM.md and skill descriptions for stale or duplicate rules and
-apply a deletion-only diff. Codebase search needs no setup: semble indexes on first query.
+budget, temperature or ubatch mid-session, and `/trim` to check AGENTS.md, APPEND_SYSTEM.md and skill descriptions for stale or duplicate rules, then
+delete, skip, ignore or hand each finding to the agent. Codebase search needs no setup: semble indexes on first query.
 
 The default halogen launch is its native max (**262,144 ctx x 4 slots**) behind an allocator pre-flight gate. If order-9
 pages are low it recovers or falls back to 65k/2-slot and prints the exact fix command. Context knobs, the `vm-compact.timer` and the
