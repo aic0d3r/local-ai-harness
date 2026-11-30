@@ -984,7 +984,7 @@ def install_extensions(engine, extra=(), verbose=True, show_ok=True, launch=True
             print("\r\033[K", end="", flush=True)
         elif sec:
             mark = paint("31", "✗") if any("✗" in i for i in issues) else paint("33", "!") if issues else paint("32", "✓")
-            print(f"\r\033[K  {mark} {sec}" + "".join(f"\n    {i.strip()}" for i in issues))
+            print(f"\r\033[K  {mark} {sec}" + "".join(f"\n  {i.rstrip()}" for i in issues))
 
     with open(SETUP_LOG, "w") as log:
         for line in p.stdout:
@@ -996,7 +996,9 @@ def install_extensions(engine, extra=(), verbose=True, show_ok=True, launch=True
                 sec, issues = m.group(1), []
                 print(f"  … {sec}", end="", flush=True)
             elif re.match(r"\s+[!✗] ", plain):
-                issues.append(plain)
+                issues.append("  " + plain.strip())
+            elif issues and re.match(r"\s{6}\S", plain):  # a warning's second line (the command to run): keep it under its text
+                issues.append("    " + plain.strip())
     close()
     return p.wait() == 0
 
