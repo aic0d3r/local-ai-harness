@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { type ExtensionAPI, FooterComponent, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { profile, sidecarOn, weights, ev } from "../harness-profile/index.ts";
 import { otherOwner } from "./session-lock.ts";
 
@@ -39,13 +39,46 @@ export const footerLabel = (m: { id: string; name: string }, e: { model_label: s
 const ENGINE_UPDATE = path.join(getAgentDir(), "harness-engine-update.json");
 export const updateHint = (saved: { engine?: string; line?: string } | undefined, engine: string) =>
 	saved?.line && saved.engine === engine ? `↑ ${saved.line.split(" · ")[0]}` : undefined;
+// Compact footer: token/cache counters and the housekeeping statuses are hidden until /footer; the rest is ordered by use
+// and packed into whole items per line instead of one alphabetical run that truncates mid-item.
+const FOOTER_FULL = Symbol.for("harness-status.footer-full");
+const HIDDEN = new Set(["prompt-lint", "sidecar"]);
+const ORDER = ["pi-usage", "speed", "halogen", "turn-timer", "engine-update"];
+const SEP = "\x1b[2m \u2502 \x1b[22m";
+export const packStatuses = (items: string[], width: number) => {
+	const lines: string[] = [];
+	let cur = "";
+	for (const it of items) {
+		const next = cur ? cur + SEP + it : it;
+		if (cur && visibleWidth(next) > width) { lines.push(cur); cur = it; } else cur = next;
+	}
+	if (cur) lines.push(cur);
+	return lines.map((l) => truncateToWidth(l, width, "..."));
+};
+export const orderStatuses = (st: Map<string, string>, full: boolean) => {
+	const rank = (k: string) => { const i = ORDER.indexOf(k); return i < 0 ? ORDER.length : i; };
+	const all = [...st].filter(([, t]) => t).sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b));
+	const shown = all.filter(([k]) => full || !HIDDEN.has(k)).map(([, t]) => t.replace(/[\r\n\t]/g, " ").replace(/ +/g, " ").trim());
+	return { shown, hidden: all.length - shown.length };
+};
 const proto: any = FooterComponent.prototype;
 if (!proto[FOOTER_LABEL]) {
 	proto[FOOTER_LABEL] = true;
 	const render = proto.render;
 	proto.render = function (this: any, width: number) {
-		const lines: string[] = render.call(this, width), l = (globalThis as any)[FOOTER_LABEL], m = this.session?.state?.model;
+		const full = !!(globalThis as any)[FOOTER_FULL], stats = this.getSessionStats;
+		// zeroed token counters make pi's own render skip the ↑ ↓ R W CH parts; cost and context stay
+		if (!full && stats) this.getSessionStats = function (this: any) { const s = stats.call(this); return { ...s, usageTotals: { ...s.usageTotals, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }; };
+		let lines: string[];
+		try { lines = render.call(this, width); } finally { delete this.getSessionStats; }
+		const l = (globalThis as any)[FOOTER_LABEL], m = this.session?.state?.model;
 		if (l && m?.provider === l.provider && lines[1]) lines[1] = swapModel(lines[1], m.provider, m.id, l.text, width);
+		const st = this.footerData?.getExtensionStatuses?.();
+		if (st?.size && lines.length > 2) {
+			const { shown, hidden } = orderStatuses(st, full);
+			if (hidden) shown.push(`\x1b[2m+${hidden} hidden (/footer)\x1b[22m`);
+			lines = [...lines.slice(0, 2), ...packStatuses(shown, width)];
+		}
 		return lines;
 	};
 }
@@ -54,6 +87,15 @@ export default function harnessStatus(pi: ExtensionAPI) {
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let prev: { tok: number; sec: number } | undefined;
 	let rate: number | undefined;
+
+	pi.registerCommand("footer", {
+		description: "toggle the full footer (token counters, cache hit, lint and sidecar statuses)",
+		handler: async (_args: string, ctx: any) => {
+			const g: any = globalThis;
+			g[FOOTER_FULL] = !g[FOOTER_FULL];
+			ctx.ui.notify(`footer: ${g[FOOTER_FULL] ? "full" : "compact"}`, "info");
+		},
+	});
 
 	pi.registerCommand("usage", {
 		description: "MCP / skill / extension usage report (scripts/usage-stats.py); pass --all for lifetime",

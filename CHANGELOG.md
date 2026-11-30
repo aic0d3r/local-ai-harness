@@ -20,6 +20,7 @@
 - A menu with more than 9 rows gets a search line (`gum filter`): type part of a name to narrow it. Esc clears the search, and a second Esc goes back. A search that matches nothing shows every row again. Menus with title rows (settings) stay a plain list.
 
 ### Changed
+- pi's footer is compact by default: the token and cache counters and the `prompt-lint` and `sidecar` statuses are hidden (a dim `+N hidden` marks them), quota and speed come first, and statuses wrap by whole item instead of being cut off. `/footer` switches to the full view for the session.
 - The model menu has one row per model, with download and RAM given as a range across that model's quants. Picking a model with more than one quant asks which quant next, and Esc there goes back to the models. Strata's menu drops from 15 rows to 4. A model with one quant on that engine (Ornith on Strata) skips the second question.
 - Abliterated Inkling 2 Mini on CIRU, from `./harness config` -> weights. `scripts/download-abliterated.sh ciru` patches SC117's attention-only edit (20 BF16 tensors, ~270 MB, each sha256-pinned) into a copy of CIRU's stock weights; vision and the DFlash 2 drafter stay. Measured here: six prompts stock refuses, stock 6/6 refused, abliterated 0/6; 100.2 t/s decode, 2,050 t/s prefill at 8K ([details](docs/ENGINES.md#abliterated-models)).
 

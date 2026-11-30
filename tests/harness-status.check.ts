@@ -4,8 +4,8 @@
 import { expect, mock, test } from "bun:test";
 
 mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => "/tmp", FooterComponent: class { render() { return []; } } }));
-mock.module("@earendil-works/pi-tui", () => ({ truncateToWidth: (s: string) => s }));
-const { footerLabel, updateHint } = await import("../extensions/harness-status/index.ts");
+mock.module("@earendil-works/pi-tui", () => ({ truncateToWidth: (s: string) => s, visibleWidth: (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "").length }));
+const { footerLabel, updateHint, orderStatuses, packStatuses } = await import("../extensions/harness-status/index.ts");
 
 test("engine update hint: the saved line's versions, only for the engine in use, none when current", () => {
 	const saved = { engine: "strata", line: "strata v0.2.22 → v0.2.23 · notes: https://x" };
@@ -19,4 +19,12 @@ test("footer label: the engine's own model reads as its model_label + weights, a
 	const osmos = { model_label: "DeepSeek-V4.1-Flash (osmos-evo)" };
 	expect(footerLabel({ id: "osmos-osmos-evo", name: "DeepSeek-V4.1-Flash (osmos-evo)" }, osmos, "stock")).toBe("DeepSeek-V4.1-Flash (osmos-evo) · stock");
 	expect(footerLabel({ id: "osmos-inkling-2-mini", name: "inkling-2-mini (osmos)" }, osmos, "stock")).toBe("inkling-2-mini (osmos)");
+});
+
+test("footer statuses: quota first, lint/sidecar hidden until /footer, whole items wrap instead of truncating", () => {
+	const st = new Map([["halogen", "h"], ["prompt-lint", "lint"], ["speed", "s"], ["pi-usage", "q"], ["sidecar", "sc"]]);
+	expect(orderStatuses(st, false)).toEqual({ shown: ["q", "s", "h"], hidden: 2 });
+	expect(orderStatuses(st, true).shown).toEqual(["q", "s", "h", "lint", "sc"]);
+	const plain = (l: string[]) => l.map((x) => x.replace(/\x1b\[[0-9;]*m/g, ""));
+	expect(plain(packStatuses(["aaaa", "bbbb", "cccc"], 12))).toEqual(["aaaa │ bbbb", "cccc"]);
 });
