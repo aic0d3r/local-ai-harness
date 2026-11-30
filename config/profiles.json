@@ -51,7 +51,7 @@
       }
     },
     "ciru": { "port": 18753, "probe": "/v1/models", "provider": "ciru", "npu": false, "managed": false, "name": "CIRU", "loses": "NPU tools (guard, triage, dedup)",
-                 "note": "CIRU's Inkling 2 Mini runtime (vLLM 0.34 ROCm + native gfx1151 HIP kernels + Inco AI's DFlash 2 drafter), Strix Halo only; serves Inkling 2 Mini (1M context) and, by the saved model answer, its Unbound v3 and Tess 4.5 fine-tunes, or Ornith 1.5 on CIRU's separate v4 runtime. Installed by server/start-ciru.sh --install (a ~20 GB uv venv + ~23 GB of weights, no sudo)",
+                 "note": "CIRU's Inkling 2 Mini runtime (vLLM 0.34 ROCm + native gfx1151 HIP kernels + Inco AI's DFlash 2 drafter), Strix Halo only; serves Inkling 2 Mini (1M context) and, by the saved model answer, its Tess 4.5 fine-tune, or Ornith 1.5 on CIRU's separate v4 runtime. Installed by server/start-ciru.sh --install (a ~20 GB uv venv + ~23 GB of weights, no sudo)",
                  "script": "server/start-ciru.sh", "model_label": "Inkling 2 Mini", "model": "inkling2-mini", "input": ["text", "image"],
                  "weights_labels": { "stock": "stock Inkling 2 Mini (CIRU's release weights, default)",
                                      "abliterated": "abliterated (SC117's attention edit patched into CIRU's weights; vision and drafter kept)" },
@@ -61,15 +61,15 @@
     "lmstudio": { "port": 1234,  "probe": "/v1/models",  "provider": "lmstudio","npu": false, "managed": false, "loses": "NPU tools (guard, triage, dedup)" }
   },
   "routes": {
-    "_doc": "Strix Halo only: which engine runs which model best, first usable one wins (the wizard asks the model first). needs=npu: an NPU and halogen_min_ram_gb of RAM; min_ram_gb: at least that much RAM. model = catalog id the launchers read (null: the engine has one model); an engine's own model = the catalog id it runs for this route instead (osmos: its Flash-Next pack). why = the numbers behind the order; 'measured' = on this box (docs/ENGINES.md), 'reported' = someone else's run, not yet reproduced here.",
+    "_doc": "Strix Halo only: which engine runs which model best, first usable one wins (the wizard asks the model first). Order: engines measured here first, then reported ones, so an unmeasured number never outranks a measured one (tests/test_harness.py checks it); a ./harness tune run here moves one up. needs=npu: an NPU and halogen_min_ram_gb of RAM; min_ram_gb: at least that much RAM. model = catalog id the launchers read (null: the engine has one model); an engine's own model = the catalog id it runs for this route instead (osmos: its Flash-Next pack). why = the numbers behind the order; 'measured' = on this box (docs/ENGINES.md), 'reported' = someone else's run, not yet reproduced here.",
     "flash-next": {
       "label": "Qwen3.8-Flash-Next (125B MoE, 262k context)", "short": "125B MoE, 262k",
       "model": "flash-next",
       "engines": [
         {"engine": "halogen", "needs": "npu", "why": "65 t/s decode, ~1,500 t/s prefill, keeps the NPU guard/triage/dedup tools (measured)"},
-        {"engine": "osmos", "model": "flash-next-ud-iq3_xxs", "min_ram_gb": 110, "why": "~51.5 t/s decode on code (44.2 prose) with the MTP head, 963 t/s prefill, 512K context: its qwen38-ud-iq3_xxs pack, fully in GPU memory (libosmos README, osmos 0.20.0; reported, not measured here)"},
         {"engine": "gufo", "why": "40 t/s decode, ~1,265 t/s prefill on UD-Q4_K_XL, the only quant gufo qualifies (measured); the smaller quants the hardware pick can choose are untested"},
-        {"engine": "strata", "why": "43 t/s decode, ~990 t/s prefill, open source (measured)"}
+        {"engine": "strata", "why": "43 t/s decode, ~990 t/s prefill, open source (measured)"},
+        {"engine": "osmos", "model": "flash-next-ud-iq3_xxs", "min_ram_gb": 110, "why": "~51.5 t/s decode on code (44.2 prose) with the MTP head, 963 t/s prefill, 512K context: its qwen38-ud-iq3_xxs pack, fully in GPU memory (libosmos README, osmos 0.20.0; reported, not measured here)"}
       ]
     },
     "ornith": {
@@ -101,10 +101,10 @@
       "label": "Inkling 2 Mini (26B looped MoE, vision)", "short": "26B MoE, vision",
       "model": "inkling2-mini",
       "engines": [
-        {"engine": "ciru", "why": "95.6 t/s decode, 2,168 t/s prefill at 8K (64.8 / 1,904 at 32K), 1M context, vision: CIRU v1.7.0 with DFlash 2 (its uncensored Unbound v3 build: ~85 t/s on code, CIRU's README) (bench-v1, measured here 2026-11-28; osmos v0.19.0 46.8 / 1,107, v0.18.2 45.0 / 1,067, same day)"},
+        {"engine": "ciru", "why": "95.6 t/s decode, 2,168 t/s prefill at 8K (64.8 / 1,904 at 32K), 1M context, vision: CIRU v1.7.0 with DFlash 2 (bench-v1, measured here 2026-11-28; osmos v0.19.0 46.8 / 1,107, v0.18.2 45.0 / 1,067, same day)"},
         {"engine": "osmos", "why": "47.3 t/s decode, 1,038 t/s prefill at 8K, 1M context, the release's own weights (measured here 2026-11-23; osmos 0.15.0 README: 45.7 / 1,018); strix-llama.cpp measured 20 t/s / 324 and fell back to the CPU"},
-        {"engine": "gufo", "why": "~47.4 t/s decode plain, 59.4 on prose with its DSpark drafter, 2,296 t/s prefill at 2K, 1M context: Unsloth's UD-Q4_K_XL, gufo 0.37.0+ (gufo's model page, 2026-11-26; reported, not measured here)"},
-        {"engine": "strata", "why": "36.4 t/s decode, 863 t/s prefill at 8K, 128K context: its SQ-20 native pack, 19.4 GB (measured 2026-11-24 on Strata 0.2.20; decode 26.6 at 8K and 18 at 32K depth)"}
+        {"engine": "strata", "why": "36.4 t/s decode, 863 t/s prefill at 8K, 128K context: its SQ-20 native pack, 19.4 GB (measured 2026-11-24 on Strata 0.2.20; decode 26.6 at 8K and 18 at 32K depth)"},
+        {"engine": "gufo", "why": "~47.4 t/s decode plain, 59.4 on prose with its DSpark drafter, 2,296 t/s prefill at 2K, 1M context: Unsloth's UD-Q4_K_XL, gufo 0.37.0+ (gufo's model page, 2026-11-26; reported, not measured here)"}
       ]
     },
   "tess": {
@@ -166,7 +166,6 @@
     "ornith-q4": { "label": "Ornith-1.5-35B-A3B, Q4_K_M (the publisher's GGUF; beats Qwen3.6-35B-A3B on its coding tests: SWE-bench Verified 79 vs 73.4, Terminal-Bench 2.1 67.8 vs 52.5, vendor numbers)", "tags": {"strata": "coding MoE", "llamacpp": "coding MoE"}, "engines": ["llamacpp", "strata"], "strata": ["ornith", "Q4_K_M"], "run": "run-ornith-1.5-35b-a3b-q4_k_m.sh", "ram_gb": 22, "download_gb": 23 },
     "ornith-ciru": { "label": "Ornith-1.5-35B-A3B, CIRU G256 (CIRU's Ornith1.5 Halo Agent: its packed G256 experts, DFlash2 drafter, vision and v4 vLLM runtime, 262K context, ~100 GB of memory)", "tags": {"ciru": "262K ctx, vision"}, "engines": ["ciru"], "served": "ciru-halo-agent", "ctx": 262144, "download_gb": 26 },
     "inkling2-mini": { "label": "Inkling 2 Mini (CIRU: the release's weights + CIRU's fitted final layers + DFlash 2, ~23 GB, 1M context, the fastest; osmos: its inkling-2-mini pack, the release's weights + its drafter, 1M context; gufo 0.37+: Unsloth's UD-Q4_K_XL + its DSpark drafter, 1M context; Strata 0.2.20+: its SQ-20 native pack, 19.4 GB, 128K context, text only)", "tags": {"ciru": "fastest, 1M ctx", "osmos": "vision, 1M ctx", "gufo": "DSpark, 1M ctx", "strata": "text, 128K"}, "engines": ["ciru", "osmos", "gufo", "strata"], "download_gb": 20, "ram_gb": 32, "strata": ["inkling-2-mini", "SQ-20"], "run": "run-inkling-2-mini-sq-20.sh", "osmos": "inkling-2-mini", "gufo_min": "0.37.0" },
-    "inkling2-mini-unbound": { "label": "Inkling 2 Mini, Unbound v3 (nokeepai's uncensored fine-tune with the Prime anti-overthinking add-on; CIRU's v1.7.0 runtime + its Coda C1 v3 final layers, DFlash 2, 1M context, vision)", "tags": {"ciru": "uncensored"}, "engines": ["ciru"], "download_gb": 23 },
     "tess-4.5": { "label": "Tess 4.5 26B-A3B (migtissera's Inkling 2 Mini fine-tune; CIRU's v1.6.0 runtime bundled with the weights, DFlash 2, 1M context, vision)", "tags": {"ciru": "1M ctx, vision"}, "engines": ["ciru"], "download_gb": 23 },
     "inkling2-small": { "label": "Inkling 2 Small, osmos-evo-inkling (osmos's pack: UD-IQ1_S + a 55.5 GB delta, ~84 GB resident beside SSD-streamed experts, 1.3 GB drafter, 256K context)", "tags": {"osmos": "256K, from SSD"}, "engines": ["osmos"], "osmos": "osmos-evo-inkling", "ctx": 262144, "download_gb": 160 },
     "inkling2-mini-sq15": { "label": "Inkling 2 Mini, SQ-15 (Strata's native pack, 14.3 GB: its flagship quality, beats UD-Q4_K_XL)", "engines": ["strata"], "strata": ["inkling-2-mini", "SQ-15"], "run": "run-inkling-2-mini-sq-15.sh", "ram_gb": 24, "download_gb": 16 },

@@ -50,9 +50,9 @@ find_gguf() {
 AGENT_DIR=${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}
 FAMILY=${LLAMACPP_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}  # no saved answer: Qwen3.6, this script's own model
 if [ "$FAMILY" = ornith-q4 ]; then
-  GGUF_NAME=Ornith-1.5-35B-Q4_K_M.gguf MDIR=ornith-1.5-35b-a3b SDIR=ornith-1.5-35b-a3b-Q4_K_M DEF_NAME=ornith-q4 HF_REPO=ornith-ai/Ornith-1.5-35B-A3B-GGUF
+  GGUF_NAME=Ornith-1.5-35B-Q4_K_M.gguf MDIR=ornith-1.5-35b-a3b SDIR=ornith-1.5-35b-a3b-Q4_K_M DEF_NAME=ornith-q4 HF_REPO=ornith-ai/Ornith-1.5-35B-A3B-GGUF HF_REV=12393612fd4f730ff5aadc23e9b8f9648aa49ceb
 elif [ "$FAMILY" = flint-q4 ]; then
-  GGUF_NAME=Flint-Q4_K_M.gguf MDIR=flint-40b-a2.5b SDIR= DEF_NAME=flint-q4 HF_REPO=ggml-org/Flint-GGUF NO_MTP=1
+  GGUF_NAME=Flint-Q4_K_M.gguf MDIR=flint-40b-a2.5b SDIR= DEF_NAME=flint-q4 HF_REPO=ggml-org/Flint-GGUF HF_REV=b6763353f6f47bb4ae94f9f57d2d36906d2e4543 NO_MTP=1
 else
   GGUF_NAME=Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf MDIR=qwen36-35b-a3b SDIR=qwen36-UD-Q4_K_XL DEF_NAME=qwen36-q4 HF_REPO=
 fi
@@ -97,7 +97,7 @@ esac
 [ -f "$GGUF" ] || {  # -f: a QWEN36_GGUF pointing nowhere too
   echo "$GGUF_NAME is not on disk: put it in ~/LLMBench/models/$MDIR/, set QWEN36_GGUF to its path, or" >&2
   [ -n "$SDIR" ] && echo "let Strata download it (scripts/install-strata.sh) - this launcher reuses that copy. ~22 GB." >&2
-  [ -n "$HF_REPO" ] && echo "  or: hf download $HF_REPO $GGUF_NAME --local-dir ~/LLMBench/models/$MDIR" >&2
+  [ -n "$HF_REPO" ] && echo "  or: hf download $HF_REPO $GGUF_NAME --revision $HF_REV --local-dir ~/LLMBench/models/$MDIR" >&2
   exit 1
 }
 [ "${1:-}" = --check ] && exit 0  # upgrade-llamacpp.sh's preflight: the model files are on disk (each missing one exits 1, named)

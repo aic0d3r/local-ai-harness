@@ -11,7 +11,6 @@
 # Weights: the saved answer (~/.pi/agent/harness-weights, CIRU_WEIGHTS overrides). abliterated = the stock folder with
 # SC117's 20 attention tensors patched in (scripts/download-abliterated.sh ciru), served under the same model id.
 # Other CIRU builds by the saved model answer (harness-model; CIRU_FAMILY overrides), none run here yet:
-#   inkling2-mini-unbound  nokeepai's uncensored Unbound v3 on the same v1.7.0 runtime, its own weights folder
 #   tess-4.5               migtissera's Tess 4.5 (an Inkling fine-tune) on the v1.6.0 runtime its download bundles
 #   ornith-ciru            Ornith 1.5 on CIRU's v4 runtime: its own download, runtime and serve.sh (served as ciru-halo-agent)
 set -u
@@ -29,14 +28,12 @@ SERVE=$MODEL; [ "$WEIGHTS" = abliterated ] && SERVE=$MODEL-abliterated
 DRAFT=$MODELS/Inkling-2-Mini-DFlash2
 PORT=${CIRU_PORT:-18753}
 REPO=https://github.com/ciru-ai/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151.git
-HF_REPO=jcbtc/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151 NAME=ciru-inkling-2-mini BUNDLED=
+HF_REPO=jcbtc/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151 HF_REV= NAME=ciru-inkling-2-mini BUNDLED=
 FAMILY=${CIRU_FAMILY:-$(cat "$PI_DIR/harness-model" 2>/dev/null)}
 case "$FAMILY" in
-  inkling2-mini-unbound)  # an uncensored build already: the weights answer does not apply
-    HF_REPO=jcbtc/Inkling-2-Mini-Unbound-v3-CIRU-Halo-Agent-gfx1151 MODEL=$MODELS/Inkling-2-Mini-Unbound-v3-CIRU-Halo
-    SERVE=$MODEL NAME=ciru-inkling-2-mini-unbound ;;
   tess-4.5)  # its own v1.6.0 runtime, installed from the download (scripts/install.sh), into its own prefix
-    HF_REPO=jcbtc/Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151 MODEL=$MODELS/Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151
+    HF_REPO=jcbtc/Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151 HF_REV=833dd7e97c5cfcae2b9e439cba46171364f58b95  # 2026-11-27
+    MODEL=$MODELS/Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151
     SERVE=$MODEL NAME=ciru-tess-4.5 PREFIX=$HOME/.local/opt/tess-4.5-halo-v1.6.0 BUNDLED=1 ;;
   ornith-ciru)
     OD=$MODELS/Ornith1.5-Ciru-Halo-Agent
@@ -47,7 +44,7 @@ case "$FAMILY" in
                [ -x "$OD/installed-runtime/venv/bin/python" ] || m+=("$OD/installed-runtime")
                [ ${#m[@]} -eq 0 ] || { printf '%s\n' "${m[@]}"; exit 1; }; exit 0 ;;
       --install) set -e; . "$(dirname "$0")/../scripts/lib-hf.sh"; HF_BIN=$(command -v hf || echo "$VENV/bin/hf")
-                 hf_dl jcbtc/Ornith1.5-Ciru-Halo-Agent-vllm-strix-halo --local-dir "$OD"
+                 hf_dl jcbtc/Ornith1.5-Ciru-Halo-Agent-vllm-strix-halo --revision 36a4d619bf399e8810287b6c3eb718e3923fd6ca --local-dir "$OD"  # v4.1.7, 2026-11-18
                  # its installer refuses an existing folder: a finished runtime is kept, a half-made one has to go first
                  [ -x "$OD/installed-runtime/venv/bin/python" ] || { rm -rf "$OD/installed-runtime"; bash "$OD/runtime/INSTALL-ORNITH-RUNTIME.sh" "$OD/installed-runtime"; }
                  exit 0 ;;
@@ -83,7 +80,7 @@ case "${1:-}" in
       uv pip install --python "$VENV/bin/python" --target "$DEPS" --no-deps 'huggingface-hub==1.31.0' 'safetensors==0.8.0'
     fi
     HF_BIN=$(command -v hf || echo "$VENV/bin/hf")
-    hf_dl "$HF_REPO" --local-dir "$MODEL"
+    hf_dl "$HF_REPO" ${HF_REV:+--revision "$HF_REV"} --local-dir "$MODEL"
     hf_dl incoai/Inkling-2-Mini-DFlash2 --local-dir "$DRAFT"
     # install.sh checks the bundle and weight checksums itself; Tess installs the runtime its download carries
     exec bash "$([ -n "$BUNDLED" ] && echo "$MODEL" || echo "$SRC")/scripts/install.sh" --venv "$VENV" --transformers-deps "$DEPS" --prefix "$PREFIX" ;;

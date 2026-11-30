@@ -322,7 +322,7 @@ assert h.catalog_id("ciru-halo-agent") == "ornith-ciru" and h.entries.model_prof
 # osmos serves osmos-<pack>: each pack is its own row, not the stock Inkling or Flash-Next one (their tune results stay apart)
 assert [h.catalog_id(f"osmos-{p}") for p in ("inkling-2-mini", "inkling-2-mini-liberated-s", "qwen38-ud-iq3_xxs", "osmos-evo-inkling", "osmos-evo")] == \
     ["inkling2-mini", "inkling2-mini-liberated-s", "flash-next-ud-iq3_xxs", "inkling2-small", "flash-next"]  # osmos-evo: DeepSeek's results stay under the default id
-assert h.catalog_id("ciru-tess-4.5") == "tess-4.5" and h.catalog_id("ciru-inkling-2-mini-unbound") == "inkling2-mini-unbound"
+assert h.catalog_id("ciru-tess-4.5") == "tess-4.5"
 # Strata's copy of Ornith sits in its run tag's folder (ornith-1.5-35b-a3b-<size>), and the launcher reuses it
 orn_strata = os.path.join(fn_dir, ".cache", "local-ai-harness", "strata-data", "Strata-data", "models", "ornith-1.5-35b-a3b-Q4_K_M")
 os.remove(f"{orn_dir}/Ornith-1.5-35B-Q4_K_M.gguf"); os.makedirs(orn_strata); open(f"{orn_strata}/Ornith-1.5-35B-Q4_K_M.gguf", "w").close()
@@ -383,8 +383,8 @@ assert h.entries.model_profile("osmos-inkling-2-mini", h.PROFILES)["reasoning"] 
 # engine with a weights answer (SC117's attention edit patched into its folder); Strata and osmos keep none for Inkling
 assert h.engine_model("ciru") == "inkling2-mini" and h.engine_title("ciru", "ciru-inkling-2-mini") == "CIRU · Inkling 2 Mini"
 assert "Inkling 2 Mini" in h.choices_line("ciru") and "weights" in h.choices_line("ciru")
-# CIRU's other builds: chosen by the saved answer, no weights answer (Unbound is uncensored already, Tess and Ornith have none)
-for mid in ("inkling2-mini-unbound", "tess-4.5", "ornith-ciru"):
+# CIRU's other builds: chosen by the saved answer, no weights answer (Tess and Ornith have no abliterated build)
+for mid in ("tess-4.5", "ornith-ciru"):
     open(h.MODEL_FILE, "w").write(mid + "\n")
     assert h.engine_model("ciru") == mid and "weights" not in h.choices_line("ciru") and not h.has_abl("ciru", mid), mid
 open(h.MODEL_FILE, "w").write("qwen36-q4\n")
@@ -393,7 +393,6 @@ cl = os.path.join(h.REPO, "server", "start-ciru.sh")
 cm = tempfile.mkdtemp()
 ce = lambda fam: dict(os.environ, CIRU_FAMILY=fam, CIRU_MODELS=cm, PI_CODING_AGENT_DIR=cm)  # noqa: E731
 assert subprocess.run(["bash", cl, "--print-model"], capture_output=True, text=True, env=ce("tess-4.5")).stdout.strip() == f"{cm}/Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151/model-00001-of-00001.safetensors"
-assert subprocess.run(["bash", cl, "--print-model"], capture_output=True, text=True, env=ce("inkling2-mini-unbound")).stdout.strip().startswith(f"{cm}/Inkling-2-Mini-Unbound-v3-CIRU-Halo/")
 r = subprocess.run(["bash", cl, "--check"], capture_output=True, text=True, env=ce("ornith-ciru"))
 assert r.returncode == 1 and r.stdout.split() == [f"{cm}/Ornith1.5-Ciru-Halo-Agent/bundle/models/target", f"{cm}/Ornith1.5-Ciru-Halo-Agent/installed-runtime"], r
 od = f"{cm}/Ornith1.5-Ciru-Halo-Agent"
@@ -684,12 +683,19 @@ for n, f in saved.items(): setattr(h, n, f)
 # model-first routes: the best engine this box can run, first usable wins
 R = h.PROFILES["routes"]
 npu, plain = {"npu": True, "ram_gb": 121}, {"npu": False, "ram_gb": 121}
-assert h.best_engine(R["flash-next"], npu)["engine"] == "halogen" and h.best_engine(R["flash-next"], plain)["engine"] == "osmos"
-assert h.best_engine(R["flash-next"], {"npu": True, "ram_gb": 64})["engine"] == "gufo"  # halogen and osmos's resident pack need ~110 GB
-assert h.best_engine(R["flash-next"], plain).get("model") == "flash-next-ud-iq3_xxs" and h.model_speed("osmos", "flash-next-ud-iq3_xxs") == "~51.5 t/s"
+assert h.best_engine(R["flash-next"], npu)["engine"] == "halogen" and h.best_engine(R["flash-next"], plain)["engine"] == "gufo"
+assert h.best_engine(R["flash-next"], {"npu": True, "ram_gb": 64})["engine"] == "gufo"  # halogen needs halogen_min_ram_gb
+osm = R["flash-next"]["engines"][-1]  # osmos's pack: reported only, so last; it needs ~110 GB and runs its own catalog id
+assert osm["engine"] == "osmos" and not h.best_engine({"engines": [osm]}, {"npu": False, "ram_gb": 64})
+assert osm["model"] == "flash-next-ud-iq3_xxs" and h.model_speed("osmos", "flash-next-ud-iq3_xxs") == "~51.5 t/s"
 assert h.best_engine(R["qwen38-27b"], npu)["engine"] == "gufo" and h.best_engine(R["deepseek"], plain)["engine"] == "osmos"
-assert [e["engine"] for e in R["inkling2"]["engines"]] == ["ciru", "osmos", "gufo", "strata"] and h.best_engine(R["inkling2"], plain)["engine"] == "ciru"  # measured here: CIRU 95.6 t/s, osmos 45-47, Strata 36.4
+assert [e["engine"] for e in R["inkling2"]["engines"]] == ["ciru", "osmos", "strata", "gufo"] and h.best_engine(R["inkling2"], plain)["engine"] == "ciru"  # measured here: CIRU 95.6 t/s, osmos 45-47, Strata 36.4
 assert all(e["engine"] in h.PROFILES["engines"] for r in R.values() if isinstance(r, dict) for e in r.get("engines", []))
+# measured here first, then reported: an unmeasured number never outranks a measured one (routes _doc)
+for k, r in R.items():
+    if isinstance(r, dict):
+        rep = ["reported" in e["why"] for e in r["engines"]]
+        assert rep == sorted(rep), (k, rep)
 # ask_route saves the model answer, keeps a saved quant of the same family, and offers "pick an engine" as the way out
 saved = {n: getattr(h, n) for n in ("capacity", "hardware", "choose")}
 h.capacity, h.hardware = (lambda: {"gpu_name": "Strix Halo"}), (lambda: plain)
@@ -722,8 +728,10 @@ h.choose = lambda q, o, y, esc=None, notes=(), start=None: asked.append(q) or ne
 assert h.ask_model("strata") is True and h.model_pref() == "ornith-q4" and len(asked) == 1, asked
 h.choose = first
 h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if "Flash-Next" in x)
-# 121 GB, no NPU: osmos's own Flash-Next pack, saved as its catalog id (start-osmos.sh reads it)
+# an engine that runs its own catalog id for a route (osmos's Flash-Next pack) saves that id, which start-osmos.sh reads
+fn_engines, R["flash-next"]["engines"] = R["flash-next"]["engines"], [osm]
 assert h.ask_route() == ("osmos", "flash-next-ud-iq3_xxs") and h.model_pref() == "flash-next-ud-iq3_xxs" and h.osmos_own()
+R["flash-next"]["engines"] = fn_engines
 h.hardware = lambda: {"npu": False, "ram_gb": 100}  # too little for osmos's resident pack: gufo (a saved quant of the family stays)
 assert h.ask_route() == ("gufo", "flash-next") and h.model_pref() == "flash-next-ud-iq3_xxs"
 open(h.MODEL_FILE, "w").write("flash-next\n")
