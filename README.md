@@ -93,7 +93,7 @@ Keep what you already run: Ollama, LM Studio, vLLM and llama.cpp are engines you
 ## Install on Linux and Windows
 
 Needs [pi](https://pi.dev) (`curl -fsSL https://pi.dev/install.sh | sh`) and [uv](https://docs.astral.sh/uv) for search.
-Optional, for the symbol tools: `uv tool install -p 3.13 serena-agent`.
+Optional, for the symbol tools: `uv tool install -p 3.13 serena-agent`. `./setup.sh --install-tools` installs pi and Serena for you (the wizard asks [y/N] first); Docker and the engines are always manual.
 
 ```sh
 git clone https://github.com/aic0d3r/local-ai-harness && cd local-ai-harness

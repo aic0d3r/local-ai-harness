@@ -2915,7 +2915,10 @@ def cmd_setup(a):
         harness_update_offer()
         ask_agent(a.reconfigure)
     if not d["pi"] and not no_pi():
-        print("! pi not found on PATH - install it first")
+        print("! pi not found on PATH")
+        if not a.yes and sys.stdin.isatty():  # offers pi and Serena as [y/N]; Docker and engines stay manual
+            subprocess.run(["bash", os.path.join(REPO, "scripts", "install-tools.sh")])
+            d = detect()
     up = []  # the update check runs as soon as the engine is chosen, before "Start <engine>?"
     # ask=False: no stop/download/start question one by one, the "about to" list below names them all and Continue? confirms
     eng, plan = pick_engine(d, a.yes, on_pick=None if a.yes else lambda e: up.append(update_offer(e)) or up[0], ask=False)

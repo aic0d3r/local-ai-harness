@@ -69,7 +69,7 @@ and it never downloads the sidecar model without a saved answer or a terminal.
 - `--no-pi` (also asked by the wizard) skips all pi wiring: engine and ling-tiny sidecar only, then prints the
   OpenAI-compatible endpoints for opencode or any other agent. Independent of `--no-halogen`. The pi extensions (NPU
   tools, guards, turn-timer, MCP exposure, skills) are pi-only and are not installed. `./setup.sh --pi` undoes it.
-- Also: `--voice`, `--halogen-upgrade [tag]`, `--uninstall`, `--help`.
+- Also: `--install-tools` (installs pi and Serena when missing, no questions; Docker and engines stay manual), `--voice`, `--halogen-upgrade [tag]`, `--uninstall`, `--help`.
 
 Prerequisites for halogen: Docker (setup will not sudo-install it) and, for the NPU driver, an IOMMU-enabled gfx1151 box.
 The launch is pinned to local files (no `HALOGEN_DOWNLOAD`), so the engine has nothing to fetch. The image is closed and

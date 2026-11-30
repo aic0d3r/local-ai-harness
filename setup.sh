@@ -28,6 +28,8 @@
 #   ./setup.sh --no-pi          engine/server + sidecar only: do not wire pi (no extensions, models.json,
 #                               MCP, skills), for people using another agent (opencode, ...). Prints
 #                               the OpenAI-compatible endpoints. Saved; ./setup.sh --pi turns pi wiring back on.
+#   ./setup.sh --install-tools  install pi and Serena (uv tool install -p 3.13 serena-agent) when missing, no questions.
+#                               A plain run in a terminal asks [y/N] for each instead. Docker and engines stay manual.
 #   ./setup.sh --voice          also set up the voice stack (Lemonade STT/TTS)
 #   ./setup.sh --no-sidecar     do not run the ling-tiny sidecar (saves ~8 GiB GPU memory; the
 #                               main model writes commits/summaries). --sidecar turns it back on.
@@ -43,7 +45,7 @@ if [ $# -eq 0 ] && [ -z "${HARNESS_ENGINE:-}" ]; then  # the wizard sets HARNESS
     "${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}/harness-profile.json" 2>/dev/null)
   [ -n "$SAVED_ENG" ] && [ "$SAVED_ENG" != halogen ] && exec python3 -u "$(dirname "$(readlink -f "$0")")/setup/harness.py" refresh
 fi
-HALOGEN_CKPT=""; SIDECAR_SET=""; AGENT_SET=""; DOCTOR=0; REFUSALS=0; REFRESH_MCP=0; VOICE=0; NO_HALOGEN=0; STRATA=0; GUFO=0; ENG=strata; ENG_URL=http://127.0.0.1:8080
+INSTALL_TOOLS=0; HALOGEN_CKPT=""; SIDECAR_SET=""; AGENT_SET=""; DOCTOR=0; REFUSALS=0; REFRESH_MCP=0; VOICE=0; NO_HALOGEN=0; STRATA=0; GUFO=0; ENG=strata; ENG_URL=http://127.0.0.1:8080
 STRATA_KEY=$(cat "${STRATA_DATA:-${XDG_CACHE_HOME:-$HOME/.cache}/local-ai-harness/strata-data}/harness-key" 2>/dev/null)  # Strata in Docker serves only with a key
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -55,6 +57,7 @@ while [ $# -gt 0 ]; do
     --doctor)  DOCTOR=1; shift ;;
     --refusals) REFUSALS=1; DOCTOR=1; shift ;;
     --refresh-mcp) REFRESH_MCP=1; shift ;;
+    --install-tools) INSTALL_TOOLS=1; shift ;;
     --voice)   VOICE=1; shift ;;
     --pi|--no-pi) AGENT_SET=$([ "$1" = --pi ] && echo pi || echo none); shift ;;
     --sidecar|--no-sidecar) SIDECAR_SET=$([ "$1" = --sidecar ] && echo 1 || echo 0); shift ;;
@@ -300,6 +303,9 @@ if [ "$NO_PI" = 1 ]; then
   ok "skipped (--no-pi): no extensions, models.json, skills, MCP or AGENTS.md; engine and sidecar only"
 else
 echo "== 1. pi + extensions =="
+# user-space tools only (pi, Serena), never docker or an engine. Flag: no questions; else ask in a terminal; else the warnings below
+if [ "$INSTALL_TOOLS" = 1 ]; then bash "$REPO/scripts/install-tools.sh" --yes
+elif [ -t 0 ]; then bash "$REPO/scripts/install-tools.sh" || exit $?; fi
 if command -v pi >/dev/null; then ok "pi found"; else fail "pi coding agent not found on PATH - install it first, then re-run"; fi
 python3 "$REPO/setup/adopt.py" extensions $([ "$NO_HALOGEN" = 1 ] && echo --no-halogen)  # copy logic lives in adopt.py (shared with the Windows installer)
 
@@ -357,8 +363,8 @@ elif command -v pi >/dev/null; then
 else
   warn "pi not found - skipped mcp.json"
 fi
-# mcp.json points at ~/.local/bin/serena; nothing here installs it (the Windows installer does offer it)
-[ -x "$HOME/.local/bin/serena" ] || warn "serena not found at ~/.local/bin/serena: the symbol tools stay off. Install: uv tool install -p 3.13 serena-agent"
+# mcp.json points at ~/.local/bin/serena; step 1 offers to install it (--install-tools)
+[ -x "$HOME/.local/bin/serena" ] || warn "serena not found at ~/.local/bin/serena: the symbol tools stay off. Install: uv tool install -p 3.13 serena-agent, or ./setup.sh --install-tools"
 
 echo "== 2c. global AGENTS.md, APPEND_SYSTEM.md, ask_user_question guidance =="
 # user-owned: write only when absent, never append to or overwrite an existing one
