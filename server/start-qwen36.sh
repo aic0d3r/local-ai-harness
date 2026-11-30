@@ -11,6 +11,9 @@
 # strix-halo-llamacpp work); it bundles Mesa RADV, so the host needs only the amdgpu driver. LLAMACPP_BACKEND=rocm runs
 # the same build's ROCm image instead (v1.1.0 notes: faster prefill, slower decode than Vulkan on Strix Halo).
 # The GGUF: $QWEN36_GGUF, else a known models folder, else the copy Strata's Docker volume already downloaded (no move).
+# Ornith-1.5-35B-A3B instead when the saved model is ornith-q4: Qwen3.6's architecture (qwen35moe) and MTP head
+# (blk.40.nextn.* is in the publisher's Q4_K_M), so only the file and the served name change. Not measured here yet.
+# Flint 40B A2.5B when it is flint-q4: ggml-org's Q4_K_M (the flint architecture is in b13600), no draft. Not measured here yet.
 #   QWEN36_IMAGE, QWEN36_CTX (default 131072), QWEN36_SPEC (draft tokens, default 2), QWEN36_BATCH (default 2048),
 #   PORT (default 8080), QWEN36_ALT_MODEL (serve another GGUF file name, for the 27B/Flash-Next llama.cpp route)
 #   --print-model   the GGUF it serves (empty when none is on disk)
@@ -24,7 +27,6 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 XDG=${XDG_CACHE_HOME:-$HOME/.cache}
-GGUF_NAME=${QWEN36_ALT_MODEL:-Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf}
 PORT=${PORT:-8080}
 CTX=${QWEN36_CTX:-131072}
 SPEC=${QWEN36_SPEC:-2}
@@ -39,13 +41,22 @@ ROCM_IMAGE=ghcr.io/halo-box/strix-llama.cpp@sha256:1eaf1f2e7b2a7c02d4b8fd559dd7f
 find_gguf() {
   [ -n "${QWEN36_GGUF:-}" ] && { echo "$QWEN36_GGUF"; return; }
   local d
-  for d in "${QWEN36_DIR:-}" "$HOME/LLMBench/models/qwen36-35b-a3b" "$HOME/models/qwen36-35b-a3b" \
-           "$XDG/local-ai-harness/strata-data/Strata-data/models/qwen36-UD-Q4_K_XL"; do
+  # the Strata folder is its run tag: <family tag><size>, qwen36-UD-Q4_K_XL (Strata's setup.py run_tag)
+  for d in "${QWEN36_DIR:-}" "$HOME/LLMBench/models/$MDIR" "$HOME/models/$MDIR" \
+           "$XDG/local-ai-harness/strata-data/Strata-data/models/$SDIR"; do
     [ -n "$d" ] && [ -f "$d/$GGUF_NAME" ] && { echo "$d/$GGUF_NAME"; return; }
   done
 }
 AGENT_DIR=${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}
 FAMILY=${LLAMACPP_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}  # no saved answer: Qwen3.6, this script's own model
+if [ "$FAMILY" = ornith-q4 ]; then
+  GGUF_NAME=Ornith-1.5-35B-Q4_K_M.gguf MDIR=ornith-1.5-35b-a3b SDIR=ornith-1.5-35b-a3b-Q4_K_M DEF_NAME=ornith-q4 HF_REPO=ornith-ai/Ornith-1.5-35B-A3B-GGUF
+elif [ "$FAMILY" = flint-q4 ]; then
+  GGUF_NAME=Flint-Q4_K_M.gguf MDIR=flint-40b-a2.5b SDIR= DEF_NAME=flint-q4 HF_REPO=ggml-org/Flint-GGUF NO_MTP=1
+else
+  GGUF_NAME=Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf MDIR=qwen36-35b-a3b SDIR=qwen36-UD-Q4_K_XL DEF_NAME=qwen36-q4 HF_REPO=
+fi
+GGUF_NAME=${QWEN36_ALT_MODEL:-$GGUF_NAME}
 EXTRA=()
 if [ "$FAMILY" = flash-next ]; then
   GGUF=$(GUFO_WEIGHTS=stock GUFO_QUANT=UD-Q4_K_XL bash "$HERE/start-gufo-flashnext.sh" --print-model)  # .../UD-Q4_K_XL/<shard 1>
@@ -74,8 +85,9 @@ if [ "$FAMILY" = flash-next ]; then
     SPEC_ARGS=(-md "/models/$MTP" --spec-type draft-mtp --spec-draft-n-max "${QWEN36_SPEC:-3}" -lzm on-direct)
   fi
 else
-  GGUF=$(find_gguf); MOUNT=$(dirname "$GGUF"); NAME=${QWEN36_NAME:-qwen36-q4}
+  GGUF=$(find_gguf); MOUNT=$(dirname "$GGUF"); NAME=${QWEN36_NAME:-$DEF_NAME}
   SPEC_ARGS=(--spec-type draft-mtp --spec-draft-n-max "$SPEC")
+  [ -n "${NO_MTP:-}" ] && SPEC_ARGS=()
   [ "${1:-}" = --print-lora ] && exit 0
 fi
 case "${1:-}" in
@@ -83,8 +95,9 @@ case "${1:-}" in
   --print-image) echo "$IMAGE"; exit 0 ;;
 esac
 [ -f "$GGUF" ] || {  # -f: a QWEN36_GGUF pointing nowhere too
-  echo "$GGUF_NAME is not on disk: put it in ~/LLMBench/models/qwen36-35b-a3b/, set QWEN36_GGUF to its path, or" >&2
-  echo "let Strata download it (scripts/install-strata.sh) - this launcher reuses that copy. ~22.4 GB." >&2
+  echo "$GGUF_NAME is not on disk: put it in ~/LLMBench/models/$MDIR/, set QWEN36_GGUF to its path, or" >&2
+  [ -n "$SDIR" ] && echo "let Strata download it (scripts/install-strata.sh) - this launcher reuses that copy. ~22 GB." >&2
+  [ -n "$HF_REPO" ] && echo "  or: hf download $HF_REPO $GGUF_NAME --local-dir ~/LLMBench/models/$MDIR" >&2
   exit 1
 }
 [ "${1:-}" = --check ] && exit 0  # upgrade-llamacpp.sh's preflight: the model files are on disk (each missing one exits 1, named)

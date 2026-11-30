@@ -24,6 +24,12 @@ if [ "$FAMILY" = qwen38-27b ] || [ "$FAMILY" = qwen38-27b-q8 ]; then
     [ -f "$MDIR/$f" ] || { echo "gufo 27B file missing: $MDIR/$f - get it: scripts/download-qwen38-27b.sh" >&2; exit 1; }
   done
   NAME=qwen3.8-27b; [ "$Q" = Q8 ] && NAME=qwen3.8-27b-q8; SPEC=(--speculative dflash2 --dflash-model "/models/$DRAFT")
+elif [ "$FAMILY" = inkling2-mini ]; then
+  # Inkling 2 Mini (gufo 0.37.0+): `gufo model install inkling-2-mini` fetches Unsloth's UD-Q4_K_XL, its DSpark drafter and
+  # the vision projector into MDIR, pinned and SHA-256 checked by gufo, and the server finds them by that id. Not measured here.
+  MDIR="${GUFO_MODELS_DIR:-$(dirname "$ENGINE_DIR")/gufo-models}"; MODEL_REL=inkling-2-mini; NAME=inkling-2-mini; SPEC=()
+  INKLING=1
+  [ "${1:-}" = --print-model ] && { echo "$MDIR"; exit 0; }
 else
 # default target: the wizard's saved answer (stock|abliterated); GUFO_WEIGHTS overrides it, GUFO_MODEL
 # (relative to ENGINE_DIR, first shard) names any other file. docs/ENGINES.md#abliterated-models
@@ -64,12 +70,34 @@ if [ ! -f "$ENGINE_DIR/$MTP" ]; then
 fi
 MDIR=$ENGINE_DIR; MODEL_REL=$GUFO_MODEL; NAME=qwen3.8-flash-next; SPEC=(--speculative mtp --mtp-model "/models/$MTP")
 fi
+# pinned like halogen (0.12.0 measured in docs/ENGINES.md); scripts/upgrade-gufo.sh stores a newer validated pin in harness-pins, not here
+DEFAULT_VERSION=0.32.0  # the tag the digest below was pulled as; ./harness update-check compares against it
+DEFAULT_DIGEST=sha256:9e47025c4dab6b24867e50e9374009a68133a4864b96a85542bff6c1cdbf2b55
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../scripts/lib-pins.sh"
+GUFO_IMAGE_SET=${GUFO_IMAGE:+1}
+GUFO_IMAGE=${GUFO_IMAGE:-ghcr.io/gufo-org/toolboxes/gufo-runtime@$(pin_value GUFO_DIGEST "$DEFAULT_DIGEST")}
+if [ "${INKLING:-}" = 1 ]; then
+  gufo_in() { docker run --rm -i -u "$(id -u):$(id -g)" -v "$MDIR":/models -e GUFO_MODELS_DIR=/models "$GUFO_IMAGE" gufo "$@"; }
+  if [ "${1:-}" = --check ]; then  # gufo's own list says whether every required and default file is in MDIR
+    [ -d "$MDIR" ] && gufo_in model list --json 2>/dev/null | python3 -c 'import json,sys
+m = next((m for m in json.load(sys.stdin)["models"] if m["id"] == "inkling-2-mini"), None)
+sys.exit(0 if m and all(c["installed"] for c in m["components"] if c["install"] in ("required", "default")) else 1)' && exit 0
+    echo "gufo's Inkling 2 Mini is not (all) in $MDIR - get it: $0 --install" >&2; exit 1
+  fi
+  # the pinned gufo, unless GUFO_IMAGE names another one (upgrade-gufo.sh trying a newer tag)
+  V=$(pin_value GUFO_VERSION "$DEFAULT_VERSION"); NEED=$(python3 "$(dirname "$0")/../setup/harness.py" model-info inkling2-mini gufo_min 2>/dev/null)
+  if [ -z "${GUFO_IMAGE_SET:-}" ] && [ -n "$NEED" ] && [ "$(printf '%s\n%s\n' "$NEED" "$V" | sort -V | head -1)" != "$NEED" ]; then
+    echo "gufo $V cannot load Inkling 2 Mini: it needs gufo $NEED or newer - scripts/upgrade-gufo.sh" >&2; exit 1
+  fi
+  [ "${1:-}" = --install ] && { mkdir -p "$MDIR" && gufo_in model install inkling-2-mini; exit; }
+fi
 [ "${1:-}" = --check ] && exit 0  # upgrade-gufo.sh's preflight: every file above is on disk (each missing one exits 1, named)
 # pre-flight: gufo at 65k has never wedged, but at large ctx the same allocator
 # physics as halogen applies. recover mild fragmentation, fail fast otherwise.
 # ctx: GUFO_CTX, else what this hardware's spare memory buys for the quant (config/profiles.json ctx_tiers; 262144 = the model's
 # maximum, measured on the 124 GB box with UD-Q4_K_XL x 2 sessions), else 262144 (27B: its KV is f16 but llama.cpp runs it at 262144 here)
-if [ -n "${GUFO_CTX:-}" ] || [ "${NAME#qwen3.8-27b}" != "$NAME" ]; then DEFCTX=262144
+if [ "${INKLING:-}" = 1 ]; then DEFCTX=1048576  # the model's native window; gufo maps its state only as a conversation grows
+elif [ -n "${GUFO_CTX:-}" ] || [ "${NAME#qwen3.8-27b}" != "$NAME" ]; then DEFCTX=262144
 else DEFCTX=$(python3 "$(dirname "$0")/../setup/harness.py" ctx-info "$([ "$WEIGHTS" = abliterated ] && echo UD-Q4_K_XL || echo "$QUANT")" 2>/dev/null || echo 262144); fi
 CTX="${GUFO_CTX:-$DEFCTX}"
 # contiguous 2MiB units (order-9 x1 + order-10 x2); order-9 alone false-positives when free memory coalesces to order-10 (same as start-halogen.sh)
@@ -83,22 +111,17 @@ if [ "$CTX" -gt 65536 ] && [ -n "$O9" ] && [ "$O9" -lt 1000 ]; then
     exit 1
   fi
 fi
-# pinned like halogen (0.12.0 measured in docs/ENGINES.md); scripts/upgrade-gufo.sh stores a newer validated pin in harness-pins, not here
-DEFAULT_VERSION=0.32.0  # the tag the digest below was pulled as; ./harness update-check compares against it
-DEFAULT_DIGEST=sha256:9e47025c4dab6b24867e50e9374009a68133a4864b96a85542bff6c1cdbf2b55
-. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../scripts/lib-pins.sh"
-GUFO_IMAGE=${GUFO_IMAGE:-ghcr.io/gufo-org/toolboxes/gufo-runtime@$(pin_value GUFO_DIGEST "$DEFAULT_DIGEST")}
 PORT=${PORT:-8080}
 RENDER_GID=$(getent group render | cut -d: -f3); VIDEO_GID=$(getent group video | cut -d: -f3)
 exec docker run --rm -i \
   --device /dev/kfd --device /dev/dri \
   --group-add "${RENDER_GID:-44}" --group-add "${VIDEO_GID:-99}" \
   --security-opt seccomp=unconfined --ipc=host --ulimit memlock=-1:-1 \
-  -v "$MDIR":/models:ro \
+  -v "$MDIR":/models:ro ${INKLING:+-e GUFO_MODELS_DIR=/models} \
   -p 127.0.0.1:$PORT:$PORT \
   "$GUFO_IMAGE" \
   gufo serve llm \
-    -m "/models/$MODEL_REL" \
+    -m "$([ "${INKLING:-}" = 1 ] || echo /models/)$MODEL_REL" \
     --served-model-name "$NAME" \
     "${SPEC[@]}" \
     --think auto \

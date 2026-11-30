@@ -19,6 +19,34 @@ DEFAULT_DIGEST=sha256:7ab5c3dfd77acb2387603f1807069cac3494e678f413c0670745ba2df7
 IMAGE_TAG="${HALOGEN_IMAGE_TAG:-$(pin_value HALOGEN_IMAGE_TAG "$DEFAULT_TAG")}"
 IMAGE_DIGEST="${HALOGEN_IMAGE_DIGEST-$(pin_value HALOGEN_IMAGE_DIGEST "$DEFAULT_DIGEST")}"
 IMAGE="ghcr.io/peonist-ai/halogen-flash-server:${IMAGE_TAG}${IMAGE_DIGEST:+@$IMAGE_DIGEST}"
+
+# Flint 40B A2.5B (preview) when it is the saved model: its own image tag (built from 0.18.14), pinned here and never moved
+# by upgrade-halogen.sh, with RecursiveSI's int4 weights at the revision that image was tested on (docs/flint-preview.md).
+# GPU only: no NPU models, no vision, none of the Flash-Next files. Wired from halogen's docs, not run here yet.
+AGENT_DIR=${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}
+# only a start and these flags: --print-stock and the rest keep answering about Flash-Next's files (setup.sh, upgrades)
+if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = flint-q4 ] && [ -z "${HALOGEN_CHECKPOINT:-}" ] &&
+   case "${1:-}" in ""|--print-image|--print-ckpt|--check|--install) true ;; *) false ;; esac; then
+  FLINT_IMAGE=ghcr.io/peonist-ai/halogen-flash-server:0.18.14-flint-preview@sha256:4539ce3bcf1f876ca74e9d7fa16faf5de9c6ffbfcb58aa3a4a2f57fe2c14b21a
+  FLINT_REV=3b93f9053b530488405ae9fca51d4900d6ce21f0
+  FW=${HALOGEN_FLINT_DIR:-${HALOGEN_MODELS:-$(cat "$AGENT_DIR/harness-models-dir" 2>/dev/null || echo "$HOME/models")}/flint-int4}
+  case "${1:-}" in
+    --print-image) echo "$FLINT_IMAGE"; exit 0 ;;
+    --print-ckpt) echo "$FW"; exit 0 ;;
+    --check) for i in 0 1 2 3 4; do [ -f "$FW/model-0000$i.safetensors" ] || { echo "$FW/model-0000$i.safetensors"; exit 1; }; done; exit 0 ;;
+    --install) HF=$(command -v hf || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null) || { echo "no hf downloader: install huggingface_hub" >&2; exit 1; }
+               exec "$HF" download RecursiveSI/flint-int4 --revision "$FLINT_REV" --local-dir "$FW" ;;
+  esac
+  # upgrade-halogen.sh tries a new Flash-Next tag through HALOGEN_IMAGE_TAG: that check means nothing on Flint's image
+  [ -n "${HALOGEN_IMAGE_TAG:-}" ] && { echo "halogen serves Flint's preview image: upgrade halogen with Flash-Next as the saved model" >&2; exit 1; }
+  [ -f "$FW/model-00004.safetensors" ] || { echo "Flint's weights are not in $FW - get them: $0 --install (~23 GB)" >&2; exit 1; }
+  RENDER_GID=$(getent group render | cut -d: -f3); VIDEO_GID=$(getent group video | cut -d: -f3)
+  exec docker run --rm -i --device /dev/kfd --device /dev/dri \
+    --group-add "${RENDER_GID:-44}" --group-add "${VIDEO_GID:-99}" \
+    --security-opt seccomp=unconfined --ipc=host --ulimit memlock=-1:-1 \
+    -e HALOGEN_SERVE_MODEL=flint -e HALOGEN_MODEL_ID=halogen-flint \
+    -v "$FW":/models/flint-int4 -p 127.0.0.1:8731:8731 "$FLINT_IMAGE"
+fi
 [ "${1:-}" = --print-image ] && { echo "$IMAGE"; exit 0; }
 
 # locate the stock v2 checkpoint (exclude ngram/vision/mtp/w4b sidecars); its folder also holds

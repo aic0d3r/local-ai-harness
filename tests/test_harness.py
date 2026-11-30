@@ -91,6 +91,22 @@ json.dump(_mj, open(f"{AGENT}/models.json", "w"))
 h.apply("llamacpp", "Qwen3-8B", {"maxTokens": 4096})
 _p = json.load(open(f"{AGENT}/models.json"))["providers"]["llamacpp"]
 assert [x["id"] for x in _p["models"]] == ["Qwen3-8B", "mine"] and _p["apiKey"] == "sk-mine", _p
+# halogen: setup.sh's provider stays; Flint's preview adds its entry first (no NPU tools on it), Flash-Next moves back to first
+_mj = json.load(open(f"{AGENT}/models.json"))
+_mj["providers"]["halogen"] = h.entries.halogen_provider(h.PROFILES)
+json.dump(_mj, open(f"{AGENT}/models.json", "w"))
+_saved_model = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
+open(h.MODEL_FILE, "w").write("flint-q4\n")
+h.apply("halogen", "halogen-flint", {})
+_p = json.load(open(f"{AGENT}/models.json"))["providers"]["halogen"]
+assert [x["id"] for x in _p["models"]] == ["halogen-flint", h.entries.HALOGEN_MODEL] and _p["models"][0]["samplingParams"]["top_k"] == 20, _p
+assert json.load(open(f"{AGENT}/harness-profile.json"))["npu"] is False
+open(h.MODEL_FILE, "w").write("flash-next\n")
+h.apply("halogen", h.entries.HALOGEN_MODEL, {})
+_p = json.load(open(f"{AGENT}/models.json"))["providers"]["halogen"]
+assert [x["id"] for x in _p["models"]] == [h.entries.HALOGEN_MODEL, "halogen-flint"] and json.load(open(f"{AGENT}/harness-profile.json"))["npu"] is True
+os.remove(h.MODEL_FILE) if _saved_model is None else open(h.MODEL_FILE, "w").write(_saved_model)
+h.apply("llamacpp", "Qwen3-8B", {"maxTokens": 4096})  # the tests below expect llamacpp as the saved engine
 # Strata shares :8080 and also serves /props (seen on Strata 0.1.44) but no owned_by=llamacpp
 STRATA = True
 h.PROFILES["engines"]["strata"]["port"] = srv.server_port
@@ -292,6 +308,34 @@ open(f"{fake_bin}/docker", "w").write('#!/bin/sh\n[ "$1" = ps ] || echo "$@"\n')
 fd_env = dict(fn_env, LLAMACPP_WEIGHTS="stock", PATH=f"{fake_bin}:{os.environ['PATH']}")
 args = subprocess.run(["bash", lc], capture_output=True, text=True, env=fd_env).stdout
 assert "draft-mtp" not in args and "-c 262144" in args, args  # no MTP head on disk: no draft
+# Ornith-1.5-35B-A3B: Qwen3.6's launcher with the publisher's Q4_K_M (it carries the MTP head) and its own served name
+orn_dir = os.path.join(fn_dir, "LLMBench", "models", "ornith-1.5-35b-a3b")
+orn_env = dict(os.environ, LLAMACPP_FAMILY="ornith-q4", QWEN36_GGUF="", HOME=fn_dir, PATH=fd_env["PATH"])
+assert "hf download ornith-ai/Ornith-1.5-35B-A3B-GGUF Ornith-1.5-35B-Q4_K_M.gguf" in subprocess.run(["bash", lc], capture_output=True, text=True, env=orn_env).stderr
+os.makedirs(orn_dir); open(f"{orn_dir}/Ornith-1.5-35B-Q4_K_M.gguf", "w").close()
+args = subprocess.run(["bash", lc], capture_output=True, text=True, env=orn_env).stdout
+assert "-m /models/Ornith-1.5-35B-Q4_K_M.gguf --alias ornith-q4" in args and "draft-mtp" in args, args
+assert h.catalog_id("ornith-q4") == "ornith-q4" and h.catalog_id("ornith-1.5-35b-a3b-q4_k_m") == "ornith-q4"
+assert h.entries.model_profile("ornith-q4", h.PROFILES)["reasoning"] and [e["engine"] for e in h.PROFILES["routes"]["ornith"]["engines"]] == ["ciru", "llamacpp", "strata"]
+# CIRU's Ornith serves a fixed id (ciru-halo-agent): it maps back to its catalog row and gets Ornith's profile
+assert h.catalog_id("ciru-halo-agent") == "ornith-ciru" and h.entries.model_profile("ciru-halo-agent", h.PROFILES)["samplingParams"]["temperature"] == 0.6
+# osmos serves osmos-<pack>: each pack is its own row, not the stock Inkling or Flash-Next one (their tune results stay apart)
+assert [h.catalog_id(f"osmos-{p}") for p in ("inkling-2-mini", "inkling-2-mini-liberated-s", "qwen38-ud-iq3_xxs", "osmos-evo-inkling", "osmos-evo")] == \
+    ["inkling2-mini", "inkling2-mini-liberated-s", "flash-next-ud-iq3_xxs", "inkling2-small", "flash-next"]  # osmos-evo: DeepSeek's results stay under the default id
+assert h.catalog_id("ciru-tess-4.5") == "tess-4.5" and h.catalog_id("ciru-inkling-2-mini-unbound") == "inkling2-mini-unbound"
+# Strata's copy of Ornith sits in its run tag's folder (ornith-1.5-35b-a3b-<size>), and the launcher reuses it
+orn_strata = os.path.join(fn_dir, ".cache", "local-ai-harness", "strata-data", "Strata-data", "models", "ornith-1.5-35b-a3b-Q4_K_M")
+os.remove(f"{orn_dir}/Ornith-1.5-35B-Q4_K_M.gguf"); os.makedirs(orn_strata); open(f"{orn_strata}/Ornith-1.5-35B-Q4_K_M.gguf", "w").close()
+assert subprocess.run(["bash", lc, "--print-model"], capture_output=True, text=True, env=dict(orn_env, XDG_CACHE_HOME=os.path.join(fn_dir, ".cache"))).stdout.strip() == f"{orn_strata}/Ornith-1.5-35B-Q4_K_M.gguf"
+# Flint 40B A2.5B: the same launcher, ggml-org's Q4_K_M, its own name, and no MTP draft (it has no head)
+fl_env = dict(orn_env, LLAMACPP_FAMILY="flint-q4")
+err = subprocess.run(["bash", lc], capture_output=True, text=True, env=fl_env).stderr
+assert "hf download ggml-org/Flint-GGUF Flint-Q4_K_M.gguf" in err and "Strata" not in err, err
+fl_dir = os.path.join(fn_dir, "LLMBench", "models", "flint-40b-a2.5b")
+os.makedirs(fl_dir); open(f"{fl_dir}/Flint-Q4_K_M.gguf", "w").close()
+args = subprocess.run(["bash", lc], capture_output=True, text=True, env=fl_env).stdout
+assert "-m /models/Flint-Q4_K_M.gguf --alias flint-q4" in args and "spec-type" not in args, args
+assert h.entries.model_profile("flint-q4", h.PROFILES)["samplingParams"]["top_k"] == 20 and h.catalog()["ornith-q4"]["run"] == "run-ornith-1.5-35b-a3b-q4_k_m.sh"
 open(f"{fn_dir}/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf", "w").close()
 args = subprocess.run(["bash", lc], capture_output=True, text=True, env=fd_env).stdout
 assert "-md /models/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf --spec-type draft-mtp --spec-draft-n-max 3 -lzm on-direct" in args, args
@@ -305,22 +349,33 @@ pack = lambda **e: subprocess.run(["bash", so, "--print-pack"], capture_output=T
 assert pack() == "osmos-evo"
 open(f"{ink_agent}/harness-model", "w").write("inkling2-mini\n")
 assert pack() == "inkling-2-mini" and pack(OSMOS_PACK="osmos-evo-1017") == "osmos-evo-1017"
+# the other packs the catalog names: Flash-Next fully in GPU memory, the small liberated Inkling
+for mid, want in (("flash-next-ud-iq3_xxs", "qwen38-ud-iq3_xxs"), ("inkling2-mini-liberated-s", "inkling-2-mini-liberated-s"), ("inkling2-small", "osmos-evo-inkling"), ("qwen36-q4", "osmos-evo")):
+    open(f"{ink_agent}/harness-model", "w").write(mid + "\n")
+    assert pack() == want, (mid, pack())
+open(f"{ink_agent}/harness-model", "w").write("inkling2-mini\n")
 shutil.rmtree(ink_agent)
 assert h.catalog_id("osmos-inkling-2-mini") == "inkling2-mini" and h.engine_title("osmos", "osmos-inkling-2-mini") == "osmos · Inkling 2 Mini"
 assert h.engine_title("osmos", "osmos-osmos-evo") == "osmos · DeepSeek-V4.1-Flash (osmos-evo)"
 assert h.entries.model_profile("osmos-inkling-2-mini", h.PROFILES)["compat"] == {"thinkingFormat": "openai"}  # not DeepSeek's profile
 real_model = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else "qwen38-27b\n"
 open(h.MODEL_FILE, "w").write("inkling2-mini\n")
-assert h.osmos_inkling() and "Inkling 2 Mini" in h.choices_line("osmos") and "weights" not in h.choices_line("osmos")
+assert h.osmos_own() and "Inkling 2 Mini" in h.choices_line("osmos") and "weights" not in h.choices_line("osmos")
+open(h.MODEL_FILE, "w").write("flash-next-ud-iq3_xxs\n")  # osmos's Flash-Next pack: its own name, stock only, its 512K window
+assert h.osmos_own() and "Qwen3.8-Flash-Next" in h.choices_line("osmos") and "weights" not in h.choices_line("osmos")
+saved_sc, h.server_ctx = h.server_ctx, lambda port: 0
+assert h.engine_ctx("osmos") == 524288 and h.engine_ctx("ciru") == h.PROFILES["engines"]["ciru"].get("ctx", 0)
+h.server_ctx = saved_sc
 open(h.MODEL_FILE, "w").write("deepseek\n")
-assert not h.osmos_inkling() and "DeepSeek-V4.1-Flash" in h.choices_line("osmos") and "weights" in h.choices_line("osmos")
+assert not h.osmos_own() and "DeepSeek-V4.1-Flash" in h.choices_line("osmos") and "weights" in h.choices_line("osmos")
 # ...and on Strata (0.2.20: its SQ-20 native pack): the same saved answer, Strata's own [family, size] and run script, still no weights answer
 ink = h.catalog()["inkling2-mini"]
 assert "strata" in ink["engines"] and ink["strata"] == ["inkling-2-mini", "SQ-20"] and ink["run"] == "run-inkling-2-mini-sq-20.sh", ink
 assert h.catalog_id("inkling-2-mini-sq-20") == "inkling2-mini" and h.engine_title("strata", "inkling-2-mini-sq-20") == "strata · Inkling 2 Mini"
 open(h.MODEL_FILE, "w").write("inkling2-mini\n")
 assert h.engine_model("strata") == "inkling2-mini" and "model inkling2-mini" in h.choices_line("strata") and "weights" not in h.choices_line("strata")
-assert h.engine_model("gufo") == h.engine_model("halogen") == "flash-next"  # an engine that cannot load it keeps Flash-Next
+assert h.engine_model("halogen") == "flash-next"  # an engine that cannot load it keeps Flash-Next
+assert h.engine_model("gufo") == "inkling2-mini" and "weights" not in h.choices_line("gufo")  # gufo 0.37+ loads it, stock only
 sp = h.entries.model_profile("inkling-2-mini-sq-20", h.PROFILES)  # Strata's build does not think: no effort is sent, the release's temperature stays
 assert sp["reasoning"] is False and "compat" not in sp and "thinkingLevelMap" not in sp and sp["samplingParams"] == {"temperature": 1.0} and sp["maxTokens"] == 4096, sp
 assert h.entries.model_profile("osmos-inkling-2-mini", h.PROFILES)["reasoning"] is True
@@ -328,6 +383,25 @@ assert h.entries.model_profile("osmos-inkling-2-mini", h.PROFILES)["reasoning"] 
 # engine with a weights answer (SC117's attention edit patched into its folder); Strata and osmos keep none for Inkling
 assert h.engine_model("ciru") == "inkling2-mini" and h.engine_title("ciru", "ciru-inkling-2-mini") == "CIRU · Inkling 2 Mini"
 assert "Inkling 2 Mini" in h.choices_line("ciru") and "weights" in h.choices_line("ciru")
+# CIRU's other builds: chosen by the saved answer, no weights answer (Unbound is uncensored already, Tess and Ornith have none)
+for mid in ("inkling2-mini-unbound", "tess-4.5", "ornith-ciru"):
+    open(h.MODEL_FILE, "w").write(mid + "\n")
+    assert h.engine_model("ciru") == mid and "weights" not in h.choices_line("ciru") and not h.has_abl("ciru", mid), mid
+open(h.MODEL_FILE, "w").write("qwen36-q4\n")
+assert h.engine_model("ciru") == "inkling2-mini"  # a model CIRU cannot load: its own Inkling, not Flash-Next
+cl = os.path.join(h.REPO, "server", "start-ciru.sh")
+cm = tempfile.mkdtemp()
+ce = lambda fam: dict(os.environ, CIRU_FAMILY=fam, CIRU_MODELS=cm, PI_CODING_AGENT_DIR=cm)  # noqa: E731
+assert subprocess.run(["bash", cl, "--print-model"], capture_output=True, text=True, env=ce("tess-4.5")).stdout.strip() == f"{cm}/Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151/model-00001-of-00001.safetensors"
+assert subprocess.run(["bash", cl, "--print-model"], capture_output=True, text=True, env=ce("inkling2-mini-unbound")).stdout.strip().startswith(f"{cm}/Inkling-2-Mini-Unbound-v3-CIRU-Halo/")
+r = subprocess.run(["bash", cl, "--check"], capture_output=True, text=True, env=ce("ornith-ciru"))
+assert r.returncode == 1 and r.stdout.split() == [f"{cm}/Ornith1.5-Ciru-Halo-Agent/bundle/models/target", f"{cm}/Ornith1.5-Ciru-Halo-Agent/installed-runtime"], r
+od = f"{cm}/Ornith1.5-Ciru-Halo-Agent"
+os.makedirs(f"{od}/bundle/models/target"); os.makedirs(f"{od}/installed-runtime/venv/bin")
+open(f"{od}/bundle/models/target/config.json", "w").close()
+open(f"{od}/bundle/serve.sh", "w").write('echo "$@"\n'); open(f"{od}/installed-runtime/venv/bin/python", "w").close(); os.chmod(f"{od}/installed-runtime/venv/bin/python", 0o755)
+assert subprocess.run(["bash", cl, "--check"], capture_output=True, text=True, env=ce("ornith-ciru")).returncode == 0
+assert subprocess.run(["bash", cl], capture_output=True, text=True, env=ce("ornith-ciru")).stdout.strip() == "--host 127.0.0.1 --port 18753"
 assert h.has_abl("ciru", "inkling2-mini") and not h.has_abl("strata", "inkling2-mini") and not h.has_abl("osmos", "inkling2-mini")
 assert h.hw_key("ciru", "ciru-inkling-2-mini", "stock") != h.hw_key("ciru", "ciru-inkling-2-mini", "abliterated")  # tune keeps them apart
 assert "SC117" in h.weights_labels("ciru")["abliterated"]
@@ -522,8 +596,9 @@ h.capacity = real_cap
 for n, f in saved.items(): setattr(h, n, f)
 assert calls == ["restart_offer", "agent", "update_offer", "plan_start ask=False", "install launch=False", "prepare", "upgrade", "start plan=True", "probe=True"], calls
 # upgrade chosen: pick_engine must not ask "Start <engine>?" (declining it used to exit setup); without one it does
-asked, saved = [], {n: getattr(h, n) for n in ("engine_menu", "plan_start", "ask_weights", "ask_yn", "ask_route")}
+asked, saved = [], {n: getattr(h, n) for n in ("engine_menu", "plan_start", "ask_weights", "ask_yn", "ask_route", "ask_model")}
 h.engine_menu = lambda r, esc=None: "halogen"
+h.ask_model = lambda e, back=False: False  # halogen loads two models now (Flash-Next, Flint): the model menu is tested below
 h.ask_route = lambda esc=None: None  # the model-first menu is tested below
 h.ask_weights = lambda e, back=False: False
 h.plan_start = lambda e, r, ask_start=True, ask=True: asked.append(ask_start) or {"stop": [], "download": False, "ask": ask}
@@ -584,10 +659,10 @@ h.cmd_config(None)
 assert not any(o.startswith("weights") for o in nab) and any(o.startswith("weights") for o in rows["strata"]), (nab, rows["strata"])
 os.remove(h.MODEL_FILE) if h.MODEL_FILE_SAVED is None else open(h.MODEL_FILE, "w").write(h.MODEL_FILE_SAVED)
 model_row = lambda e: next((o for o in rows[e] if o.startswith("model ")), None)  # noqa: E731
-assert model_row("osmos") and model_row("gufo") and model_row("strata") and model_row("halogen") is None, rows
+assert model_row("osmos") and model_row("gufo") and model_row("strata") and "Flash-Next" in model_row("halogen"), rows  # halogen: Flash-Next or Flint
 assert "DeepSeek" in model_row("osmos") or "Inkling" in model_row("osmos"), model_row("osmos")  # osmos's fallback is DeepSeek, not Flash-Next
 assert next(o for o in rows["gufo"] if o.startswith("engine ")).split()[1:] == ["gufo", "v1"]  # the model row names the model
-assert "Flash-Next" in next(o for o in rows["halogen"] if o.startswith("engine "))
+assert next(o for o in rows["halogen"] if o.startswith("engine ")).split()[1:] == ["halogen", "v1"]  # its model row names it, as gufo's does
 # what runs, then extras, then upkeep; the running row has no ports (./harness status keeps them)
 keys = [o.split("  ")[0] for o in rows["osmos"]]
 assert keys[:4] == ["engine", "model", "weights", "running"] and keys.index("update check") < keys.index("osmos memory"), keys
@@ -609,10 +684,11 @@ for n, f in saved.items(): setattr(h, n, f)
 # model-first routes: the best engine this box can run, first usable wins
 R = h.PROFILES["routes"]
 npu, plain = {"npu": True, "ram_gb": 121}, {"npu": False, "ram_gb": 121}
-assert h.best_engine(R["flash-next"], npu)["engine"] == "halogen" and h.best_engine(R["flash-next"], plain)["engine"] == "gufo"
-assert h.best_engine(R["flash-next"], {"npu": True, "ram_gb": 64})["engine"] == "gufo"  # halogen needs halogen_min_ram_gb
+assert h.best_engine(R["flash-next"], npu)["engine"] == "halogen" and h.best_engine(R["flash-next"], plain)["engine"] == "osmos"
+assert h.best_engine(R["flash-next"], {"npu": True, "ram_gb": 64})["engine"] == "gufo"  # halogen and osmos's resident pack need ~110 GB
+assert h.best_engine(R["flash-next"], plain).get("model") == "flash-next-ud-iq3_xxs" and h.model_speed("osmos", "flash-next-ud-iq3_xxs") == "~51.5 t/s"
 assert h.best_engine(R["qwen38-27b"], npu)["engine"] == "gufo" and h.best_engine(R["deepseek"], plain)["engine"] == "osmos"
-assert [e["engine"] for e in R["inkling2"]["engines"]] == ["ciru", "osmos", "strata"] and h.best_engine(R["inkling2"], plain)["engine"] == "ciru"  # measured here: CIRU 95.6 t/s, osmos 45-47, Strata 36.4
+assert [e["engine"] for e in R["inkling2"]["engines"]] == ["ciru", "osmos", "gufo", "strata"] and h.best_engine(R["inkling2"], plain)["engine"] == "ciru"  # measured here: CIRU 95.6 t/s, osmos 45-47, Strata 36.4
 assert all(e["engine"] in h.PROFILES["engines"] for r in R.values() if isinstance(r, dict) for e in r.get("engines", []))
 # ask_route saves the model answer, keeps a saved quant of the same family, and offers "pick an engine" as the way out
 saved = {n: getattr(h, n) for n in ("capacity", "hardware", "choose")}
@@ -627,16 +703,39 @@ h.choose = lambda q, o, y, esc=None, notes=(): routes_seen.extend(o) or next(x f
 assert h.ask_route() == ("gufo", "qwen38-27b-q8") and h.model_pref() == "qwen38-27b-q8"
 h.choose = lambda q, o, y, esc=None, notes=(): o[0]
 assert h.ask_variant("qwen38-27b", "gufo") == "qwen38-27b-q8"  # saved one listed first
+# the model menu: a row per model (download and RAM span its quants), then that model's quants; Esc there goes back to the models
+asked = []
+def pick_q8(q, o, y, esc=None, notes=(), start=None):
+    asked.append((q, o))
+    if q.startswith("Which model"):
+        return next(x for x in o if x.startswith("Qwen3.6"))
+    return h.BACK if len(asked) == 2 else next(x for x in o if x.startswith("Q8_0"))
+h.choose = pick_q8
+assert h.ask_model("strata") is True and h.model_pref() == "qwen36-q8", asked
+models = asked[0][1]
+assert len(models) == 4 and not any("UD-Q" in r for r in models), models  # Flash-Next, Qwen3.6, Ornith, Inkling: one row each
+assert "~24-39 GB" in next(r for r in models if r.startswith("Qwen3.6")), models
+assert [q for q, _ in asked] == ["Which model for strata?", "Which Qwen3.6-35B-A3B for strata?"] * 2, asked
+# a one-quant model (Ornith) skips the quant question
+asked.clear()
+h.choose = lambda q, o, y, esc=None, notes=(), start=None: asked.append(q) or next(x for x in o if x.startswith("Ornith"))
+assert h.ask_model("strata") is True and h.model_pref() == "ornith-q4" and len(asked) == 1, asked
 h.choose = first
 h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if "Flash-Next" in x)
+# 121 GB, no NPU: osmos's own Flash-Next pack, saved as its catalog id (start-osmos.sh reads it)
+assert h.ask_route() == ("osmos", "flash-next-ud-iq3_xxs") and h.model_pref() == "flash-next-ud-iq3_xxs" and h.osmos_own()
+h.hardware = lambda: {"npu": False, "ram_gb": 100}  # too little for osmos's resident pack: gufo (a saved quant of the family stays)
+assert h.ask_route() == ("gufo", "flash-next") and h.model_pref() == "flash-next-ud-iq3_xxs"
+open(h.MODEL_FILE, "w").write("flash-next\n")
 assert h.ask_route() == ("gufo", "flash-next") and h.model_pref() == "flash-next"
 open(h.MODEL_FILE, "w").write("flash-next-iq3_s\n")
 assert h.ask_route() == ("gufo", "flash-next") and h.model_pref() == "flash-next-iq3_s"
+h.hardware = lambda: plain
 h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if "DeepSeek" in x)
 # osmos serves two packs now: the DeepSeek route saves its model, so a saved Inkling answer does not start Inkling for it
-assert h.ask_route() == ("osmos", "deepseek") and h.model_pref() == "deepseek" and not h.osmos_inkling()
+assert h.ask_route() == ("osmos", "deepseek") and h.model_pref() == "deepseek" and not h.osmos_own()
 h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if "Inkling" in x)
-assert h.ask_route() == ("ciru", "inkling2-mini") and h.osmos_inkling()  # CIRU first; osmos would serve the same answer
+assert h.ask_route() == ("ciru", "inkling2-mini") and h.osmos_own()  # CIRU first; osmos would serve the same answer
 h.choose = lambda q, o, y, esc=None, notes=(): o[-1]
 assert h.ask_route() is h.ENGINE_MENU
 # under 128 GB the Inkling row comes first: it is the recommendation there
@@ -827,7 +926,7 @@ assert h.hw_key("gufo", "m") != h.hw_key("strata", "m")
 h.hardware, h.capacity = (lambda: {"gpu": "nvidia", "ram_gb": 64, "npu": False, "cpus": 8}), (lambda: {"gpu_name": "RTX 4090", "vram_gb": 24, "fast_gb": 24, "disk_free_gb": 500})
 k_before = h.hw_key("strata", "m")
 assert h.offer_recommendation("strata") is True and h.model_pref() == "inkling2-mini" and h.engine_model("strata") == "inkling2-mini"
-assert h.engine_model("gufo") == h.engine_model("halogen") == "flash-next" and h.hw_key("strata", "m") != k_before and h.hw_key("gufo", "m") == h.hw_key("gufo", "m")
+assert h.engine_model("halogen") == "flash-next" and h.hw_key("strata", "m") != k_before and h.hw_key("gufo", "m") == h.hw_key("gufo", "m")
 n_asked = len(asked); assert h.offer_recommendation("strata") is True and len(asked) == n_asked  # same answer: not asked again
 sys.stdin = real_stdin
 for n, f in saved.items(): setattr(h, n, f)
@@ -894,6 +993,39 @@ assert subprocess.run(["bash", gl, "--print-model"], capture_output=True, text=T
 assert h.catalog_id("qwen3.8-27b-q8") == "qwen38-27b-q8" and h.catalog_id("qwen3.8-27b") == "qwen38-27b"  # tune results stay apart
 r = subprocess.run(["bash", gl], capture_output=True, text=True, env=ge)
 assert r.returncode == 1 and "download-qwen38-27b.sh" in r.stderr, r
+# Inkling 2 Mini on gufo: the pinned 0.32.0 is too old (a clear refusal, not a failed load); --check asks gufo's own model list;
+# a newer image (upgrade-gufo.sh sets GUFO_IMAGE) serves it by its installed id from GUFO_MODELS_DIR
+gb = os.path.join(gd, "bin"); os.makedirs(gb)
+open(f"{gb}/docker", "w").write('#!/bin/sh\ncase "$*" in *"model list --json"*) echo \'{"models": [{"id": "inkling-2-mini", "components": '
+                                 '[{"install": "required", "installed": true}, {"install": "default", "installed": \'"$GUFO_TEST_DSPARK"\'}]}]}\' ;; *) echo "$@" ;; esac\n')
+os.chmod(f"{gb}/docker", 0o755)
+ie = dict(ge, GUFO_FAMILY="inkling2-mini", GUFO_MODELS_DIR=f"{gd}/gm", PATH=f"{gb}:{os.environ['PATH']}", GUFO_TEST_DSPARK="false")
+r = subprocess.run(["bash", gl], capture_output=True, text=True, env=ie)
+assert r.returncode == 1 and "needs gufo 0.37.0" in r.stderr and "upgrade-gufo.sh" in r.stderr, r
+os.makedirs(f"{gd}/gm")
+assert subprocess.run(["bash", gl, "--check"], capture_output=True, text=True, env=ie).returncode == 1  # the DSpark file is missing
+assert subprocess.run(["bash", gl, "--check"], capture_output=True, text=True, env=dict(ie, GUFO_TEST_DSPARK="true")).returncode == 0
+args = subprocess.run(["bash", gl], capture_output=True, text=True, env=dict(ie, GUFO_IMAGE="gufo:new", GUFO_CTX="65536")).stdout
+assert f"-v {gd}/gm:/models:ro -e GUFO_MODELS_DIR=/models" in args and "-m inkling-2-mini --served-model-name inkling-2-mini" in args, args
+assert "--speculative" not in args, args  # DSpark comes with the installed model
+# Flint on halogen: the saved answer switches start-halogen.sh to the pinned preview image with RecursiveSI's int4 weights,
+# GPU only (no NPU device, no XRT mounts), its own model id; an upgrade's HALOGEN_IMAGE_TAG is refused there
+hd = tempfile.mkdtemp(); open(f"{hd}/harness-model", "w").write("flint-q4\n")
+hl = os.path.join(h.REPO, "server", "start-halogen.sh")
+he = dict(os.environ, PI_CODING_AGENT_DIR=hd, HALOGEN_FLINT_DIR=f"{hd}/flint-int4", PATH=f"{gb}:{os.environ['PATH']}")
+assert "0.18.14-flint-preview@sha256:4539ce3b" in subprocess.run(["bash", hl, "--print-image"], capture_output=True, text=True, env=he).stdout
+r = subprocess.run(["bash", hl, "--check"], capture_output=True, text=True, env=he)
+assert r.returncode == 1 and r.stdout.strip().endswith("model-00000.safetensors"), r
+os.makedirs(f"{hd}/flint-int4")
+for i in range(5):
+    open(f"{hd}/flint-int4/model-0000{i}.safetensors", "w").close()
+assert subprocess.run(["bash", hl, "--check"], capture_output=True, text=True, env=he).returncode == 0
+args = subprocess.run(["bash", hl], capture_output=True, text=True, env=he).stdout
+assert "HALOGEN_SERVE_MODEL=flint" in args and "HALOGEN_MODEL_ID=halogen-flint" in args and f"-v {hd}/flint-int4:/models/flint-int4" in args, args
+assert "/dev/accel" not in args and "xrt" not in args, args
+assert subprocess.run(["bash", hl], capture_output=True, text=True, env=dict(he, HALOGEN_IMAGE_TAG="0.22.0")).returncode == 1
+assert "docker" not in subprocess.run(["bash", hl, "--print-stock"], capture_output=True, text=True, env=he).stdout  # Flash-Next's answer, nothing started
+assert "flint-preview" not in subprocess.run(["bash", hl, "--print-image"], capture_output=True, text=True, env=dict(he, HALOGEN_FAMILY="flash-next")).stdout
 # --check (the upgrades' preflight): every Flash-Next shard, not just shard 1; Strata's Docker route checks the same shards
 fe = dict(ge, GUFO_FAMILY="flash-next", GUFO_WEIGHTS="stock", GUFO_QUANT="UD-Q4_K_XL")
 os.makedirs(f"{gd}/flash/UD-Q4_K_XL")

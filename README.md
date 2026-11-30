@@ -148,9 +148,13 @@ On Strix Halo, setup asks which model you want and picks its fastest engine. Off
 
 | model | engine on Strix Halo, measured here | abliterated |
 |---|---|---|
-| Inkling 2 Mini | CIRU: 95.6 t/s decode, 2,168 t/s prefill (osmos 46.8 / 1,107) | yes (CIRU) |
-| Qwen3.8 Flash-Next 125B | halogen 71.6 t/s; among open-source engines Strata decodes faster, gufo prefills faster | yes |
+| Inkling 2 Mini | CIRU: 95.6 t/s decode, 2,168 t/s prefill (osmos 46.8 / 1,107; gufo ~47-59 reported) | yes (CIRU; also the Unbound v3 build, ~85 t/s reported) |
+| Tess 4.5 26B-A3B (an Inkling 2 Mini fine-tune) | CIRU, ~52.9 t/s reported, not measured here | no |
+| Inkling 2 Small | osmos, 256K context from SSD, ~30 t/s (maintainer's report; osmos's README: 22.5) | no |
+| Qwen3.8 Flash-Next 125B | halogen 71.6 t/s; among open-source engines Strata decodes faster, gufo prefills faster; without an NPU, osmos's 512K pack (~51.5 t/s reported, not measured here) | yes |
+| Ornith-1.5-35B-A3B (Qwen3.6 tuned for coding) | CIRU, ~178 t/s reported (strix-llama.cpp ~59); not measured here | no |
 | Qwen3.6-35B-A3B | strix-llama.cpp, 85.3 t/s | no |
+| Flint 40B A2.5B (Recursive, built for coding agents) | strix-llama.cpp, ~53.6 t/s reported, not measured here | no |
 | Qwen3.8-27B | gufo | yes |
 | DeepSeek-V4.1-Flash (~768B) | osmos, 1M context from SSD, 36.9 t/s | yes |
 

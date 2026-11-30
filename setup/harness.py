@@ -152,17 +152,19 @@ def model_pref():
         return DEFAULT_MODEL
 
 
-def osmos_inkling():
-    """osmos serves its inkling-2-mini pack (server/start-osmos.sh reads the same saved answer), not DeepSeek; stock only."""
-    return engine_model("osmos") == "inkling2-mini"
+def osmos_own():
+    """osmos serves another catalog pack than DeepSeek's (Inkling 2 Mini, Flash-Next; server/start-osmos.sh reads the same
+    saved answer): stock weights only."""
+    return menu_model("osmos") != "deepseek"
 
 
 def engine_model(engine):
-    """The model the saved answer means for this engine: the answer when this engine can load it, else the one model it
-    loads (CIRU: Inkling 2 Mini), else Flash-Next (halogen always serves its own Flash-Next checkpoint)."""
+    """The model the saved answer means for this engine: the answer when this engine can load it, else the engine's own
+    default (profiles.json engines.<e>.model: CIRU's Inkling 2 Mini) or the one model it loads, else Flash-Next."""
     m = model_pref()
     only = [k for k, v in catalog().items() if engine in v.get("engines", ())]
-    return m if engine in catalog().get(m, {}).get("engines", ()) else only[0] if len(only) == 1 else DEFAULT_MODEL
+    return m if engine in catalog().get(m, {}).get("engines", ()) else \
+        PROFILES["engines"].get(engine, {}).get("model") or (only[0] if len(only) == 1 else DEFAULT_MODEL)
 
 
 def ctx_for_spare(spare):
@@ -248,7 +250,7 @@ def serves_other(engine, running):
 
 def best_engine(route, hw):
     """First engine of a profiles.json route this box can run: -> {engine, why, ...} or None."""
-    ok = lambda e: e.get("needs") != "npu" or (hw["npu"] and hw["ram_gb"] >= PROFILES["recommend"]["halogen_min_ram_gb"])
+    ok = lambda e: (e.get("needs") != "npu" or (hw["npu"] and hw["ram_gb"] >= PROFILES["recommend"]["halogen_min_ram_gb"])) and hw["ram_gb"] >= e.get("min_ram_gb", 0)
     return next((e for e in route["engines"] if ok(e)), None)
 
 
@@ -293,7 +295,7 @@ def ask_route(esc=None):
         if pick == other:
             return ENGINE_MENU
         k, b = labels[pick]
-        model = routes[k]["model"]
+        model = b.get("model", routes[k]["model"])  # an engine can run its own build of the route's model (osmos's Flash-Next pack)
         if model:
             model = ask_variant(model, b["engine"], BACK)
             if model is BACK:
@@ -321,15 +323,20 @@ def ask_variant(model, engine, esc=None):
     return model
 
 
-def model_rows(ids, engine, cur, name=None):
+def model_rows(ids, engine, cur, name=None, groups=None):
     """-> ({row: catalog id}, notes) for a model menu on engine: name, download, RAM (Strata's figure, so Strata only), the
-    catalog's tag for this engine, t/s and 'current', in aligned columns. Empty columns are left out."""
-    cat, name = catalog(), name or model_name
-    dl = lambda m: cat[m].get("download_gb") or (quant_gb(DEFAULT_QUANT) if m == DEFAULT_MODEL else None)  # noqa: E731
-    ram = lambda m: (f"~{cat[m]['ram_gb']} GB RAM" if "ram_gb" in cat[m] else  # noqa: E731
-                     f"~{PROFILES['recommend']['strata_min_gb']} GB RAM" if m == DEFAULT_MODEL else "") if engine == "strata" else ""
-    rows = [[name(m), f"~{dl(m)} GB" if dl(m) else "", ram(m), cat[m].get("tags", {}).get(engine, ""), model_speed(engine, m), "current" * (m == cur)]
-            for m in ids]
+    catalog's tag for this engine, t/s and 'current', in aligned columns. Empty columns are left out.
+    groups: {id: its quants}, a row per model: download and RAM span the quants, 'current' if any of them is."""
+    cat, name, groups = catalog(), name or model_name, groups or {}
+    dl = lambda m: (PROFILES["recommend"]["halogen_download_gb"] if m == DEFAULT_MODEL else cat[m].get("halogen_gb")) if engine == "halogen" else \
+        cat[m].get("download_gb") or (quant_gb(DEFAULT_QUANT) if m == DEFAULT_MODEL else None)  # noqa: E731
+    ram = lambda m: (cat[m].get("ram_gb") or (PROFILES["recommend"]["strata_min_gb"] if m == DEFAULT_MODEL else None)) if engine == "strata" else None  # noqa: E731
+
+    def span(f, m, unit):
+        v = sorted({f(x) for x in groups.get(m, [m])} - {None})
+        return f"~{v[0]}" + f"-{v[-1]}" * (len(v) > 1) + unit if v else ""
+    rows = [[name(m), span(dl, m, " GB"), span(ram, m, " GB RAM"), cat[m].get("tags", {}).get(engine, ""), model_speed(engine, m),
+             "current" * (cur in groups.get(m, [m]))] for m in ids]
     w = [max(len(r[i]) for r in rows) for i in range(6)]
     pub = any(r[4].startswith("~") for r in rows)
     build = lambda n: {"  ".join(f"{c:<{w[i]}}" for i, c in enumerate(r[:n]) if w[i]).rstrip(): m for r, m in zip(rows, ids)}  # noqa: E731
@@ -348,6 +355,7 @@ def routes_label(model):
 
 def route_speed(b, model):
     """Decode speed for a model menu row: this box's ./harness tune result for the saved variant and weights, else the published one with ~."""
+    model = b.get("model", model)
     if model and model_pref().startswith(model):  # the saved variant (27B Q8), not the route's first one
         model = model_pref()
     return decode_text(b["engine"], model) or published(b["why"])
@@ -361,8 +369,8 @@ def published(why):
 
 def model_speed(engine, m):
     """A model menu row's t/s: measured here, else the route's published figure for exactly this model on engine, else ''."""
-    why = next((e.get("why") for k, r in PROFILES["routes"].items() if not k.startswith("_") and r.get("model") == m
-                for e in r["engines"] if e["engine"] == engine), None)
+    why = next((e.get("why") for k, r in PROFILES["routes"].items() if not k.startswith("_")
+                for e in r["engines"] if e["engine"] == engine and e.get("model", r.get("model")) == m), None)
     return decode_text(engine, m) or published(why)
 
 
@@ -443,12 +451,27 @@ def ask_model(engine, back=False):
     if len(ids) < 2 or not sys.stdin.isatty():
         return False
     cur = menu_model(engine)
-    ids.sort(key=lambda m: m != cur)
-    pick, notes = model_rows(ids, engine, cur)  # the label's (aside) is about every engine: the row carries this engine's tag
-    choice = choose(f"Which model for {ename(engine)}?", list(pick), False, BACK if back else None, notes)
-    if choice is BACK:
-        return BACK
-    m = pick[choice]
+    # a row per model, then its quants: 'Qwen3.6-35B-A3B, Q8_0' is family 'Qwen3.6-35B-A3B', quant 'Q8_0'
+    fam = lambda m: model_name(m).partition(", ")[0]  # noqa: E731
+    fams = {}
+    for m in sorted(ids, key=lambda m: m != cur):
+        fams.setdefault(fam(m), []).append(m)
+    groups = {g[0]: g for g in fams.values()}  # keyed by the current quant, else the catalog's first: its tag and t/s show
+    choice = None
+    while True:
+        pick, notes = model_rows(list(groups), engine, cur, fam, groups)  # the label's (aside) is about every engine: the row carries this engine's tag
+        choice = choose(f"Which model for {ename(engine)}?", list(pick), False, BACK if back else None, notes, start=choice)  # Esc in quants: cursor stays
+        if choice is BACK:
+            return BACK
+        g = groups[pick[choice]]
+        if len(g) == 1:
+            m = g[0]
+            break
+        qpick, qnotes = model_rows(g, engine, cur, lambda m: model_name(m).partition(", ")[2] or model_name(m))
+        q = choose(f"Which {fam(g[0])} for {ename(engine)}?", list(qpick), False, BACK, qnotes)
+        if q is not BACK:  # Esc: back to the model rows
+            m = qpick[q]
+            break
     os.makedirs(AGENT, exist_ok=True)
     open(MODEL_FILE, "w").write(m + "\n")
     return m != cur
@@ -744,8 +767,11 @@ def escape(esc):
     return esc
 
 
-def gum_hint(esc):
-    """gum's own help line says nothing about Esc, so ours replaces it (--no-show-help), above the menu."""
+def gum_hint(esc, search=False):
+    """gum's own help line says nothing about Esc, so ours replaces it (--no-show-help), above the menu. search: gum filter,
+    where the first Esc only clears the typed text."""
+    if search:
+        return paint("2", f"  type to search \u00b7 \u2191\u2193 move \u00b7 Enter picks \u00b7 {esc_label(esc).replace('Esc', 'Esc twice', 1)}")
     return paint("2", f"  \u2191\u2193 move \u00b7 Enter picks \u00b7 {esc_label(esc)}")
 
 
@@ -767,8 +793,10 @@ def choose(question, options, yes, esc=None, notes=(), headers=(), start=None):
         no_terminal(question, real[0])
         return real[0]
     if shutil.which("gum") and fits(options):
+        # a long menu gets a search line (gum filter); it has no title rows, so a menu with headers stays gum choose
+        search = not headers and len(real) > SEARCH_ROWS
         print(question_text(question, notes))  # also the fallback: labels too wide for gum wrap here instead of being cut off
-        print(gum_hint(esc))
+        print(gum_hint(esc, search))
         # stdout only: gum draws its menu on stderr, so capturing stderr leaves the user a blank screen
         # gum shows 10 rows by default and pages the rest behind a bare "••"; every row fits unless the window is short
         h = min(len(options), max(5, shutil.get_terminal_size().lines - 4))
@@ -776,9 +804,13 @@ def choose(question, options, yes, esc=None, notes=(), headers=(), start=None):
         while True:
             shown = [paint("2", o) if o in headers else o for o in options]
             sel = at.replace(",", "\\,")  # gum splits --selected on commas: 'restarts, rolls back' matched nothing, the cursor fell to the top
-            r = subprocess.run([*GUM_CHOOSE, f"--height={h}", *([f"--selected={sel}"] if headers or start else []), *shown],
-                               stdout=subprocess.PIPE, text=True)
+            cmd = ([*GUM_FILTER, f"--height={h + 1}", *real] if search else  # +1: the search line; no --selected, the cursor starts on top
+                   [*GUM_CHOOSE, f"--height={h}", *([f"--selected={sel}"] if headers or start else []), *shown])
+            r = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
             out = r.stdout.strip()  # gum prints the plain text of a painted row
+            if search and not out and r.returncode == 0:  # Enter on a search that matched nothing: say so, ask again
+                print(paint("2", f"  nothing matched; all {len(real)} rows again"))
+                continue
             if out and out in [t.strip() for t in headers]:  # a title: nothing to pick, the menu stays with the cursor there
                 at = shown[[o.strip() for o in options].index(out)]  # --selected matches the row as drawn, paint included
                 continue
@@ -848,7 +880,7 @@ def server_ctx(port, base=None, key=None):
 def engine_ctx(engine):
     """The window the engine serves: what the server says, else the profile's `ctx` (osmos reads its pack's osmos.json
     and serves 1M without reporting it), else 0 = unknown."""
-    return server_ctx(PROFILES["engines"][engine]["port"]) or int(PROFILES["engines"][engine].get("ctx") or 0)
+    return server_ctx(PROFILES["engines"][engine]["port"]) or int(catalog().get(engine_model(engine), {}).get("ctx") or PROFILES["engines"][engine].get("ctx") or 0)
 
 
 def server_input(port):
@@ -934,8 +966,9 @@ def apply(engine, model_id, tuned=None):
     old = m.get("providers", {}).get(prov)
     ctx = engine_ctx(engine) or known_ctx(engine, model_id, old)
     new = build_entry(engine, model_id, ctx, tuned)
-    if old and engine == "halogen":  # setup.sh provisions the halogen provider; never overwrite it
-        new = old
+    if old and engine == "halogen":  # setup.sh provisions the halogen provider (its Flash-Next entry): keep it, put this model first
+        new = {**old, "models": ([x for x in old.get("models", []) if x.get("id") == model_id] or new["models"])
+               + [x for x in old.get("models", []) if x.get("id") != model_id]}
     elif old:  # the user's other models and own key stay; only this model's entry and the URL are ours
         key = new["apiKey"] if engine_key(engine) or old.get("apiKey") in (None, "", "dummy") else old["apiKey"]
         new = {**old, "baseUrl": new["baseUrl"], "api": new["api"], "apiKey": key,
@@ -955,7 +988,7 @@ def apply(engine, model_id, tuned=None):
     comp = s.setdefault("compaction", {})
     comp.setdefault("enabled", True)  # a user who turned compaction off meant it
     # a /tune reserve that still fits is kept, as sync_ctx keeps it; the profile remembers only what we wrote (the marker of "ours")
-    prof = {"engine": engine, "provider": prov, "model": new["models"][0]["id"], "npu": bool(e["npu"]),
+    prof = {"engine": engine, "provider": prov, "model": new["models"][0]["id"], "npu": bool(e["npu"]) and engine_model(engine) == DEFAULT_MODEL if engine == "halogen" else bool(e["npu"]),
             "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090"}
     if reserve_is_ours(comp.get("reserveTokens"), ctx, (active() or {}).get("reserveTokens")):
         comp["reserveTokens"] = reserve
@@ -1182,6 +1215,10 @@ def catalog_id(served):
     qwen36-q4, from the catalog's own strata [family, size]): longest catalog id inside the served name, DEFAULT_MODEL
     when nothing matches."""
     norm = lambda s: re.sub(r"[^a-z0-9]", "", (s or "").lower())  # noqa: E731
+    # an id the catalog names exactly: CIRU's ciru-halo-agent, osmos's osmos-<pack> (osmos-inkling-2-mini-liberated-s is not stock Inkling)
+    exact = next((k for k, v in catalog().items() if served and served in (v.get("served"), v.get("osmos") and "osmos-" + v["osmos"])), None)
+    if exact:
+        return exact
     s = norm(served)
     hit = next((k for k, v in catalog().items()  # Strata serves its own ids: family and size both have to be in them
                 if len(v.get("strata") or ()) == 2 and norm(v["strata"][0]) in s and norm(v["strata"][1]) in s), None)
@@ -1233,8 +1270,8 @@ def engine_menu(running, esc=None):
     others = [e for e in order if not PROFILES["engines"][e].get("script") and e not in running]
     shown = [e for e in order if e not in others]
     vers = {e: installed_version(e) for e in shown}
-    # the model each would run: what it serves, else the saved answer (start-qwen36.sh serves Qwen3.6 unless that answer is flash-next)
-    would = lambda e: (running.get(e, {}).get("models") or [None])[0] or ("qwen36-q4" if e == "llamacpp" and model_pref() != DEFAULT_MODEL else engine_model(e))  # noqa: E731
+    # the model each would run: what it serves, else the saved answer (start-qwen36.sh serves Qwen3.6 unless that answer is flash-next or Ornith)
+    would = lambda e: (running.get(e, {}).get("models") or [None])[0] or ("qwen36-q4" if e == "llamacpp" and model_pref() != DEFAULT_MODEL and engine_model(e) == DEFAULT_MODEL else engine_model(e))  # noqa: E731
     speed = {e: decode_text(e, would(e)) for e in shown}
     # the family only (the quant is in the model menu), except the 27B, whose Q4/Q8 differ a lot
     mod = {e: short_model(catalog_id(would(e))) if "27B" in model_name(catalog_id(would(e))) else
@@ -1332,7 +1369,7 @@ WEIGHTS_LABELS = {"stock": "stock Qwen3.8-Flash-Next (default)",
 
 def has_abl(engine, m):
     """engine loads an abliterated build of catalog model m: the Qwen rows on the engines that ask, Inkling on CIRU only."""
-    return engine == "ciru" or engine in WEIGHTS_ASK and m in ABLITERATED
+    return engine == "ciru" and m == "inkling2-mini" or engine in WEIGHTS_ASK and m in ABLITERATED
 
 
 def weights_pref():
@@ -1368,8 +1405,8 @@ def ask_weights(engine, back=False):
     """Which weights the engine loads by default; current answer first. -> True if the answer changed, or BACK.
     Not asked for a model without an abliterated build (Qwen3.6, Strata's packs, Inkling off CIRU): the model menu switches to one."""
     m = engine_model(engine)
-    if engine not in WEIGHTS_ASK or not sys.stdin.isatty() or engine == "osmos" and osmos_inkling() or \
-            engine in ("gufo", "strata", "llamacpp") and m not in ABLITERATED:
+    if engine not in WEIGHTS_ASK or not sys.stdin.isatty() or engine == "osmos" and osmos_own() or \
+            engine in ("halogen", "gufo", "strata", "llamacpp") and m not in ABLITERATED or engine == "ciru" and not has_abl(engine, m):
         return False
     cur = weights_pref()
     labels = {"stock": f"stock {quant_of(m)} (Unsloth)", "abliterated": f"abliterated {quant_of(m)} (huihui-ai; refusals removed)"} \
@@ -1463,7 +1500,8 @@ def plan_start(engine, running, ask_start=True, ask=True):
     if engine == "osmos":  # its expert cache is sized from what is free at start: ~6 GiB less measured 34 -> 24 t/s
         print("Tip: close browsers and other big apps before osmos starts. It caches\n"
               "  experts in whatever memory is free, and every GiB it misses is read from the SSD, slowing decode.")
-    if engine == "halogen":
+    flint = engine == "halogen" and engine_model(engine) != DEFAULT_MODEL  # Flint's preview image: GPU only, its own weights
+    if engine == "halogen" and not flint:
         problems = halogen_preflight()
         if problems:
             print(f"halogen cannot start on this box yet (nothing was downloaded):" + "".join(f"\n  \u2717 {p}" for p in problems))
@@ -1473,7 +1511,12 @@ def plan_start(engine, running, ask_start=True, ask=True):
         if not yes(f"Stop {', '.join(map(ename, holder))}? only one engine stays loaded, {ename(engine)} needs the GPU memory; the ling-tiny sidecar stops too"):
             return None
         plan["stop"] = holder
-    if engine == "halogen" and not os.path.isfile(halogen_ckpt()):
+    if flint and subprocess.run(["bash", os.path.join(REPO, c["script"]), "--check"], capture_output=True).returncode:
+        free = shutil.disk_usage(os.path.expanduser("~")).free // 2**30
+        if not yes(f"Download Flint's int4 weights for halogen's preview image? RecursiveSI's, ~{catalog()['flint-q4']['halogen_gb']} GB, {free} GB free, resumable"):
+            return None
+        plan["halogen_flint"] = True
+    if engine == "halogen" and not flint and not os.path.isfile(halogen_ckpt()):
         base = os.environ.get("HALOGEN_MODELS") or os.path.expanduser("~/models")  # scripts/download-halogen.sh's folder
         free, need = free_gb(base), PROFILES["recommend"]["halogen_download_gb"] + 11  # the script's margin: 135 for 124
         if free < need:  # before the question: nobody should agree to a download that cannot finish
@@ -1527,27 +1570,39 @@ def plan_start(engine, running, ask_start=True, ask=True):
                       f"~{gb} GB of {catalog()[m]['download_gb']} still to fetch (target, DFlash2 draft, vision projector), {free} GB free, resumable"):
             return None
         plan["g27"], plan["g27_gb"] = m, gb
-    if engine == "osmos" and osmos_inkling() and subprocess.run(["bash", os.path.join(REPO, c["script"]), "--check"], capture_output=True).returncode:
+    if engine == "gufo" and catalog().get(m, {}).get("gufo_min"):  # Inkling 2 Mini: a model newer gufo releases added
+        have, need = engine_have("gufo"), catalog()[m]["gufo_min"]
+        if (_ver(have) or ("v", ())) < _ver(need):
+            print(f"gufo {have or '?'} cannot load {model_name(m)}: it needs gufo {need} or newer. Upgrade first: scripts/upgrade-gufo.sh")
+            return None
+        if subprocess.run(["bash", os.path.join(REPO, c["script"]), "--check"], capture_output=True).returncode:
+            free = shutil.disk_usage(os.path.expanduser("~")).free // 2**30
+            if not yes(f"Download {model_name(m)} for gufo? Unsloth's UD-Q4_K_XL + its DSpark drafter, ~{catalog()[m]['download_gb']} GB, {free} GB free, "
+                       "fetched and checked by `gufo model install`"):
+                return None
+            plan["gufo_model"] = True
+    if engine == "osmos" and osmos_own() and subprocess.run(["bash", os.path.join(REPO, c["script"]), "--check"], capture_output=True).returncode:
         free = shutil.disk_usage(os.path.expanduser("~")).free // 2**30
-        if not yes(f"Download osmos's Inkling 2 Mini pack? the release's weights + its drafter, ~{catalog()[m]['download_gb']} GB, {free} GB free, "
+        if not yes(f"Download osmos's {model_name(m)} pack ({catalog()[m]['osmos']})? ~{catalog()[m]['download_gb']} GB, {free} GB free, "
                       "fetched and checked by libosmos's installer"):
             return None
         plan["osmos_pack"] = True
     if engine == "ciru" and subprocess.run(["bash", os.path.join(REPO, c["script"]), "--check"], capture_output=True,
                                            env=dict(os.environ, CIRU_WEIGHTS="stock")).returncode:  # the abliterated folder is asked below
         free = shutil.disk_usage(os.path.expanduser("~")).free // 2**30
-        if not yes(f"Install CIRU? its vLLM ROCm runtime (a Python venv, ~20 GB) and Inkling 2 Mini with the DFlash 2 drafter (~23 GB), "
-                   f"{free} GB free, no sudo; CIRU's installer checks every checksum"):
+        what = ("its v4 vLLM runtime (pinned ROCm SDK and wheels, ~35 GB with caches) and Ornith's G256 weights with the DFlash2 drafter (~26 GB)"
+                if m == "ornith-ciru" else f"its vLLM ROCm runtime (a Python venv, ~20 GB) and {model_name(m)} with the DFlash 2 drafter (~23 GB)")
+        if not yes(f"Install CIRU for {model_name(m)}? {what}, {free} GB free, no sudo; CIRU's installer checks every checksum"):
             return None
         plan["ciru_install"] = True
-    gb = weights_download_gb(engine) if engine in WEIGHTS_ENGINES and (not own or engine == "ciru") and weights_pref() != "stock" else 0
+    gb = weights_download_gb(engine) if engine in WEIGHTS_ENGINES and (not own or engine == "ciru" and has_abl(engine, m)) and weights_pref() != "stock" else 0
     if gb:
         free = shutil.disk_usage(os.path.expanduser("~")).free // 2**30
         if not yes(f"Download the {weights_pref()} {ename(engine)} weights? not on this box yet{' (or their MTP head)' * (engine == 'gufo')}; "
                       f"~{gb} GB{', written into a 19 GB copy of the stock weights' * (engine == 'ciru')}, {free} GB free, resumable"):
             return None
         plan["weights"], plan["weights_gb"] = engine, gb
-    if engine == "osmos" and not osmos_inkling() and weights_pref() == "abliterated" and weights_file(engine) == "stock":
+    if engine == "osmos" and not osmos_own() and weights_pref() == "abliterated" and weights_file(engine) == "stock":
         print("  osmos switches to the abliterated patch on start: libosmos reuses it if on disk, else fetches it (0.6 GB)")
     if ask_start and not yes(f"Start {ename(engine)}? it runs in the background", True):  # the log path is printed if it does not answer
         return None
@@ -1571,6 +1626,10 @@ def prepare_start(plan, running):
     if g27 and subprocess.run(["bash", os.path.join(REPO, "scripts", "download-qwen38-27b.sh"), "--yes"], env=dict(os.environ, GUFO_FAMILY=g27)).returncode:
         return False
     if plan.pop("osmos_pack", False) and subprocess.run(["bash", os.path.join(REPO, PROFILES["engines"]["osmos"]["script"]), "--install"]).returncode:
+        return False
+    if plan.pop("halogen_flint", False) and subprocess.run(["bash", os.path.join(REPO, PROFILES["engines"]["halogen"]["script"]), "--install"]).returncode:
+        return False
+    if plan.pop("gufo_model", False) and subprocess.run(["bash", os.path.join(REPO, PROFILES["engines"]["gufo"]["script"]), "--install"]).returncode:
         return False
     sq = plan.pop("stock", False)
     if sq and subprocess.run(["bash", os.path.join(REPO, "scripts", "download-stock.sh"), "--yes"], env=dict(os.environ, GUFO_QUANT=sq)).returncode:
@@ -2543,10 +2602,10 @@ def versioned_title(eng, mod):
 def choices_items(eng=None):
     """Every saved answer as its own item. An engine that serves one model only (osmos: DeepSeek-V4.1-Flash) names it, so the
     saved preference for the Qwen engines is not shown as what osmos runs."""
-    ink = eng == "ciru" or eng == "osmos" and osmos_inkling()
-    model = model_name("inkling2-mini") if ink else PROFILES["engines"].get(eng or "", {}).get("model_label") or model_pref()
+    ink = eng == "ciru" or eng == "osmos" and osmos_own()
+    model = model_name(engine_model(eng)) if ink else PROFILES["engines"].get(eng or "", {}).get("model_label") or model_pref()
     # the weights answer means nothing to a model without an abliterated build (Qwen3.6, Inkling off CIRU)
-    weights = [] if ink and eng != "ciru" or eng in ("gufo", "strata", "llamacpp") and engine_model(eng) not in ABLITERATED else [f"weights {weights_pref()}"]
+    weights = [] if ink and not has_abl(eng, engine_model(eng)) or eng in ("halogen", "gufo", "strata", "llamacpp") and engine_model(eng) not in ABLITERATED else [f"weights {weights_pref()}"]
     return [f"model {model}", *weights, f"sidecar {'off' if sidecar_pref() == '0' else 'on'}",
             f"voice {'on' if jget(EXTRAS, {}).get('voice') else 'off'}", f"update check {'on' if update_pref() == '1' else 'off'}"]
 
@@ -2559,6 +2618,9 @@ def choices_line(eng=None):
 BRAND = "#ff7a1a"  # docs/brand palette orange; gum maps hex down on 256-colour terminals itself
 # every gum menu (choose() and ask_yn()) goes through this, so none falls back to gum's default pink
 GUM_CHOOSE = ["gum", "choose", "--no-show-help", "--header", "", f"--cursor.foreground={BRAND}", f"--selected.foreground={BRAND}"]
+GUM_FILTER = ["gum", "filter", "--no-show-help", "--header", "", "--placeholder", "type to search", f"--indicator.foreground={BRAND}",
+              f"--match.foreground={BRAND}", f"--cursor-text.foreground={BRAND}"]
+SEARCH_ROWS = 9  # more rows than this and a menu gets a search line (the numbered fallback needs two digits past 9 too)
 
 
 def orange():
@@ -3083,11 +3145,12 @@ def cmd_config(a):
         if eng and eng != CUSTOM:  # a row stays short (80 columns); the numbers go under the question
             w, tuned = measured(eng, p.get("model")) or (None, {})
             notes.append(f"{ename(eng)}: {speed_line(eng, p.get('model'), tuned, w)}")
-        if eng == "osmos" and not osmos_inkling() and (weights_file("osmos") != "stock") != (weights_pref() == "abliterated"):  # osmos.json = its last start
+        if eng == "osmos" and not osmos_own() and (weights_file("osmos") != "stock") != (weights_pref() == "abliterated"):  # osmos.json = its last start
             notes.append("! osmos runs the other weights until its next start")
         elif own:
             notes.append(f"{ename(eng)} runs {engine_title(eng, p.get('model')).split(' · ', 1)[1]} only; other engines offer other models")
-        no_abl = eng in ("gufo", "strata", "llamacpp") and engine_model(eng) not in ABLITERATED or eng == "osmos" and osmos_inkling()
+        no_abl = eng in ("halogen", "gufo", "strata", "llamacpp") and engine_model(eng) not in ABLITERATED or eng == "osmos" and osmos_own() \
+            or eng == "ciru" and not has_abl(eng, engine_model(eng))
         live = {e["engine"]: e["port"] for e in running_engines()}
         ours = [e for e in live if PROFILES["engines"][e].get("script")]  # vllm, ollama, lmstudio, your own llama-server: not ours to stop
         tiny = sidecar_up()

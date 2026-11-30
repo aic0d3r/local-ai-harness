@@ -6,6 +6,20 @@
 ## Unreleased
 
 ### Added
+- Ornith-1.5-35B-A3B in the model menu, listed above Qwen3.6-35B-A3B: Ornith AI's coding-tuned model built on the Qwen3.6 architecture. Its card reports SWE-bench Verified 79 vs 73.4 and Terminal-Bench 2.1 67.8 vs 52.5 against Qwen3.6. `server/start-qwen36.sh` serves the publisher's Q4_K_M with the MTP head the file carries (catalog `ornith-q4`, served as `ornith-q4`). Strata 0.2.23+ runs it through `--family ornith`. **Not measured here:** the ~59 t/s in the menu is kingy.ai's llama-bench at 8K depth with no draft, and Strata has no Strix Halo figure yet. The GGUF does not download itself: the launcher prints the `hf download` line.
+- More models on each engine the harness starts, each with 30+ t/s decode on a Strix Halo. **All reported, none measured here yet**; the menus mark the speeds with ~.
+  - Flint 40B A2.5B (Recursive's coding-agent MoE) on strix-llama.cpp: ggml-org's Q4_K_M, ~53.6 t/s (kingy.ai). The launcher prints the `hf download` line. Also on halogen's pinned preview image (~110 t/s reported), GPU only with no NPU tools. That wiring has not run here, so halogen is listed second.
+  - Flash-Next on osmos, its 512K `qwen38-ud-iq3_xxs` pack fully in GPU memory: ~51.5 t/s on code (libosmos README). On a box with 110 GB+ RAM and no NPU, the Flash-Next route now picks it ahead of gufo and Strata.
+  - Inkling 2 Mini on gufo 0.37.0+: Unsloth's UD-Q4_K_XL with its DSpark drafter, installed by `gufo model install`, ~47-59 t/s (gufo's model page). An older gufo gets a clear refusal that names `scripts/upgrade-gufo.sh`.
+  - Ornith 1.5 on CIRU's own v4 runtime (G256 experts, DFlash2, vision, 262K): ~178 t/s on a coding screen (CIRU's README). On a 110 GB+ box it becomes Ornith's first engine, ahead of strix-llama.cpp.
+  - Two Inkling 2 Mini fine-tunes on CIRU: the uncensored Unbound v3 (~85 t/s, the runtime we already install) and Tess 4.5 26B-A3B (~53 t/s, the v1.6.0 runtime its download bundles).
+  - Inkling 2 Small on osmos (its `osmos-evo-inkling` pack, 256K context, 160 GB): ~30 t/s and ~400 t/s prefill per the maintainer; osmos's README says 22.5 drafted.
+  - Flash-Next UD-IQ4_XS on Strata, the Unsloth size Strata picks on Strix Halo.
+  - Smaller quants of those models: Strata's Inkling SQ-15, SQ-10 and GSQ-RCO IQ3_S, Strata's Flash-Next Coder IQ1_M, and osmos's liberated Inkling-S pack.
+- A menu with more than 9 rows gets a search line (`gum filter`): type part of a name to narrow it. Esc clears the search, and a second Esc goes back. A search that matches nothing shows every row again. Menus with title rows (settings) stay a plain list.
+
+### Changed
+- The model menu has one row per model, with download and RAM given as a range across that model's quants. Picking a model with more than one quant asks which quant next, and Esc there goes back to the models. Strata's menu drops from 15 rows to 4. A model with one quant on that engine (Ornith on Strata) skips the second question.
 - Abliterated Inkling 2 Mini on CIRU, from `./harness config` -> weights. `scripts/download-abliterated.sh ciru` patches SC117's attention-only edit (20 BF16 tensors, ~270 MB, each sha256-pinned) into a copy of CIRU's stock weights; vision and the DFlash 2 drafter stay. Measured here: six prompts stock refuses, stock 6/6 refused, abliterated 0/6; 100.2 t/s decode, 2,050 t/s prefill at 8K ([details](docs/ENGINES.md#abliterated-models)).
 
 ### Fixed

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# osmos (libosmos) serving the osmos-evo pack (DeepSeek-V4.1-Flash) on osmos-api :8091, or its inkling-2-mini pack
-# (Inkling 2 Mini as released + its drafter, 20 GB) when that is the saved model. Weights (DeepSeek only): stock, or
+# osmos (libosmos) serving the osmos-evo pack (DeepSeek-V4.1-Flash) on osmos-api :8091, or the pack the saved model names
+# in config/profiles.json (catalog "osmos": inkling-2-mini, inkling-2-mini-liberated-s, osmos-evo-inkling, qwen38-ud-iq3_xxs). Weights (DeepSeek only): stock, or
 # abliterated = huihui-ai's UD-IQ1_M patch as an overlay (0.6 GB, the pack's own files untouched; docs/ENGINES.md#abliterated-models).
 # osmos holds ~91 GiB of the GPU heap: one big engine at a time, stop halogen/gufo first (the wizard does).
 # The pack is laid out by libosmos's own installer, which is also what fetches, verifies and (un)sets the overlay, so
@@ -11,14 +11,14 @@ OSMOS_DIR=${OSMOS_DIR:-$([ -d "$HOME/LLMBench/engines/libosmos" ] && echo "$HOME
 OSMOS_MODELS=${OSMOS_MODELS:-$([ -d "$HOME/LLMBench/models" ] && echo "$HOME/LLMBench/models" || echo "$HOME/models")}
 AGENT_DIR=${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}
 # the release's default pack since 0.7.6 (osmos-evo-a, its base, still answers under its old id); the saved model picks Inkling
-[ "$(cat "$AGENT_DIR/harness-model" 2>/dev/null)" = inkling2-mini ] && DEF_PACK=inkling-2-mini || DEF_PACK=osmos-evo
+DEF_PACK=$(python3 "$(dirname "$0")/../setup/harness.py" model-info "$(cat "$AGENT_DIR/harness-model" 2>/dev/null)" osmos 2>/dev/null) || DEF_PACK=osmos-evo
 PACK=${OSMOS_PACK:-$DEF_PACK}
 PORT=${OSMOS_PORT:-8091}
 CFG=$OSMOS_MODELS/$PACK/osmos.json
 # the wizard's saved answer (stock|abliterated); OSMOS_WEIGHTS overrides it. --print-weights only reports.
 WEIGHTS="${OSMOS_WEIGHTS:-$(cat "$AGENT_DIR/harness-weights" 2>/dev/null)}"
 WEIGHTS=${WEIGHTS:-stock}
-[ "$PACK" = inkling-2-mini ] && WEIGHTS=stock  # no abliterated build of Inkling
+case "$PACK" in *inkling*|qwen38*) WEIGHTS=stock ;; esac  # the weights answer is DeepSeek's (the liberated Inkling is its own pack)
 
 # the file the engine will load in place of the model's own tensors, or "stock"
 print_weights() {
