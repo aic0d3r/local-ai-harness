@@ -1582,7 +1582,10 @@ assert (h.engine_weights("osmos", "NVFP4"), h.engine_weights("ciru", "?")) == ("
 h.run_out = real_run_out
 assert "| 100 | 70 |" in h.share_row(r, fp, "Ollama", "q", 0)
 assert h.share_payload(r, fp, "x", "q", 0)["weights"] == "?" and h.share_payload({**r, "weights": "abliterated"}, fp, "x", "q", 0)["weights"] == "abliterated"
-assert h.weights_of("llamacpp", "qwen") == "stock"  # no abliterated build: stock
+open(h.WEIGHTS, "w").write("abliterated\n")  # the saved answer: has_abl (no build for that model) is the only thing that still says stock
+assert h.weights_of("halogen", "qwen38-flash-next-v2.hgn") == "abliterated" and h.weights_of("llamacpp", "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf") == "stock" and \
+    h.weights_of("halogen", "halogen-flint") == "stock"  # Flint on halogen is always stock: the catalog's served id keeps it off the default model
+os.remove(h.WEIGHTS)
 repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 wd = tempfile.mkdtemp(); open(f"{wd}/README.md", "w").write("a\n<!-- community-bench:start -->\nold\n<!-- community-bench:end -->\nb\n")
 os.makedirs(f"{wd}/docs")

@@ -1264,7 +1264,8 @@ def quant_in(name):
 
 
 def weights_of(eng, mid):
-    """stock or abliterated: served under the same model id, so only the saved answer tells them apart (as tune records it)."""
+    """stock or abliterated: served under the same model id, so only the saved answer tells them apart (as tune records it).
+    shortcut: a served id the catalog cannot map counts as the default model, which has a build; add its served id to the catalog."""
     return weights_pref() if has_abl(eng, catalog_id(mid)) else "stock"
 
 
