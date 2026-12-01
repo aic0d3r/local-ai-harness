@@ -1559,6 +1559,21 @@ r = {"protocol": "share-v1", "status": "complete", "timing": "engine", "depth": 
      "decode_at_depth": 80, "decode": 100, "decode_prose": 70, "runs": {"decode": [96, 100, 104], "decode_prose": [70, 66, 74]}, "when": "2026-12-01"}
 assert h.share_payload(r, fp, "Ollama 0.12", "/m/Qwen3-8B-UD-Q4_K_XL.gguf", 32768)["quant"] == "UD-Q4_K_XL"
 assert h.share_payload(r, fp, "CIRU", "ciru-inkling-2-mini", 0)["quant"] == "?"
+assert [h.quant_in(n) for n in ("inkling-2-mini-sq-20", "x-gsq-rco-iq3_s", "qwen2.5:7b-q4_K_M", "m-NVFP4")] == ["SQ-20", "IQ3_S", "Q4_K_M", "NVFP4"]
+# the server's own answer: a vLLM weights folder (CIRU: NVFP4), Ollama's /api/show, a llama.cpp-style model_path
+qd = tempfile.mkdtemp(); json.dump({"quantization_config": {"quant_method": "modelopt", "quant_algo": "NVFP4"}}, open(f"{qd}/config.json", "w"))
+real_http = h.http
+def qhttp(answers):
+    def f(url, body=None, timeout=3, key=None):
+        for path, ans in answers.items():
+            if url.endswith(path): return io.StringIO(json.dumps(ans))
+        raise OSError("404")
+    return f
+h.http = qhttp({"/v1/models": {"data": [{"id": "m", "root": qd}]}}); assert h.server_quant("http://x", None, "m") == "NVFP4"
+h.http = qhttp({"/api/show": {"details": {"quantization_level": "Q4_K_M"}}}); assert h.server_quant("http://x", None, "qwen3:8b") == "Q4_K_M"
+h.http = qhttp({"/props": {"model_path": "/d/Inkling-2-Mini-SQ-20.strata"}}); assert h.server_quant("http://x", None, "m") == "SQ-20"
+h.http = qhttp({}); assert h.server_quant("http://x", None, "m-UD-Q4_K_XL") == "UD-Q4_K_XL"  # nothing answers: the id
+h.http = real_http
 assert "| 100 | 70 |" in h.share_row(r, fp, "Ollama", "q", 0)
 repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 wd = tempfile.mkdtemp(); open(f"{wd}/README.md", "w").write("a\n<!-- community-bench:start -->\nold\n<!-- community-bench:end -->\nb\n")

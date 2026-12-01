@@ -53,7 +53,8 @@ sent (Ollama cuts prompts to its context setting; raise it with `OLLAMA_CONTEXT_
 
 GPU name and memory, CPU name, RAM rounded to the usual size, OS with the kernel or NVIDIA driver major version, power
 profile (Linux), engine and version as the server reports them, model id (a file path keeps only the file name), the
-quant when the model id names it, context window, depth, the speeds with each decode run, and the harness commit. No
+quant as the server reports it (llama.cpp-style `/props`, a vLLM model's `config.json`, Ollama, LM Studio; else from
+the model id), context window, depth, the speeds with each decode run, and the harness commit. No
 hostname, user name, path or serial number.
 
 Each row also carries a status:

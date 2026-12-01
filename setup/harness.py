@@ -1257,6 +1257,35 @@ SHARE_PROSE = (BENCH_PROSE, "Explain in plain words how a hash table handles col
                "Explain in plain words what happens between typing a web address and seeing the page.")
 
 
+def quant_in(name):
+    """The quant a file or model name carries (UD-Q4_K_XL, IQ3_S, SQ-20, NVFP4, ...), upper-cased, else '?'."""
+    q = re.search(r"(?i)(?<![a-z0-9])((?:UD-)?I?Q\d(?:_[A-Z0-9]+)*|G?SQ-\d+|[BF]F?16|FP8|INT[48]|AWQ|GPTQ|MXFP[48]|NVFP4)(?![a-z0-9])", name or "")
+    return q.group(1).upper() if q else "?"
+
+
+def server_quant(base, key, model_id):
+    """The quant as the server knows it: llama.cpp-style /props model_path (llama.cpp, Strata, gufo), vLLM's weights folder
+    (/v1/models root, its config.json; this machine only), Ollama's /api/show, LM Studio's /api/v0/models; else the model id."""
+    def get(path, body=None):
+        try:
+            return json.load(http(base + path, body, timeout=5, key=key))
+        except Exception:
+            return {}
+    if (q := quant_in(os.path.basename(str(get("/props").get("model_path") or "")))) != "?":
+        return q
+    root = next((m.get("root") for m in get("/v1/models").get("data") or [] if m.get("id") == model_id), None)
+    if root and os.path.isfile(os.path.join(root, "config.json")):
+        try:
+            c = json.load(open(os.path.join(root, "config.json")))
+            qc = c.get("quantization_config") or {}
+            if q := qc.get("quant_algo") or qc.get("quant_method") or c.get("torch_dtype") or c.get("dtype"):
+                return {"bfloat16": "BF16", "float16": "F16"}.get(q, str(q).upper())
+        except (OSError, ValueError):
+            pass
+    q = get("/api/show", {"model": model_id}).get("details", {}).get("quantization_level") or get(f"/api/v0/models/{model_id}").get("quantization")
+    return str(q).upper() if q else quant_in(model_id)
+
+
 def share_bench(base, key, model_id, ctx):
     """share-v1: warm-up, the three fixed code and three fixed prose answers (means: a drafting engine's decode moves with the
     text, and it guesses code far better than prose), one cold prefill at 16k, then a code answer after it (the prefix is cached: decode at
@@ -1279,7 +1308,7 @@ def share_bench(base, key, model_id, ctx):
         used.append(bool(own))
         return ptok, ttft, own or (tps if kind == "predicted" else ptok / ttft if ptok and ttft else 0)
     try:
-        return _share_bench(s, used, busy, base, model_id, ctx, statistics)
+        return {**_share_bench(s, used, busy, base, model_id, ctx, statistics), "quant": server_quant(base, key, model_id)}
     finally:
         if tty:
             print("\r\033[K", end="", flush=True)
@@ -1328,9 +1357,7 @@ def share_row(r, fp, engine, model_id, ctx):
 def share_payload(r, fp, engine, model_id, ctx):
     """The machine-readable row an issue carries and the ingest Action validates: share-v1 numbers plus the coarse fingerprint."""
     model = re.split(r"[\\/]", model_id)[-1]
-    # shortcut: quant only when the model id names it (GGUF names do; CIRU's or halogen's ids do not), else '?'
-    q = re.search(r"(?i)(?<![a-z0-9])((?:UD-)?I?Q\d(?:_[A-Z0-9]+)*|[BF]F?16|FP8|INT[48]|AWQ|GPTQ|MXFP4|NVFP4)(?![a-z0-9])", model)
-    return {"v": 1, **fp, "engine": engine, "model": model, "quant": q.group(1) if q else "?", "ctx": ctx or 0,
+    return {"v": 1, **fp, "engine": engine, "model": model, "quant": quant_in(model), "ctx": ctx or 0,
             "commit": run_out("git", "-C", REPO, "rev-parse", "--short", "HEAD") or "?", **r}
 
 
