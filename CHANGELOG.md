@@ -6,7 +6,7 @@
 ## Unreleased
 
 ### Added
-- `./harness prune` also deletes downloaded weights nothing in use loads: halogen's folder, gufo's stock, abliterated, 27B and Inkling sets, CIRU's, the Flash-Next LoRA, Strata's and osmos's packs, the sidecar GGUF, each found through its launcher. The saved engine's and the running engines' sets stay, whoever's download they read (Strata, CIRU and the LoRA read gufo's shards), and the sidecar's GGUF while the sidecar is on; a checkpoint you placed yourself is never listed. `./harness config` counts it under `reclaim`, and a switch prints the GB it kept. The upgrade path still prunes images only.
+- `./harness prune` also deletes downloaded weights nothing in use loads: halogen's folder, gufo's stock, abliterated, 27B and Inkling sets, CIRU's, the Flash-Next LoRA, Strata's and osmos's packs, the sidecar GGUF, each found through its launcher. The saved engine's and the running engines' sets stay, whoever's download they read (Strata, CIRU and the LoRA read gufo's shards), and the sidecar's GGUF while the sidecar is on; a checkpoint you placed yourself is never listed. `./harness config` counts it under `reclaim`, and a switch prints the GB it kept. On a terminal the rows are ticked one by one (`gum choose --no-limit`, else the numbers are typed), an `everything` row on top; Enter on nothing deletes nothing. The upgrade path still prunes images only.
 
 ### Fixed
 - `./setup.sh --strata <url>` and `--gufo <url>` on another port or machine: the saved profile records the URL (as `./harness endpoint` does), so `./harness status`, `./start.sh` and `./setup.sh --doctor` ask that server. They probed :8080 and reported the engine down. `./start.sh` offered to install Strata in local Docker.

@@ -867,6 +867,47 @@ def choose(question, options, yes, esc=None, notes=(), headers=(), start=None):
         print(paint("2", f"  type 1-{len(options)}, Enter for 1, or {back2}"))
 
 
+def pick_rows(question, rows, esc=None, notes=()):
+    """Tick any number of rows (./harness prune): gum choose --no-limit, else the numbered list with the numbers typed. -> the ticked
+    rows, in the order listed ([] when nothing was ticked: Enter deletes nothing), or esc. rows[0] is the 'everything' row when
+    the caller adds one; this helper does not know."""
+    if not sys.stdin.isatty():
+        no_terminal(question, "none")
+        return []
+    if shutil.which("gum") and fits(rows):
+        print(question_text(question, notes))
+        print(paint("2", f"  \u2191\u2193 move \u00b7 space ticks \u00b7 Enter takes the ticked ones \u00b7 {esc_label(esc)}"))
+        h = min(len(rows), max(5, shutil.get_terminal_size().lines - 4))
+        r = subprocess.run([*GUM_CHOOSE, "--no-limit", f"--height={h}", *rows], stdout=subprocess.PIPE, text=True)
+        out = [l.strip() for l in r.stdout.splitlines() if l.strip()]  # Enter on nothing ticked prints a bare newline
+        if out:  # gum trims the lines it prints: map them back to the exact rows (labels can start with a space)
+            print("\n".join(paint(orange(), ">") + f" {l}" for l in out))
+            return [next((o for o in rows if o.strip() == l), l) for l in out]
+        if r.returncode == 1:  # Esc or q: back one level
+            return escape(esc)
+        if r.returncode == 130:  # Ctrl-C: quit everything
+            cancel()
+        print(paint("2", "  nothing ticked"))
+        return []
+    print(question_text(question, notes))
+    for i, o in enumerate(rows):
+        print("\n".join(textwrap.wrap(f"{i}) {o}", term_width(), initial_indent="  ", subsequent_indent="     ")))
+    back = esc_label(esc).replace("Esc", "Esc + Enter", 1)  # a line prompt: Esc needs Enter too
+    prompt = "pick numbers, space-separated " + paint("2", f"(Enter = none, 0 or all = everything, {back})") + ": "
+    print(prompt, end="", flush=True)
+    while True:
+        a = input().strip()
+        if "\x1b" in a:
+            return escape(esc)
+        nums = [t for t in a.replace(",", " ").split()]
+        if not nums:
+            print(paint("2", "nothing ticked"))
+            return []
+        if all(t.isdigit() and int(t) < len(rows) or t in ("all", "a") for t in nums):
+            return [rows[0] if t in ("all", "a") else rows[int(t)] for t in dict.fromkeys(nums)]
+        print("\n" + paint("2", f"  numbers 0-{len(rows) - 1}, all, Enter for none, or {back}") + "\n" + prompt, end="", flush=True)
+
+
 # ---------- profile ----------
 def model_profile(model_id):
     return entries.model_profile(model_id, PROFILES)
@@ -2793,46 +2834,52 @@ def weight_plan(engs, live=None):
 
 
 def prune(engs, yes=False, weights=True):
-    """Delete the engines' old images and NPU backups and, with weights, the downloaded weight sets nothing in use loads (weight_plan):
-    lists them, asks once (yes: no question, after a passing upgrade, images only; without a terminal only lists). -> bytes freed."""
+    """Delete the engines' old images and NPU backups and, with weights, the downloaded weight sets nothing in use loads (weight_plan).
+    A terminal ticks the rows to delete (pick_rows: Enter on nothing deletes nothing); no terminal only lists them. yes: every row, no
+    question (after a passing upgrade, images only). -> bytes freed."""
+    size = lambda b: f"{b / 1e9:.1f} GB" if b >= 10**9 else f"{b / 10**6:.0f} MB"
     plans, _ = prune_plans(engs)
     unused = weight_plan(engs) if weights else []  # [(engine, label, path, bytes)]
     # a halogen NPU backup inside a folder the weights step deletes goes with it: listed and counted once
     plans = {e: (imgs, {d: b for d, b in dirs.items() if not any(d.startswith(p + "/") for _, _, p, _ in unused)}) for e, (imgs, dirs) in plans.items()}
-    plans = {e: v for e, v in plans.items() if v[0] or v[1]}
-    if not plans and not unused:
+    rows = [(e, f"{lbl} [{i.split(':')[-1][:12]}], old version", s, "image", i) for e, (imgs, _) in plans.items() for i, lbl, s in imgs]
+    rows += [(e, f"NPU backup {os.path.basename(d)}", s, "dir", d) for e, (_, dirs) in plans.items() for d, s in dirs.items()]
+    rows += [(e, l, s, "weights", p) for e, l, p, s in unused]
+    if not rows:
         return 0 if yes else print("  nothing old to delete") or 0
-    if plans:
-        print(f"  old engine versions, {sum([*(x[2] for imgs, _ in plans.values() for x in imgs), *(b for _, dirs in plans.values() for b in dirs.values())]) / 1e9:.1f} GB:")
-        for e, (imgs, dirs) in plans.items():
-            print(f"    {ename(e)}: " + ", ".join([lbl for _, lbl, _ in imgs] + [os.path.basename(d) for d in dirs]))
-    if unused:
-        size = lambda b: f"{b / 1e9:.0f} GB" if b >= 10**9 else f"{b / 10**6:.0f} MB"
-        print(f"  weights nothing in use loads, {sum(b for *_, b in unused) / 1e9:.1f} GB (a deleted set is a fresh download again; gufo's abliterated build is a gated repo):")
-        for e in dict.fromkeys(x for x, *_ in unused):
-            print(f"    {ename(e)}: " + ", ".join(f"{l} ({size(b)})" for x, l, _, b in unused if x == e))
-    if not yes and not sys.stdin.isatty():
-        return print("  ./harness prune --yes deletes them") or 0
-    if not yes and not ask_yn("Delete them? keeps each engine's version in force and its rollback, and the weights the saved and running engines load", True):
-        return 0
+    if not yes:
+        if not sys.stdin.isatty():
+            print(f"  nothing in use anymore, {size(sum(r[2] for r in rows))}:")
+            for e in dict.fromkeys(r[0] for r in rows):
+                print(f"    {ename(e)}: " + ", ".join(f"{l} ({size(s)})" for x, l, s, _, _ in rows if x == e))
+            return print("  ./harness prune --yes deletes them") or 0
+        menu = [f"everything ({size(sum(r[2] for r in rows))})"] + [f"{l} ({size(s)})" for _, l, s, _, _ in rows]
+        picked = pick_rows("Delete which? keeps each engine's version in force and its rollback, and the weights the saved and running engines load", menu,
+                           esc=BACK if IN_MENU else None, notes=["a deleted weight set is a fresh download again; gufo's abliterated build is a gated repo"] if unused else [])
+        if picked is BACK:
+            return 0
+        rows = rows if menu[0] in picked else [r for r, m in zip(rows, menu[1:]) if m in picked]
+        if not rows:
+            return 0
     freed = 0
-    for i, lbl, size in (x for imgs, _ in plans.values() for x in imgs):  # untag it everywhere, then the id; no -f: docker refuses an image a container uses
-        tags = tool("docker", "image", "inspect", "-f", '{{join .RepoTags " "}}', i).stdout.split()
-        r = tool("docker", "rmi", *tags, i)
-        if tool("docker", "image", "inspect", i).returncode:
-            freed += size
+    for _, lbl, s, kind, key in rows:
+        if kind == "image":  # untag it everywhere, then the id; no -f: docker refuses an image a container uses
+            tags = tool("docker", "image", "inspect", "-f", '{{join .RepoTags " "}}', key).stdout.split()
+            r = tool("docker", "rmi", *tags, key)
+            if tool("docker", "image", "inspect", key).returncode:
+                freed += s
+            else:
+                print(f"  ! kept {lbl}: {((r.stderr or r.stdout).strip().splitlines() or ['docker refused'])[-1]}")
+        elif kind == "dir":
+            shutil.rmtree(key, ignore_errors=True)
+            freed += 0 if os.path.exists(key) else s
         else:
-            print(f"  ! kept image {lbl}: {((r.stderr or r.stdout).strip().splitlines() or ['docker refused'])[-1]}")
-    for d, size in (x for _, dirs in plans.values() for x in dirs.items()):
-        shutil.rmtree(d, ignore_errors=True)
-        freed += 0 if os.path.exists(d) else size
-    for _, _, p, size in unused:
-        try:
-            shutil.rmtree(p, ignore_errors=True) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
-        except OSError:
-            pass
-        freed += 0 if os.path.lexists(p) else size
-    print(f"  freed {freed / 1e9:.1f} GB")
+            try:
+                shutil.rmtree(key, ignore_errors=True) if os.path.isdir(key) and not os.path.islink(key) else os.remove(key)
+            except OSError:
+                pass
+            freed += 0 if os.path.lexists(key) else s
+    print(f"  freed {size(freed)}")
     return freed
 
 

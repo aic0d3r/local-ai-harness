@@ -1266,7 +1266,16 @@ open(h.WEIGHTS, "w").write("stock\n")
 h.in_use_engines, h.sidecar_pref = (lambda: {"halogen", "strata"}), (lambda: "1")  # Strata reads gufo's Q4 shards and keeps its packs
 p2 = h.weight_plan(h.PRUNE_ENGINES)
 assert labels(p2) == [("gufo", "Flash-Next abliterated"), ("gufo", "Flash-Next stock UD-Q5_K_XL"), ("gufo", "Inkling 2 Mini"), ("halogen", "Flash-Next abliterated .hgn"), ("llamacpp", "Flash-Next abliterated LoRA"), ("osmos", "pack osmos-evo")], labels(p2)
-assert h.prune(h.PRUNE_ENGINES, yes=True) == 6000
+# interactive (the numbered fallback here): Enter on nothing deletes nothing, Esc backs out of ./harness config, numbers pick rows,
+# a typo asks again, all (or 0) takes the rest. Menu: 0 everything, 1 halogen .hgn, 2 gufo Q5, 3 gufo abliterated, 4 Inkling, 5 LoRA, 6 osmos
+real_stdin, real_fits, real_menu, real_input = h.sys.stdin, h.fits, h.IN_MENU, builtins.input
+h.sys.stdin, h.fits, h.IN_MENU = types.SimpleNamespace(isatty=lambda: True), (lambda o: False), True
+answers = iter(["\r", "\x1b", "2 4", "9 x", "all"])
+builtins.input = lambda prompt="": next(answers)
+assert h.prune(h.PRUNE_ENGINES) == 0 and h.prune(h.PRUNE_ENGINES) == 0 and sum(len(fs) for _, _, fs in os.walk(W)) == 11  # nothing ticked, then Esc
+assert h.prune(h.PRUNE_ENGINES) == 2000 and not os.path.exists(f"{W}/models/qwen38-flash-next/UD-Q5_K_XL") and not os.path.exists(f"{W}/models/gufo-models")
+h.sys.stdin, h.fits, h.IN_MENU, builtins.input = real_stdin, real_fits, real_menu, real_input
+assert h.prune(h.PRUNE_ENGINES, yes=True) == 4000
 left = {os.path.relpath(os.path.join(r, f), W) for r, _, fs in os.walk(W) for f in fs}
 assert left == {"models/halogen-qwen3.8-flash-next/x.hgn", "models/qwen38-flash-next/UD-Q4_K_XL/a-00001-of-00004.gguf", ".models/ling3.0-tiny/Ling.gguf",
                 "local-ai-harness/strata-data/Strata-data/packs/unsloth-ud-q4_k_xl/x"}, left
