@@ -26,16 +26,18 @@ posted before; `./harness tune` asks every time. Turn the question off in `./har
 ## What it measures (`share-v1`)
 
 1. A warm-up answer, which also loads the model on servers that load on first request (Ollama, LM Studio).
-2. Decode on code: three 256-token code answers to short prompts, median.
-3. Decode on prose: three 256-token prose answers, median. Engines that draft tokens (CIRU, gufo, llama.cpp with MTP)
+2. Decode on code: 256-token answers to three fixed code prompts, mean.
+3. Decode on prose: 256-token answers to three fixed prose prompts, mean. Engines that draft tokens (CIRU, gufo, llama.cpp with MTP)
    guess code far better than prose: CIRU measured 94 t/s on code and 57 on prose. A code-only number would flatter
    them.
 4. Prefill: one cold prompt of about 16k tokens. Each run uses new text, so no cache serves it.
 5. Decode at depth: a 256-token code answer after that prompt. The prompt is cached, so this is decode with 16k tokens
    in context.
 
-Sampling is greedy (temperature 0). Every decode prompt is new text, because a drafting engine's speed moves with the
-text it writes (about 18% between texts on CIRU). Prefill and decode at depth run once each.
+Sampling is greedy (temperature 0) and the decode prompts never change, so every run and every machine writes the same
+texts. That matters for engines that draft: their speed depends on the text, 71 to 104 t/s across the three code
+prompts on CIRU, while each prompt repeats within about 1 t/s. Three texts and their mean even that out. The 16k prompt
+is the same filler every time, behind a new tag at its start, so no cache serves it and the answer after it repeats. Prefill and decode at depth run once each.
 
 Speeds come from the server's own timings when it sends them (llama.cpp and its forks), else from the client clock.
 The row says which (`timing`: engine, client or mixed).
@@ -68,7 +70,7 @@ you measured it on this machine. The post is a GitHub issue titled `[bench] ...`
 
 An Action checks the JSON and appends the row to `data/community-bench.jsonl`. It then regenerates
 [COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md) and the README's hardware lines, and closes the issue. It rejects rows with
-missing fields, numbers out of range, or a median that does not match its runs. To withdraw a row, comment `/remove` on
+missing fields, numbers out of range, or a speed that is not the mean of its runs. To withdraw a row, comment `/remove` on
 its issue (you or a maintainer).
 
 ## How to read the results
@@ -84,5 +86,5 @@ medians. Every report names its reporter and links its issue. Nobody verifies th
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Strix Halo | 128 GB unified | AMD RYZEN AI MAX+ 395 w/ Radeon 8060S | 128 GB | Linux 7.4 | osmos | osmos-inkling-2-mini | 1048576 | 20.9k | 1182.3 | 45.8 | 48.4 | custom | share-v1 | 2026-11-30 |
 
-This run predates the prose column and the three-run decode median. The filler text comes out longer than 16k tokens
+This run predates the prose column and the fixed decode prompts. The filler text comes out longer than 16k tokens
 in this model's tokenizer, which is why its depth reads 20.9k.

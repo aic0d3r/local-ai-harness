@@ -1249,9 +1249,17 @@ def server_busy(base, key):
         return None
 
 
+# share-v1's decode prompts: fixed, no random tag (greedy, so every run and every machine writes the same texts; a drafting
+# engine's speed depends on the text, 71-104 t/s across these three on CIRU, each stable to ~1 t/s). The mean covers all three.
+SHARE_CODE = (BENCH_CODE, "Write a Python function that merges two sorted lists into one sorted list, with a short docstring.",
+              "Write a Python class for an LRU cache with get and put, with a short docstring.")
+SHARE_PROSE = (BENCH_PROSE, "Explain in plain words how a hash table handles collisions.",
+               "Explain in plain words what happens between typing a web address and seeing the page.")
+
+
 def share_bench(base, key, model_id, ctx):
-    """share-v1: warm-up, three code and three prose answers (medians: a drafting engine's decode moves with the text, and it
-    guesses code far better than prose), one cold prefill at 16k, then a code answer after it (the prefix is cached: decode at
+    """share-v1: warm-up, the three fixed code and three fixed prose answers (means: a drafting engine's decode moves with the
+    text, and it guesses code far better than prose), one cold prefill at 16k, then a code answer after it (the prefix is cached: decode at
     depth). 4k instead when the window is under 32k, the 16k prompt is refused, or it takes over 60 s; the Depth cell carries the
     server's own token count. Speeds come from the server's own timings when it sends them (llama.cpp and its forks), else the
     client clock. status: complete, partial (4k, the server cut the prompt, or another client used it mid-run), nonconforming
@@ -1282,11 +1290,12 @@ def _share_bench(s, used, busy, base, model_id, ctx, statistics):
     s(f"[{n}w] {BENCH_CODE}", 64, "warm-up")  # also loads the model on servers that load on first request (Ollama, LM Studio)
     used.clear()
     busy.clear()
-    runs = {k: [round(s(f"[{n}{k[0]}{i}] {q}", 256, f"{w} answer {i + 1}/3")[2], 1) for i in range(3)]
-            for k, q, w in (("decode", BENCH_CODE, "code"), ("decode_prose", BENCH_PROSE, "prose"))}
+    runs = {k: [round(s(q, 256, f"{w} answer {i + 1}/3")[2], 1) for i, q in enumerate(qs)]
+            for k, qs, w in (("decode", SHARE_CODE, "code"), ("decode_prose", SHARE_PROSE, "prose"))}
 
     def cold(d):
-        prompt = f"[{n}] Read this and answer the question after it.\n{bench_text(d, f'{n}{d}')}"
+        # the tag up front keeps the prompt out of any prefix cache; the filler is fixed, so the answer after it repeats
+        prompt = f"[{n}] Read this and answer the question after it.\n{bench_text(d, f'share{d}')}"
         return (prompt, *s(prompt, 1, f"{d // 1024}K prompt", "prompt"))
     depth = SHARE_DEPTH if not ctx or ctx >= 2 * SHARE_DEPTH else SHARE_SMALL
     try:
@@ -1303,7 +1312,7 @@ def _share_bench(s, used, busy, base, model_id, ctx, statistics):
     status = "nonconforming" if remote else "partial" if depth < SHARE_DEPTH or (ptok and ptok < depth // 2) or shared else "complete"
     return {"protocol": SHARE_ID, "status": status, "shared": shared, "timing": "engine" if all(used) else "client" if not any(used) else "mixed",
             "depth": depth, "prompt_tokens": ptok, "prefill": round(prefill, 1), "decode_at_depth": round(at_depth, 1),
-            **{k: statistics.median(v) for k, v in runs.items()}, "runs": runs, "when": time.strftime("%Y-%m-%d")}
+            **{k: round(statistics.fmean(v), 1) for k, v in runs.items()}, "runs": runs, "when": time.strftime("%Y-%m-%d")}
 
 
 def share_row(r, fp, engine, model_id, ctx):

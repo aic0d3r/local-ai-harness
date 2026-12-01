@@ -1555,7 +1555,7 @@ print("ok: share offer asks once, again on a new engine version, off by config")
 # share payload: quant from the model id; ingest: validate, reporter, duplicates, outlier flag, medians, README block, /remove
 fp = {"gpu": "RTX 4090", "memory": "24 GB VRAM", "cpu": "c", "ram": "64 GB", "os": "Linux 6.8", "power": "?"}
 r = {"protocol": "share-v1", "status": "complete", "timing": "engine", "depth": 16384, "prompt_tokens": 16000, "prefill": 3000.5,
-     "decode_at_depth": 80, "decode": 100, "decode_prose": 70, "runs": {"decode": [99, 100, 104], "decode_prose": [70, 66, 71]}, "when": "2026-12-01"}
+     "decode_at_depth": 80, "decode": 100, "decode_prose": 70, "runs": {"decode": [96, 100, 104], "decode_prose": [70, 66, 74]}, "when": "2026-12-01"}
 assert h.share_payload(r, fp, "Ollama 0.12", "/m/Qwen3-8B-UD-Q4_K_XL.gguf", 32768)["quant"] == "UD-Q4_K_XL"
 assert h.share_payload(r, fp, "CIRU", "ciru-inkling-2-mini", 0)["quant"] == "?"
 assert "| 100 | 70 |" in h.share_row(r, fp, "Ollama", "q", 0)
@@ -1571,7 +1571,7 @@ def ingest(num, payload, login="alice", comment=None):
     return p.returncode, p.stdout.strip()
 pay = h.share_payload(r, fp, "Ollama 0.12", "qwen-Q4_K_M", 32768)
 assert ingest(1, pay) == (0, "") and ingest(1, pay)[0] == 4  # same issue twice
-assert ingest(2, {**pay, "decode": 101})[1] == "decode is not the median of runs.decode"
+assert ingest(2, {**pay, "decode": 101})[1] == "decode is not the mean of runs.decode"
 assert ingest(3, {**pay, "status": "maybe"})[0] == 3 and ingest(4, {**pay, "gpu": ""})[0] == 3
 slow = {**pay, "decode": 50, "runs": {**pay["runs"], "decode": [50, 50, 50]}}
 assert ingest(5, pay, "bob")[0] == 0 and ingest(6, slow, "carol")[0] == 0 and ingest(7, {**pay, "status": "partial"}, "dan")[0] == 0

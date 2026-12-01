@@ -46,9 +46,9 @@ def validate(body):
             isinstance(v, list) and 1 <= len(v) <= 10 and all(isinstance(x, (int, float)) and not isinstance(x, bool) and 0 < x <= 2000 for x in v)
             for v in runs.values()):
         return None, "runs: decode and decode_prose, 1-10 numbers each"
-    for k in runs:  # the median must be the median of the runs it ships with
-        if abs(statistics.median(runs[k]) - row[k]) > 0.1:
-            return None, f"{k} is not the median of runs.{k}"
+    for k in runs:  # the speed must be the mean of the runs it ships with (one per fixed prompt)
+        if abs(statistics.fmean(runs[k]) - row[k]) > 0.1:
+            return None, f"{k} is not the mean of runs.{k}"
     row["runs"] = runs
     if row["prefill"] <= 0:
         return None, "prefill must be above 0"
