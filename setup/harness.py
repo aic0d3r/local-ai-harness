@@ -1383,7 +1383,7 @@ def want_share(eng, mod, always=False):
     seen[k] = {"a": "asked", "ver": ver}
     jput(f, seen)
     again = f"Engine updated ({st['ver']} -> {ver}). " if st.get("a") == "posted" and st.get("ver") != ver else ""
-    if input(f"\n{again}Also add this hardware to the community benchmark matrix?\n  The probe then takes ~45 s instead of ~25 s, and you see the result before anything is sent. A post holds model\n  names of the GPU and CPU, memory sizes, OS version, engine, model and speeds: no hostname, user name, IP address,\n  path or serial number. [y/N] ").strip().lower() != "y":
+    if input(f"\n{again}Also add this hardware to the community benchmark matrix? ~45 s instead of ~25 s;\n  you see the result before anything is sent, and it holds no identifying data. [y/N] ").strip().lower() != "y":
         seen[k] = {"a": "declined", "ver": ver}
         jput(f, seen)
         return False

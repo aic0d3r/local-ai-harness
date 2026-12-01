@@ -1517,7 +1517,7 @@ builtins.input = lambda p="": asked.append(p) or "n"
 h.installed_version = lambda e: "v1"
 assert h.want_share("halogen", "m") is False and h.want_share("halogen", "m") is False
 assert len(asked) == 1, asked  # declined: never again on its own
-assert "no hostname, user name, IP address,\n  path or serial number" in asked[0], asked[0]
+assert "no identifying data" in asked[0], asked[0]
 h.want_share("halogen", "m", always=True); assert len(asked) == 2  # ./harness tune asks anyway
 asked.pop()
 k = h.hw_key("halogen", "m")
