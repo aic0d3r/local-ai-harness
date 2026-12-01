@@ -1582,5 +1582,12 @@ assert res.count("outlier") == 1 and "@carol | [#6]" in res and "| partial |" in
 assert "- RTX 4090, 24 GB VRAM: 100.0 t/s decode on code, Ollama 0.12 · qwen-Q4_K_M (n=3)" in rd and "old" not in rd and rd.endswith("b\n")
 assert ingest(6, slow, "carol", {"body": "/remove", "user": {"login": "mallory"}, "author_association": "NONE"})[0] == 3
 assert ingest(6, slow, "carol", {"body": "/remove", "user": {"login": "carol"}})[0] == 0
+# a re-post of the same machine replaces its earlier run in the tables: n counts machines, the median uses the latest
+fast = {**pay, "decode": 90, "runs": {**pay["runs"], "decode": [86, 90, 94]}}
+assert ingest(8, fast)[0] == 0  # alice again (her first was #1)
+res = open(f"{wd}/docs/COMMUNITY-RESULTS.md").read()
+assert "| 95.0 | 70.0 | 3000.5 | 80.0 | 2 |" in res and "[#1]" not in res and "[#8]" in res, res  # alice 90 (not 100) + bob 100
+assert ingest(8, fast, "alice", {"body": "/remove", "user": {"login": "alice"}})[0] == 0
+assert "[#1]" in open(f"{wd}/docs/COMMUNITY-RESULTS.md").read()  # her earlier run is back
 assert "@carol" not in open(f"{wd}/docs/COMMUNITY-RESULTS.md").read() and len(open(f"{wd}/data/community-bench.jsonl").readlines()) == 3
 print("ok: share payload and the community ingest (validate, flag, medians, README, /remove)")

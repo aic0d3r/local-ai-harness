@@ -75,8 +75,10 @@ its issue (you or a maintainer).
 
 ## How to read the results
 
-The medians count complete runs only, one line per GPU, memory, engine, model and quant, with *n* reports behind each.
-A report more than 30% off its line's median code decode is flagged once a line has three or more reports. Flagged
+The medians count complete runs only, one line per GPU, memory, engine, model and quant. Each machine counts once, with
+its latest run: posting the same box, engine version and model again replaces your earlier run in the tables (the data
+file keeps it, and `/remove` on the new post brings the old one back). *n* is the number of machines.
+A machine more than 30% off its line's median code decode is flagged once a line has three or more reports. Flagged
 reports stay in the table and in the median. Partial and nonconforming reports appear in the full list, outside the
 medians. Every report names its reporter and links its issue. Nobody verifies the numbers.
 
