@@ -17,9 +17,11 @@ run on real Windows yet; a report either way helps.
 
 A server that wants a key: `--key`, or `HARNESS_ENDPOINT_KEY` in the environment. Close other GPU work first.
 
-You may not need to run it by hand. After `./harness setup` or `./harness tune` probes a model for the first time, it
-offers this run. It asks once per engine and model, and again after an engine upgrade if you posted before. Turn the
-offer off in `./harness config` (bench sharing) or with `HARNESS_NO_SHARE=1`.
+You may not need to run it by hand. Before `./harness setup` or `./harness tune` probes a model, it asks whether to add
+the result to the matrix. A yes runs this benchmark in place of the probe (about 45 s instead of 25), so one run sets
+the speed line and fills the post. Setup asks once per engine and model, and again after an engine upgrade if you
+posted before; `./harness tune` asks every time. Turn the question off in `./harness config` (bench sharing) or with
+`HARNESS_NO_SHARE=1`.
 
 ## What it measures (`share-v1`)
 
@@ -60,7 +62,7 @@ Each row also carries a status:
 
 ## Post it
 
-The run prints the row and the exact JSON that would be posted, then asks. Only a yes posts, and that yes also states
+The run prints a two-line summary, then asks; `v` at that prompt shows the exact table and JSON that would be posted. Only a yes posts, and that yes also states
 you measured it on this machine. The post is a GitHub issue titled `[bench] ...` under your GitHub name, opened with
 `gh` when you are logged in, else from a prefilled browser page that you submit yourself.
 

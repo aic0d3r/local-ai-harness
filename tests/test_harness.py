@@ -1507,30 +1507,48 @@ assert notes == ["harness v1.10.0 is out: run ./setup.sh to update"], notes
 h.REPO, h.AGENT, h.ask_yn, h.sys.stdin, h.notice = real
 print("ok: detect, model-info, recommend, update-check, refresh, status, monitor, up, use, tune, config, report")
 
-# offer_share: asks once; declined is final; posted asks again only for a new engine version; the config toggle silences it
+# want_share: asks once; declined is final; posted asks again only for a new engine version; the config toggle silences it
 import builtins
 real = h.AGENT, h.sys.stdin, h.sys.stdout, h.installed_version, builtins.input, h.served_models
 h.AGENT = tempfile.mkdtemp()
 h.sys.stdin = h.sys.stdout = types.SimpleNamespace(isatty=lambda: True, write=lambda s: len(s), flush=lambda: None)
-h.served_models = lambda *a, **k: []  # a "yes" would stop here (engine not answering): no bench run in the test
 asked = []
 builtins.input = lambda p="": asked.append(p) or "n"
 h.installed_version = lambda e: "v1"
-h.offer_share("halogen", "m"); h.offer_share("halogen", "m")
+assert h.want_share("halogen", "m") is False and h.want_share("halogen", "m") is False
 assert len(asked) == 1, asked  # declined: never again on its own
-assert "no hostname, user name, IP address, path or serial number" in asked[0]
-h.offer_share("halogen", "m", always=True); assert len(asked) == 2  # ./harness tune asks anyway
+assert "no hostname, user name, IP address,\n  path or serial number" in asked[0], asked[0]
+h.want_share("halogen", "m", always=True); assert len(asked) == 2  # ./harness tune asks anyway
 asked.pop()
 k = h.hw_key("halogen", "m")
 h.jput(f"{h.AGENT}/harness-share.json", {k: {"a": "posted", "ver": "v1"}})
-h.offer_share("halogen", "m"); assert len(asked) == 1  # posted, same version
+h.want_share("halogen", "m"); assert len(asked) == 1  # posted, same version
 h.installed_version = lambda e: "v2"
-h.offer_share("halogen", "m"); assert len(asked) == 2 and "v1 -> v2" in asked[1], asked  # new version
+h.want_share("halogen", "m"); assert len(asked) == 2 and "v1 -> v2" in asked[1], asked  # new version
 h.jput(f"{h.AGENT}/harness-share.json", {k: {"a": "asked", "ver": "v2"}})
-h.offer_share("halogen", "m"); assert len(asked) == 3  # never answered: ask again
+h.want_share("halogen", "m"); assert len(asked) == 3  # never answered: ask again
 open(f"{h.AGENT}/harness-share-pref", "w").write("0\n")
 h.jput(f"{h.AGENT}/harness-share.json", {})
-h.offer_share("halogen", "m"); assert len(asked) == 3  # config says off
+h.want_share("halogen", "m"); assert len(asked) == 3  # config says off
+# a yes: one share-v1 run feeds the probe (tune) and the post; no second probe
+os.remove(f"{h.AGENT}/harness-share-pref")
+builtins.input = lambda p="": "y" if "matrix" in p else "n"
+m = ({"decode": 80.0, "decode_prose": 55.0, "prefill": 2000.0, "depth": 16384, "shared": False, "runs": {"decode": [78.0, 80.0, 95.0]}}, "CIRU", "m", 0)
+steps = []
+saved_fns = {n: getattr(h, n) for n in ("share_measure", "share_post", "bench", "no_pi", "verified", "engine_ctx")}
+h.share_measure, h.share_post = (lambda e, mo: steps.append("measure") or m), (lambda e, mo, x: steps.append("post"))
+h.bench = lambda *a, **k: steps.append("bench")
+h.engine_ctx, h.no_pi, h.verified = (lambda e: 0), (lambda: True), (lambda e: True)
+class Tty(io.StringIO):
+    def isatty(self): return True
+with contextlib.redirect_stdout(Tty()) as out:
+    h.finish("halogen", "m", False, share=True)
+assert steps == ["measure", "post"], steps
+t = h.jget(f"{h.AGENT}/harness-tuned.json")[h.hw_key("halogen", "m")]
+assert (t["protocol"], t["decode_tps"], t["prefill_depth"], t["spread"]) == ("share-v1", 80.0, 16384, {"decode_code": 17.0}), t
+assert "t/s prefill (" not in out.getvalue(), out.getvalue()  # the community summary replaces the probe line
+assert "prefill at 16K" in h.speed_line("halogen", "m", t)
+for n, fn in saved_fns.items(): setattr(h, n, fn)
 h.AGENT, h.sys.stdin, h.sys.stdout, h.installed_version, builtins.input, h.served_models = real
 print("ok: share offer asks once, again on a new engine version, off by config")
 

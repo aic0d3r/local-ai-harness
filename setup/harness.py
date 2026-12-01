@@ -1079,21 +1079,27 @@ def stream_once(port, model_id, prompt, max_tokens, timeout=None, base=None, key
     return ptok, (first or end) - t0, ((ctok or n) / (end - first)) if first and end > first else 0.0
 
 
-def tune(engine, model_id):
-    """The quick subset of bench() (same prompts, same code path): 3 short code decodes and one 8K cold prefill, medians. Its
-    decode_tps is short-code decode at near-zero context; its prefill_tps is at the 8K depth. Compare it only with bench's cells."""
+def tune(engine, model_id, measured=None):
+    """The quick subset of bench() (same prompts, same code path): 5 short code decodes and one 8K cold prefill, medians. Its
+    decode_tps is short-code decode at near-zero context; its prefill_tps is at the 8K depth. Compare it only with bench's cells.
+    measured: a share_bench() result to use instead (one run feeds the probe and the community post; its prefill is at 16K)."""
     ctx = engine_ctx(engine)
     res = {"engine": engine, "model": model_id, "ctx": ctx, "when": time.strftime("%Y-%m-%d"), "protocol": BENCH_ID,
            **({"weights": weights_pref()} if has_abl(engine, catalog_id(model_id)) else {})}  # only these have an abliterated build
-    try:
-        b = bench(engine, model_id, runs=5, quick=True)  # 5: a drafter's speed moves ~18% with the text (CIRU, measured), 3 was noisy
-    except Exception as ex:
-        res["error"] = str(ex)[:120]
-        return res  # keep the shipped profile; a failed probe must never degrade defaults
-    cells = b["median"]
-    res["prefill_tps"] = round(next((v for k, v in cells.items() if k.startswith("prefill_")), 0))
-    res["decode_tps"] = cells["decode_code"]
-    res["samples"], res["spread"], res["shared"] = b["runs"], b["spread"], b["shared"]
+    if measured:
+        d = measured["runs"]["decode"]
+        res.update(protocol=SHARE_ID, prefill_tps=round(measured["prefill"]), prefill_depth=measured["depth"], decode_tps=measured["decode"],
+                   samples=len(d), spread={"decode_code": round(max(d) - min(d), 1)}, shared=measured["shared"])
+    else:
+        try:
+            b = bench(engine, model_id, runs=5, quick=True)  # 5: a drafter's speed moves ~18% with the text (CIRU, measured), 3 was noisy
+        except Exception as ex:
+            res["error"] = str(ex)[:120]
+            return res  # keep the shipped profile; a failed probe must never degrade defaults
+        cells = b["median"]
+        res["prefill_tps"] = round(next((v for k, v in cells.items() if k.startswith("prefill_")), 0))
+        res["decode_tps"] = cells["decode_code"]
+        res["samples"], res["spread"], res["shared"] = b["runs"], b["spread"], b["shared"]
     # derive settings from the window (not from the speed): answer room and compaction reserve
     if ctx:
         res["maxTokens"] = int(min(model_profile(model_id)["maxTokens"], max(1024, ctx // 8)))
@@ -1252,23 +1258,36 @@ def share_bench(base, key, model_id, ctx):
     (another machine's server)."""
     import statistics
     used, busy = [], []  # per measured call: did the server time it itself; did another client have requests running
+    tty, step = sys.stdout.isatty(), [0]
 
-    def s(p, mt, kind="predicted"):
+    def s(p, mt, label, kind="predicted"):
+        step[0] += 1  # one line redrawn in place on a terminal, plain lines when piped
+        msg = f"  {step[0]}/{max(9, step[0])} {label}"  # 9: warm-up, 3 code, 3 prose, prefill, decode at depth (a 4k fallback adds one)
+        print(f"\r\033[K{msg}…" if tty else msg, end="" if tty else "\n", flush=True)
         busy.append(server_busy(base, key))
         t = {}
         ptok, ttft, tps = stream_once(0, model_id, p, mt, 600, base=base, key=key, timings=t)
         own = t.get(f"{kind}_per_second") if t.get(f"{kind}_n", 0) > 1 else None
         used.append(bool(own))
         return ptok, ttft, own or (tps if kind == "predicted" else ptok / ttft if ptok and ttft else 0)
+    try:
+        return _share_bench(s, used, busy, base, model_id, ctx, statistics)
+    finally:
+        if tty:
+            print("\r\033[K", end="", flush=True)
+
+
+def _share_bench(s, used, busy, base, model_id, ctx, statistics):
     n = uuid.uuid4().hex[:8]
-    s(f"[{n}w] {BENCH_CODE}", 64)  # also loads the model on servers that load on first request (Ollama, LM Studio)
+    s(f"[{n}w] {BENCH_CODE}", 64, "warm-up")  # also loads the model on servers that load on first request (Ollama, LM Studio)
     used.clear()
     busy.clear()
-    runs = {k: [round(s(f"[{n}{k[0]}{i}] {q}", 256)[2], 1) for i in range(3)] for k, q in (("decode", BENCH_CODE), ("decode_prose", BENCH_PROSE))}
+    runs = {k: [round(s(f"[{n}{k[0]}{i}] {q}", 256, f"{w} answer {i + 1}/3")[2], 1) for i in range(3)]
+            for k, q, w in (("decode", BENCH_CODE, "code"), ("decode_prose", BENCH_PROSE, "prose"))}
 
     def cold(d):
         prompt = f"[{n}] Read this and answer the question after it.\n{bench_text(d, f'{n}{d}')}"
-        return (prompt, *s(prompt, 1, "prompt"))
+        return (prompt, *s(prompt, 1, f"{d // 1024}K prompt", "prompt"))
     depth = SHARE_DEPTH if not ctx or ctx >= 2 * SHARE_DEPTH else SHARE_SMALL
     try:
         prompt, ptok, ttft, prefill = cold(depth)
@@ -1278,11 +1297,9 @@ def share_bench(base, key, model_id, ctx):
         depth, (prompt, ptok, ttft, prefill) = SHARE_SMALL, cold(SHARE_SMALL)
     if depth == SHARE_DEPTH and ttft > 60:
         depth, (prompt, ptok, ttft, prefill) = SHARE_SMALL, cold(SHARE_SMALL)
-    at_depth = s(f"{prompt}\n\n{BENCH_CODE}", 256)[2]
+    at_depth = s(f"{prompt}\n\n{BENCH_CODE}", 256, f"code answer after {depth // 1024}K")[2]
     remote = urllib.parse.urlsplit(base).hostname not in ("127.0.0.1", "localhost", "::1")
     shared = any(busy)
-    if shared:
-        print("  ! another client had requests running on the server during the run (an agent session?): the speeds are low and the row is marked partial. Stop it and re-run.")
     status = "nonconforming" if remote else "partial" if depth < SHARE_DEPTH or (ptok and ptok < depth // 2) or shared else "complete"
     return {"protocol": SHARE_ID, "status": status, "shared": shared, "timing": "engine" if all(used) else "client" if not any(used) else "mixed",
             "depth": depth, "prompt_tokens": ptok, "prefill": round(prefill, 1), "decode_at_depth": round(at_depth, 1),
@@ -1308,9 +1325,20 @@ def share_payload(r, fp, engine, model_id, ctx):
             "commit": run_out("git", "-C", REPO, "rev-parse", "--short", "HEAD") or "?", **r}
 
 
+def share_summary(p):
+    """Two lines a person reads before posting; v at the prompt shows the exact post."""
+    return (f"  {p['gpu']}, {p['memory']} · {p['engine']} · {p['model']} · {p['status']}\n"
+            f"  decode {p['decode']} t/s code, {p['decode_prose']} prose, {p['decode_at_depth']} after {p['depth'] // 1024}K · prefill {p['prefill']} t/s")
+
+
 def ask_post(payload, table):
-    """The row is on screen: post it only on an explicit yes, which also attests it was measured here. True when sent."""
-    if not sys.stdin.isatty() or input("Measured on this machine: post it publicly as a GitHub issue? Nothing above identifies you or this machine;\n  like any issue, it shows the GitHub account that opens it. [y/N] ").strip().lower() != "y":
+    """Post only on an explicit yes, which also attests it was measured here; v shows the exact post first. True when sent."""
+    if not sys.stdin.isatty():
+        return False
+    while (a := input("Post it publicly as a GitHub issue? Measured on this machine; nothing in it identifies you or this machine,\n"
+                      "  but like any issue it shows the GitHub account that opens it. [y/N, v = view the exact post] ").strip().lower()) == "v":
+        print("\n" + table + "\n\n" + json.dumps(payload) + "\n")
+    if a != "y":
         return False
     print("  " + publish_share(payload, table))
     return True
@@ -1323,7 +1351,7 @@ def publish_share(payload, table):
     if shutil.which("gh") and subprocess.run(["gh", "auth", "status"], capture_output=True).returncode == 0:
         r = subprocess.run(["gh", "issue", "create", "-R", SHARE_REPO, "-t", title, "-b", body], capture_output=True, text=True)
         if r.returncode == 0:
-            return f"posted: {r.stdout.strip()}"
+            return f"posted: {r.stdout.strip()}\n  in the matrix in about a minute; comment /remove there to withdraw it"
     url = f"https://github.com/{SHARE_REPO}/issues/new?" + urllib.parse.urlencode({"title": title, "body": body})
     try:
         import webbrowser
@@ -1341,39 +1369,51 @@ def share_pref():
         return ""
 
 
-def offer_share(eng, mod, always=False):
-    """After the first probe of an engine+model on this machine: offer a ~45 s share-v1 run and, after showing the exact post,
-    publish it as a bench issue. Asks once per engine+model (the answer is kept); always (./harness tune, asked for by hand)
-    asks every time. Never without a terminal or with bench sharing off; HARNESS_NO_SHARE=1 skips."""
+def want_share(eng, mod, always=False):
+    """Before a probe: offer the community run instead (one ~45 s share-v1 run feeds the probe and the post). Asks once per
+    engine+model (the answer is kept); always (./harness tune, asked for by hand) asks every time. Never without a terminal or
+    with bench sharing off; HARNESS_NO_SHARE=1 skips. True on yes."""
     f, k, ver = os.path.join(AGENT, "harness-share.json"), hw_key(eng, mod), installed_version(eng)
     seen = jget(f, {})
     st = seen.get(k) or {}
     # declined is final; posted asks again only for another engine version; asked (never answered) asks again
     if share_pref() == "0" or os.environ.get("HARNESS_NO_SHARE") or not (sys.stdin.isatty() and sys.stdout.isatty()) \
             or not always and (st.get("a") == "declined" or st.get("a") == "posted" and st.get("ver") == ver):
-        return
+        return False
     seen[k] = {"a": "asked", "ver": ver}
     jput(f, seen)
-    again = f"Engine updated ({st['ver']} -> {ver}). " if st.get("a") == "posted" else ""
-    if input(f"\n{again}Add this hardware to the community benchmark matrix?\n  Measures ~45 s, then shows the exact post before anything is sent. It holds model names of the GPU and CPU,\n  memory sizes, OS version, engine, model and speeds: no hostname, user name, IP address, path or serial number. [y/N] ").strip().lower() != "y":
+    again = f"Engine updated ({st['ver']} -> {ver}). " if st.get("a") == "posted" and st.get("ver") != ver else ""
+    if input(f"\n{again}Also add this hardware to the community benchmark matrix?\n  The probe then takes ~45 s instead of ~25 s, and you see the result before anything is sent. A post holds model\n  names of the GPU and CPU, memory sizes, OS version, engine, model and speeds: no hostname, user name, IP address,\n  path or serial number. [y/N] ").strip().lower() != "y":
         seen[k] = {"a": "declined", "ver": ver}
-        return jput(f, seen)
+        jput(f, seen)
+        return False
+    return True
+
+
+def share_measure(eng, mod):
+    """The share-v1 run on one of our engines, with a header: (result, engine label, model id, window), None if it failed."""
     port = PROFILES["engines"][eng]["port"]
     ids = served_models(port, eng)
     if not ids:
-        return print("  the engine is not answering; run ./harness bench --share later")
+        return print("  the engine is not answering; probing without the community run")
     mid = mod if mod in ids else ids[0]
     ctx, label = budget(eng, mid)[0], f"{ename(eng)} {installed_version(eng)}".strip()
+    print(f"== probing {engine_title(eng, mod)} for the speed line and the community matrix (~45 s) ==")
     try:
-        r = share_bench(f"http://127.0.0.1:{port}", engine_key(eng), mid, ctx)
+        return share_bench(f"http://127.0.0.1:{port}", engine_key(eng), mid, ctx), label, mid, ctx
     except OSError as e:
-        return print(f"  bench stopped ({e}); run ./harness bench --share later")
+        return print(f"  the run stopped ({e}); probing without it")
+
+
+def share_post(eng, mod, m):
+    """After the probe's own lines: the summary, then the post prompt; a post is remembered per engine version."""
+    r, label, mid, ctx = m
     fp = fingerprint()
-    payload, table = share_payload(r, fp, label, mid, ctx), share_row(r, fp, label, mid, ctx)
-    print("\n" + table + "\n" + json.dumps(payload))
-    if ask_post(payload, table):
-        seen[k] = {"a": "posted", "ver": ver}
-        jput(f, seen)
+    payload = share_payload(r, fp, label, mid, ctx)
+    print("\n" + share_summary(payload))
+    if ask_post(payload, share_row(r, fp, label, mid, ctx)):
+        f, k = os.path.join(AGENT, "harness-share.json"), hw_key(eng, mod)
+        jput(f, {**jget(f, {}), k: {"a": "posted", "ver": installed_version(eng)}})
 
 
 def cmd_share(a):
@@ -1407,16 +1447,19 @@ def cmd_share(a):
         r = share_bench(base, key, mid, ctx)
     except OSError as e:
         sys.exit(f"the server stopped answering mid-run ({e})")
+    if r["shared"]:
+        print("  ! another client had requests running on the server during the run (an agent session?): the speeds are low and the row is marked partial. Stop it and re-run.")
     if r["prompt_tokens"] and r["prompt_tokens"] < r["depth"] // 2:
         print(f"  ! the server read only {r['prompt_tokens']} of ~{r['depth']} tokens: it cuts long prompts (Ollama: OLLAMA_CONTEXT_LENGTH=32768). Fix that and re-run before posting.")
-    print(f"  prefill  {r['prefill']:8.1f} t/s   decode at depth {r['decode_at_depth']:6.1f} t/s   decode {r['decode']:6.1f} t/s (code), {r['decode_prose']:6.1f} t/s (prose)")
     f = os.path.join(AGENT, "harness-bench.json")
     c = jget(f, {})
     c[f"{SHARE_ID}|{mid}|{r['when']} {time.strftime('%H:%M')}"] = r
     jput(f, c)
     fp = fingerprint()
     payload, table = share_payload(r, fp, label, mid, ctx), share_row(r, fp, label, mid, ctx)
-    print("\n" + table + "\n" + json.dumps(payload))
+    print(share_summary(payload))
+    if not sys.stdin.isatty():  # piped: the exact row and JSON, to paste by hand
+        print("\n" + table + "\n" + json.dumps(payload))
     if not ask_post(payload, table):
         print(f"\nnot posted; ./harness bench --share in a terminal posts it, or paste the row at {SHARE_URL}")
 
@@ -3160,7 +3203,8 @@ def speed_line(eng, mod, tuned, weights=None):
     screen and ./harness config. weights: the ones tuned is for (default your answer)."""
     w = weights if weights in WEIGHTS_LABELS else weights_pref()
     abl = has_abl(eng, catalog_id(mod))  # only these have a weights answer worth naming
-    s = (f"{tps(tuned['decode_tps'])} decode · {tuned['prefill_tps']} t/s prefill "
+    at = f" at {tuned['prefill_depth'] // 1024}K" if tuned.get("prefill_depth") else ""  # a probe fed by the community run: 16K
+    s = (f"{tps(tuned['decode_tps'])} decode · {tuned['prefill_tps']} t/s prefill{at} "
          f"({w + ', ' if abl else ''}measured {tuned.get('when', 'now')})") if tuned.get("decode_tps") else "not measured yet (./harness tune)"
     if abl:  # the other weights' last result beside this one
         s += "".join(f"; {x} {tps(v['decode_tps'])} ({v.get('when', '?')})" for x, v in speeds(eng, mod).items() if x not in ("?", w))
@@ -3171,14 +3215,18 @@ def finish(eng, mod, no_tune, launch=False, share=False):
     saved = jget(os.path.join(AGENT, "harness-tuned.json"), {}).get(hw_key(eng, mod), {})
     tuned = saved if no_tune else {}
     if not no_tune:
-        print(f"== probing {engine_title(eng, mod)} (prefill + decode, <2 min) ==")
-        tuned = tune(eng, mod)
+        m = share_measure(eng, mod) if want_share(eng, mod, share) else None  # yes: one share-v1 run feeds the probe and the post
+        if not m:
+            print(f"== probing {engine_title(eng, mod)} (prefill + decode, <2 min) ==")
+        tuned = tune(eng, mod, m[0]) if m else tune(eng, mod)
         if "error" in tuned:
             print(f"  probe failed ({tuned['error']}) - keeping shipped defaults")
             tuned = {}
         else:
-            was = saved.get("decode_tps")  # same engine, model and hardware: after an upgrade, the version before it
-            print(f"  {tuned['prefill_tps']} t/s prefill (8K prompt), {f'{was} → ' if was else ''}{tuned['decode_tps']} t/s decode (short code), median of {tuned['samples']}")
+            # same engine, model, hardware and method: after an upgrade, the version before it
+            was = saved.get("decode_tps") if saved.get("protocol", BENCH_ID) == tuned.get("protocol", BENCH_ID) else None
+            if not m:  # a community run prints its own summary below
+                print(f"  {tuned['prefill_tps']} t/s prefill ({tuned.get('prefill_depth', 8192) // 1024}K prompt), {f'{was} → ' if was else ''}{tuned['decode_tps']} t/s decode (short code), median of {tuned['samples']}")
             if was and tuned["decode_tps"] < 0.95 * was:
                 print(f"  ! decode is {round(100 - 100 * tuned['decode_tps'] / was)}% slower than the last probe"
                       + (": ./harness config → rollback restores the version before the upgrade" if rollback_pins(eng) else ""))
@@ -3187,7 +3235,8 @@ def finish(eng, mod, no_tune, launch=False, share=False):
                 print(f"  ! another client used {ename(eng)} during the probe (an agent session?): these speeds are low. Stop it and re-run ./harness tune")
             if tuned["decode_tps"] and sp > 0.25 * tuned["decode_tps"]:  # drafters vary ~18% by text alone: above that, something else
                 print(f"  ! decode varied by {sp} t/s between runs (more than the text alone moves it): if other apps were busy, close them and re-run ./harness tune")
-            offer_share(eng, mod, share)
+            if m:
+                share_post(eng, mod, m)
     if no_pi():
         e = PROFILES["engines"][eng]
         passed = verified(eng)
