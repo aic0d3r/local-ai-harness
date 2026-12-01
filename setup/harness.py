@@ -1263,6 +1263,13 @@ def quant_in(name):
     return q.group(1).upper() if q else "?"
 
 
+def engine_weights(eng, quant):
+    """quant, or for our engines whose weights name none, what identifies them: osmos's pack, halogen's checkpoint file."""
+    flag = {"osmos": "--print-pack", "halogen": "--print-ckpt"}.get(eng) if quant == "?" else None
+    out = run_out("bash", os.path.join(REPO, PROFILES["engines"][eng]["script"]), flag) if flag else ""
+    return f"{ename(eng)} {os.path.basename(out)}" if out else quant
+
+
 def server_quant(base, key, model_id):
     """The quant as the server knows it: llama.cpp-style /props model_path (llama.cpp, Strata, gufo), vLLM's weights folder
     (/v1/models root, its config.json; this machine only), Ollama's /api/show, LM Studio's /api/v0/models; else the model id."""
@@ -1436,7 +1443,8 @@ def share_measure(eng, mod):
     ctx, label = budget(eng, mid)[0], f"{ename(eng)} {installed_version(eng)}".strip()
     print(f"== probing {engine_title(eng, mod)} for the speed line and the community matrix (~45 s) ==")
     try:
-        return share_bench(f"http://127.0.0.1:{port}", engine_key(eng), mid, ctx), label, mid, ctx
+        r = share_bench(f"http://127.0.0.1:{port}", engine_key(eng), mid, ctx)
+        return {**r, "quant": engine_weights(eng, r["quant"])}, label, mid, ctx
     except OSError as e:
         return print(f"  the run stopped ({e}); probing without it")
 
@@ -1483,6 +1491,8 @@ def cmd_share(a):
         r = share_bench(base, key, mid, ctx)
     except OSError as e:
         sys.exit(f"the server stopped answering mid-run ({e})")
+    if eng:
+        r["quant"] = engine_weights(eng, r["quant"])
     if r["shared"]:
         print("  ! another client had requests running on the server during the run (an agent session?): the speeds are low and the row is marked partial. Stop it and re-run.")
     if r["prompt_tokens"] and r["prompt_tokens"] < r["depth"] // 2:

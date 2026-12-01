@@ -1574,6 +1574,12 @@ h.http = qhttp({"/api/show": {"details": {"quantization_level": "Q4_K_M"}}}); as
 h.http = qhttp({"/props": {"model_path": "/d/Inkling-2-Mini-SQ-20.strata"}}); assert h.server_quant("http://x", None, "m") == "SQ-20"
 h.http = qhttp({}); assert h.server_quant("http://x", None, "m-UD-Q4_K_XL") == "UD-Q4_K_XL"  # nothing answers: the id
 h.http = real_http
+# no quant name: our engines fall back to what identifies their weights (osmos's pack, halogen's checkpoint)
+real_run_out = h.run_out
+h.run_out = lambda *a: {"--print-pack": "inkling-2-mini", "--print-ckpt": "/m/qwen38-flash-next-v2.hgn"}.get(a[-1], "")
+assert (h.engine_weights("osmos", "?"), h.engine_weights("halogen", "?")) == ("osmos inkling-2-mini", "halogen qwen38-flash-next-v2.hgn")
+assert (h.engine_weights("osmos", "NVFP4"), h.engine_weights("ciru", "?")) == ("NVFP4", "?")
+h.run_out = real_run_out
 assert "| 100 | 70 |" in h.share_row(r, fp, "Ollama", "q", 0)
 repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 wd = tempfile.mkdtemp(); open(f"{wd}/README.md", "w").write("a\n<!-- community-bench:start -->\nold\n<!-- community-bench:end -->\nb\n")
