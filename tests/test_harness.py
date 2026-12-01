@@ -458,7 +458,7 @@ h.start_engine = lambda e, r, plan=None, wait_s=900: calls.append(f"start {e}") 
 h.stop_engine = lambda e, r: calls.append(f"stop {e}") or True
 h.served_models = lambda port, e=None, base=None, key=None: ["qwen3.8-27b-q8"]
 h.install_extensions = lambda e, verbose=False: calls.append("wire")
-h.finish = lambda e, m, no_tune, launch=False: calls.append(f"finish {e} {m}")
+h.finish = lambda e, m, no_tune, launch=False, share=False: calls.append(f"finish {e} {m}")
 open(h.MODEL_FILE, "w").write("qwen38-27b-q8\n")
 for up, want in (({"engines": [{"engine": "gufo", "port": 8080, "models": ["qwen3.8-27b-q8"]}]}, ["plan ask_start=False", "wire", "finish gufo qwen3.8-27b-q8"]),
                  ({"engines": [{"engine": "gufo", "port": 8080, "models": ["qwen3.8-27b"]}]}, ["plan ask_start=False", "stop gufo", "start gufo", "wire"]),
@@ -576,7 +576,7 @@ h.install_extensions = lambda e, x, v, launch=True: calls.append(f"install launc
 h.prepare_start = lambda p, r: calls.append("prepare") or True
 h.served_models = lambda *a: []
 h.bring_up = lambda d, e, p, y: calls.append(f"start plan={p is not None}") or (e, "Qwen3-8B")
-h.finish = lambda e, m, no_tune, launch=False: calls.append(f"probe={not no_tune}")
+h.finish = lambda e, m, no_tune, launch=False, share=False: calls.append(f"probe={not no_tune}")
 real_cap, h.capacity = h.capacity, lambda: {"gpu_name": "t", "vram_gb": 0, "fast_gb": 8, "disk_free_gb": 500}  # keeps lspci out of the recorded calls
 real_run, h.subprocess.run = h.subprocess.run, lambda *a, **k: calls.append("upgrade" if a[0][0] == "bash" else " ".join(a[0][:3])) or types.SimpleNamespace(returncode=0)
 h.cmd_setup(argparse.Namespace(yes=False, verbose=False, reconfigure=False, no_tune=False))
@@ -1467,8 +1467,8 @@ try:
     assert code == 0 and done == [("gufo", "Qwen3-8B")], (code, out)
     code, out = cli("use", "gufo/nosuch", install_extensions=lambda *a, **k: True, finish=lambda *a, **k: None)
     assert code == 1 and "serves Qwen3-8B, not nosuch" in out, out
-    code, out = cli("tune", finish=lambda e, m, nt: done.append(f"tuned {e}"))
-    assert code == 0 and done[-1] == "tuned gufo", (code, out)
+    code, out = cli("tune", finish=lambda e, m, nt, share=False: done.append(f"tuned {e} share={share}"))
+    assert code == 0 and done[-1] == "tuned gufo share=True", (code, out)
     code, out = cli("config")  # no terminal: the choices line, no menu
     assert code == 0 and out.startswith("model ") and "\n" not in out.strip(), out
     code, out = cli("report", "--no-doctor")
@@ -1517,7 +1517,10 @@ asked = []
 builtins.input = lambda p="": asked.append(p) or "n"
 h.installed_version = lambda e: "v1"
 h.offer_share("halogen", "m"); h.offer_share("halogen", "m")
-assert len(asked) == 1, asked  # declined: never again
+assert len(asked) == 1, asked  # declined: never again on its own
+assert "no hostname, user name, IP address, path or serial number" in asked[0]
+h.offer_share("halogen", "m", always=True); assert len(asked) == 2  # ./harness tune asks anyway
+asked.pop()
 k = h.hw_key("halogen", "m")
 h.jput(f"{h.AGENT}/harness-share.json", {k: {"a": "posted", "ver": "v1"}})
 h.offer_share("halogen", "m"); assert len(asked) == 1  # posted, same version

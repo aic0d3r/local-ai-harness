@@ -1310,7 +1310,7 @@ def share_payload(r, fp, engine, model_id, ctx):
 
 def ask_post(payload, table):
     """The row is on screen: post it only on an explicit yes, which also attests it was measured here. True when sent."""
-    if not sys.stdin.isatty() or input("Measured on this machine: post it publicly as a GitHub issue under your GitHub name? [y/N] ").strip().lower() != "y":
+    if not sys.stdin.isatty() or input("Measured on this machine: post it publicly as a GitHub issue? Nothing above identifies you or this machine;\n  like any issue, it shows the GitHub account that opens it. [y/N] ").strip().lower() != "y":
         return False
     print("  " + publish_share(payload, table))
     return True
@@ -1341,20 +1341,21 @@ def share_pref():
         return ""
 
 
-def offer_share(eng, mod):
+def offer_share(eng, mod, always=False):
     """After the first probe of an engine+model on this machine: offer a ~45 s share-v1 run and, after showing the exact post,
-    publish it as a bench issue. Asks once per engine+model (the answer is kept); never without a terminal; HARNESS_NO_SHARE=1 skips."""
+    publish it as a bench issue. Asks once per engine+model (the answer is kept); always (./harness tune, asked for by hand)
+    asks every time. Never without a terminal or with bench sharing off; HARNESS_NO_SHARE=1 skips."""
     f, k, ver = os.path.join(AGENT, "harness-share.json"), hw_key(eng, mod), installed_version(eng)
     seen = jget(f, {})
     st = seen.get(k) or {}
     # declined is final; posted asks again only for another engine version; asked (never answered) asks again
     if share_pref() == "0" or os.environ.get("HARNESS_NO_SHARE") or not (sys.stdin.isatty() and sys.stdout.isatty()) \
-            or st.get("a") == "declined" or st.get("a") == "posted" and st.get("ver") == ver:
+            or not always and (st.get("a") == "declined" or st.get("a") == "posted" and st.get("ver") == ver):
         return
     seen[k] = {"a": "asked", "ver": ver}
     jput(f, seen)
     again = f"Engine updated ({st['ver']} -> {ver}). " if st.get("a") == "posted" else ""
-    if input(f"\n{again}Add this hardware to the community benchmark matrix? Measures ~45 s, shows exactly what would be posted first. [y/N] ").strip().lower() != "y":
+    if input(f"\n{again}Add this hardware to the community benchmark matrix?\n  Measures ~45 s, then shows the exact post before anything is sent. It holds model names of the GPU and CPU,\n  memory sizes, OS version, engine, model and speeds: no hostname, user name, IP address, path or serial number. [y/N] ").strip().lower() != "y":
         seen[k] = {"a": "declined", "ver": ver}
         return jput(f, seen)
     port = PROFILES["engines"][eng]["port"]
@@ -3166,7 +3167,7 @@ def speed_line(eng, mod, tuned, weights=None):
     return s
 
 
-def finish(eng, mod, no_tune, launch=False):
+def finish(eng, mod, no_tune, launch=False, share=False):
     saved = jget(os.path.join(AGENT, "harness-tuned.json"), {}).get(hw_key(eng, mod), {})
     tuned = saved if no_tune else {}
     if not no_tune:
@@ -3186,7 +3187,7 @@ def finish(eng, mod, no_tune, launch=False):
                 print(f"  ! another client used {ename(eng)} during the probe (an agent session?): these speeds are low. Stop it and re-run ./harness tune")
             if tuned["decode_tps"] and sp > 0.25 * tuned["decode_tps"]:  # drafters vary ~18% by text alone: above that, something else
                 print(f"  ! decode varied by {sp} t/s between runs (more than the text alone moves it): if other apps were busy, close them and re-run ./harness tune")
-            offer_share(eng, mod)
+            offer_share(eng, mod, share)
     if no_pi():
         e = PROFILES["engines"][eng]
         passed = verified(eng)
@@ -3336,7 +3337,7 @@ def cmd_tune(_):
     p = active() or sys.exit("no active profile: run ./harness setup")
     if p["engine"] == CUSTOM:
         sys.exit("./harness tune measures the engines this harness starts; a custom endpoint is not measured (set --ctx when you add it)")
-    finish(p["engine"], p["model"], False)
+    finish(p["engine"], p["model"], False, share=True)  # asked for by hand: offer even after an earlier no
 
 
 def cmd_status(_):
