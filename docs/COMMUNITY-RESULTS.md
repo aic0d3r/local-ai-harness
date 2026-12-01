@@ -10,6 +10,7 @@ Complete runs only, one line per hardware, engine, model and quant, one run per 
 |---|---|---|---|---|---|---|---|---|---|---|
 | Strix Halo | 128 GB unified | CIRU v1.7.0 | ciru-inkling-2-mini | NVFP4 | 89.9 | 64.7 | 2104.0 | 74.2 | 1 |  |
 | Strix Halo | 128 GB unified | osmos v0.21.2 | osmos-inkling-2-mini | osmos inkling-2-mini | 52.0 | 38.8 | 1263.4 | 44.5 | 1 |  |
+| Strix Halo | 128 GB unified | gufo v0.38.1 | inkling-2-mini | UD-Q4_K_XL | 50.1 | 50.0 | 1928.8 | 41.5 | 1 |  |
 
 ## Every machine
 
@@ -18,4 +19,5 @@ Each machine's latest run; earlier re-posts stay in `data/community-bench.jsonl`
 | GPU | Engine | Model | Decode code | Decode prose | Prefill | Status | Timing | Reporter | Issue | Date |  |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Strix Halo | CIRU v1.7.0 | ciru-inkling-2-mini | 89.9 | 64.7 | 2104.0 | complete | client | @aic0d3r | [#5](https://github.com/aic0d3r/local-ai-harness/issues/5) | 2026-12-01 |  |
+| Strix Halo | gufo v0.38.1 | inkling-2-mini | 50.1 | 50.0 | 1928.8 | complete | engine | @aic0d3r | [#7](https://github.com/aic0d3r/local-ai-harness/issues/7) | 2026-12-02 |  |
 | Strix Halo | osmos v0.21.2 | osmos-inkling-2-mini | 52.0 | 38.8 | 1263.4 | complete | engine | @aic0d3r | [#6](https://github.com/aic0d3r/local-ai-harness/issues/6) | 2026-12-01 |  |
