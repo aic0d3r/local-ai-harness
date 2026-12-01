@@ -1581,6 +1581,8 @@ assert (h.engine_weights("osmos", "?"), h.engine_weights("halogen", "?")) == ("o
 assert (h.engine_weights("osmos", "NVFP4"), h.engine_weights("ciru", "?")) == ("NVFP4", "?")
 h.run_out = real_run_out
 assert "| 100 | 70 |" in h.share_row(r, fp, "Ollama", "q", 0)
+assert h.share_payload(r, fp, "x", "q", 0)["weights"] == "?" and h.share_payload({**r, "weights": "abliterated"}, fp, "x", "q", 0)["weights"] == "abliterated"
+assert h.weights_of("llamacpp", "qwen") == "stock"  # no abliterated build: stock
 repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 wd = tempfile.mkdtemp(); open(f"{wd}/README.md", "w").write("a\n<!-- community-bench:start -->\nold\n<!-- community-bench:end -->\nb\n")
 os.makedirs(f"{wd}/docs")
@@ -1611,4 +1613,8 @@ assert "| 95.0 | 70.0 | 3000.5 | 80.0 | 2 |" in res and "[#1]" not in res and "[
 assert ingest(8, fast, "alice", {"body": "/remove", "user": {"login": "alice"}})[0] == 0
 assert "[#1]" in open(f"{wd}/docs/COMMUNITY-RESULTS.md").read()  # her earlier run is back
 assert "@carol" not in open(f"{wd}/docs/COMMUNITY-RESULTS.md").read() and len(open(f"{wd}/data/community-bench.jsonl").readlines()) == 3
+# abliterated weights share the model id: their own line, and not a re-post of the stock run
+assert ingest(9, {**fast, "weights": "abliterated"})[0] == 0 and ingest(10, {**pay, "weights": "tuned"})[0] == 3
+res = open(f"{wd}/docs/COMMUNITY-RESULTS.md").read()
+assert "| qwen-Q4_K_M (abliterated) | Q4_K_M | 90 |" in res and "[#1]" in res, res
 print("ok: share payload and the community ingest (validate, flag, medians, README, /remove)")

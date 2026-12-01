@@ -1263,6 +1263,11 @@ def quant_in(name):
     return q.group(1).upper() if q else "?"
 
 
+def weights_of(eng, mid):
+    """stock or abliterated: served under the same model id, so only the saved answer tells them apart (as tune records it)."""
+    return weights_pref() if has_abl(eng, catalog_id(mid)) else "stock"
+
+
 def engine_weights(eng, quant):
     """quant, or for our engines whose weights name none, what identifies them: osmos's pack, halogen's checkpoint file."""
     flag = {"osmos": "--print-pack", "halogen": "--print-ckpt"}.get(eng) if quant == "?" else None
@@ -1364,13 +1369,13 @@ def share_row(r, fp, engine, model_id, ctx):
 def share_payload(r, fp, engine, model_id, ctx):
     """The machine-readable row an issue carries and the ingest Action validates: share-v1 numbers plus the coarse fingerprint."""
     model = re.split(r"[\\/]", model_id)[-1]
-    return {"v": 1, **fp, "engine": engine, "model": model, "quant": quant_in(model), "ctx": ctx or 0,
+    return {"v": 1, **fp, "engine": engine, "model": model, "quant": quant_in(model), "weights": "?", "ctx": ctx or 0,
             "commit": run_out("git", "-C", REPO, "rev-parse", "--short", "HEAD") or "?", **r}
 
 
 def share_summary(p):
     """Two lines a person reads before posting; v at the prompt shows the exact post."""
-    return (f"  {p['gpu']}, {p['memory']} · {p['engine']} · {p['model']} · {p['status']}\n"
+    return (f"  {p['gpu']}, {p['memory']} · {p['engine']} · {p['model']}{' (abliterated)' if p['weights'] == 'abliterated' else ''} · {p['status']}\n"
             f"  decode {p['decode']} t/s code, {p['decode_prose']} prose, {p['decode_at_depth']} after {p['depth'] // 1024}K · prefill {p['prefill']} t/s")
 
 
@@ -1444,7 +1449,7 @@ def share_measure(eng, mod):
     print(f"== probing {engine_title(eng, mod)} for the speed line and the community matrix (~45 s) ==")
     try:
         r = share_bench(f"http://127.0.0.1:{port}", engine_key(eng), mid, ctx)
-        return {**r, "quant": engine_weights(eng, r["quant"])}, label, mid, ctx
+        return {**r, "quant": engine_weights(eng, r["quant"]), "weights": weights_of(eng, mid)}, label, mid, ctx
     except OSError as e:
         return print(f"  the run stopped ({e}); probing without it")
 
@@ -1492,7 +1497,7 @@ def cmd_share(a):
     except OSError as e:
         sys.exit(f"the server stopped answering mid-run ({e})")
     if eng:
-        r["quant"] = engine_weights(eng, r["quant"])
+        r["quant"], r["weights"] = engine_weights(eng, r["quant"]), weights_of(eng, mid)
     if r["shared"]:
         print("  ! another client had requests running on the server during the run (an agent session?): the speeds are low and the row is marked partial. Stop it and re-run.")
     if r["prompt_tokens"] and r["prompt_tokens"] < r["depth"] // 2:
