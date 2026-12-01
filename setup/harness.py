@@ -3610,7 +3610,8 @@ def cmd_config(a):
             open(UPDATE_PREF, "w").write("0\n" if upd == "1" else "1\n")
         elif k == "share":
             os.makedirs(AGENT, exist_ok=True)
-            open(os.path.join(AGENT, "harness-share-pref"), "w").write("1\n" if share_pref() == "0" else "0\n")
+            on = share_pref() == "0"  # read before open("w") empties the file
+            open(os.path.join(AGENT, "harness-share-pref"), "w").write("1\n" if on else "0\n")
         elif k == "upgrade":
             if offer_upgrade(eng, newer) and not run_upgrade(eng):
                 print("! upgrade failed; still on the previous version")

@@ -665,6 +665,12 @@ with contextlib.redirect_stdout(out):
     h.cmd_config(None)
 assert re.search(r"✓ update check (on|off)\n", out.getvalue()) and "never installs" not in out.getvalue(), out.getvalue()
 assert starts[0] is None and starts[1].startswith("update check"), starts  # the redrawn menu keeps the cursor on the row just changed
+# bench sharing toggles both ways (open("w") once emptied the file before the old value was read: always off)
+seen = []
+h.choose = lambda q, o, y, esc=None, notes=(), headers=(), start=None: seen.append(next(x for x in o if x.startswith("bench sharing"))) or (seen[-1] if len(seen) < 4 else esc)
+with contextlib.redirect_stdout(io.StringIO()):
+    h.cmd_config(None)
+assert [s.split()[2] for s in seen] == ["ask", "off", "ask", "off"], seen
 h.IN_MENU = False
 for n, f in saved2.items(): setattr(h, n, f)
 h.sys.stdin = real_stdin
