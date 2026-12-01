@@ -1,7 +1,7 @@
 # Community benchmark: `./harness bench --share`
 
-The harness is measured on one machine, a Strix Halo. Every other row in the README's hardware table says "not
-measured here" until someone with that hardware runs this and posts the result. One run takes about 30 seconds.
+The harness is measured on one machine, a Strix Halo. The README lists other hardware once someone with it runs this
+and posts the result. One run takes about 45 seconds. Results: [COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md).
 
 ## Run it
 
@@ -17,46 +17,70 @@ run on real Windows yet; a report either way helps.
 
 A server that wants a key: `--key`, or `HARNESS_ENDPOINT_KEY` in the environment. Close other GPU work first.
 
+You may not need to run it by hand. After `./harness setup` or `./harness tune` probes a model for the first time, it
+offers this run. It asks once per engine and model, and again after an engine upgrade if you posted before. Turn the
+offer off in `./harness config` (bench sharing) or with `HARNESS_NO_SHARE=1`.
+
 ## What it measures (`share-v1`)
 
 1. A warm-up answer, which also loads the model on servers that load on first request (Ollama, LM Studio).
-2. **Decode t/s**: a 256-token code answer to a short prompt. This is the speed people usually quote.
-3. **Prefill t/s**: one cold prompt of about 16k tokens. Each run uses new text, so no cache serves it.
-4. **Decode t/s @depth**: a 256-token code answer after that prompt (the prompt is cached, so this is decode with 16k
-   tokens in context).
+2. Decode on code: three 256-token code answers to short prompts, median.
+3. Decode on prose: three 256-token prose answers, median. Engines that draft tokens (CIRU, gufo, llama.cpp with MTP)
+   guess code far better than prose: CIRU measured 94 t/s on code and 57 on prose. A code-only number would flatter
+   them.
+4. Prefill: one cold prompt of about 16k tokens. Each run uses new text, so no cache serves it.
+5. Decode at depth: a 256-token code answer after that prompt. The prompt is cached, so this is decode with 16k tokens
+   in context.
 
-Greedy sampling (temperature 0), one run of each. It drops to a 4k prompt when the window is under 32k, the server
-refuses 16k, or the 16k prefill takes over 60 seconds. The **Depth** column holds the token count the server reported,
-so a 4k row never passes for a 16k one. If the server reads far fewer tokens than it was sent (Ollama cuts prompts to
-its context setting; raise it with `OLLAMA_CONTEXT_LENGTH=32768`), the run says so before the row: fix that and run
-again before posting.
+Sampling is greedy (temperature 0). Every decode prompt is new text, because a drafting engine's speed moves with the
+text it writes (about 18% between texts on CIRU). Prefill and decode at depth run once each.
+
+Speeds come from the server's own timings when it sends them (llama.cpp and its forks), else from the client clock.
+The row says which (`timing`: engine, client or mixed).
+
+The run drops to a 4k prompt when the window is under 32k, the server refuses 16k, or the 16k prefill takes over 60
+seconds. The Depth column holds the token count the server reported. If the server reads far fewer tokens than it was
+sent (Ollama cuts prompts to its context setting; raise it with `OLLAMA_CONTEXT_LENGTH=32768`), the run says so.
 
 `share-v1` numbers compare only with other `share-v1` rows, not with the `bench-v1` tables in
 [BENCHMARKS.md](BENCHMARKS.md).
 
 ## What the row contains
 
-GPU name, GPU memory (or unified memory), CPU name, RAM rounded to the usual size, OS with the kernel or NVIDIA driver
-major version, power profile (Linux), engine and version as the server reports them, model id (a file path keeps only
-the file name), context window, depth and the three speeds. No hostname, user name, path or serial number. When
-`--url` points at another machine, the run warns that the hardware columns describe the machine you ran it on: correct
-them before posting.
+GPU name and memory, CPU name, RAM rounded to the usual size, OS with the kernel or NVIDIA driver major version, power
+profile (Linux), engine and version as the server reports them, model id (a file path keeps only the file name), the
+quant when the model id names it, context window, depth, the speeds with each decode run, and the harness commit. No
+hostname, user name, path or serial number.
+
+Each row also carries a status:
+
+- complete: a 16k prompt on this machine's server, read in full.
+- partial: the run fell back to 4k, or the server cut the prompt.
+- nonconforming: `--url` pointed at another machine, so the hardware columns describe the wrong box.
 
 ## Post it
 
-After the first probe of a model, `./harness setup` offers to run this and post the result (it asks once per model, shows
-the exact post first, and never posts without a yes; `HARNESS_NO_SHARE=1` turns the offer off). The post is a GitHub
-issue titled `[bench] ...` opened with `gh` if you are logged in, else a prefilled browser page you submit yourself. An
-Action validates it, appends it to `data/community-bench.jsonl`, regenerates
-[COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md) and closes the issue. You can also paste the printed row by hand in
-[Discussions](https://github.com/aic0d3r/local-ai-harness/discussions). Add anything the row cannot show: the quant if the
-model id does not name it, the engine's flags, watts if you set a limit.
+The run prints the row and the exact JSON that would be posted, then asks. Only a yes posts, and that yes also states
+you measured it on this machine. The post is a GitHub issue titled `[bench] ...` under your GitHub name, opened with
+`gh` when you are logged in, else from a prefilled browser page that you submit yourself.
 
-## Results
+An Action checks the JSON and appends the row to `data/community-bench.jsonl`. It then regenerates
+[COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md) and the README's hardware lines, and closes the issue. It rejects rows with
+missing fields, numbers out of range, or a median that does not match its runs. To withdraw a row, comment `/remove` on
+its issue (you or a maintainer).
+
+## How to read the results
+
+The medians count complete runs only, one line per GPU, memory, engine, model and quant, with *n* reports behind each.
+A report more than 30% off its line's median code decode is flagged once a line has three or more reports. Flagged
+reports stay in the table and in the median. Partial and nonconforming reports appear in the full list, outside the
+medians. Every report names its reporter and links its issue. Nobody verifies the numbers.
+
+## The maintainer's run
 
 | GPU | Memory | CPU | RAM | OS | Engine | Model | Window | Depth | Prefill t/s | Decode t/s @depth | Decode t/s | Power | Protocol | Date |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Strix Halo | 128 GB unified | AMD RYZEN AI MAX+ 395 w/ Radeon 8060S | 128 GB | Linux 7.4 | osmos | osmos-inkling-2-mini | 1048576 | 20.9k | 1182.3 | 45.8 | 48.4 | custom | share-v1 | 2026-11-30 |
 
-The first row is the maintainer's box. The filler text comes out longer than 16k tokens in this model's tokenizer,
-which is why its depth reads 20.9k.
+This run predates the prose column and the three-run decode median. The filler text comes out longer than 16k tokens
+in this model's tokenizer, which is why its depth reads 20.9k.

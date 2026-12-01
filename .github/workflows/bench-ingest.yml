@@ -1,17 +1,25 @@
 name: bench-ingest
+# [bench] issues from ./harness bench --share: validated rows go into data/community-bench.jsonl, docs/COMMUNITY-RESULTS.md
+# and the README block. A "/remove" comment by the issue author or a maintainer takes them out again.
+# The issue text is untrusted: scripts/bench-ingest.py reads it from the event file, never from a shell interpolation.
 on:
   issues:
     types: [opened]
+  issue_comment:
+    types: [created]
 permissions:
   contents: write
   issues: write
+concurrency:
+  group: bench-ingest  # one at a time: each run rewrites the same files
+  cancel-in-progress: false
 jobs:
   ingest:
-    if: startsWith(github.event.issue.title, '[bench]')
+    if: startsWith(github.event.issue.title, '[bench]') && !github.event.issue.pull_request && (github.event_name == 'issues' || startsWith(github.event.comment.body, '/remove'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate and append
+      - name: Validate and apply
         id: ingest
         run: |
           set +e
@@ -19,22 +27,34 @@ jobs:
           echo "code=$?" >> "$GITHUB_OUTPUT"
       - name: Commit
         if: steps.ingest.outputs.code == '0'
+        env:
+          NUM: ${{ github.event.issue.number }}
+          WHAT: ${{ github.event_name == 'issues' && 'add' || 'remove' }}
         run: |
           git config user.name "bench-bot"
           git config user.email "bench-bot@users.noreply.github.com"
-          git add data docs/COMMUNITY-RESULTS.md
-          git commit -m "bench: add community row from #${{ github.event.issue.number }}"
-          git push
-      - name: Reply and close
+          git add data docs/COMMUNITY-RESULTS.md README.md
+          git commit -m "bench: $WHAT community row from #$NUM"
+          git pull --rebase && git push
+      - name: Reply
         env:
           GH_TOKEN: ${{ github.token }}
           CODE: ${{ steps.ingest.outputs.code }}
           NUM: ${{ github.event.issue.number }}
+          EVENT: ${{ github.event_name }}
         run: |
-          case "$CODE" in
-            0) msg="Thanks, added to the community matrix (docs/COMMUNITY-RESULTS.md)." ;;
-            4) msg="This exact row is already in the matrix." ;;
-            *) msg="Not added: $(cat reason.txt)" ;;
-          esac
-          gh issue comment "$NUM" -R "$GITHUB_REPOSITORY" -b "$msg"
-          gh issue close "$NUM" -R "$GITHUB_REPOSITORY"
+          if [ "$EVENT" = issues ]; then
+            case "$CODE" in
+              0) msg="Thanks, added to the community matrix: docs/COMMUNITY-RESULTS.md. Comment \`/remove\` to withdraw it." ;;
+              4) msg="Already in the matrix." ;;
+              *) msg="Not added: $(cat reason.txt)" ;;
+            esac
+            gh issue comment "$NUM" -R "$GITHUB_REPOSITORY" -b "$msg"
+            gh issue close "$NUM" -R "$GITHUB_REPOSITORY"
+          else
+            case "$CODE" in
+              0) msg="Removed from the community matrix." ;;
+              *) msg="Not removed: $(cat reason.txt)" ;;
+            esac
+            gh issue comment "$NUM" -R "$GITHUB_REPOSITORY" -b "$msg"
+          fi

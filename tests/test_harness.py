@@ -41,7 +41,7 @@ d = h.detect()
 assert [e["engine"] for e in d["engines"] if e["port"] == srv.server_port] == ["llamacpp"], d["engines"]
 h.strix_container = real_strix
 t = h.tune("llamacpp", "Qwen3-8B")
-assert t["prefill_tps"] > 0 and t["decode_tps"] > 0 and t["protocol"] == h.BENCH_ID and t["samples"] == 3, t
+assert t["prefill_tps"] > 0 and t["decode_tps"] > 0 and t["protocol"] == h.BENCH_ID and t["samples"] == 5, t
 assert h.engine_title("osmos", "osmos-osmos-evo") == "osmos · DeepSeek-V4.1-Flash (osmos-evo)" and h.engine_title("llamacpp", "Qwen3-8B") == "strix-llama.cpp · Qwen3-8B" and h.engine_title("halogen", "flash-next") == "halogen · Qwen3.8-Flash-Next (halogen .hgn)"
 # setup shows the installed version beside the engine: 'v'-prefixed, blank when it cannot be told (a down HTTP engine raises)
 _have = h.engine_have
@@ -1522,3 +1522,35 @@ h.jput(f"{h.AGENT}/harness-share.json", {})
 h.offer_share("halogen", "m"); assert len(asked) == 3  # config says off
 h.AGENT, h.sys.stdin, h.sys.stdout, h.installed_version, builtins.input, h.served_models = real
 print("ok: share offer asks once, again on a new engine version, off by config")
+
+# share payload: quant from the model id; ingest: validate, reporter, duplicates, outlier flag, medians, README block, /remove
+fp = {"gpu": "RTX 4090", "memory": "24 GB VRAM", "cpu": "c", "ram": "64 GB", "os": "Linux 6.8", "power": "?"}
+r = {"protocol": "share-v1", "status": "complete", "timing": "engine", "depth": 16384, "prompt_tokens": 16000, "prefill": 3000.5,
+     "decode_at_depth": 80, "decode": 100, "decode_prose": 70, "runs": {"decode": [99, 100, 104], "decode_prose": [70, 66, 71]}, "when": "2026-12-01"}
+assert h.share_payload(r, fp, "Ollama 0.12", "/m/Qwen3-8B-UD-Q4_K_XL.gguf", 32768)["quant"] == "UD-Q4_K_XL"
+assert h.share_payload(r, fp, "CIRU", "ciru-inkling-2-mini", 0)["quant"] == "?"
+assert "| 100 | 70 |" in h.share_row(r, fp, "Ollama", "q", 0)
+repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+wd = tempfile.mkdtemp(); open(f"{wd}/README.md", "w").write("a\n<!-- community-bench:start -->\nold\n<!-- community-bench:end -->\nb\n")
+os.makedirs(f"{wd}/docs")
+def ingest(num, payload, login="alice", comment=None):
+    ev = {"issue": {"number": num, "user": {"login": login}, "body": f"row\n```json\n{json.dumps(payload)}\n```"}}
+    if comment: ev["comment"] = comment
+    open(f"{wd}/ev.json", "w").write(json.dumps(ev))
+    p = subprocess.run([sys.executable, f"{repo}/scripts/bench-ingest.py"], cwd=wd, capture_output=True, text=True,
+                       env={**os.environ, "GITHUB_EVENT_PATH": f"{wd}/ev.json"})
+    return p.returncode, p.stdout.strip()
+pay = h.share_payload(r, fp, "Ollama 0.12", "qwen-Q4_K_M", 32768)
+assert ingest(1, pay) == (0, "") and ingest(1, pay)[0] == 4  # same issue twice
+assert ingest(2, {**pay, "decode": 101})[1] == "decode is not the median of runs.decode"
+assert ingest(3, {**pay, "status": "maybe"})[0] == 3 and ingest(4, {**pay, "gpu": ""})[0] == 3
+slow = {**pay, "decode": 50, "runs": {**pay["runs"], "decode": [50, 50, 50]}}
+assert ingest(5, pay, "bob")[0] == 0 and ingest(6, slow, "carol")[0] == 0 and ingest(7, {**pay, "status": "partial"}, "dan")[0] == 0
+res, rd = open(f"{wd}/docs/COMMUNITY-RESULTS.md").read(), open(f"{wd}/README.md").read()
+assert "| RTX 4090 | 24 GB VRAM | Ollama 0.12 | qwen-Q4_K_M | Q4_K_M | 100 | 70 | 3000.5 | 80 | 3 | 1 |" in res, res  # partial left out
+assert res.count("outlier") == 1 and "@carol | [#6]" in res and "| partial |" in res
+assert "- RTX 4090, 24 GB VRAM: 100.0 t/s decode on code, Ollama 0.12 · qwen-Q4_K_M (n=3)" in rd and "old" not in rd and rd.endswith("b\n")
+assert ingest(6, slow, "carol", {"body": "/remove", "user": {"login": "mallory"}, "author_association": "NONE"})[0] == 3
+assert ingest(6, slow, "carol", {"body": "/remove", "user": {"login": "carol"}})[0] == 0
+assert "@carol" not in open(f"{wd}/docs/COMMUNITY-RESULTS.md").read() and len(open(f"{wd}/data/community-bench.jsonl").readlines()) == 3
+print("ok: share payload and the community ingest (validate, flag, medians, README, /remove)")

@@ -29,7 +29,9 @@ Measured on Strix Halo 128 GB ([benchmarks](docs/BENCHMARKS.md#engines-on-strix-
 - Inkling 2 Mini: **95.6 t/s**, 1M context
 - DeepSeek-V4.1-Flash: **36.9 t/s**, 1M context, from SSD, ~520 GB free
 
-Other hardware: not measured here yet. `./harness bench --share` measures yours in about 30 seconds ([post the row](#contributing)).
+<!-- community-bench:start -->
+Other hardware: not measured here yet. `./harness bench --share` measures yours in about 45 seconds ([post the row](#contributing)).
+<!-- community-bench:end -->
 
 **Inkling 2 Mini** is the default on most hardware. Vendor-published scores (Thinking Machines) put it ahead of Qwen3.8-27B
 on all four coding tests and three of four agentic tests, behind on terminal v2.1 and both knowledge tests
@@ -236,11 +238,11 @@ tasks). Every run: [BENCHMARKS.md](docs/BENCHMARKS.md#efficiency-levers); the st
 
 ## Contributing
 
-Only Strix Halo is measured so far. `./harness bench --share` takes about 30 seconds and prints one table row: prefill
-at 16k tokens, decode at that depth and at a short prompt, plus GPU, memory, CPU and OS (no hostname or user name). It
+Only Strix Halo is measured here. `./harness bench --share` takes about 45 seconds and prints one table row: prefill at
+16k tokens, decode on code and on prose, decode at depth, plus GPU, memory, CPU and OS (no hostname or user name). It
 runs against any OpenAI-compatible server with no setup, e.g. Ollama: `./harness bench --share --url http://127.0.0.1:11434`.
-Post the row in [Discussions](https://github.com/aic0d3r/local-ai-harness/discussions) and it replaces a "not measured
-here" with a number. How the run works: [COMMUNITY-BENCH.md](docs/COMMUNITY-BENCH.md). Bug reports and pull requests: [CONTRIBUTING.md](CONTRIBUTING.md).
+Say yes when it asks and the row becomes a GitHub issue that an Action adds to the
+[community results](docs/COMMUNITY-RESULTS.md) and the hardware list above. How the run works: [COMMUNITY-BENCH.md](docs/COMMUNITY-BENCH.md). Bug reports and pull requests: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 If the harness saved you time, a star helps other local-model users find it.
 
