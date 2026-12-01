@@ -476,8 +476,10 @@ open(h.MODEL_FILE, "w").write("qwen38-27b\n")  # saved Q4 == served Q4: no quest
 assert not h.serves_other("gufo", {x["engine"]: x for x in up["engines"]})
 # switch_now (a model change in ./harness config): start it, restart it only where the change needs it, then rewire pi
 calls = []
-saved = {n: getattr(h, n) for n in ("detect", "plan_start", "start_engine", "stop_engine", "served_models", "install_extensions", "finish", "ask_yn")}
+saved = {n: getattr(h, n) for n in ("detect", "plan_start", "start_engine", "stop_engine", "served_models", "install_extensions", "finish", "ask_yn", "weight_plan")}
 h.ask_yn = lambda q, d=False, notes=(): True
+hint = []  # the kept-weights hint asks the plan for the engine switched to, treated as in use
+h.weight_plan = lambda engs, live=None: hint.append((tuple(engs), live)) or []
 h.plan_start = lambda e, r, ask_start=True, **kw: calls.append(f"plan ask_start={ask_start}") or {"stop": None, "download": False}
 h.start_engine = lambda e, r, plan=None, wait_s=900: calls.append(f"start {e}") or True
 h.stop_engine = lambda e, r: calls.append(f"stop {e}") or True
@@ -492,6 +494,7 @@ for up, want in (({"engines": [{"engine": "gufo", "port": 8080, "models": ["qwen
     h.detect = lambda up=up: up
     h.switch_now("gufo" if "gufo" in str(up) else "strata")
     assert calls[:len(want)] == want, calls
+assert {e for (e,), live in hint} == {"gufo", "strata"} and all(e in live for (e,), live in hint), hint
 for n, f in saved.items():
     setattr(h, n, f)
 # ready screen's memory line: gufo's own load log; another model's load says nothing
@@ -653,8 +656,8 @@ h.plan_start = lambda e, r, ask_start=True, **kw: next(plans)
 real_stdin, h.sys.stdin = h.sys.stdin, types.SimpleNamespace(isatty=lambda: True)
 assert h.pick_engine({"engines": []}, False) == ("halogen", {"stop": None, "download": False})
 # ./harness config: a model row for every engine that loads several models (osmos: Inkling and DeepSeek), none for halogen
-saved2 = {n: getattr(h, n) for n in ("active", "running_engines", "sidecar_up", "rollback_pins", "prune_plans", "choose", "osmos_budget_row", "installed_version")}
-h.running_engines, h.sidecar_up, h.rollback_pins, h.prune_plans = (lambda: []), (lambda: False), (lambda e: {}), (lambda r: ({}, 0))
+saved2 = {n: getattr(h, n) for n in ("active", "running_engines", "sidecar_up", "rollback_pins", "prune_plans", "weight_plan", "choose", "osmos_budget_row", "installed_version")}
+h.running_engines, h.sidecar_up, h.rollback_pins, h.prune_plans, h.weight_plan = (lambda: []), (lambda: False), (lambda e: {}), (lambda r: ({}, 0)), (lambda engs, live=None: [])
 h.osmos_budget_row, h.installed_version = (lambda: ("x", "what x means")), (lambda e: "v1")
 rows, titles = {}, {}
 for e in ("osmos", "halogen", "gufo", "strata"):
@@ -1217,9 +1220,59 @@ pins = h.rollback_pins("gufo")
 assert h.pin_images("gufo", pins) == ("ghcr.io/gufo-org/toolboxes/gufo-runtime@sha256:bbb", "ghcr.io/gufo-org/toolboxes/gufo-runtime@sha256:aaa")
 assert h.prune_plan("gufo") == ([("id-c", "9.id-c", 10**9)], [])
 assert h.prune_plans(["gufo", "osmos"]) == ({"gufo": ([("id-c", "9.id-c", 10**9)], {})}, 10**9)
+real_wp, h.weight_plan = h.weight_plan, (lambda engs, live=None: [])  # the image test; the real plan would scan this box
 assert h.prune(["gufo"], yes=True) == 10**9 and ("docker", "rmi", "x:id-c", "id-c") in calls and gone == {"id-c"}
 h.forget_rollback("gufo", pins)
 h.tool = real_tool
+# ./harness prune, weights: every downloaded set the launchers resolve is listed with its size unless something in use loads it (the saved
+# or a running engine, the sidecar while on; Strata reads gufo's shards and keeps its packs), a file inside a folder that goes too is not
+# listed twice, and --yes deletes exactly the listed sets. A fake tree stands in for the downloads; the launchers answer from their env
+W = tempfile.mkdtemp()
+for p in ("models/halogen-qwen3.8-flash-next/x.hgn", "models/halogen-qwen3.8-flash-next/qwen38-flash-next-v2-abliterated.hgn", "models/qwen38-flash-next/UD-Q4_K_XL/a-00001-of-00004.gguf",
+          "models/qwen38-flash-next/UD-Q5_K_XL/a-00001-of-00006.gguf", "models/qwen38-flash-next/orca-uncensored/a.gguf", "models/qwen38-flash-next/HUIHUI.gguf",
+          "models/osmos-evo/osmos.json", "models/osmos-evo/a.gguf", "models/gufo-models/inkling/x", ".models/ling3.0-tiny/Ling.gguf", "local-ai-harness/strata-data/Strata-data/packs/unsloth-ud-q4_k_xl/x"):
+    os.makedirs(os.path.dirname(f"{W}/{p}"), exist_ok=True); open(f"{W}/{p}", "w").write("x" * 1000)
+os.environ["XDG_CACHE_HOME"] = W
+
+
+def fake_out(f, *a, **env):
+    if "halogen" in f:
+        return f"{W}/models/halogen-qwen3.8-flash-next/" + ("qwen38-flash-next-v2-abliterated.hgn" if a[0] == "--print-ckpt" and h.weights_pref() == "abliterated" else "x.hgn")
+    if "qwen36" in f:
+        return f"{W}/models/qwen38-flash-next/HUIHUI.gguf" if a[0] == "--print-lora" else ""
+    if "gufo" not in f or env.get("GUFO_FAMILY", "flash-next") != "flash-next":
+        return f"{W}/models/gufo-models" if env.get("GUFO_FAMILY") == "inkling2-mini" else ""
+    return f"{W}/models/qwen38-flash-next/" + ("orca-uncensored/a.gguf" if (env.get("GUFO_WEIGHTS") or h.weights_pref()) == "abliterated" else f"{env.get('GUFO_QUANT', 'UD-Q4_K_XL')}/a-00001-of-00004.gguf")
+
+
+real_w = {n: getattr(h, n) for n in ("launcher_out", "tool", "sidecar_ggufs", "in_use_engines", "sidecar_pref", "sidecar_up", "halogen_ckpt", "halogen_models_dir", "osmos_models_dir", "prune_plans")}
+h.launcher_out, h.halogen_ckpt, h.halogen_models_dir, h.osmos_models_dir = fake_out, (lambda: f"{W}/models/halogen-qwen3.8-flash-next/x.hgn"), (lambda: f"{W}/models"), (lambda: f"{W}/models")
+h.sidecar_ggufs, h.prune_plans = (lambda: [f"{W}/.models/ling3.0-tiny/Ling.gguf"]), (lambda r: ({}, 0))
+h.tool = lambda name, *a, **k: subprocess.CompletedProcess((name, *a), 0, f"1000 {a[-1]}\n" if name == "du" else "", "")
+h.in_use_engines, h.sidecar_pref, h.sidecar_up = (lambda: {"gufo"}), (lambda: "0"), (lambda: False)
+h.weight_plan = real_wp
+labels = lambda plan: sorted((e, l) for e, l, _, _ in plan)
+had_model = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
+open(h.MODEL_FILE, "w").write("inkling2-mini\n")  # gufo on Inkling: --print-model alone would answer about Flash-Next, the saved model decides
+open(h.WEIGHTS, "w").write("stock\n")
+assert labels(h.weight_plan(["gufo"], live={"gufo"})) == [("gufo", "Flash-Next abliterated"), ("gufo", "Flash-Next stock UD-Q4_K_XL"), ("gufo", "Flash-Next stock UD-Q5_K_XL")]
+os.remove(h.MODEL_FILE) if had_model is None else open(h.MODEL_FILE, "w").write(had_model)
+open(h.WEIGHTS, "w").write("abliterated\n")  # gufo, the saved engine, on the abliterated build; the sidecar is off
+p1 = h.weight_plan(h.PRUNE_ENGINES)
+assert labels(p1) == [("gufo", "Flash-Next stock UD-Q4_K_XL"), ("gufo", "Flash-Next stock UD-Q5_K_XL"), ("gufo", "Inkling 2 Mini"), ("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)"),
+                      ("llamacpp", "Flash-Next abliterated LoRA"), ("osmos", "pack osmos-evo"), ("sidecar", "Ling-3.0-tiny GGUF"), ("strata", "pack unsloth-ud-q4_k_xl")], labels(p1)
+assert [b for *_, b in p1] == [1000] * 8 and labels(h.weight_plan(["halogen"], live={"gufo"})) == [("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)")] and h.weight_plan(["ciru"], live={"gufo"}) == []
+open(h.WEIGHTS, "w").write("stock\n")
+h.in_use_engines, h.sidecar_pref = (lambda: {"halogen", "strata"}), (lambda: "1")  # Strata reads gufo's Q4 shards and keeps its packs
+p2 = h.weight_plan(h.PRUNE_ENGINES)
+assert labels(p2) == [("gufo", "Flash-Next abliterated"), ("gufo", "Flash-Next stock UD-Q5_K_XL"), ("gufo", "Inkling 2 Mini"), ("halogen", "Flash-Next abliterated .hgn"), ("llamacpp", "Flash-Next abliterated LoRA"), ("osmos", "pack osmos-evo")], labels(p2)
+assert h.prune(h.PRUNE_ENGINES, yes=True) == 6000
+left = {os.path.relpath(os.path.join(r, f), W) for r, _, fs in os.walk(W) for f in fs}
+assert left == {"models/halogen-qwen3.8-flash-next/x.hgn", "models/qwen38-flash-next/UD-Q4_K_XL/a-00001-of-00004.gguf", ".models/ling3.0-tiny/Ling.gguf",
+                "local-ai-harness/strata-data/Strata-data/packs/unsloth-ud-q4_k_xl/x"}, left
+for n, f in real_w.items():
+    setattr(h, n, f)
+os.remove(h.WEIGHTS); os.environ.pop("XDG_CACHE_HOME"); shutil.rmtree(W)
 assert gone == {"id-a", "id-c"}, gone  # the rollback went with Keep; the version in force never
 # strix-llama.cpp's ROCm image is in force only while chosen (LLAMACPP_BACKEND=rocm) or a container uses it
 ps_out = ""

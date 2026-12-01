@@ -2648,6 +2648,7 @@ def pin_images(eng, pins):
 # the image repos the harness pulls per engine: the only images ./harness prune ever deletes
 ENGINE_REPOS = {"halogen": "ghcr.io/peonist-ai/halogen-flash-server", "gufo": "ghcr.io/gufo-org/toolboxes/gufo-runtime",
                 "strata": "ghcr.io/niko1221/strata", "llamacpp": "ghcr.io/halo-box/strix-llama.cpp"}
+PRUNE_ENGINES = [*ENGINE_REPOS, "ciru", "osmos", "sidecar"]  # ./harness prune with no engine: images where an engine has a repo, weights everywhere
 
 
 def image_id(ref):
@@ -2707,18 +2708,112 @@ def prune_plans(engs):
     return plans, sum(s for imgs, dirs in plans.values() for s in [*(x[2] for x in imgs), *dirs.values()])
 
 
-def prune(engs, yes=False):
-    """Delete the engines' old images and NPU backups: lists them, asks once (yes: no question, after a passing upgrade;
-    without a terminal only lists). -> bytes freed."""
-    plans, total = prune_plans(engs)
-    if not plans:
+GUFO_QUANTS = ("UD-Q4_K_XL", "UD-Q3_K_XL", "UD-IQ3_XXS", "UD-Q5_K_XL")  # start-gufo-flashnext.sh's case
+
+
+def halogen_models_dir():
+    """Where scripts/download-halogen.sh fills halogen-qwen3.8-flash-next: HALOGEN_MODELS, the folder it was told (harness-models-dir), else ~/models."""
+    try:
+        return os.environ.get("HALOGEN_MODELS") or open(os.path.join(AGENT, "harness-models-dir")).read().strip() or os.path.expanduser("~/models")
+    except OSError:
+        return os.path.expanduser("~/models")
+
+
+def strata_data_dir():
+    """start-strata.sh's data dir: its packs (packs/, built from gufo's shards) and, for a source install, its model folders."""
+    return os.environ.get("STRATA_DATA") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "local-ai-harness/strata-data")
+
+
+def osmos_models_dir():
+    """start-osmos.sh's OSMOS_MODELS: one folder per pack libosmos laid out, each with its osmos.json."""
+    home = os.path.expanduser("~")
+    return os.environ.get("OSMOS_MODELS") or os.path.join(home, "LLMBench/models" if os.path.isdir(os.path.join(home, "LLMBench/models")) else "models")
+
+
+def sidecar_ggufs():
+    """The Ling-3.0-tiny GGUF setup.sh downloads (start-ling-tiny.sh's default, or the repo's models/ folder)."""
+    return glob.glob(os.path.join(os.path.expanduser("~"), ".models/ling3.0-tiny/*.gguf")) + glob.glob(os.path.join(REPO, "models/ling3.0-tiny/*.gguf"))
+
+
+def _set_dir(path):
+    """The set a launcher's --print-model names: the folder itself (gufo's Inkling install prints it), else the file's folder."""
+    return path if os.path.isdir(path) else os.path.dirname(path)
+
+
+def weight_sets():
+    """-> [(engine, label, path)] of the weight sets the harness's scripts downloaded that are on disk, each found through its launcher
+    with the answer spelled out (stock and abliterated, every quant). Never a checkpoint you placed yourself: halogen's folder counts
+    only where download-halogen.sh puts it (the abliterated .hgn beside your own stock file does: our script wrote it)."""
+    gufo = lambda **env: launcher_out("server/start-gufo-flashnext.sh", "--print-model", **env)
+    ciru = lambda w: launcher_out("server/start-ciru.sh", "--print-model", CIRU_WEIGHTS=w)
+    q36 = lambda fam, *a: launcher_out("server/start-qwen36.sh", *a, LLAMACPP_FAMILY=fam)
+    stock = halogen_ckpt()
+    sets = [("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)", os.path.join(halogen_models_dir(), "halogen-qwen3.8-flash-next")),
+            ("halogen", "Flash-Next abliterated .hgn", os.path.join(os.path.dirname(stock), "qwen38-flash-next-v2-abliterated.hgn") if stock else "")]
+    sets += [("gufo", f"Flash-Next stock {q}", _set_dir(gufo(GUFO_WEIGHTS="stock", GUFO_QUANT=q))) for q in GUFO_QUANTS]
+    sets += [("gufo", "Flash-Next abliterated", _set_dir(gufo(GUFO_WEIGHTS="abliterated"))),
+             ("gufo", "27B (Q4, Q8, abliterated, draft, projector)", _set_dir(gufo(GUFO_FAMILY="qwen38-27b"))),
+             ("gufo", "Inkling 2 Mini", gufo(GUFO_FAMILY="inkling2-mini")),  # the launcher prints the folder here
+             ("ciru", "Inkling 2 Mini stock", _set_dir(ciru("stock"))), ("ciru", "Inkling 2 Mini abliterated", _set_dir(ciru("abliterated"))),
+             ("llamacpp", "Flash-Next abliterated LoRA", q36("flash-next", "--print-lora"))]
+    sets += [("llamacpp", f"{os.path.basename(d)} GGUF", d) for d in (_set_dir(q36(f, "--print-model")) for f in ("qwen36", "flint-q4", "ornith-q4"))
+             if d and not d.startswith(strata_data_dir())]  # a GGUF under Strata's data dir is Strata's
+    sets += [("strata", f"pack {os.path.basename(d.rstrip('/'))}", d) for d in glob.glob(os.path.join(glob.escape(strata_data_dir()), "Strata-data/packs/*")) if os.path.isdir(d)]
+    sets += [("osmos", f"pack {os.path.basename(d)}", d) for d in glob.glob(os.path.join(glob.escape(osmos_models_dir()), "*")) if os.path.isfile(os.path.join(d, "osmos.json"))]
+    sets += [("sidecar", "Ling-3.0-tiny GGUF", f) for f in sidecar_ggufs()]
+    return [(e, l, p) for e, l, p in sets if p and os.path.exists(p)]
+
+
+def in_use_engines():
+    """The saved engine and the running ones: their weights stay, whoever's download they read."""
+    return {e for e in (saved_engine(), *(x["engine"] for x in running_engines())) if e}
+
+
+def weight_plan(engs, live=None):
+    """-> [(engine, label, path, bytes)] of the engs' downloaded weight sets (weight_sets) that nothing in use loads. In use: what the
+    saved and running engines' launchers resolve with the saved answers (Strata, CIRU and the Flash-Next LoRA read gufo's stock shards)
+    and the sidecar's GGUF while the sidecar is on or up. live: the engines to treat as in use (a switch names its own)."""
+    live = in_use_engines() if live is None else live
+    try:
+        quant = open(QUANT_FILE).read().strip() or DEFAULT_QUANT
+    except OSError:
+        quant = DEFAULT_QUANT
+    # what gufo loads: --print-model alone answers about Flash-Next whatever the saved model, so the saved answers go in explicitly
+    saved = lambda **env: launcher_out("server/start-gufo-flashnext.sh", "--print-model", **{**dict(GUFO_FAMILY=engine_model("gufo"), GUFO_WEIGHTS=weights_pref(), GUFO_QUANT=quant), **env})
+    loads = {"halogen": lambda: [halogen_ckpt(), launcher_out("server/start-halogen.sh", "--print-ckpt")],
+             "gufo": lambda: [saved()],
+             "strata": lambda: [saved(GUFO_FAMILY=DEFAULT_MODEL, GUFO_QUANT=DEFAULT_QUANT), *glob.glob(os.path.join(glob.escape(strata_data_dir()), "Strata-data/packs/*"))],
+             "ciru": lambda: [launcher_out("server/start-ciru.sh", "--print-model")],
+             "llamacpp": lambda: [launcher_out("server/start-qwen36.sh", "--print-model"), launcher_out("server/start-qwen36.sh", "--print-lora")],
+             "osmos": lambda: [os.path.join(osmos_models_dir(), launcher_out("server/start-osmos.sh", "--print-pack"))]}
+    used = [p for e in live for p in loads.get(e, lambda: [])()] + (sidecar_ggufs() if sidecar_pref() != "0" or sidecar_up() else [])
+    out = [(e, l, p) for e, l, p in weight_sets() if e in engs and not any(u == p or u.startswith(p + "/") for u in used if u)]
+    return [(e, l, p, int((tool("du", "-sb", p).stdout.split() or [0])[0])) for e, l, p in out
+            if not any(p != q and p.startswith(q + "/") for _, _, q in out)]  # a file inside a folder that goes too is counted with it
+
+
+def prune(engs, yes=False, weights=True):
+    """Delete the engines' old images and NPU backups and, with weights, the downloaded weight sets nothing in use loads (weight_plan):
+    lists them, asks once (yes: no question, after a passing upgrade, images only; without a terminal only lists). -> bytes freed."""
+    plans, _ = prune_plans(engs)
+    unused = weight_plan(engs) if weights else []  # [(engine, label, path, bytes)]
+    # a halogen NPU backup inside a folder the weights step deletes goes with it: listed and counted once
+    plans = {e: (imgs, {d: b for d, b in dirs.items() if not any(d.startswith(p + "/") for _, _, p, _ in unused)}) for e, (imgs, dirs) in plans.items()}
+    plans = {e: v for e, v in plans.items() if v[0] or v[1]}
+    if not plans and not unused:
         return 0 if yes else print("  nothing old to delete") or 0
-    print(f"  old engine versions, {total / 1e9:.1f} GB:")
-    for e, (imgs, dirs) in plans.items():
-        print(f"    {ename(e)}: " + ", ".join([lbl for _, lbl, _ in imgs] + [os.path.basename(d) for d in dirs]))
+    if plans:
+        print(f"  old engine versions, {sum([*(x[2] for imgs, _ in plans.values() for x in imgs), *(b for _, dirs in plans.values() for b in dirs.values())]) / 1e9:.1f} GB:")
+        for e, (imgs, dirs) in plans.items():
+            print(f"    {ename(e)}: " + ", ".join([lbl for _, lbl, _ in imgs] + [os.path.basename(d) for d in dirs]))
+    if unused:
+        size = lambda b: f"{b / 1e9:.0f} GB" if b >= 10**9 else f"{b / 10**6:.0f} MB"
+        print(f"  weights nothing in use loads, {sum(b for *_, b in unused) / 1e9:.1f} GB (a deleted set is a fresh download again; gufo's abliterated build is a gated repo):")
+        for e in dict.fromkeys(x for x, *_ in unused):
+            print(f"    {ename(e)}: " + ", ".join(f"{l} ({size(b)})" for x, l, _, b in unused if x == e))
     if not yes and not sys.stdin.isatty():
         return print("  ./harness prune --yes deletes them") or 0
-    if not yes and not ask_yn("Delete them? keeps each engine's version in force and its rollback", True):
+    if not yes and not ask_yn("Delete them? keeps each engine's version in force and its rollback, and the weights the saved and running engines load", True):
         return 0
     freed = 0
     for i, lbl, size in (x for imgs, _ in plans.values() for x in imgs):  # untag it everywhere, then the id; no -f: docker refuses an image a container uses
@@ -2731,19 +2826,25 @@ def prune(engs, yes=False):
     for d, size in (x for _, dirs in plans.values() for x in dirs.items()):
         shutil.rmtree(d, ignore_errors=True)
         freed += 0 if os.path.exists(d) else size
+    for _, _, p, size in unused:
+        try:
+            shutil.rmtree(p, ignore_errors=True) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
+        except OSError:
+            pass
+        freed += 0 if os.path.lexists(p) else size
     print(f"  freed {freed / 1e9:.1f} GB")
     return freed
 
 
 def cmd_prune(a):
-    """./harness prune [engine] [--yes]: delete old engine versions (every engine with images by default)."""
-    prune([a.engine] if a.engine else list(ENGINE_REPOS), a.yes)
+    """./harness prune [engine] [--yes]: delete old engine versions and the downloaded weights nothing in use loads (every engine by default)."""
+    prune([a.engine] if a.engine else PRUNE_ENGINES, a.yes)
 
 
 def forget_rollback(eng, pins):
     """Keep the version in force: drop PREV, then delete every older version (its image, halogen's NPU backups)."""
     write_rollback(pins, forget=True)
-    prune([eng], yes=True)
+    prune([eng], yes=True, weights=False)
     print(f"  {ename(eng)} stays on {pin_label(next(iter(pins.values()))[0])}; no rollback until the next upgrade")
 
 
@@ -3583,6 +3684,9 @@ def switch_now(eng):
     served = (served_models(PROFILES["engines"][eng]["port"], eng) or [""])[0]
     install_extensions(eng, verbose=False)
     finish(eng, served, bool(jget(os.path.join(AGENT, "harness-tuned.json"), {}).get(hw_key(eng, served))))
+    unused = weight_plan([eng], live=in_use_engines() | {eng})
+    if unused:
+        print(f"  kept: {ename(eng)} weights nothing loads now, {sum(b for *_, b in unused) / 1e9:.0f} GB - ./harness prune deletes them")
 
 
 def cmd_config(a):
@@ -3618,7 +3722,7 @@ def cmd_config(a):
         rb = next(iter(rollback_pins(eng).values()), None)
         if newer is None:
             newer = engine_update(eng) if eng and upd == "1" and upgrader(eng) else ""
-        old = prune_plans(ENGINE_REPOS)[1]  # ~0.5 s: docker inspects and the launchers' --print-image
+        old = prune_plans(ENGINE_REPOS)[1] + sum(b for *_, b in weight_plan(PRUNE_ENGINES))  # ~1 s: docker inspects, the launchers' --print-image and --print-model
         # (key, name, value, what it means), grouped under a title row each; Esc or q closes, so there is no done row
         groups = {"what runs": [
             # gufo, Strata, strix-llama.cpp: the model row below names the model
@@ -3637,7 +3741,7 @@ def cmd_config(a):
             "upkeep": [
             *([("upgrade", "upgrade", newer.split(" · ")[0], "restarts, rolls back on failure")] if newer else []),
             *([("rollback", "rollback", f"{ename(eng)} {pin_label(rb[0])} -> {pin_label(rb[1])}", "undoes the last upgrade")] if rb else []),
-            *([("prune", "old versions", f"{old / 1e9:.1f} GB", "engine images and backups")] if old else []),
+            *([("prune", "reclaim", f"{old / 1e9:.1f} GB", "old engine versions, weights nothing loads")] if old else []),
             *([("hints", "sudo hints", "shown", "one-time system tips")] if os.path.exists(hints) else [])]}
         cells = [c for g in groups.values() for c in g]
         # what a value means lines up over the rows that have one: running's long memory line goes past it
@@ -3733,7 +3837,7 @@ def cmd_config(a):
         elif k == "rollback":
             rollback_engine(eng)
         elif k == "prune":
-            prune(list(ENGINE_REPOS))
+            prune(PRUNE_ENGINES)
         elif k == "hints" and os.path.exists(hints):
             os.remove(hints)
             print("  sudo hints will show on the next ./setup.sh run")
@@ -3778,8 +3882,8 @@ def main():
         if n == "report":
             p.add_argument("--no-doctor", action="store_true", help="skip the doctor run (a few seconds, includes a live reply from the engine)")
         if n == "prune":
-            p.add_argument("engine", nargs="?", choices=list(ENGINE_REPOS), help="default: every engine with images")
-            p.add_argument("--yes", action="store_true", help="no question (the upgrade scripts run it after a passing upgrade)")
+            p.add_argument("engine", nargs="?", choices=PRUNE_ENGINES, help="default: every engine")
+            p.add_argument("--yes", action="store_true", help="no question (the upgrade scripts run it after a passing upgrade, images only)")
         if n == "verify":
             p.add_argument("engine", nargs="?", help="default: the active engine")
             p.add_argument("model", nargs="?", help="default: the active model")

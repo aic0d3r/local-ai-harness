@@ -46,7 +46,7 @@ The full walkthrough of `./setup.sh`, the `./harness` commands and `./start.sh`.
      On halogen, gufo, Strata, osmos and strix-llama.cpp it offers the safe upgrade right away (`scripts/upgrade-<engine>.sh`: update, restart,
      check, roll back on failure); on the others it prints the upgrade command. If an upgrade passes its checks but runs worse, the
      `rollback` row in `./harness config` puts it back on the previous version (Strata: Docker only; osmos rebuilds the previous tag and checks it) or keeps the new one and deletes the older versions. A passing upgrade keeps only the new version and the rollback;
-     `./harness prune` deletes older engine versions already on disk (lists them, asks once). `start.sh` repeats the one-line notice,
+     `./harness prune` deletes older engine versions and downloaded weights nothing in use loads (lists them, asks once). `start.sh` repeats the one-line notice,
      and `./harness update-check` runs it on demand;
    - voice (`--voice`): Lemonade's whisper (speech to text) on Vulkan and kokoro (text to speech) on the CPU. Lemonade is
      the native OS package, so the OS updates it; `--doctor` prints its version and the update command when GitHub has a newer one.
@@ -85,9 +85,9 @@ also works after setup: startup defaults point at the engine you chose, and exis
 | `./harness recommend` | pick an engine and model for the detected hardware |
 | `./harness use <engine>[/<model>]` | switch pi to another engine or model; in a terminal, if that engine is down (halogen, gufo, Strata, osmos, CIRU, strix-llama.cpp) it offers to stop the engine holding the GPU memory, download what is missing and start it. Without a terminal it only switches to what is already up |
 | `./harness status` | engine up/down, model, NPU, saved tuning, sidecar state |
-| `./harness config` | menu of saved answers (engine, model, weights, agent, sidecar, voice, update check, sudo hints) plus a `running` row that stops engines; change one, applied right away. While they apply it also shows `upgrade` (a newer engine release), `rollback` (after an upgrade: back to the previous version, or keep the new one and delete the old) and `old versions` (disk held by older engine images) |
+| `./harness config` | menu of saved answers (engine, model, weights, agent, sidecar, voice, update check, sudo hints) plus a `running` row that stops engines; change one, applied right away. While they apply it also shows `upgrade` (a newer engine release), `rollback` (after an upgrade: back to the previous version, or keep the new one and delete the old) and `reclaim` (disk held by old engine versions and by downloaded weights nothing loads) |
 | `./harness update-check [engine]` | check for a newer release of the active (or named) engine and print the offer |
-| `./harness prune [engine] [--yes]` | delete older halogen, gufo, Strata or strix-llama.cpp images and NPU backups, keeping the version in force and the rollback; lists them and asks once |
+| `./harness prune [engine] [--yes]` | delete older halogen, gufo, Strata or strix-llama.cpp images and NPU backups (keeping the version in force and the rollback), and the downloaded weights nothing in use loads: halogen's folder, gufo's stock, abliterated, 27B and Inkling sets, CIRU's, the Flash-Next LoRA, Strata's and osmos's packs, the sidecar GGUF. The saved engine's and the running engines' sets stay, whoever's download they read (Strata, CIRU and the LoRA read gufo's shards), and the sidecar's GGUF while the sidecar is on; a checkpoint you placed yourself is never listed. Lists them and asks once; a switch prints the GB it kept |
 | `./harness endpoint URL [...]` | = `./setup.sh --endpoint`: use any OpenAI-compatible server as the main engine |
 | `./harness refresh` | re-install for the saved engine without questions (what `/harness-update` runs after an update) |
 | `./harness tune` | re-run the speed probe and re-size the limits |
@@ -142,6 +142,6 @@ directory, whole) and say "continue". `progress-tracker` also writes a checkpoin
 
 Removes everything the installer provisioned (extensions, templates, theme, any skills older releases copied, pi defaults, the providers and the
 wizard's profile files where they still match what setup set, and the systemd units) after backing all of it up to
-`~/pi-harness-uninstall-backup-*.tar.gz`. The repo ships no skills itself; the pi packages bring their own. **Deliberately left alone:** your own model entries, `mcp.json`, the sidecar
+`~/pi-harness-uninstall-backup-*.tar.gz`. The repo ships no skills itself; the pi packages bring their own. `./harness prune` first deletes the downloaded weights nothing loads; the uninstall itself never touches weights. **Deliberately left alone:** your own model entries, `mcp.json`, the sidecar
 GGUF (the reclaim command is printed), the halogen container, your checkpoint files, and CIRU's venv and weights
 (`~/.venvs/inkling-halo`, ~20 GB, and the `Inkling-2-Mini-CIRU-Halo-Agent-gfx1151` weights folder, ~23 GB, in `~/models` by default; delete them by hand).
