@@ -1089,7 +1089,7 @@ def tune(engine, model_id, measured=None):
     if measured:
         d = measured["runs"]["decode"]
         res.update(protocol=SHARE_ID, prefill_tps=round(measured["prefill"]), prefill_depth=measured["depth"], decode_tps=measured["decode"],
-                   samples=len(d), spread={"decode_code": round(max(d) - min(d), 1)}, shared=measured["shared"])
+                   samples=len(d), spread={}, shared=measured["shared"])  # no spread: its runs are 3 different texts, apart by design
     else:
         try:
             b = bench(engine, model_id, runs=5, quick=True)  # 5: a drafter's speed moves ~18% with the text (CIRU, measured), 3 was noisy
@@ -3239,7 +3239,7 @@ def finish(eng, mod, no_tune, launch=False, share=False):
             if was and tuned["decode_tps"] < 0.95 * was:
                 print(f"  ! decode is {round(100 - 100 * tuned['decode_tps'] / was)}% slower than the last probe"
                       + (": ./harness config → rollback restores the version before the upgrade" if rollback_pins(eng) else ""))
-            sp = tuned["spread"]["decode_code"]
+            sp = tuned["spread"].get("decode_code", 0)
             if tuned.get("shared"):
                 print(f"  ! another client used {ename(eng)} during the probe (an agent session?): these speeds are low. Stop it and re-run ./harness tune")
             if tuned["decode_tps"] and sp > 0.25 * tuned["decode_tps"]:  # drafters vary ~18% by text alone: above that, something else

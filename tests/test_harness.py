@@ -1545,7 +1545,8 @@ with contextlib.redirect_stdout(Tty()) as out:
     h.finish("halogen", "m", False, share=True)
 assert steps == ["measure", "post"], steps
 t = h.jget(f"{h.AGENT}/harness-tuned.json")[h.hw_key("halogen", "m")]
-assert (t["protocol"], t["decode_tps"], t["prefill_depth"], t["spread"]) == ("share-v1", 80.0, 16384, {"decode_code": 17.0}), t
+assert (t["protocol"], t["decode_tps"], t["prefill_depth"], t["spread"]) == ("share-v1", 80.0, 16384, {}), t
+assert "varied" not in out.getvalue()  # 78-95 across 3 different texts is by design, not noise
 assert "t/s prefill (" not in out.getvalue(), out.getvalue()  # the community summary replaces the probe line
 assert "prefill at 16K" in h.speed_line("halogen", "m", t)
 for n, fn in saved_fns.items(): setattr(h, n, fn)
