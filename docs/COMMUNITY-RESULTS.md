@@ -8,6 +8,7 @@ Complete runs only, one line per hardware, engine, model and quant. *n*: reports
 
 | GPU | Memory | Engine | Model | Quant | Decode code | Decode prose | Prefill | Decode @depth | n | Flagged |
 |---|---|---|---|---|---|---|---|---|---|---|
+| Strix Halo | 128 GB unified | CIRU v1.7.0 | ciru-inkling-2-mini | ? | 89.8 | 64.7 | 2119.0 | 71.8 | 1 |  |
 
 ## Every report
 
@@ -15,3 +16,4 @@ Partial runs fell back to a 4k prompt or had it cut; nonconforming runs measured
 
 | GPU | Engine | Model | Decode code | Decode prose | Prefill | Status | Timing | Reporter | Issue | Date |  |
 |---|---|---|---|---|---|---|---|---|---|---|---|
+| Strix Halo | CIRU v1.7.0 | ciru-inkling-2-mini | 89.8 | 64.7 | 2119.0 | complete | client | @aic0d3r | [#2](https://github.com/aic0d3r/local-ai-harness/issues/2) | 2026-12-01 |  |

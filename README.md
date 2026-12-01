@@ -30,7 +30,9 @@ Measured on Strix Halo 128 GB ([benchmarks](docs/BENCHMARKS.md#engines-on-strix-
 - DeepSeek-V4.1-Flash: **36.9 t/s**, 1M context, from SSD, ~520 GB free
 
 <!-- community-bench:start -->
-Other hardware: not measured here yet. `./harness bench --share` measures yours in about 45 seconds ([post the row](#contributing)).
+Community-reported, not verified here ([all results](docs/COMMUNITY-RESULTS.md); `./harness bench --share` adds yours):
+
+- Strix Halo, 128 GB unified: 89.8 t/s decode on code, CIRU v1.7.0 · ciru-inkling-2-mini (n=1)
 <!-- community-bench:end -->
 
 **Inkling 2 Mini** is the default on most hardware. Vendor-published scores (Thinking Machines) put it ahead of Qwen3.8-27B

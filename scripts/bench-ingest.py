@@ -109,7 +109,7 @@ def readme_block(rows):
     if not best:
         return "Other hardware: not measured here yet. `./harness bench --share` measures yours in about 45 seconds ([post the row](#contributing))."
     lines = [f"- {gpu}, {mem}: {d:.1f} t/s decode on code, {eng} · {model} (n={n})" for (gpu, mem), (d, eng, model, n) in sorted(best.items())]
-    return ("Other hardware, community-reported and not verified here ([all results](docs/COMMUNITY-RESULTS.md); "
+    return ("Community-reported, not verified here ([all results](docs/COMMUNITY-RESULTS.md); "
             "`./harness bench --share` adds yours):\n\n" + "\n".join(lines))
 
 
