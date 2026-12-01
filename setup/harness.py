@@ -1159,6 +1159,7 @@ def bench(engine, model_id, runs=3, depths=(2048, 8192, 32768), quick=False):
 # ---------- bench --share: ~30 s, one Markdown row anyone can paste into the community table ----------
 SHARE_ID = "share-v1"  # its own protocol: never compare its numbers with bench-v1's
 SHARE_DEPTH, SHARE_SMALL = 16384, 4096
+SHARE_REPO = "aic0d3r/local-ai-harness"
 SHARE_URL = "https://github.com/aic0d3r/local-ai-harness/discussions"  # shortcut: the Discussions index until the pinned results thread exists, then its URL
 SHARE_COLS = ("GPU", "Memory", "CPU", "RAM", "OS", "Engine", "Model", "Window", "Depth", "Prefill t/s", "Decode t/s @depth",
               "Decode t/s", "Power", "Protocol", "Date")
@@ -1257,6 +1258,71 @@ def share_row(r, fp, engine, model_id, ctx):
             r["prefill"], r["decode_at_depth"], r["decode"], fp["power"], r["protocol"], r["when"])
     line = lambda xs: "| " + " | ".join(map(cell, xs)) + " |"
     return "\n".join((line(SHARE_COLS), "|" + "---|" * len(SHARE_COLS), line(vals)))
+
+
+def share_payload(r, fp, engine, model_id, ctx):
+    """The machine-readable row an issue carries and the ingest Action validates: share-v1 numbers plus the coarse fingerprint."""
+    return {"v": 1, **fp, "engine": engine, "model": re.split(r"[\\/]", model_id)[-1], "ctx": ctx or 0, **r}
+
+
+def publish_share(payload, table):
+    """Open a bench issue with gh when it is logged in, else a prefilled browser URL. Returns what to tell the user."""
+    title = f"[bench] {payload['gpu']} · {payload['model']} · {payload['engine']}"
+    body = f"{table}\n\n```json\n{json.dumps(payload, indent=1)}\n```\n"
+    if shutil.which("gh") and subprocess.run(["gh", "auth", "status"], capture_output=True).returncode == 0:
+        r = subprocess.run(["gh", "issue", "create", "-R", SHARE_REPO, "-t", title, "-b", body], capture_output=True, text=True)
+        if r.returncode == 0:
+            return f"posted: {r.stdout.strip()}"
+    url = f"https://github.com/{SHARE_REPO}/issues/new?" + urllib.parse.urlencode({"title": title, "body": body})
+    try:
+        import webbrowser
+        webbrowser.open(url)
+    except Exception:
+        pass
+    return f"open and submit: {url}"
+
+
+def share_pref():
+    """'0' = the post-probe offer is off (./harness config); anything else = on."""
+    try:
+        return open(os.path.join(AGENT, "harness-share-pref")).read().strip()
+    except OSError:
+        return ""
+
+
+def offer_share(eng, mod):
+    """After the first probe of an engine+model on this machine: offer a ~30 s share-v1 run and, after showing the exact post,
+    publish it as a bench issue. Asks once per engine+model (the answer is kept); never without a terminal; HARNESS_NO_SHARE=1 skips."""
+    f, k, ver = os.path.join(AGENT, "harness-share.json"), hw_key(eng, mod), installed_version(eng)
+    seen = jget(f, {})
+    st = seen.get(k) or {}
+    # declined is final; posted asks again only for another engine version; asked (never answered) asks again
+    if share_pref() == "0" or os.environ.get("HARNESS_NO_SHARE") or not (sys.stdin.isatty() and sys.stdout.isatty()) \
+            or st.get("a") == "declined" or st.get("a") == "posted" and st.get("ver") == ver:
+        return
+    seen[k] = {"a": "asked", "ver": ver}
+    jput(f, seen)
+    again = f"Engine updated ({st['ver']} -> {ver}). " if st.get("a") == "posted" else ""
+    if input(f"\n{again}Add this hardware to the community benchmark matrix? Measures ~30 s, shows exactly what would be posted first. [y/N] ").strip().lower() != "y":
+        seen[k] = {"a": "declined", "ver": ver}
+        return jput(f, seen)
+    port = PROFILES["engines"][eng]["port"]
+    ids = served_models(port, eng)
+    if not ids:
+        return print("  the engine is not answering; run ./harness bench --share later")
+    mid = mod if mod in ids else ids[0]
+    ctx, label = budget(eng, mid)[0], f"{ename(eng)} {installed_version(eng)}".strip()
+    try:
+        r = share_bench(f"http://127.0.0.1:{port}", engine_key(eng), mid, ctx)
+    except OSError as e:
+        return print(f"  bench stopped ({e}); run ./harness bench --share later")
+    fp = fingerprint()
+    payload, table = share_payload(r, fp, label, mid, ctx), share_row(r, fp, label, mid, ctx)
+    print("\n" + table + "\n" + json.dumps(payload))
+    if input("Post this publicly as a GitHub issue? [y/N] ").strip().lower() == "y":
+        seen[k] = {"a": "posted", "ver": ver}
+        jput(f, seen)
+        print("  " + publish_share(payload, table))
 
 
 def cmd_share(a):
@@ -2756,7 +2822,7 @@ def choices_items(eng=None):
     # the weights answer means nothing to a model without an abliterated build (Qwen3.6, Inkling off CIRU)
     weights = [] if ink and not has_abl(eng, engine_model(eng)) or eng in ("halogen", "gufo", "strata", "llamacpp") and engine_model(eng) not in ABLITERATED else [f"weights {weights_pref()}"]
     return [f"model {model}", *weights, f"sidecar {'off' if sidecar_pref() == '0' else 'on'}",
-            f"voice {'on' if jget(EXTRAS, {}).get('voice') else 'off'}", f"update check {'on' if update_pref() == '1' else 'off'}"]
+            f"voice {'on' if jget(EXTRAS, {}).get('voice') else 'off'}", f"update check {'on' if update_pref() == '1' else 'off'}", f"bench sharing {'off' if share_pref() == '0' else 'ask'}"]
 
 
 def choices_line(eng=None):
@@ -3065,6 +3131,7 @@ def finish(eng, mod, no_tune, launch=False):
             sp = tuned["spread"]["decode_code"]
             if tuned["decode_tps"] and sp > 0.15 * tuned["decode_tps"]:
                 print(f"  ! decode varied by {sp} t/s between runs: if other apps were busy, close them and re-run ./harness tune")
+            offer_share(eng, mod)
     if no_pi():
         e = PROFILES["engines"][eng]
         passed = verified(eng)
@@ -3399,6 +3466,7 @@ def cmd_config(a):
             ("sidecar", "sidecar", "on" if sc else "off", "ling-tiny, ~8 GiB"),
             ("voice", "voice", "on" if voice else "off", "Lemonade STT/TTS"),
             ("update", "update check", "on" if upd == "1" else "off", "never installs"),
+            ("share", "bench sharing", "off" if share_pref() == "0" else "ask", "offer to post speeds after a probe"),
             *([("osmos-budget", "osmos memory", *osmos_budget_row())] if eng == "osmos" else [])],
             "upkeep": [
             *([("upgrade", "upgrade", newer.split(" · ")[0], "restarts, rolls back on failure")] if newer else []),
@@ -3485,6 +3553,9 @@ def cmd_config(a):
         elif k == "update":
             os.makedirs(AGENT, exist_ok=True)
             open(UPDATE_PREF, "w").write("0\n" if upd == "1" else "1\n")
+        elif k == "share":
+            os.makedirs(AGENT, exist_ok=True)
+            open(os.path.join(AGENT, "harness-share-pref"), "w").write("1\n" if share_pref() == "0" else "0\n")
         elif k == "upgrade":
             if offer_upgrade(eng, newer) and not run_upgrade(eng):
                 print("! upgrade failed; still on the previous version")

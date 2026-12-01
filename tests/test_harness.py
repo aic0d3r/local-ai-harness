@@ -1498,3 +1498,27 @@ h.harness_release_notice(); h.harness_release_notice()  # second call: stamp is 
 assert notes == ["harness v1.10.0 is out: run ./setup.sh to update"], notes
 h.REPO, h.AGENT, h.ask_yn, h.sys.stdin, h.notice = real
 print("ok: detect, model-info, recommend, update-check, refresh, status, monitor, up, use, tune, config, report")
+
+# offer_share: asks once; declined is final; posted asks again only for a new engine version; the config toggle silences it
+import builtins
+real = h.AGENT, h.sys.stdin, h.sys.stdout, h.installed_version, builtins.input, h.served_models
+h.AGENT = tempfile.mkdtemp()
+h.sys.stdin = h.sys.stdout = types.SimpleNamespace(isatty=lambda: True, write=lambda s: len(s), flush=lambda: None)
+h.served_models = lambda *a, **k: []  # a "yes" would stop here (engine not answering): no bench run in the test
+asked = []
+builtins.input = lambda p="": asked.append(p) or "n"
+h.installed_version = lambda e: "v1"
+h.offer_share("halogen", "m"); h.offer_share("halogen", "m")
+assert len(asked) == 1, asked  # declined: never again
+k = h.hw_key("halogen", "m")
+h.jput(f"{h.AGENT}/harness-share.json", {k: {"a": "posted", "ver": "v1"}})
+h.offer_share("halogen", "m"); assert len(asked) == 1  # posted, same version
+h.installed_version = lambda e: "v2"
+h.offer_share("halogen", "m"); assert len(asked) == 2 and "v1 -> v2" in asked[1], asked  # new version
+h.jput(f"{h.AGENT}/harness-share.json", {k: {"a": "asked", "ver": "v2"}})
+h.offer_share("halogen", "m"); assert len(asked) == 3  # never answered: ask again
+open(f"{h.AGENT}/harness-share-pref", "w").write("0\n")
+h.jput(f"{h.AGENT}/harness-share.json", {})
+h.offer_share("halogen", "m"); assert len(asked) == 3  # config says off
+h.AGENT, h.sys.stdin, h.sys.stdout, h.installed_version, builtins.input, h.served_models = real
+print("ok: share offer asks once, again on a new engine version, off by config")

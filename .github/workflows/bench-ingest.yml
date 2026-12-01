@@ -1,0 +1,40 @@
+name: bench-ingest
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: write
+  issues: write
+jobs:
+  ingest:
+    if: startsWith(github.event.issue.title, '[bench]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate and append
+        id: ingest
+        run: |
+          set +e
+          python3 scripts/bench-ingest.py > reason.txt
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+      - name: Commit
+        if: steps.ingest.outputs.code == '0'
+        run: |
+          git config user.name "bench-bot"
+          git config user.email "bench-bot@users.noreply.github.com"
+          git add data docs/COMMUNITY-RESULTS.md
+          git commit -m "bench: add community row from #${{ github.event.issue.number }}"
+          git push
+      - name: Reply and close
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.ingest.outputs.code }}
+          NUM: ${{ github.event.issue.number }}
+        run: |
+          case "$CODE" in
+            0) msg="Thanks, added to the community matrix (docs/COMMUNITY-RESULTS.md)." ;;
+            4) msg="This exact row is already in the matrix." ;;
+            *) msg="Not added: $(cat reason.txt)" ;;
+          esac
+          gh issue comment "$NUM" -R "$GITHUB_REPOSITORY" -b "$msg"
+          gh issue close "$NUM" -R "$GITHUB_REPOSITORY"

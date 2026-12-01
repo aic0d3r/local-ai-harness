@@ -44,7 +44,12 @@ them before posting.
 
 ## Post it
 
-Paste the printed row as a reply in the pinned Discussion thread. Add anything the row cannot show: the quant if the
+After the first probe of a model, `./harness setup` offers to run this and post the result (it asks once per model, shows
+the exact post first, and never posts without a yes; `HARNESS_NO_SHARE=1` turns the offer off). The post is a GitHub
+issue titled `[bench] ...` opened with `gh` if you are logged in, else a prefilled browser page you submit yourself. An
+Action validates it, appends it to `data/community-bench.jsonl`, regenerates
+[COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md) and closes the issue. You can also paste the printed row by hand in
+[Discussions](https://github.com/aic0d3r/local-ai-harness/discussions). Add anything the row cannot show: the quant if the
 model id does not name it, the engine's flags, watts if you set a limit.
 
 ## Results
