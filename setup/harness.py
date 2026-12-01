@@ -2750,6 +2750,7 @@ def prune_plans(engs):
 
 
 GUFO_QUANTS = ("UD-Q4_K_XL", "UD-Q3_K_XL", "UD-IQ3_XXS", "UD-Q5_K_XL")  # start-gufo-flashnext.sh's case
+SHARED_Q4 = ("gufo", "strata", "llamacpp")  # who reads gufo's stock UD-Q4_K_XL shards: Strata builds its pack from them, strix-llama.cpp runs Flash-Next on them
 
 
 def halogen_models_dir():
@@ -2782,27 +2783,28 @@ def _set_dir(path):
 
 
 def weight_sets():
-    """-> [(engine, label, path)] of the weight sets the harness's scripts downloaded that are on disk, each found through its launcher
-    with the answer spelled out (stock and abliterated, every quant). Never a checkpoint you placed yourself: halogen's folder counts
-    only where download-halogen.sh puts it (the abliterated .hgn beside your own stock file does: our script wrote it)."""
+    """-> [(engine, label, path, readers)] of the weight sets the harness's scripts downloaded that are on disk, each found through its
+    launcher with the answer spelled out (stock and abliterated, every quant); readers: the engines that load it, the one that downloaded
+    it first. Never a checkpoint you placed yourself: halogen's folder counts only where download-halogen.sh puts it (the abliterated .hgn
+    beside your own stock file does: our script wrote it)."""
     gufo = lambda **env: launcher_out("server/start-gufo-flashnext.sh", "--print-model", **env)
     ciru = lambda w: launcher_out("server/start-ciru.sh", "--print-model", CIRU_WEIGHTS=w)
     q36 = lambda fam, *a: launcher_out("server/start-qwen36.sh", *a, LLAMACPP_FAMILY=fam)
     stock = halogen_ckpt()
-    sets = [("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)", os.path.join(halogen_models_dir(), "halogen-qwen3.8-flash-next")),
-            ("halogen", "Flash-Next abliterated .hgn", os.path.join(os.path.dirname(stock), "qwen38-flash-next-v2-abliterated.hgn") if stock else "")]
-    sets += [("gufo", f"Flash-Next stock {q}", _set_dir(gufo(GUFO_WEIGHTS="stock", GUFO_QUANT=q))) for q in GUFO_QUANTS]
-    sets += [("gufo", "Flash-Next abliterated", _set_dir(gufo(GUFO_WEIGHTS="abliterated"))),
-             ("gufo", "27B (Q4, Q8, abliterated, draft, projector)", _set_dir(gufo(GUFO_FAMILY="qwen38-27b"))),
-             ("gufo", "Inkling 2 Mini", gufo(GUFO_FAMILY="inkling2-mini")),  # the launcher prints the folder here
-             ("ciru", "Inkling 2 Mini stock", _set_dir(ciru("stock"))), ("ciru", "Inkling 2 Mini abliterated", _set_dir(ciru("abliterated"))),
-             ("llamacpp", "Flash-Next abliterated LoRA", q36("flash-next", "--print-lora"))]
-    sets += [("llamacpp", f"{os.path.basename(d)} GGUF", d) for d in (_set_dir(q36(f, "--print-model")) for f in ("qwen36", "flint-q4", "ornith-q4"))
+    sets = [("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)", os.path.join(halogen_models_dir(), "halogen-qwen3.8-flash-next"), ("halogen",)),
+            ("halogen", "Flash-Next abliterated .hgn", os.path.join(os.path.dirname(stock), "qwen38-flash-next-v2-abliterated.hgn") if stock else "", ("halogen",))]
+    sets += [("gufo", f"Flash-Next stock {q}", _set_dir(gufo(GUFO_WEIGHTS="stock", GUFO_QUANT=q)), SHARED_Q4 if q == DEFAULT_QUANT else ("gufo",)) for q in GUFO_QUANTS]
+    sets += [("gufo", "Flash-Next abliterated", _set_dir(gufo(GUFO_WEIGHTS="abliterated")), ("gufo", "strata")),  # Strata's abliterated pack = gufo's abliterated shards
+             ("gufo", "27B (Q4, Q8, abliterated, draft, projector)", _set_dir(gufo(GUFO_FAMILY="qwen38-27b")), ("gufo",)),
+             ("gufo", "Inkling 2 Mini", gufo(GUFO_FAMILY="inkling2-mini"), ("gufo",)),  # the launcher prints the folder here
+             ("ciru", "Inkling 2 Mini stock", _set_dir(ciru("stock")), ("ciru",)), ("ciru", "Inkling 2 Mini abliterated", _set_dir(ciru("abliterated")), ("ciru",)),
+             ("llamacpp", "Flash-Next abliterated LoRA", q36("flash-next", "--print-lora"), ("llamacpp",))]
+    sets += [("llamacpp", f"{os.path.basename(d)} GGUF", d, ("llamacpp",)) for d in (_set_dir(q36(f, "--print-model")) for f in ("qwen36", "flint-q4", "ornith-q4"))
              if d and not d.startswith(strata_data_dir())]  # a GGUF under Strata's data dir is Strata's
-    sets += [("strata", f"pack {os.path.basename(d.rstrip('/'))}", d) for d in glob.glob(os.path.join(glob.escape(strata_data_dir()), "Strata-data/packs/*")) if os.path.isdir(d)]
-    sets += [("osmos", f"pack {os.path.basename(d)}", d) for d in glob.glob(os.path.join(glob.escape(osmos_models_dir()), "*")) if os.path.isfile(os.path.join(d, "osmos.json"))]
-    sets += [("sidecar", "Ling-3.0-tiny GGUF", f) for f in sidecar_ggufs()]
-    return [(e, l, p) for e, l, p in sets if p and os.path.exists(p)]
+    sets += [("strata", f"pack {os.path.basename(d.rstrip('/'))}", d, ("strata",)) for d in glob.glob(os.path.join(glob.escape(strata_data_dir()), "Strata-data/packs/*")) if os.path.isdir(d)]
+    sets += [("osmos", f"pack {os.path.basename(d)}", d, ("osmos",)) for d in glob.glob(os.path.join(glob.escape(osmos_models_dir()), "*")) if os.path.isfile(os.path.join(d, "osmos.json"))]
+    sets += [("sidecar", "Ling-3.0-tiny GGUF", f, ("sidecar",)) for f in sidecar_ggufs()]
+    return [s for s in sets if s[2] and os.path.exists(s[2])]
 
 
 def in_use_engines():
@@ -2811,8 +2813,8 @@ def in_use_engines():
 
 
 def weight_plan(engs, live=None):
-    """-> [(engine, label, path, bytes)] of the engs' downloaded weight sets (weight_sets) that nothing in use loads. In use: what the
-    saved and running engines' launchers resolve with the saved answers (Strata, CIRU and the Flash-Next LoRA read gufo's stock shards)
+    """-> [(engine, label, path, bytes, readers)] of the engs' downloaded weight sets (weight_sets) that nothing in use loads. In use: what
+    the saved and running engines' launchers resolve with the saved answers (Strata and the Flash-Next LoRA read gufo's UD-Q4_K_XL shards)
     and the sidecar's GGUF while the sidecar is on or up. live: the engines to treat as in use (a switch names its own)."""
     live = in_use_engines() if live is None else live
     try:
@@ -2828,9 +2830,9 @@ def weight_plan(engs, live=None):
              "llamacpp": lambda: [launcher_out("server/start-qwen36.sh", "--print-model"), launcher_out("server/start-qwen36.sh", "--print-lora")],
              "osmos": lambda: [os.path.join(osmos_models_dir(), launcher_out("server/start-osmos.sh", "--print-pack"))]}
     used = [p for e in live for p in loads.get(e, lambda: [])()] + (sidecar_ggufs() if sidecar_pref() != "0" or sidecar_up() else [])
-    out = [(e, l, p) for e, l, p in weight_sets() if e in engs and not any(u == p or u.startswith(p + "/") for u in used if u)]
-    return [(e, l, p, int((tool("du", "-sb", p).stdout.split() or [0])[0])) for e, l, p in out
-            if not any(p != q and p.startswith(q + "/") for _, _, q in out)]  # a file inside a folder that goes too is counted with it
+    out = [(e, l, p, r) for e, l, p, r in weight_sets() if e in engs and not any(u == p or u.startswith(p + "/") for u in used if u)]
+    return [(e, l, p, int((tool("du", "-sb", p).stdout.split() or [0])[0]), r) for e, l, p, r in out
+            if not any(p != q and p.startswith(q + "/") for _, _, q, _ in out)]  # a file inside a folder that goes too is counted with it
 
 
 def prune(engs, yes=False, weights=True):
@@ -2838,31 +2840,39 @@ def prune(engs, yes=False, weights=True):
     A terminal ticks the rows to delete (pick_rows: Enter on nothing deletes nothing); no terminal only lists them. yes: every row, no
     question (after a passing upgrade, images only). -> bytes freed."""
     size = lambda b: f"{b / 1e9:.1f} GB" if b >= 10**9 else f"{b / 10**6:.0f} MB"
+    saved, running = saved_engine(), {x["engine"] for x in running_engines()}
+    live = {saved} | (running - {None})
     plans, _ = prune_plans(engs)
-    unused = weight_plan(engs) if weights else []  # [(engine, label, path, bytes)]
+    unused = weight_plan(engs, live=live) if weights else []  # [(engine, label, path, bytes, readers)]
     # a halogen NPU backup inside a folder the weights step deletes goes with it: listed and counted once
-    plans = {e: (imgs, {d: b for d, b in dirs.items() if not any(d.startswith(p + "/") for _, _, p, _ in unused)}) for e, (imgs, dirs) in plans.items()}
-    rows = [(e, f"{lbl} [{i.split(':')[-1][:12]}], old version", s, "image", i) for e, (imgs, _) in plans.items() for i, lbl, s in imgs]
-    rows += [(e, f"NPU backup {os.path.basename(d)}", s, "dir", d) for e, (_, dirs) in plans.items() for d, s in dirs.items()]
-    rows += [(e, l, s, "weights", p) for e, l, p, s in unused]
+    plans = {e: (imgs, {d: b for d, b in dirs.items() if not any(d.startswith(p + "/") for _, _, p, _, _ in unused)}) for e, (imgs, dirs) in plans.items()}
+    rows = [(e, f"{lbl} [{i.split(':')[-1][:12]}], old version", s, "image", i, (e,)) for e, (imgs, _) in plans.items() for i, lbl, s in imgs]
+    rows += [(e, f"NPU backup {os.path.basename(d)}", s, "dir", d, (e,)) for e, (_, dirs) in plans.items() for d, s in dirs.items()]
+    rows += [(e, l, s, "weights", p, r) for e, l, p, s, r in unused]
     if not rows:
         return 0 if yes else print("  nothing old to delete") or 0
+    item = lambda l, s, r: f"{l} ({size(s)})" + (f" · also read by {', '.join(map(ename, r[1:]))}" if len(r) > 1 else "")  # a row: the set, then who else loads it
+    ours = {e for e in live if PROFILES["engines"].get(e, {}).get("script")}  # vllm, ollama, your own llama-server run weights that are not ours
+    who = lambda e: f"{ename(e)} ({', '.join(t for t, ok in (('saved', e == saved), ('running', e in running)) if ok)})"
+    in_use = f"in use now: {', '.join(map(who, sorted(ours)))}; {'its' if len(ours) == 1 else 'their'} weights and every engine's version in force and rollback stay" if ours \
+        else "nothing of ours is in use; every engine's version in force and rollback stay"
     if not yes:
         if not sys.stdin.isatty():
+            print(f"  {in_use}")
             print(f"  nothing in use anymore, {size(sum(r[2] for r in rows))}:")
             for e in dict.fromkeys(r[0] for r in rows):
-                print(f"    {ename(e)}: " + ", ".join(f"{l} ({size(s)})" for x, l, s, _, _ in rows if x == e))
+                print(f"    {ename(e)}: " + "; ".join(item(l, s, r) for x, l, s, _, _, r in rows if x == e))
             return print("  ./harness prune --yes deletes them") or 0
-        menu = [f"everything ({size(sum(r[2] for r in rows))})"] + [f"{l} ({size(s)})" for _, l, s, _, _ in rows]
-        picked = pick_rows("Delete which? keeps each engine's version in force and its rollback, and the weights the saved and running engines load", menu,
-                           esc=BACK if IN_MENU else None, notes=["a deleted weight set is a fresh download again; gufo's abliterated build is a gated repo"] if unused else [])
+        menu = [f"everything ({size(sum(r[2] for r in rows))})"] + [f"{ename(e)}: {item(l, s, r)}" for e, l, s, _, _, r in rows]
+        picked = pick_rows("Delete which? only the ticked rows go; Enter on nothing deletes nothing", menu, esc=BACK if IN_MENU else None,
+                           notes=[in_use] + (["a deleted weight set is a fresh download again; gufo's abliterated build is a gated repo"] if unused else []))
         if picked is BACK:
             return 0
         rows = rows if menu[0] in picked else [r for r, m in zip(rows, menu[1:]) if m in picked]
         if not rows:
             return 0
     freed = 0
-    for _, lbl, s, kind, key in rows:
+    for _, lbl, s, kind, key, _ in rows:
         if kind == "image":  # untag it everywhere, then the id; no -f: docker refuses an image a container uses
             tags = tool("docker", "image", "inspect", "-f", '{{join .RepoTags " "}}', key).stdout.split()
             r = tool("docker", "rmi", *tags, key)
@@ -3733,7 +3743,7 @@ def switch_now(eng):
     finish(eng, served, bool(jget(os.path.join(AGENT, "harness-tuned.json"), {}).get(hw_key(eng, served))))
     unused = weight_plan([eng], live=in_use_engines() | {eng})
     if unused:
-        print(f"  kept: {ename(eng)} weights nothing loads now, {sum(b for *_, b in unused) / 1e9:.0f} GB - ./harness prune deletes them")
+        print(f"  kept: {ename(eng)} weights nothing loads now, {sum(x[3] for x in unused) / 1e9:.0f} GB - ./harness prune deletes them")
 
 
 def cmd_config(a):
@@ -3769,7 +3779,7 @@ def cmd_config(a):
         rb = next(iter(rollback_pins(eng).values()), None)
         if newer is None:
             newer = engine_update(eng) if eng and upd == "1" and upgrader(eng) else ""
-        old = prune_plans(ENGINE_REPOS)[1] + sum(b for *_, b in weight_plan(PRUNE_ENGINES))  # ~1 s: docker inspects, the launchers' --print-image and --print-model
+        old = prune_plans(ENGINE_REPOS)[1] + sum(x[3] for x in weight_plan(PRUNE_ENGINES))  # ~1 s: docker inspects, the launchers' --print-image and --print-model
         # (key, name, value, what it means), grouped under a title row each; Esc or q closes, so there is no done row
         groups = {"what runs": [
             # gufo, Strata, strix-llama.cpp: the model row below names the model

@@ -1251,7 +1251,7 @@ h.sidecar_ggufs, h.prune_plans = (lambda: [f"{W}/.models/ling3.0-tiny/Ling.gguf"
 h.tool = lambda name, *a, **k: subprocess.CompletedProcess((name, *a), 0, f"1000 {a[-1]}\n" if name == "du" else "", "")
 h.in_use_engines, h.sidecar_pref, h.sidecar_up = (lambda: {"gufo"}), (lambda: "0"), (lambda: False)
 h.weight_plan = real_wp
-labels = lambda plan: sorted((e, l) for e, l, _, _ in plan)
+labels = lambda plan: sorted((e, l) for e, l, *_ in plan)
 had_model = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
 open(h.MODEL_FILE, "w").write("inkling2-mini\n")  # gufo on Inkling: --print-model alone would answer about Flash-Next, the saved model decides
 open(h.WEIGHTS, "w").write("stock\n")
@@ -1261,7 +1261,8 @@ open(h.WEIGHTS, "w").write("abliterated\n")  # gufo, the saved engine, on the ab
 p1 = h.weight_plan(h.PRUNE_ENGINES)
 assert labels(p1) == [("gufo", "Flash-Next stock UD-Q4_K_XL"), ("gufo", "Flash-Next stock UD-Q5_K_XL"), ("gufo", "Inkling 2 Mini"), ("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)"),
                       ("llamacpp", "Flash-Next abliterated LoRA"), ("osmos", "pack osmos-evo"), ("sidecar", "Ling-3.0-tiny GGUF"), ("strata", "pack unsloth-ud-q4_k_xl")], labels(p1)
-assert [b for *_, b in p1] == [1000] * 8 and labels(h.weight_plan(["halogen"], live={"gufo"})) == [("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)")] and h.weight_plan(["ciru"], live={"gufo"}) == []
+assert [x[3] for x in p1] == [1000] * 8 and labels(h.weight_plan(["halogen"], live={"gufo"})) == [("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)")] and h.weight_plan(["ciru"], live={"gufo"}) == []
+assert next(x[4] for x in p1 if x[1] == "Flash-Next stock UD-Q4_K_XL") == ("gufo", "strata", "llamacpp") and next(x[4] for x in p1 if x[1].startswith("pack ") and x[0] == "strata") == ("strata",)  # who reads a set
 open(h.WEIGHTS, "w").write("stock\n")
 h.in_use_engines, h.sidecar_pref = (lambda: {"halogen", "strata"}), (lambda: "1")  # Strata reads gufo's Q4 shards and keeps its packs
 p2 = h.weight_plan(h.PRUNE_ENGINES)
