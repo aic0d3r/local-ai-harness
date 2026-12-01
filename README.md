@@ -32,7 +32,7 @@ Measured on Strix Halo 128 GB ([benchmarks](docs/BENCHMARKS.md#engines-on-strix-
 <!-- community-bench:start -->
 Community-reported, not verified here ([all results](docs/COMMUNITY-RESULTS.md); `./harness bench --share` adds yours):
 
-- Strix Halo, 128 GB unified: 89.8 t/s decode on code, CIRU v1.7.0 · ciru-inkling-2-mini (n=1)
+- Strix Halo, 128 GB unified: 89.8 t/s decode on code, CIRU v1.7.0 · ciru-inkling-2-mini (n=2)
 <!-- community-bench:end -->
 
 **Inkling 2 Mini** is the default on most hardware. Vendor-published scores (Thinking Machines) put it ahead of Qwen3.8-27B
