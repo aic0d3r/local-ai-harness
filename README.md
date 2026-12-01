@@ -1,12 +1,10 @@
 # Local AI Harness: the fastest local LLM engine for your hardware, set up for coding
 
-**One command** finds your GPU, installs the fastest engine and best-fitting model, and tunes your coding agent
-([pi](https://github.com/earendil-works/pi)) to match: context, output limit, compaction, thinking levels, vision.
-On Claude Code, Codex CLI or OpenCode? `./harness serve` hands them the same engine, with upgrades and rollbacks; its
-bridge speaks the Anthropic and Responses APIs Claude Code and Codex need ([details](#use-the-engine-with-another-agent)).
+**One command** detects your GPU, installs the fastest engine and best-fitting model, and tunes your coding agent
+([pi](https://github.com/earendil-works/pi)) to match. No API key, and it asks before installing anything.
 
-Tuned and measured on Strix Halo (Ryzen AI Max+ 395) under Linux. NVIDIA, AMD, Intel Arc and Apple Silicon connect to an
-engine you run; the status column says how far each is tested. Asks before installing. No API key. Cloud models optional ([what reaches the internet](#daily-use)).
+Measured on Strix Halo (Ryzen AI Max+ 395) under Linux. NVIDIA, AMD, Intel Arc and Apple Silicon connect to an engine
+you run; the status column shows how far each is tested. Cloud models are optional ([what reaches the internet](#daily-use)).
 
 ## What you get
 
@@ -104,7 +102,7 @@ Keep what you already run: Ollama, LM Studio, vLLM and llama.cpp are engines you
 ## Install on Linux and Windows
 
 Needs [pi](https://pi.dev) (`curl -fsSL https://pi.dev/install.sh | sh`) and [uv](https://docs.astral.sh/uv) for search.
-Optional, for the symbol tools: `uv tool install -p 3.13 serena-agent`. `./setup.sh --install-tools` installs pi and Serena for you (the wizard asks [y/N] first); Docker and the engines are always manual.
+Optional, for the symbol tools: `uv tool install -p 3.13 serena-agent`. `./setup.sh` offers to install pi and Serena when they're missing (asks [y/N]; `--install-tools` does it without asking, for scripted runs). Docker and the engines are always manual.
 
 ```sh
 git clone https://github.com/aic0d3r/local-ai-harness && cd local-ai-harness
