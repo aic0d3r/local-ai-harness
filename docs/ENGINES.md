@@ -276,6 +276,12 @@ Measured here 2026-11-28, `bench-v1`, same day and power profile, greedy (osmos 
 
 `./harness tune` on CIRU the same day: 95.4 t/s decode, 2,204 t/s prefill at 8K.
 
+**8 streams** (2026-12-01, v1.7.0, `bench/concurrency.py`: 8 requests x 512 forced tokens at once, aggregate t/s over
+client wall time): abliterated 200.1 greedy (194-206) and 176.4 at T=1.0 (3 reps); stock 181.6 (174-189) and 170.5 (169-172)
+(2 reps). Stock bench-v1 prefill the same day: 2,142 / 2,133 / 1,872 t/s at 2K / 8K / 32K. For higher decode speed pick the abliterated weights: they decode faster single-stream too
+(100.2 vs 95.4 t/s) but prefill a little slower (2,050 vs 2,204 t/s at 8K, measured on different days). CIRU's README
+figures of 220-243 t/s at B=8 are from v1.6.0; its v1.7.0 notes give 187.3.
+
 **Quant and quality.** CIRU serves the release's own quant: NVFP4 experts in layers 0-19, BF16 dense weights, and
 MXFP8 experts in the final layers 20-23. Its one change to the weights replaces those MXFP8 final-layer experts with
 fitted codebook banks ("Coda C1 v3", 16-weight groups, ~4.5 bits/weight: 575 vs 1,051 MB a layer); the runtime also
