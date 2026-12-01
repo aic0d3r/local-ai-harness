@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # osmos (libosmos) serving the osmos-evo pack (DeepSeek-V4.1-Flash) on osmos-api :8091, or the pack the saved model names
-# in config/profiles.json (catalog "osmos": inkling-2-mini, inkling-2-mini-liberated-s, osmos-evo-inkling, qwen38-ud-iq3_xxs). Weights (DeepSeek only): stock, or
+# in config/profiles.json (catalog "osmos": inkling-2-mini, inkling-2-mini-liberated, inkling-2-mini-liberated-s, osmos-evo-inkling, qwen38-ud-iq3_xxs). Weights (DeepSeek only): stock, or
 # abliterated = huihui-ai's UD-IQ1_M patch as an overlay (0.6 GB, the pack's own files untouched; docs/ENGINES.md#abliterated-models).
 # osmos holds ~91 GiB of the GPU heap: one big engine at a time, stop halogen/gufo first (the wizard does).
 # The pack is laid out by libosmos's own installer, which is also what fetches, verifies and (un)sets the overlay, so

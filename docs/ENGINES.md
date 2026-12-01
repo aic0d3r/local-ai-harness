@@ -207,8 +207,8 @@ osmos serves DeepSeek-V4.1-Flash, or **Inkling 2 Mini** when that is the saved m
 `server/start-osmos.sh` then runs libosmos's `inkling-2-mini` pack (`--print-pack` says which; `OSMOS_PACK` overrides).
 That pack is Thinking Machines' release itself (its NVFP4 / MXFP8 experts and BF16 dense weights, 19.6 GB, all in GPU
 memory) with its own 0.4 GB drafter and a 1M context, served as `osmos-inkling-2-mini`. The first start asks, then has
-libosmos's installer fetch and check it (`start-osmos.sh --install`, ~20 GB). Stock only: there is no abliterated build, so
-the weights question is skipped. Measured here 2026-11-23 (`./harness tune`, bench-v1): 47.3 t/s decode, 1,038 t/s prefill at 8K, 1M
+libosmos's installer fetch and check it (`start-osmos.sh --install`, ~20 GB). Stock only here, so
+the weights question is skipped; the uncensored builds are the separate `inkling2-mini-liberated` and `-liberated-s` models in the model menu. Measured here 2026-11-23 (`./harness tune`, bench-v1): 47.3 t/s decode, 1,038 t/s prefill at 8K, 1M
 context. libosmos's README (0.15.0): 45.7 / 42.2 t/s drafted decode on code / prose, 28.8 plain, 1,018 t/s prefill at ~3K,
 1,045 at 37K, 775 at 131K; KL 2.9e-3 against upstream llama.cpp's own run.
 Sampled at temperature 1.0 (the release's setting: greedy looped on one tool call in long agent sessions); pi's profile
@@ -262,7 +262,7 @@ the weights and drafter (~23 GB, resumable) and runs CIRU's installer, which che
 `ciru-inkling-2-mini` on :18753 at 1M context with a 48 GiB KV pool (`CIRU_CTX`, `CIRU_KV_MIB`), tools and vision on.
 It holds ~82 GiB of GPU memory at those defaults (measured), so it will not fit beside another big engine. Thinking levels map onto Inkling's
 `reasoning_effort`, as on osmos (`off` sends `none`, which shortens the thinking but does not turn it off).
-Stock or abliterated from `./harness config` -> weights: the only Inkling engine with an abliterated build
+Stock or abliterated from `./harness config` -> weights: the only Inkling engine with a stock/abliterated toggle
 ([how it is made](#abliterated-models)).
 
 Measured here 2026-11-28, `bench-v1`, same day and power profile, greedy (osmos v0.19.0 after `scripts/upgrade-osmos.sh`):
@@ -344,6 +344,7 @@ for you). The list is `config/profiles.json` (`catalog`):
 | `tess-4.5` | CIRU | migtissera's Tess 4.5 26B-A3B, an Inkling 2 Mini fine-tune, on the v1.6.0 runtime its download bundles (own prefix). **Measured here (2026-11-30, bench-v1): 96.6 t/s decode on code, 61.8 prose, 2,149 t/s prefill at 8K; 70.6 / 1,877 at 32K.** Up in ~1 minute; a text, an image and a tool call answered correctly | 23 GB download |
 | `inkling2-small` | osmos | Inkling 2 Small, osmos's `osmos-evo-inkling` pack: UD-IQ1_S + a 55.5 GB delta, ~84 GB resident beside SSD-streamed experts, 256K context. ~30 t/s decode and ~400 t/s prefill per the maintainer (not a `./harness tune` run); osmos 0.21.0's README: 22.5 drafted, 370 prefill | 160 GB download |
 | `inkling2-mini-sq15` / `-sq10` / `-iq3_s` | Strata | Inkling 2 Mini, Strata's SQ-15 and SQ-10 native packs and ISTA-DASLab's GSQ-RCO IQ3_S GGUF (0.2.23+): smaller than SQ-20, so at least its 36.4 t/s | 24 / 16 / 16 GB RAM, 16 / 12 / 13 GB download |
+| `inkling2-mini-liberated` | osmos | osmos's `inkling-2-mini-liberated` pack: s3bo2a10's uncensored Inkling, native NVFP4 / MXFP8 weights, 1M context; the full-size counterpart of `-s` | 20 GB download |
 | `inkling2-mini-liberated-s` | osmos | osmos's `inkling-2-mini-liberated-s` pack: s3bo2a10's uncensored Inkling, NVFP4 core + Q2_0 outer layers, 1M context; smaller than the stock pack | 13 GB download |
 
 Strata installs the non-default rows through its own `setup.sh --family F --model SIZE` (`scripts/install-strata.sh`,
@@ -366,7 +367,7 @@ Not offered, though upstream has them: Strata's Coder IQ1_M, Swift 1.5, Unsloth 
 packs of Flash-Next. gufo qualifies Flash-Next on UD-Q4_K_XL only: the smaller quants `./harness recommend` can pick
 for gufo are untested.
 The stock/abliterated answer applies to `flash-next`, both 27B quants and Inkling 2 Mini on CIRU; the rest (Strata's packs,
-Qwen3.6, Inkling on osmos) have no abliterated build here, and the weights menu says so.
+Qwen3.6, Inkling on osmos) have no weights toggle, and the weights menu says so; osmos's liberated Inkling packs are separate models.
 
 **What setup recommends.** Flash-Next needs a 128 GB Strix Halo (halogen, or gufo without the NPU) or 128 GB+ of VRAM;
 below that it recommends Inkling 2 Mini. A smaller Strix Halo gets CIRU with its KV pool sized to the memory left (1M

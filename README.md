@@ -66,7 +66,7 @@ scores it 20 on its Intelligence Index, level with Qwen3.8-27B; Plotly's data-an
 
 - **Switch engines in one command.** `./harness use <engine>`, or a menu of ten engines and cloud models. The agent re-tunes itself each time.
 - **Stays fast.** Engine upgrades test themselves and roll back on failure; slowdowns over 5% get flagged.
-- **Abliterated weights, one menu switch.** Refusal-removed Flash-Next, Qwen3.8-27B, DeepSeek-V4.1-Flash and Inkling 2 Mini (CIRU) for security
+- **Abliterated weights, one menu switch.** Refusal-removed Flash-Next, Qwen3.8-27B, DeepSeek-V4.1-Flash and Inkling 2 Mini (CIRU, osmos) for security
   work and blunt copy that cautious models decline. `taint-gate` still asks before risky commands ([details](docs/ENGINES.md#abliterated-models)).
 - **Faster turns, better answers.** Cold turns 44% faster, no waiting on compaction, 94% fewer tokens to read a function
   ([details](#faster-more-accurate-fewer-tokens)).
@@ -148,7 +148,9 @@ gets a warning.
 
 **What reaches the internet:** web search, a daily `git fetch` for harness updates (`HARNESS_NO_UPDATE_CHECK=1` turns
 it off), the engine release check if you enable it, and downloads you confirm. Nothing else. Cloud models are optional:
-[hybrid setup](docs/ENG## Use the engine with another agent
+[hybrid setup](docs/ENGINES.md#cloud-models-are-a-supported-hybrid).
+
+## Use the engine with another agent
 
 The engine picker, upgrades and rollbacks work without pi. Run `./harness setup` and pick no agent (or `./setup.sh --no-pi`), then:
 
@@ -170,8 +172,6 @@ Measured on osmos with Inkling 2 Mini: Claude Code 2.1.332 wrote a file and ran 
 0.172.0 ran shell commands and edited a file with `apply_patch` (12 s). The `eval` sets `ANTHROPIC_*` for that shell only,
 so run it in a shell you keep for the local model. After `./harness config` switches the engine or model, run `serve` again.
 
-tches the engine or model, run `serve` again.
-
 ## Other models and engines
 
 On Strix Halo, setup asks which model you want and picks its fastest engine. Off halogen, you lose the NPU tools
@@ -179,7 +179,7 @@ On Strix Halo, setup asks which model you want and picks its fastest engine. Off
 
 | model | engine on Strix Halo, measured here | abliterated |
 |---|---|---|
-| Inkling 2 Mini | CIRU: 95.6 t/s decode, 2,168 t/s prefill (osmos 46.8 / 1,107; gufo ~47-59 reported) | yes (CIRU) |
+| Inkling 2 Mini | CIRU: 95.6 t/s decode, 2,168 t/s prefill (osmos 46.8 / 1,107; gufo ~47-59 reported) | yes (CIRU, osmos) |
 | Tess 4.5 26B-A3B (an Inkling 2 Mini fine-tune) | CIRU, 96.6 t/s decode, 2,149 t/s prefill | no |
 | Inkling 2 Small | osmos, 256K context from SSD, ~30 t/s (maintainer's report; osmos's README: 22.5) | no |
 | Qwen3.8 Flash-Next 125B | halogen 71.6 t/s; among open-source engines Strata decodes faster, gufo prefills faster; osmos's 512K pack is listed after them (~51.5 t/s reported, not measured here) | yes |

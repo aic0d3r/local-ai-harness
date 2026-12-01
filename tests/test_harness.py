@@ -318,8 +318,8 @@ assert "-m /models/Ornith-1.5-35B-Q4_K_M.gguf --alias ornith-q4" in args and "dr
 assert h.catalog_id("ornith-q4") == "ornith-q4" and h.catalog_id("ornith-1.5-35b-a3b-q4_k_m") == "ornith-q4"
 assert h.entries.model_profile("ornith-q4", h.PROFILES)["reasoning"] and [e["engine"] for e in h.PROFILES["routes"]["ornith"]["engines"]] == ["llamacpp", "strata"]
 # osmos serves osmos-<pack>: each pack is its own row, not the stock Inkling or Flash-Next one (their tune results stay apart)
-assert [h.catalog_id(f"osmos-{p}") for p in ("inkling-2-mini", "inkling-2-mini-liberated-s", "qwen38-ud-iq3_xxs", "osmos-evo-inkling", "osmos-evo")] == \
-    ["inkling2-mini", "inkling2-mini-liberated-s", "flash-next-ud-iq3_xxs", "inkling2-small", "flash-next"]  # osmos-evo: DeepSeek's results stay under the default id
+assert [h.catalog_id(f"osmos-{p}") for p in ("inkling-2-mini", "inkling-2-mini-liberated", "inkling-2-mini-liberated-s", "qwen38-ud-iq3_xxs", "osmos-evo-inkling", "osmos-evo")] == \
+    ["inkling2-mini", "inkling2-mini-liberated", "inkling2-mini-liberated-s", "flash-next-ud-iq3_xxs", "inkling2-small", "flash-next"]  # osmos-evo: DeepSeek's results stay under the default id
 assert h.catalog_id("ciru-tess-4.5") == "tess-4.5"
 # Strata's copy of Ornith sits in its run tag's folder (ornith-1.5-35b-a3b-<size>), and the launcher reuses it
 orn_strata = os.path.join(fn_dir, ".cache", "local-ai-harness", "strata-data", "Strata-data", "models", "ornith-1.5-35b-a3b-Q4_K_M")
@@ -348,7 +348,7 @@ assert pack() == "osmos-evo"
 open(f"{ink_agent}/harness-model", "w").write("inkling2-mini\n")
 assert pack() == "inkling-2-mini" and pack(OSMOS_PACK="osmos-evo-1017") == "osmos-evo-1017"
 # the other packs the catalog names: Flash-Next fully in GPU memory, the small liberated Inkling
-for mid, want in (("flash-next-ud-iq3_xxs", "qwen38-ud-iq3_xxs"), ("inkling2-mini-liberated-s", "inkling-2-mini-liberated-s"), ("inkling2-small", "osmos-evo-inkling"), ("qwen36-q4", "osmos-evo")):
+for mid, want in (("flash-next-ud-iq3_xxs", "qwen38-ud-iq3_xxs"), ("inkling2-mini-liberated", "inkling-2-mini-liberated"), ("inkling2-mini-liberated-s", "inkling-2-mini-liberated-s"), ("inkling2-small", "osmos-evo-inkling"), ("qwen36-q4", "osmos-evo")):
     open(f"{ink_agent}/harness-model", "w").write(mid + "\n")
     assert pack() == want, (mid, pack())
 open(f"{ink_agent}/harness-model", "w").write("inkling2-mini\n")
