@@ -3612,6 +3612,9 @@ def cmd_config(a):
             os.makedirs(AGENT, exist_ok=True)
             on = share_pref() == "0"  # read before open("w") empties the file
             open(os.path.join(AGENT, "harness-share-pref"), "w").write("1\n" if on else "0\n")
+            if on:  # back to ask: earlier no's are forgotten, so the next probe asks again
+                f = os.path.join(AGENT, "harness-share.json")
+                jput(f, {k: v for k, v in jget(f, {}).items() if v.get("a") != "declined"})
         elif k == "upgrade":
             if offer_upgrade(eng, newer) and not run_upgrade(eng):
                 print("! upgrade failed; still on the previous version")

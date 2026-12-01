@@ -667,10 +667,12 @@ assert re.search(r"✓ update check (on|off)\n", out.getvalue()) and "never inst
 assert starts[0] is None and starts[1].startswith("update check"), starts  # the redrawn menu keeps the cursor on the row just changed
 # bench sharing toggles both ways (open("w") once emptied the file before the old value was read: always off)
 seen = []
+h.jput(os.path.join(h.AGENT, "harness-share.json"), {"a": {"a": "declined"}, "b": {"a": "posted", "ver": "v1"}})
 h.choose = lambda q, o, y, esc=None, notes=(), headers=(), start=None: seen.append(next(x for x in o if x.startswith("bench sharing"))) or (seen[-1] if len(seen) < 4 else esc)
 with contextlib.redirect_stdout(io.StringIO()):
     h.cmd_config(None)
 assert [s.split()[2] for s in seen] == ["ask", "off", "ask", "off"], seen
+assert list(h.jget(os.path.join(h.AGENT, "harness-share.json"))) == ["b"]  # back to ask forgot the no, kept the post
 h.IN_MENU = False
 for n, f in saved2.items(): setattr(h, n, f)
 h.sys.stdin = real_stdin
