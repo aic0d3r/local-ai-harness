@@ -8,6 +8,7 @@ Complete runs only, one line per hardware, engine, model and quant, one run per 
 
 | GPU | Memory | Engine | Model | Quant | Decode code | Decode prose | Prefill | Decode @depth | n | Flagged |
 |---|---|---|---|---|---|---|---|---|---|---|
+| Strix Halo | 128 GB unified | CIRU v1.7.0 | ciru-inkling-2-mini | NVFP4 | 89.9 | 64.7 | 2104.0 | 74.2 | 1 |  |
 
 ## Every machine
 
@@ -15,3 +16,4 @@ Each machine's latest run; earlier re-posts stay in `data/community-bench.jsonl`
 
 | GPU | Engine | Model | Decode code | Decode prose | Prefill | Status | Timing | Reporter | Issue | Date |  |
 |---|---|---|---|---|---|---|---|---|---|---|---|
+| Strix Halo | CIRU v1.7.0 | ciru-inkling-2-mini | 89.9 | 64.7 | 2104.0 | complete | client | @aic0d3r | [#5](https://github.com/aic0d3r/local-ai-harness/issues/5) | 2026-12-01 |  |
