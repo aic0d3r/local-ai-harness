@@ -131,6 +131,31 @@ assert h.pick_engine({"engines": []}, True, "gufo", esc=h.BACK) == (h.BACK, None
 h.plan_start = real_plan
 assert h.pick_engine({"engines": []}, True, "vllm") == ("vllm", None)  # no launcher: bring_up prints how to start it
 h.PROFILES["engines"]["gufo"]["port"] = gport
+# start_engine waits for the engine it launched, not for whatever answers the port: a llama-server of your own on :8080
+# used to pass for Strata ("up after 0s"), pi was wired to it, and the Strata container died on the busy port
+LOGDIR, S_SCRIPT = h.LOGDIR, h.PROFILES["engines"]["strata"]["script"]
+h.LOGDIR = tempfile.mkdtemp()  # the wait line reads the launcher's log: keep it out of the real cache
+h.PROFILES["engines"]["strata"]["script"] = os.path.join(AGENT, "launcher.sh")  # stays alive, like an engine still loading
+open(h.PROFILES["engines"]["strata"]["script"], "w").write("#!/bin/sh\nsleep 6\n")
+STRATA = False  # the mock answers like a llama-server you run yourself: owned_by=llamacpp and no llamacpp-<port> container
+plan = {"stop": [], "download": False, "weights": None}
+assert h.start_engine("strata", {}, plan, wait_s=0.1) is False, "a llama-server on the port passed for the Strata we launched"
+STRATA = True
+assert h.start_engine("strata", {}, plan) is True
+h.LOGDIR, h.PROFILES["engines"]["strata"]["script"] = LOGDIR, S_SCRIPT
+# no /proc/meminfo (macOS): the memory probes say n/a instead of failing ./harness status and ./harness config
+import builtins
+real_open = builtins.open
+def no_meminfo(p, *a, **k):
+    if str(p) == "/proc/meminfo":
+        raise FileNotFoundError(2, "No such file or directory", str(p))
+    return real_open(p, *a, **k)
+builtins.open = no_meminfo
+try:
+    m = h.mem_pools()
+finally:
+    builtins.open = real_open
+assert m["ram_total"] == 0 and not m["gpu"] and h.fmt_free(m) == "n/a" and h.fmt_free(h.mem_pools()) != "n/a", m
 # a real gufo (owned_by=gufo) is detected as gufo, not strata, and its context_length is read
 GUFO = True
 assert [e["engine"] for e in h.detect()["engines"] if e["port"] == srv.server_port] == ["gufo"]

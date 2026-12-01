@@ -146,8 +146,10 @@ def provider(url, eng):
     # to remove and the doctor reported halogen. Written only when absent: never clobber a wizard profile.
     prof = os.path.join(AGENT, "harness-profile.json")
     if not read_json(prof, {}):
-        write_json(prof, {"engine": eng, "provider": eng, "model": mid, "npu": False,
-                          "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090"}, 2)
+        p = {"engine": eng, "provider": eng, "model": mid, "npu": False, "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090"}
+        if url.rstrip("/") != f"http://127.0.0.1:{entries.load_profiles()['engines'].get(eng, {}).get('port')}":
+            p.update(engine="custom", url=url)  # another port or machine: status, start.sh and the doctor use the URL and never start a local engine
+        write_json(prof, p, 2)
 
 
 def halogen_providers():

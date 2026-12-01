@@ -548,7 +548,10 @@ def mem_pools():
     """Bytes. unified: the GPU has no memory of its own (APU, Strix Halo; KFD local_mem_size 0), so GTT and the BIOS
     carve-out (vram) both come out of system RAM; on a separate card vram is its own pool.
     shortcut: AMD only, NVIDIA cards show RAM alone; add nvidia-smi when someone runs one."""
-    mi = {l.split(":")[0]: int(l.split()[1]) * 1024 for l in open("/proc/meminfo")}
+    try:
+        mi = {l.split(":")[0]: int(l.split()[1]) * 1024 for l in open("/proc/meminfo")}
+    except OSError:  # no /proc (macOS): zeros, and fmt_free says n/a
+        return {"gpu": False, "unified": False, "ram_total": 0, "ram_free": 0, "vram_total": 0, "vram_used": 0, "gtt_used": 0}
     cards = [c for c in glob.glob("/sys/class/drm/card[0-9]/device") if os.path.exists(f"{c}/mem_info_gtt_used")]
     rd = lambda k: sum(int(open(f"{c}/mem_info_{k}").read()) for c in cards)
     gpus = [open(p).read() for p in glob.glob("/sys/class/kfd/kfd/topology/nodes/*/properties")]
@@ -660,6 +663,8 @@ def fmt_free(m):
     """Room for the next engine. A small carve-out folds into RAM; a large one (BIOS set to 64-96 GiB) is GPU-only room
     a RAM-heavy engine such as osmos cannot use, so it is named apart."""
     G = 2**30
+    if not m["ram_total"]:
+        return "n/a"  # mem_pools() found no /proc/meminfo (macOS)
     vfree, vt = (m["vram_total"] - m["vram_used"]) / G, m["vram_total"] / G
     ram = f"{m['ram_free'] / G:.0f} of {m['ram_total'] / G:.0f} GiB"
     if not m["gpu"] or (m["unified"] and vt <= 8):
@@ -1877,7 +1882,7 @@ def plan_start(engine, running, ask_start=True, ask=True):
             return None
         plan["stop"] = holder
     if flint and subprocess.run(["bash", os.path.join(REPO, c["script"]), "--check"], capture_output=True).returncode:
-        free = shutil.disk_usage(os.path.expanduser("~")).free // 2**30
+        free = free_gb(os.path.expanduser("~"))
         if not yes(f"Download Flint's int4 weights for halogen's preview image? RecursiveSI's, ~{catalog()['flint-q4']['halogen_gb']} GB, {free} GB free, resumable"):
             return None
         plan["halogen_flint"] = True
@@ -1895,14 +1900,14 @@ def plan_start(engine, running, ask_start=True, ask=True):
     m = engine_model(engine)
     own = m != DEFAULT_MODEL  # another model than Flash-Next: the stock/abliterated answer and its downloads do not apply
     if engine == "strata" and not strata_installed() and own:
-        free = shutil.disk_usage(os.path.expanduser("~")).free // 2**30
+        free = free_gb(os.path.expanduser("~"))
         e = catalog()[m]
         if not yes(f"Install Strata for {model_name(m)}? not installed yet; it downloads ~{e['download_gb']} GB, {free} GB free, resumable",
                    False, [f"the install {strata_how()}"]):
             return None
         plan["install"] = "strata"
     elif engine == "strata" and not strata_installed():
-        free = shutil.disk_usage(os.path.expanduser("~")).free // 2**30
+        free = free_gb(os.path.expanduser("~"))
         what = "uses gufo's orca-uncensored shards in place" if weights_pref() == "abliterated" else "uses the stock UD-Q4_K_XL that gufo shares in place"
         if not yes(f"Install Strata for the {weights_pref()} weights? not installed yet; it {what}",
                    False, [f"the install {strata_how()}; no weights download"]):
@@ -1919,14 +1924,14 @@ def plan_start(engine, running, ask_start=True, ask=True):
     q = saved_quant(engine)
     # llama.cpp needs the stock GGUF for both answers: abliterated is a LoRA on top of it
     if (engine in ("gufo", "strata") and weights_pref() == "stock" or engine == "llamacpp") and not own and not stock_ready(q):
-        free = shutil.disk_usage(os.path.expanduser("~")).free // 2**30
+        free = free_gb(os.path.expanduser("~"))
         if not yes(f"Download the stock weights? Unsloth {q}, "
                       f"{'shared by gufo and Strata' if q == DEFAULT_QUANT else 'picked for this hardware'}; "
                       f"~{quant_gb(q)} GB, {free} GB free, resumable"):
             return None
         plan["stock"] = q
     if engine == "gufo" and is_27b(m) and not g27_ready(m):
-        free = shutil.disk_usage(os.path.expanduser("~")).free // 2**30
+        free = free_gb(os.path.expanduser("~"))
         # Q4 and Q8 share the draft and projector: the script counts only the missing files
         r = subprocess.run(["bash", os.path.join(REPO, "scripts", "download-qwen38-27b.sh"), "--print-gb"], capture_output=True, text=True,
                            env=dict(os.environ, GUFO_FAMILY=m)).stdout.strip()
@@ -1941,27 +1946,27 @@ def plan_start(engine, running, ask_start=True, ask=True):
             print(f"gufo {have or '?'} cannot load {model_name(m)}: it needs gufo {need} or newer. Upgrade first: scripts/upgrade-gufo.sh")
             return None
         if subprocess.run(["bash", os.path.join(REPO, c["script"]), "--check"], capture_output=True).returncode:
-            free = shutil.disk_usage(os.path.expanduser("~")).free // 2**30
+            free = free_gb(os.path.expanduser("~"))
             if not yes(f"Download {model_name(m)} for gufo? Unsloth's UD-Q4_K_XL + its DSpark drafter, ~{catalog()[m]['download_gb']} GB, {free} GB free, "
                        "fetched and checked by `gufo model install`"):
                 return None
             plan["gufo_model"] = True
     if engine == "osmos" and osmos_own() and subprocess.run(["bash", os.path.join(REPO, c["script"]), "--check"], capture_output=True).returncode:
-        free = shutil.disk_usage(os.path.expanduser("~")).free // 2**30
+        free = free_gb(os.path.expanduser("~"))
         if not yes(f"Download osmos's {model_name(m)} pack ({catalog()[m]['osmos']})? ~{catalog()[m]['download_gb']} GB, {free} GB free, "
                       "fetched and checked by libosmos's installer"):
             return None
         plan["osmos_pack"] = True
     if engine == "ciru" and subprocess.run(["bash", os.path.join(REPO, c["script"]), "--check"], capture_output=True,
                                            env=dict(os.environ, CIRU_WEIGHTS="stock")).returncode:  # the abliterated folder is asked below
-        free = shutil.disk_usage(os.path.expanduser("~")).free // 2**30
+        free = free_gb(os.path.expanduser("~"))
         what = f"its vLLM ROCm runtime (a Python venv, ~20 GB) and {model_name(m)} with the DFlash 2 drafter (~23 GB)"
         if not yes(f"Install CIRU for {model_name(m)}? {what}, {free} GB free, no sudo; CIRU's installer checks every checksum"):
             return None
         plan["ciru_install"] = True
     gb = weights_download_gb(engine) if engine in WEIGHTS_ENGINES and (not own or engine == "ciru" and has_abl(engine, m)) and weights_pref() != "stock" else 0
     if gb:
-        free = shutil.disk_usage(os.path.expanduser("~")).free // 2**30
+        free = free_gb(os.path.expanduser("~"))
         if not yes(f"Download the {weights_pref()} {ename(engine)} weights? not on this box yet{' (or their MTP head)' * (engine == 'gufo')}; "
                       f"~{gb} GB{', written into a 19 GB copy of the stock weights' * (engine == 'ciru')}, {free} GB free, resumable"):
             return None
@@ -2027,7 +2032,8 @@ def start_engine(engine, running, plan=None, wait_s=900):
     ready = (PROFILES["engines"][engine].get("ready") or "").strip()  # e.g. osmos lists its model while still loading
     try:
         while time.time() - t0 < wait_s:
-            if served_models(c["port"], engine) and not (ready and not answers_ready(c["port"], ready)):
+            # identify() tells the :8080 engines apart: a llama-server of your own there must not pass for the Strata we launched
+            if {x["engine"]: x["models"] for x in running_engines()}.get(engine) and not (ready and not answers_ready(c["port"], ready)):
                 print(f"\r\033[K  {ename(engine)} is up after {int(time.time() - t0)}s")  # replaces the waiting line and its log excerpt
                 return True
             if proc.poll() is not None:  # launchers exec the server: an exited launcher means the start failed
@@ -3221,7 +3227,10 @@ def cmd_endpoint(a):
         shutil.copy(sj, sj + ".pre-harness")
     s = jget(sj, {})
     s["defaultProvider"], s["defaultModel"] = name, mid
-    s.setdefault("compaction", {}).update({"enabled": True, "reserveTokens": reserve_for(ctx)})
+    comp = s.setdefault("compaction", {})
+    comp.setdefault("enabled", True)  # the rule apply() and sync_ctx follow: off stays off, a /tune reserve that fits stays
+    if reserve_is_ours(comp.get("reserveTokens"), ctx):
+        comp["reserveTokens"] = reserve_for(ctx)
     jput(sj, s)
     jput(os.path.join(AGENT, "harness-profile.json"), {"engine": CUSTOM, "provider": name, "model": mid, "url": url, "npu": False,
                                                      "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090"})
@@ -3381,7 +3390,7 @@ def cmd_setup(a):
         # shortcut: this reads speeds() by model and weights while finish() checks the exact tune key (gufo quant included), so a
         # quant change can probe without being listed; pass that key here if it confuses anyone
         tuned = bool(measured(eng, engine_model(eng))) and not upgrade
-        free = f"{shutil.disk_usage(os.path.expanduser('~')).free // 2**30} GB free"  # every download but halogen's lands under ~
+        free = f"{free_gb(os.path.expanduser('~'))} GB free"  # every download but halogen's lands under ~
         stops = [e for e in plan["stop"] if e != eng] if plan else []  # eng itself in there = a restart onto the new answer
         steps = [("skip pi wiring (engine + sidecar only)" if no_pi() else "update pi extensions, providers, skills")] + (
             [f"stop {', '.join(map(ename, stops))} and the ling-tiny sidecar"] if stops else []) + (

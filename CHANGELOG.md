@@ -3,6 +3,17 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## Unreleased
+
+### Fixed
+- `./setup.sh --strata <url>` and `--gufo <url>` on another port or machine: the saved profile records the URL (as `./harness endpoint` does), so `./harness status`, `./start.sh` and `./setup.sh --doctor` ask that server. They probed :8080 and reported the engine down. `./start.sh` offered to install Strata in local Docker.
+- A llama-server of your own on :8080 made a Strata or gufo start report "up after 0s": the wait took whatever answered the port. It goes by `identify()` now, so the start fails with the launcher's reason and pi is not wired to the wrong server.
+- `./harness status` and `./harness config` crashed on macOS (no `/proc/meminfo`). The memory line says n/a there now.
+- `./harness endpoint` forced compaction back on and overwrote a hand-set `reserveTokens`. It follows the rule `apply()` and `sync_ctx` already use: off stays off, a `/tune` reserve that still fits stays.
+- CI: `tests/test_share.py` stubbed `stream_once` without the `timings` argument `share_bench` has passed since `e17370d`, so every push failed.
+- `scripts/uninstall.sh` printed "providers removed" with every provider it considered, including a `strata` provider on another machine that it keeps. It lists what it took out.
+- Removed `-o`, a stray file at the repo root, and `bench/decider-ab.py`, which nothing referenced.
+
 ## 2.6.0 - 2026-11-30
 
 `./harness serve` exposes the saved engine to Claude Code and Codex CLI, `./harness bench --share` measures your hardware in 30 seconds, and the model menu gains Ornith, Flint, Tess 4.5 and more.

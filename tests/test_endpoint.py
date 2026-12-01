@@ -82,6 +82,10 @@ prof = rj("harness-profile.json")
 assert prof["engine"] == "custom" and prof["provider"] == "gw" and prof["url"] == URL and prof["model"] == "gw-model", prof
 assert installed == ["custom"]  # the pi extensions are installed for it (setup.sh --no-halogen path)
 assert h.saved_engine() == "custom" and h.custom_endpoint() == {"url": URL, "provider": "gw", "key": KEY}
+# compaction off, or a reserve tuned by hand that still fits: kept, the rule apply() follows (the endpoint command used to force both)
+h.jput(os.path.join(AGENT, "settings.json"), {**s, "compaction": {"enabled": False, "reserveTokens": 12345}})
+h.cmd_endpoint(ns(url=URL, name="gw", key=KEY))
+assert rj("settings.json")["compaction"] == {"enabled": False, "reserveTokens": 12345}, rj("settings.json")["compaction"]
 
 # verify / status / report / tune / up for it
 assert h.live_reply("custom", "gw-model", timeout=5)[0] is True
@@ -100,7 +104,7 @@ assert h.engine_update("custom") == "" and h.engine_have("custom") == ""  # no p
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf):
     h.cmd_up(None)  # nothing to start; refreshes the install
-assert installed == ["custom", "custom"] and "not answering" not in buf.getvalue(), (installed, buf.getvalue())
+assert installed == ["custom"] * 3 and "not answering" not in buf.getvalue(), (installed, buf.getvalue())
 
 # a wrong key is named as such, not as a dead server
 mj = rj("models.json"); mj["providers"]["gw"]["apiKey"] = "wrong"; json.dump(mj, open(f"{AGENT}/models.json", "w"))

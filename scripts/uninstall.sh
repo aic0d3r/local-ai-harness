@@ -107,6 +107,7 @@ if os.path.exists(sp):
     ours_pkgs = ("ponytail", "rpiv-ask-user-question", "pi-rtk-optimizer")  # adopt.py PACKAGES
     s["packages"] = [p for p in s.get("packages", []) if not any(o in str(p) for o in ours_pkgs)]
     jsonio.put(sp, s, 2)
+removed = []  # what step 5 really took out; the message must not name a provider it kept
 mp = os.path.join(home, "models.json")
 if os.path.exists(mp):
     m = json.load(open(mp))
@@ -114,9 +115,10 @@ if os.path.exists(mp):
         p = m.get("providers", {}).get(prov) or {}
         # a custom endpoint (./harness endpoint) is remote by design, but we wrote it (and the key stored with it): it goes too
         if prov in ("halogen", "llamacpp-tiny") or "127.0.0.1" in p.get("baseUrl", "") or (prof.get("engine") == "custom" and prov == prof.get("provider")):
-            m["providers"].pop(prov, None)
+            if m["providers"].pop(prov, None) is not None:
+                removed.append(prov)
     jsonio.put(mp, m, 2)
-print("      defaults removed where they matched ours; providers removed: " + ", ".join(sorted(ours_prov)))
+print("      defaults removed where they matched ours; providers removed: " + (", ".join(sorted(removed)) or "none"))
 PY
 
 echo "[6/8] mcp.json"

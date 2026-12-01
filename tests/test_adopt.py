@@ -54,6 +54,14 @@ run(adopt.provider, url, "strata")
 m = json.load(open(os.path.join(AGENT, "models.json")))["providers"]["strata"]
 assert m["baseUrl"] == url + "/v1" and m["models"][0]["id"] == "m1" and m["models"][0]["contextWindow"] == 65536 and m["models"][0]["input"] == ["text", "image"], m
 assert json.load(open(os.path.join(AGENT, "settings.json")))["defaultModel"] == "m1"
+# another port than the one this harness starts Strata on: a custom endpoint with the URL, so status, start.sh and the doctor
+# go there and never start a local engine; the wizard's own port stays "strata"
+prof = json.load(open(os.path.join(AGENT, "harness-profile.json")))
+assert prof["engine"] == "custom" and prof["url"] == url and prof["provider"] == "strata", prof
+os.remove(os.path.join(AGENT, "harness-profile.json"))
+run(adopt.provider, f"http://127.0.0.1:{adopt.entries.load_profiles()['engines']['strata']['port']}", "strata")  # nothing answers there here: the defaults are used
+assert json.load(open(os.path.join(AGENT, "harness-profile.json")))["engine"] == "strata"
+os.remove(os.path.join(AGENT, "harness-profile.json"))
 m["apiKey"] = "secret"
 json.dump({"providers": {"strata": m}}, open(os.path.join(AGENT, "models.json"), "w"))
 assert "left untouched" in run(adopt.provider, url, "strata")

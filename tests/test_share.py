@@ -41,7 +41,7 @@ assert r["depth"] == 4096 and r["protocol"] == "share-v1" and r["prefill"] > 0 a
 
 # a refused 16k prompt, and a 16k prefill over 60 s, both step down to 4k
 real = h.stream_once
-def refuse(port, mid, prompt, n, timeout=None, base=None, key=None):
+def refuse(port, mid, prompt, n, timeout=None, base=None, key=None, timings=None):
     if len(prompt) > 50000:
         raise h.urllib.error.HTTPError(base, 400, "too long", {}, None)
     return real(port, mid, prompt, n, timeout, base, key)
