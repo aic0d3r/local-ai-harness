@@ -225,6 +225,22 @@ session per run). Semble is a codemode tool; the only difference between the two
 | output tokens | **14,262** | 16,379 (+15%) |
 | answers on the expected file | 24/24 | 24/24 |
 
+The same A/B on halogen Flash-Next (thinking low), 24 runs each:
+
+| 24 runs each | with the call example | without it |
+|---|---|---|
+| runs with a lookup | **0** | 12 (12 calls, 13 s in total) |
+| semble calls that failed | **2** (no `repo`, `process.cwd()` guessed in the sandbox) | 22 (no `repo`, or a `path` for it) |
+| runs that used semble | 22/24 | 23/24 |
+| model time | **481 s** | 519 s (+8%) |
+| model turns | **110** | 156 |
+| output tokens | **25,507** | 27,464 (+8%) |
+| answers on the expected file | 24/24 | 24/24 |
+
+The big model reaches for a hidden tool either way. Without the example it knows the name but not the arguments: it
+omits the required `repo` or passes `path`, and the call is rejected. With the example its 2 misses were sandbox
+mistakes (`process.cwd()`, `require`), not argument ones.
+
 Without the example the model has only the tool's one-line server note, so it either looks the tool up first or guesses
 the name and fails; both cost a turn, ~2.3 s and ~90 output tokens a run on average. With the example it writes the call
 straight away. Declaring semble as a regular tool instead (same questions, 12 runs a repo) took the same model time
