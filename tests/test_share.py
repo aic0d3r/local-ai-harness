@@ -34,6 +34,12 @@ URL = f"http://127.0.0.1:{srv.server_port}"
 
 assert h.server_engine(URL, None) == "Ollama 0.12.3"
 
+# osmos 0.22.1+ names the served weights' quantization in /v1/models; an entry without it still falls through to the model id
+_http, h.http = h.http, lambda url, *a, **k: io.BytesIO(json.dumps({"data": [{"id": "osmos-inkling-2-mini", "quantization": "NVFP4+MXFP8+BF16+F32"}]}).encode()) if url.endswith("/v1/models") else (_ for _ in ()).throw(OSError())
+assert h.server_quant("http://x", None, "osmos-inkling-2-mini") == "NVFP4+MXFP8+BF16+F32"
+assert h.server_quant("http://x", None, "other") == "?"
+h.http = _http
+
 # depth: 16k when the window fits twice that (or is unknown), 4k under 32k
 assert h.share_bench(URL, None, "m", 65536)["depth"] == 16384 and h.share_bench(URL, None, "m", 0)["depth"] == 16384
 r = h.share_bench(URL, None, "m", 8192)

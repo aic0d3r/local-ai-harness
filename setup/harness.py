@@ -1323,7 +1323,7 @@ def engine_weights(eng, quant):
 
 
 def server_quant(base, key, model_id):
-    """The quant as the server knows it: llama.cpp-style /props model_path (llama.cpp, Strata, gufo), vLLM's weights folder
+    """The quant as the server knows it: llama.cpp-style /props model_path (llama.cpp, Strata, gufo), /v1/models' own `quantization` (osmos 0.22.1+), vLLM's weights folder
     (/v1/models root, its config.json; this machine only), Ollama's /api/show, LM Studio's /api/v0/models; else the model id."""
     def get(path, body=None):
         try:
@@ -1332,7 +1332,10 @@ def server_quant(base, key, model_id):
             return {}
     if (q := quant_in(os.path.basename(str(get("/props").get("model_path") or "")))) != "?":
         return q
-    root = next((m.get("root") for m in get("/v1/models").get("data") or [] if m.get("id") == model_id), None)
+    entry = next((m for m in get("/v1/models").get("data") or [] if m.get("id") == model_id), {})
+    if isinstance(entry.get("quantization"), str) and entry["quantization"]:  # osmos 0.22.1+: every tensor type held, most first
+        return entry["quantization"][:120]
+    root = entry.get("root")
     if root and os.path.isfile(os.path.join(root, "config.json")):
         try:
             c = json.load(open(os.path.join(root, "config.json")))

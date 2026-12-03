@@ -101,7 +101,7 @@
       "model": "inkling2-mini",
       "engines": [
         {"engine": "ciru", "why": "95.6 t/s decode, 2,168 t/s prefill at 8K (64.8 / 1,904 at 32K), 1M context, vision: CIRU v1.7.0 with DFlash 2 (bench-v1, measured here 2026-11-28; osmos v0.19.0 46.8 / 1,107, v0.18.2 45.0 / 1,067, same day)"},
-        {"engine": "osmos", "why": "47.3 t/s decode, 1,038 t/s prefill at 8K, 1M context, the release's own weights (measured here 2026-11-23; osmos 0.15.0 README: 45.7 / 1,018); strix-llama.cpp measured 20 t/s / 324 and fell back to the CPU"},
+        {"engine": "osmos", "why": "48.2 t/s decode, 1,157 t/s prefill at 8K (1,081 at 32K), 1M context, the release's own weights (bench-v1, osmos 0.22.1, 70 W, measured here 2026-12-02; 0.15.0 measured 47.3 / 1,038); strix-llama.cpp measured 20 t/s / 324 and fell back to the CPU"},
         {"engine": "strata", "why": "36.4 t/s decode, 863 t/s prefill at 8K, 128K context: its SQ-20 native pack, 19.4 GB (measured 2026-11-24 on Strata 0.2.20; decode 26.6 at 8K and 18 at 32K depth)"},
         {"engine": "gufo", "why": "~47.4 t/s decode plain, 59.4 on prose with its DSpark drafter, 2,296 t/s prefill at 2K, 1M context: Unsloth's UD-Q4_K_XL, gufo 0.37.0+ (gufo's model page, 2026-11-26; reported, not measured here)"}
       ]

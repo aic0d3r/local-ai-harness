@@ -208,8 +208,11 @@ osmos serves DeepSeek-V4.1-Flash, or **Inkling 2 Mini** when that is the saved m
 That pack is Thinking Machines' release itself (its NVFP4 / MXFP8 experts and BF16 dense weights, 19.6 GB, all in GPU
 memory) with its own 0.4 GB drafter and a 1M context, served as `osmos-inkling-2-mini`. The first start asks, then has
 libosmos's installer fetch and check it (`start-osmos.sh --install`, ~20 GB). Stock only here, so
-the weights question is skipped; the uncensored builds are the separate `inkling2-mini-liberated` and `-liberated-s` models in the model menu. Measured here 2026-11-23 (`./harness tune`, bench-v1): 47.3 t/s decode, 1,038 t/s prefill at 8K, 1M
-context. libosmos's README (0.15.0): 45.7 / 42.2 t/s drafted decode on code / prose, 28.8 plain, 1,018 t/s prefill at ~3K,
+the weights question is skipped; the uncensored builds are the separate `inkling2-mini-liberated` and `-liberated-s` models in the model menu. Measured here 2026-11-23 (`./harness tune`, bench-v1, osmos 0.15.0): 47.3 t/s decode, 1,038 t/s prefill at 8K, 1M
+context. Re-measured 2026-12-02 (`./harness bench`, bench-v1, osmos 0.22.1, 70 W, `custom` profile): 48.2 t/s code and 39.2 prose decode;
+1,176 / 1,157 / 1,081 t/s prefill and 50.4 / 49.4 / 42.3 t/s code decode at 2K / 8K / 32K. Maya v1.1.90 (Maya-L NVFP4 GGUF, 262K,
+`performance` profile, same protocol) tied on short decode (47.4 / 38.9) and was 15-19% slower at depth (43.8 / 42.3 / 35.5 decode,
+1,041 / 1,009 / 913 prefill), so it is not a route engine; its reported v1.1.91 gains (63.6 / 1,349, other chip) are untested here. libosmos's README (0.15.0): 45.7 / 42.2 t/s drafted decode on code / prose, 28.8 plain, 1,018 t/s prefill at ~3K,
 1,045 at 37K, 775 at 131K; KL 2.9e-3 against upstream llama.cpp's own run.
 Sampled at temperature 1.0 (the release's setting: greedy looped on one tool call in long agent sessions); pi's profile
 `models.inkling2` sends that and the reasoning effort by name (`none` ... `max`). strix-llama.cpp ran the same model at
@@ -361,7 +364,7 @@ which downloads their files); gufo's 27B comes from `scripts/download-qwen38-27b
 **Inkling 2 Mini on Strata (measured here 2026-11-24, `bench-v1`, Strata 0.2.20 image, engine 0.1.66 hip, SQ-20, 128K ctx,
 power profile `custom`, nothing else running).** `./harness tune`: 36.4 t/s short-code decode, 863 t/s prefill at 8K. Full bench:
 38.8 t/s code and 28.8 prose decode; 831 / 827 / 694 t/s prefill and 32.1 / 26.6 / 18.0 t/s code decode at 2K / 8K / 32K depth.
-osmos on the same box and protocol (2026-11-23): 47.3 t/s, 1,038 t/s at 8K, 1M context, so it stays ahead of Strata on the route (CIRU is first).
+osmos on the same box and protocol (2026-11-23, 0.15.0; 0.22.1 on 2026-12-02: 48.2 t/s, 1,157 t/s at 8K), 1M context, so it stays ahead of Strata on the route (CIRU is first).
 SQ-20 is Strata's own pick for 32+ GiB unified memory (`inkling_fit.py`); Strata downloads it on the first start (19.4 GB) and
 serves it as `inkling-2-mini-sq-20`. Strata's build does not think: whatever `reasoning_effort` is sent it answers without
 `reasoning_content` (its `inkling_family.py`: `HAS_THINKING = False`), so `models.inkling2-strata`, matched on Strata's
