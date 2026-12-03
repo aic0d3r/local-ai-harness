@@ -116,4 +116,54 @@ check "upgrade to eeee succeeds" '[ "$RC" = 0 ] && [ "$(serving_digest)" = "ghcr
 check "the failed upgrades left the rollback alone; eeee's is bbbb" 'grep -qx "PREV_STRATA_IMAGE=ghcr.io/niko1221/strata@sha256:bbbb" "$PINS" && [ "$(grep -c ^PREV_ "$PINS")" = 1 ]'
 check "the gufo container was never stopped in any scenario" '! grep -q "^stop g1" "$S/log" && gufo_alive'
 
+echo "== source rollback waits until the restored server answers before exiting"
+docker stop c1 >/dev/null 2>&1 || true
+SR="$T/src-strata"
+mkdir -p "$SR"
+git -C "$SR" init -q
+git -C "$SR" config user.email t@t
+git -C "$SR" config user.name t
+cat > "$SR/setup.py" <<'PY'
+# stub
+PY
+cat > "$SR/update.sh" <<'SH'
+#!/bin/sh
+git checkout -q v2
+SH
+cat > "$SR/setup.sh" <<'SH'
+#!/bin/sh
+exit 0
+SH
+cat > "$SR/run-unsloth-ud-q4_k_xl.sh" <<SH
+#!/bin/sh
+if [ "\$(cat "$SR/ver")" = "v2" ]; then
+  FAKE_SLOW=1 exec python3 "$T/fake_strata.py" "$PORT"
+fi
+sleep 1.2
+exec python3 "$T/fake_strata.py" "$PORT"
+SH
+echo v1 > "$SR/ver"
+chmod +x "$SR/update.sh" "$SR/setup.sh" "$SR/run-unsloth-ud-q4_k_xl.sh"
+git -C "$SR" add -A && git -C "$SR" commit -qm v1 && git -C "$SR" tag v1
+echo v2 > "$SR/ver" && git -C "$SR" add ver && git -C "$SR" commit -qm v2 && git -C "$SR" tag v2
+git -C "$SR" checkout -q -B main v1
+# run stub server as serve/server.py so upgrade-strata.sh recognizes its /proc/$PID/cmdline
+mkdir -p "$SR/serve"
+cat > "$SR/serve/server.py" <<PY
+import os, sys, time
+if open("$SR/ver").read().strip() == "v2":
+    os.environ["FAKE_SLOW"] = "1"
+else:
+    time.sleep(1.2)
+exec(open("$T/fake_strata.py").read(), {"__name__": "__main__", "sys": sys})
+PY
+setsid nohup bash -c "cd '$SR' && exec python3 serve/server.py $PORT" > "$T/src-start.log" 2>&1 < /dev/null &
+check "source Strata v1 is up" 'wait_up'
+OUT_SRC=$(STRATA_SOURCE=1 STRATA_DIR="$SR" STRATA_IMAGE= STRATA_POLL_S=1 STRATA_WAIT_S=8 bash "$REPO/scripts/upgrade-strata.sh" 2>&1); RC_SRC=$?
+OUTS+=("$OUT_SRC")
+p_src=$(ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2 || true)
+[ -n "$p_src" ] && echo "$p_src" > "$S/pid.src"
+check "source rollback exits 1 after v2 fails decode" '[ "$RC_SRC" = 1 ] && echo "$OUT_SRC" | grep -q "rolling back to v1"'
+check "rolled-back source server is already answering when upgrade-strata.sh exits" 'echo "$OUT_SRC" | grep -q "v1 is serving again" && up'
+
 echo; [ "$fails" = 0 ] && echo "all checks passed" || { echo "$fails check(s) failed"; echo "--- outputs:"; for o in "${OUTS[@]}"; do echo "$o" | grep -v '^      waiting' | tail -12; echo ---; done; exit 1; }

@@ -1,0 +1,103 @@
+import { expect, mock, test } from "bun:test";
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+const fakeHome = os.homedir();
+const agentDir = path.join(fakeHome, ".pi", "agent");
+fs.mkdirSync(agentDir, { recursive: true });
+fs.writeFileSync(path.join(agentDir, "harness-profile.json"), JSON.stringify({ engine: "halogen", provider: "halogen", model: "halogen-qwen3.8-flash-next", sidecarUrl: "http://127.0.0.1:8090", npu: false, npuUrl: "http://127.0.0.1:8731" }));
+fs.writeFileSync(path.join(agentDir, "harness-sidecar"), "1\n");
+
+mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => agentDir }));
+mock.module("@earendil-works/pi-ai", () => ({ uuidv7: () => "uuid-1" }));
+
+const repomap = (await import("../extensions/ling-tiny-repomap.ts")).default;
+
+const setupHandler = (lsOutput: () => string) => {
+	let before: any;
+	repomap({
+		on: (e: string, fn: any) => { if (e === "before_agent_start") before = fn; },
+		registerCommand: () => {},
+		exec: async (cmd: string, args: string[]) => {
+			if (cmd === "git" && args[0] === "ls-files") return { code: 0, stdout: lsOutput() };
+			return { code: 0, stdout: "" };
+		},
+	} as any);
+	return before;
+};
+
+test("resumed session keeps cached repo_map even when new files changed git ls-files", async () => {
+	const repo = path.join(fakeHome, "proj-a");
+	fs.mkdirSync(repo, { recursive: true });
+	const origCwd = process.cwd();
+	process.chdir(repo);
+	try {
+		let files = "a.ts\n";
+		const before1 = setupHandler(() => files);
+		const opts1: any = { sections: {} };
+		await before1({ systemPromptOptions: opts1 }, {
+			model: { provider: "halogen" },
+			sessionManager: { getBranch: () => [] },
+			modelRegistry: { find: () => ({ id: "ling3.0-tiny" }), complete: async () => ({ content: [{ type: "text", text: "cached map body" }], usage: {} }) },
+			ui: { notify: () => {} },
+		});
+		expect(opts1.sections.repo_map).toContain("cached map body");
+
+		// Simulate committing a new file and resuming via `pi -c`
+		files = "a.ts\nb.ts\n";
+		const before2 = setupHandler(() => files);
+		const opts2: any = { sections: {} };
+		await before2({ systemPromptOptions: opts2 }, {
+			model: { provider: "halogen" },
+			sessionManager: { getBranch: () => [{ type: "message", message: { role: "assistant" } }] },
+			modelRegistry: { find: () => ({ id: "ling3.0-tiny" }), complete: async () => { throw new Error("must not rebuild on resume"); } },
+			ui: { notify: () => {} },
+		});
+		expect(opts2.sections.repo_map).toContain("cached map body");
+
+		// Original repomap.sum must keep the old hash rather than claiming the stale map covers b.ts
+		const oldHash = crypto.createHash("sha1").update("a.ts\n").digest("hex");
+		const cacheDirs = fs.readdirSync(path.join(fakeHome, ".pi", "repomaps"));
+		expect(cacheDirs.length).toBe(1);
+		expect(fs.readFileSync(path.join(fakeHome, ".pi", "repomaps", cacheDirs[0], "repomap.sum"), "utf8").trim()).toBe(oldHash);
+	} finally {
+		process.chdir(origCwd);
+	}
+});
+
+test("long repo paths past 64 chars do not collide in cache", async () => {
+	const parent = path.join(fakeHome, "very-long-organization-parent-folder-that-exceeds-sixty-four-chars");
+	const r1 = path.join(parent, "repo-one"), r2 = path.join(parent, "repo-two");
+	fs.mkdirSync(r1, { recursive: true });
+	fs.mkdirSync(r2, { recursive: true });
+	const origCwd = process.cwd();
+	try {
+		for (const [repo, text] of [[r1, "map one"], [r2, "map two"]] as const) {
+			process.chdir(repo);
+			const before = setupHandler(() => "x.ts\n");
+			const opts: any = { sections: {} };
+			await before({ systemPromptOptions: opts }, {
+				model: { provider: "halogen" },
+				sessionManager: { getBranch: () => [] },
+				modelRegistry: { find: () => ({ id: "ling3.0-tiny" }), complete: async () => ({ content: [{ type: "text", text }], usage: {} }) },
+				ui: { notify: () => {} },
+			});
+			expect(opts.sections.repo_map).toContain(text);
+		}
+		// Re-visit repo one cleanly without hitting repo two's map
+		process.chdir(r1);
+		const before1b = setupHandler(() => "x.ts\n");
+		const opts1b: any = { sections: {} };
+		await before1b({ systemPromptOptions: opts1b }, {
+			model: { provider: "halogen" },
+			sessionManager: { getBranch: () => [] },
+			modelRegistry: { find: () => ({ id: "ling3.0-tiny" }), complete: async () => ({ content: [{ type: "text", text: "rebuilt" }], usage: {} }) },
+			ui: { notify: () => {} },
+		});
+		expect(opts1b.sections.repo_map).toContain("map one");
+	} finally {
+		process.chdir(origCwd);
+	}
+});

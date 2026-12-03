@@ -15,10 +15,14 @@ test("engine update hint: the saved line's versions, only for the engine in use,
 	expect(updateHint(undefined, "strata")).toBeUndefined();
 });
 
-test("footer label: the engine's own model reads as its model_label + weights, a pack beside it as the name /model lists", () => {
+test("footer label: only the engine's primary model uses model_label + weights; secondary models keep their /model name", () => {
 	const osmos = { model_label: "DeepSeek-V4.1-Flash (osmos-evo)" };
+	const halogen = { model_label: "Qwen3.8-Flash-Next (halogen .hgn)" };
 	expect(footerLabel({ id: "osmos-osmos-evo", name: "DeepSeek-V4.1-Flash (osmos-evo)" }, osmos, "stock")).toBe("DeepSeek-V4.1-Flash (osmos-evo) · stock");
 	expect(footerLabel({ id: "osmos-inkling-2-mini", name: "inkling-2-mini (osmos)" }, osmos, "stock")).toBe("inkling-2-mini (osmos)");
+	expect(footerLabel({ id: "osmos-qwen38-ud-iq3_xxs", name: "qwen38-ud-iq3_xxs (osmos)" }, osmos, "stock")).toBe("qwen38-ud-iq3_xxs (osmos)");
+	expect(footerLabel({ id: "halogen-qwen3.8-flash-next", name: "halogen Qwen3.8-Flash-Next" }, halogen, "abliterated")).toBe("Qwen3.8-Flash-Next (halogen .hgn) · abliterated");
+	expect(footerLabel({ id: "halogen-flint", name: "halogen-flint (halogen)" }, halogen, "stock")).toBe("halogen-flint (halogen)");
 });
 
 test("footer statuses: quota first, lint/sidecar hidden until /footer, whole items wrap instead of truncating", () => {

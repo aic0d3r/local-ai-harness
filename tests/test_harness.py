@@ -212,7 +212,7 @@ items = ["model qwen3.8-flash-next", "weights stock", "sidecar on", "voice off",
 row = h.summary_row("choices", [f"{it} ·" for it in items[:-1]] + [items[-1], "(change: ./harness config)"], 52).split("\n")
 assert len(row) > 1 and all(len(l) <= 52 for l in row), row
 assert all(l.startswith(" " * 11) and not l[11:].startswith("·") for l in row[1:]), row
-assert " ".join(" ".join(row).split()) == "choices model qwen3.8-flash-next · weights stock · sidecar on · voice off · update check on (change: ./harness config)"
+assert re.sub(r"\033\[[0-9;]*m", "", " ".join(" ".join(row).split())) == "choices model qwen3.8-flash-next · weights stock · sidecar on · voice off · update check on (change: ./harness config)"
 assert h.summary_row("speed", "1808 t/s prefill, 66.1 t/s decode (short code)") == "  speed    1808 t/s prefill, 66.1 t/s decode (short code)"
 # colour: only on a terminal, off under NO_COLOR; the dimmed label does not change the wrap width
 import io, re
@@ -1709,3 +1709,81 @@ assert ingest(9, {**fast, "weights": "abliterated"})[0] == 0 and ingest(10, {**p
 res = open(f"{wd}/docs/COMMUNITY-RESULTS.md").read()
 assert "| qwen-Q4_K_M (abliterated) | Q4_K_M | 90 |" in res and "[#1]" in res, res
 print("ok: share payload and the community ingest (validate, flag, medians, README, /remove)")
+
+# Regression checks for harness/scripts bug fixes:
+# 1. weights_download_gb("gufo") counts shards 2..5
+wd_dir = tempfile.mkdtemp(); open(f"{wd_dir}/s1-00001-of-00005.gguf", "w").write("x")
+os.makedirs(f"{wd_dir}/top", exist_ok=True); open(f"{wd_dir}/top/s1-00001-of-00005.gguf", "w").write("x")
+open(f"{wd_dir}/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf", "w").write("x")
+real_wf = h.weights_file
+h.weights_file = lambda e: f"{wd_dir}/top/s1-00001-of-00005.gguf"
+assert h.weights_download_gb("gufo") == 112
+for i in range(2, 6): open(f"{wd_dir}/top/s1-{i:05d}-of-00005.gguf", "w").write("x")
+assert h.weights_download_gb("gufo") == 0
+h.weights_file = real_wf
+
+# 2. finish(..., no_tune=True) under --no-pi prints formatted engine name & port (no raw {ename(eng)} placeholder)
+no_pi_buf = io.StringIO()
+open(f"{h.AGENT}/harness-agent", "w").write("none\n")
+real_v = h.verified; h.verified = lambda e: True
+with contextlib.redirect_stdout(no_pi_buf):
+    h.finish("gufo", "qwen3.8-flash-next", True)
+h.verified = real_v
+os.remove(f"{h.AGENT}/harness-agent")
+np_out = no_pi_buf.getvalue()
+assert "{ename(" not in np_out and f"gufo: http://127.0.0.1:{h.PROFILES['engines']['gufo']['port']}/v1" in np_out, np_out
+
+# 3. plan_start("osmos", {}) stores the picked non-inkling model id and cmd_setup formats its real size (87 GB)
+saved_pm = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
+open(h.MODEL_FILE, "w").write("flash-next-ud-iq3_xxs\n")
+real_sr = h.subprocess.run
+h.subprocess.run = lambda a, **k: types.SimpleNamespace(returncode=1, stdout="")
+plan = h.plan_start("osmos", {}, ask=False)
+assert plan["osmos_pack"] == "flash-next-ud-iq3_xxs", plan
+setup_buf = io.StringIO()
+real_cap, real_hw, real_det, real_up = h.capacity, h.hardware, h.detect, h.harness_update_offer
+real_pick, real_sc, real_ag, real_once, real_yn, real_tty = h.pick_engine, h.ask_sidecar, h.ask_agent, h.ask_once, h.ask_yn, h.sys.stdin
+h.detect = lambda: {"hardware": {"ram_gb": 128, "gpu": "amd", "npu": False}, "engines": [], "docker": True, "pi": True}
+h.capacity = lambda: {"fast_gb": 120, "vram_gb": 4, "gpu_name": "Strix Halo", "disk_free_gb": 500}
+h.harness_update_offer = lambda: None; h.ask_sidecar = lambda r=False: None; h.ask_agent = lambda r=False: None; h.ask_once = lambda *a: False
+h.pick_engine = lambda *a, **k: ("osmos", {"stop": [], "download": False, "weights": None, "osmos_pack": "flash-next-ud-iq3_xxs"})
+h.sys.stdin = types.SimpleNamespace(isatty=lambda: True)
+h.ask_yn = lambda q, *a, **k: False
+with contextlib.redirect_stdout(setup_buf):
+    try: h.cmd_setup(types.SimpleNamespace(yes=False, no_tune=True, reconfigure=False, verbose=False))
+    except SystemExit: pass
+h.subprocess.run, h.capacity, h.detect, h.harness_update_offer, h.ask_sidecar, h.ask_agent, h.ask_once, h.pick_engine, h.ask_yn, h.sys.stdin = (
+    real_sr, real_cap, real_det, real_up, real_sc, real_ag, real_once, real_pick, real_yn, real_tty)
+os.remove(h.MODEL_FILE) if saved_pm is None else open(h.MODEL_FILE, "w").write(saved_pm)
+assert "87 GB" in setup_buf.getvalue() and "Inkling 2 Mini" not in setup_buf.getvalue(), setup_buf.getvalue()
+
+# 4. cmd_config toggling sidecar off calls stop_sidecar()
+sc_calls = []
+real_stop_sc, real_sc_up, real_ch, real_tui_tty, real_in_menu = h.stop_sidecar, h.sidecar_up, h.choose, h.sys.stdin, h.IN_MENU
+h.stop_sidecar = lambda: sc_calls.append("stopped")
+h.sidecar_up = lambda: True
+picks = iter(["sidecar   on", "done"])
+h.choose = lambda q, opts, *a, **k: next((o for o in opts if o.startswith("sidecar")), "done") if next(picks) != "done" else "done"
+h.sys.stdin = types.SimpleNamespace(isatty=lambda: True)
+h.jput(f"{h.AGENT}/harness-profile.json", {"engine": "gufo", "model": "qwen3.8-flash-next"})
+open(f"{h.AGENT}/harness-sidecar", "w").write("1\n")
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        h.cmd_config(types.SimpleNamespace())
+finally:
+    h.stop_sidecar, h.sidecar_up, h.choose, h.sys.stdin, h.IN_MENU = real_stop_sc, real_sc_up, real_ch, real_tui_tty, real_in_menu
+assert sc_calls == ["stopped"], sc_calls
+
+# 5. STRATA_SOURCE=1 with no checkout cleanly returns empty from --print-run and --print-dir
+se_dir = tempfile.mkdtemp()
+se_env = dict(os.environ, HOME=se_dir, STRATA_DIR="", STRATA_SOURCE="1", PI_CODING_AGENT_DIR=f"{se_dir}/agent")
+assert subprocess.run(["bash", f"{repo}/server/start-strata.sh", "--print-run"], env=se_env, capture_output=True, text=True).returncode == 0
+assert subprocess.run(["bash", f"{repo}/server/start-strata.sh", "--print-dir"], env=se_env, capture_output=True, text=True).stdout.strip() == ""
+
+# 6. usage-stats.py --json returns valid JSON without crashing
+us_dir = tempfile.mkdtemp()
+os.makedirs(f"{us_dir}/.pi/agent/sessions/s1")
+open(f"{us_dir}/.pi/agent/sessions/s1/a.jsonl", "w").write(json.dumps({"timestamp": "2026-01-01T00:00:00Z", "message": {"role": "assistant", "content": []}}) + "\n")
+ur = subprocess.run([sys.executable, f"{repo}/scripts/usage-stats.py", "--json"], env=dict(os.environ, HOME=us_dir), capture_output=True, text=True)
+assert ur.returncode == 0 and {"extensions_silent", "tool_calls_per_day"}.issubset(json.loads(ur.stdout)), (ur.returncode, ur.stdout, ur.stderr)
+print("ok: regression checks for download/setup/config/strata-source/usage-stats fixes")

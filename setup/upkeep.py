@@ -1,0 +1,536 @@
+"""Release checks, image pins, upgraders, rollbacks, and disk pruning."""
+import glob, json, os, re, shutil, subprocess, sys, time, urllib.request
+import common, hw as _hw, tui
+
+def git(*a, timeout=15):
+    r = subprocess.run(["git", "-C", common.REPO, *a], capture_output=True, text=True, timeout=timeout)
+    return r.returncode, r.stdout.strip()
+
+
+def harness_release():
+    """Newest release tag (vX.Y.Z) this checkout does not contain yet -> (tag, commits it adds), or None (also offline)."""
+    if git("fetch", "--quiet", "--tags", timeout=10)[0]:
+        return None
+    rc, tags = git("tag", "--list", "v*", "--sort=-v:refname")
+    tag = "" if rc else tags.split("\n")[0]
+    rc, n = git("rev-list", "--count", f"HEAD..{tag}") if tag else (1, "")
+    return (tag, int(n)) if not rc and n.isdigit() and int(n) else None
+
+
+def harness_update_offer():
+    """If a newer harness release is out, offer a fast-forward to it, then restart the wizard on the new code."""
+    if not sys.stdin.isatty() or os.environ.get("HARNESS_NO_UPDATE_CHECK") == "1":
+        return
+    try:
+        rel = harness_release()
+        if not rel:
+            return
+        tag, n = rel
+        if git("status", "--porcelain")[1]:
+            return print(f"harness {tag} is out, but local edits in {common.REPO} block the update: commit or stash them, then rerun setup")
+        print(f"harness {tag} is out ({n} commit(s) newer):")
+        print(git("log", "--oneline", "-8", f"HEAD..{tag}")[1])
+        if not tui.ask_yn(f"Update to {tag} now? git merge --ff-only, then setup restarts"):
+            return
+        if git("merge", "--ff-only", "--quiet", tag, timeout=60)[0]:
+            return print(f"! update failed (local commits?): run git merge --ff-only {tag} yourself")
+        print("updated; restarting setup on the new code\n")
+        os.execv(sys.executable, [sys.executable, "-u", *sys.argv])
+    except (subprocess.TimeoutExpired, OSError):
+        return
+
+
+def harness_release_notice():
+    """start.sh without pi (no harness-update extension): the same once-a-day release check, as one line."""
+    stamp = os.path.join(common.AGENT, "harness-update-stamp")  # shared with extensions/harness-update.ts
+    if os.environ.get("HARNESS_NO_UPDATE_CHECK") == "1":
+        return
+    try:
+        if time.time() - os.path.getmtime(stamp) < 86400:
+            return
+    except OSError:
+        pass
+    try:
+        rel = harness_release()
+        os.makedirs(common.AGENT, exist_ok=True)
+        open(stamp, "w").close()
+    except (subprocess.TimeoutExpired, OSError):
+        return
+    if rel:
+        tui.notice(f"harness {rel[0]} is out: run ./setup.sh to update")
+
+
+def _ver(s):
+    """'Strata 0.1.44.1' / 'v0.40.6' / 'b6312-abc' -> (kind, numbers) to compare, or None."""
+    m = re.search(r"\bb(\d{3,})\b|(\d+(?:\.\d+)+)", str(s or ""))
+    return None if not m else ("b", (int(m.group(1)),)) if m.group(1) else ("v", tuple(map(int, m.group(2).split("."))))
+
+
+def pin_value(name, default):
+    """scripts/lib-pins.sh in Python: the stored upgrade pin if it was made on top of this launcher default, else the default."""
+    try:
+        kv = dict(l.split("=", 1) for l in open(os.path.join(common.AGENT, "harness-pins")).read().splitlines() if "=" in l)
+    except OSError:
+        return default
+    return kv[name] if kv.get(name) and kv.get(f"BASE_{name}") == default else default
+
+
+def engine_have(engine):
+    """The version of engine that is installed here (profiles.json engines.<e>.update.have), or '' when it has none / cannot be told."""
+    u = common.PROFILES["engines"].get(engine, {}).get("update")  # .get: a custom endpoint has no profile entry
+    if not u:
+        return ""
+    # "A | B": the first source that tells (Strata: its Docker image, else its source checkout)
+    return next((v for v in (_have(engine, s.split()) for s in u["have"].split(" | ")) if v), "")
+
+
+def _have(engine, spec):
+    kind, *rest = spec
+    if kind == "image":  # the image our launcher runs (--print-image): its own version label, '' until it is pulled
+        img = subprocess.run(["bash", os.path.join(common.REPO, rest[0]), "--print-image"], capture_output=True, text=True).stdout.strip()
+        v = common.tool("docker", "image", "inspect", "-f", '{{index .Config.Labels "org.opencontainers.image.version"}}', img).stdout.strip() if img else ""
+        return "" if v == "<no value>" else v
+    if kind == "pin":  # version pinned in our launcher: known even while the engine is down
+        # "pin FILE DEFAULT_VAR PIN_NAME": the launcher's tracked DEFAULT_VAR=0.19.1, unless an upgrade stored a newer pin on top of it
+        return pin_value(rest[2], re.search(rf"^{rest[1]}=([0-9.]+)", open(os.path.join(common.REPO, rest[0])).read(), re.M).group(1))
+    if kind == "dir":  # a git checkout our launcher starts (Strata, osmos): its tag, known while the engine is down
+        src = subprocess.run(["bash", os.path.join(common.REPO, rest[0]), "--print-dir"], capture_output=True, text=True).stdout.strip()
+        return subprocess.run(["git", "-C", src, "describe", "--tags"], capture_output=True, text=True).stdout.strip()
+    return json.load(common.http(f"http://127.0.0.1:{common.PROFILES['engines'][engine]['port']}{kind}"))[rest[0]]  # what the running server reports
+
+
+def installed_version(engine):
+    """engine_have for a menu row: 'v0.11.3', or '' when it has none, cannot be told, or the engine is down and only
+    its server reports it (llama-server, vLLM, Ollama)."""
+    try:
+        return vtag(engine_have(engine))
+    except Exception:
+        return ""
+
+
+def vtag(v):
+    """'Strata 0.2.22' / '0.2.22' / 'v0.2.22' -> 'v0.2.22'; 'b13600' stays as it is."""
+    v = (str(v or "").split() or [""])[-1]
+    return f"v{v}" if v[:1].isdigit() else v
+
+
+def image_version(ref):
+    """The org.opencontainers.image.version label of a ghcr.io image tag, read from the registry without pulling it."""
+    repo, tag = ref.removeprefix("ghcr.io/").rsplit(":", 1)
+    tok = json.load(common.http(f"https://ghcr.io/token?scope=repository:{repo}:pull"))["token"]
+    get = lambda path, accept: json.load(urllib.request.urlopen(urllib.request.Request(  # noqa: E731
+        f"https://ghcr.io/v2/{repo}/{path}", headers={"Authorization": f"Bearer {tok}", "Accept": accept}), timeout=3))
+    m = get(f"manifests/{tag}", "application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,"
+                                "application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json")
+    if "manifests" in m:  # multi-arch index: the amd64 image (every engine image here is x86 only)
+        m = get(f"manifests/{next(x['digest'] for x in m['manifests'] if x.get('platform', {}).get('architecture') == 'amd64')}",
+                "application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json")
+    return get(f"blobs/{m['config']['digest']}", "*/*")["config"]["Labels"]["org.opencontainers.image.version"]
+
+
+def engine_update(engine):
+    """-> 'Strata v0.2.22 → v0.2.23 · notes: <release url>' if a newer release of engine exists (engines without an upgrader
+    get how to update instead of the notes); '' when current, unknown or offline. Never installs."""
+    u = common.PROFILES["engines"].get(engine, {}).get("update")
+    if not u:
+        return ""
+    notes = ""
+    try:
+        have = engine_have(engine)
+        src, repo = u["latest"].split(":", 1)
+        # a Docker install updates by image, published after the GitHub release: ask the registry what the moving tag holds
+        img = u.get("image") and subprocess.run(["bash", os.path.join(common.REPO, u["image"]), "--print-image"], capture_output=True,
+                                                text=True, env=dict(os.environ, STRATA_FLOAT="1")).stdout.strip()
+        if img:
+            new = image_version(img)
+            notes = src == "gh" and f"https://github.com/{repo}/releases/tag/{vtag(new)}"
+        elif src in ("gh", "ghrev"):
+            rel = json.load(common.http(f"https://api.github.com/repos/{repo}/releases/latest"))
+            new, notes = rel["tag_name"], rel.get("html_url")
+        if src == "ghrev":  # strix-llama.cpp: releases (v1.1.0), but images are tagged by build: does the image's commit contain it?
+            img = subprocess.run(["bash", os.path.join(common.REPO, u["have"].split()[1]), "--print-image"], capture_output=True, text=True).stdout.strip()
+            rev = common.tool("docker", "image", "inspect", "-f", '{{index .Config.Labels "org.opencontainers.image.revision"}}', img).stdout.strip()
+            if json.load(common.http(f"https://api.github.com/repos/{repo}/compare/{new}...{rev}"))["status"] in ("ahead", "identical"):
+                return remember_update(engine, "")
+            return remember_update(engine, update_line(engine, have, new, notes))
+        if src == "ghcr" and not img:  # highest x.y.z tag
+            tok = json.load(common.http(f"https://ghcr.io/token?scope=repository:{repo}:pull"))["token"]
+            req = urllib.request.Request(f"https://ghcr.io/v2/{repo}/tags/list?n=1000", headers={"Authorization": f"Bearer {tok}"})
+            tags = [t for t in json.load(urllib.request.urlopen(req, timeout=3))["tags"] if re.fullmatch(r"\d+\.\d+\.\d+", t)]
+            new = max(tags, key=_ver)
+    except Exception:
+        return ""
+    a, b = _ver(have), _ver(new)
+    if not a or not b or a[0] != b[0]:  # different schemes (llama.cpp b1234 vs v0.7.0): can't tell, stay quiet
+        return ""
+    return remember_update(engine, update_line(engine, have, new, notes) if b[1] > a[1] else "")
+
+
+def update_line(engine, have, new, notes):
+    u = common.PROFILES["engines"][engine]["update"]
+    notes = notes or u.get("notes", "").format(new=vtag(new).lstrip("v"))  # halogen, gufo: their changelog, not a ghcr page
+    line = f"{common.ename(engine)} {vtag(have)} → {vtag(new)}" + (f" · notes: {notes}" if notes else "")
+    return line if upgrader(engine) else f"{line} · {u['how'].format(new=vtag(new).lstrip('v'))}"
+
+
+def remember_update(engine, line):
+    """Save a definite answer of engine_update (newer or current; never offline/unknown) and return it."""
+    try:
+        common.jput(common.ENGINE_UPDATE, {"engine": engine, "line": line})
+    except OSError:
+        pass  # the footer hint is a nicety: a read-only agent dir must not break the check
+    return line
+
+
+def run_upgrade(eng):
+    """Run eng's upgrader. -> True on success, which also drops the saved update line (it names what is now installed)."""
+    if subprocess.run(["bash", upgrader(eng)]).returncode:
+        return False
+    if os.path.exists(common.ENGINE_UPDATE):
+        os.remove(common.ENGINE_UPDATE)
+    return True
+
+
+def upgrader(eng):
+    """scripts/upgrade-<engine>.sh (halogen, gufo, strata, osmos, llamacpp): pull, restart, check, pin, roll back on failure. -> path or None."""
+    p = os.path.join(common.REPO, "scripts", f"upgrade-{eng}.sh")
+    return p if os.path.exists(p) else None
+
+
+# engines whose upgrader stores pins (scripts/lib-pins.sh): launcher, {pin: the launcher's default variable}.
+# Strata (Docker): the default is the moving tag its launcher runs; only a rollback pins a digest on top of it.
+# osmos: no launcher pin; upgrade-osmos.sh records the tag it checked out (default "") and the tag before it.
+ROLLBACK_PINS = {
+    "halogen": ("server/start-halogen.sh", {"HALOGEN_IMAGE_TAG": "DEFAULT_TAG", "HALOGEN_IMAGE_DIGEST": "DEFAULT_DIGEST"}),
+    "gufo": ("server/start-gufo-flashnext.sh", {"GUFO_VERSION": "DEFAULT_VERSION", "GUFO_DIGEST": "DEFAULT_DIGEST"}),
+    "llamacpp": ("server/start-qwen36.sh", {"LLAMACPP_VULKAN_IMAGE": "VULKAN_IMAGE", "LLAMACPP_ROCM_IMAGE": "ROCM_IMAGE"}),
+    "strata": ("server/start-strata.sh", {"STRATA_IMAGE": None}),
+    "osmos": ("server/start-osmos.sh", {"OSMOS_TAG": None})}
+
+
+def rollback_pins(eng):
+    """-> {pin: (now, prev, default)} for eng's upgrade pins made on the launcher's current default that remember the
+    version they replaced."""
+    if eng not in ROLLBACK_PINS:
+        return {}
+    f, names = ROLLBACK_PINS[eng]
+    try:
+        kv = dict(l.split("=", 1) for l in open(os.path.join(common.AGENT, "harness-pins")).read().splitlines() if "=" in l)
+        if not any(kv.get(f"PREV_{n}") for n in names):  # the common case: no launcher run for Strata / osmos
+            return {}
+        src = open(os.path.join(common.REPO, f)).read()
+    except OSError:
+        return {}
+    if eng == "strata":
+        default = common.launcher_out(f, "--print-image", STRATA_FLOAT="1")  # empty for a source install: not covered
+    elif eng == "osmos":  # only while the checkout is still the tag the upgrade left
+        default = ""
+        tag = subprocess.run(["git", "-C", common.launcher_out(f, "--print-dir"), "describe", "--tags", "--exact-match"], capture_output=True, text=True).stdout.strip()
+        if kv.get("OSMOS_TAG") != tag:
+            return {}
+    out = {}
+    for n, var in names.items():
+        if var:
+            m = re.search(rf"^{var}=(\S+)", src, re.M)
+            default = m and m.group(1)
+        if (default or eng == "osmos") and kv.get(f"PREV_{n}") and n in kv and kv.get(f"BASE_{n}") == default:
+            out[n] = (kv[n], kv[f"PREV_{n}"], default)
+    return out
+
+
+def short_pin(v):
+    """'0.21.0' stays; an image ref 'ghcr.io/x@sha256:30370c2067...' -> '30370c206723'."""
+    return v.rsplit("@sha256:", 1)[1][:12] if "@sha256:" in v else v
+
+
+def pin_label(v):
+    """A menu label: an image ref by its version label when docker has it ('0.2.22'), else short_pin."""
+    lbl = common.tool("docker", "image", "inspect", "-f", '{{index .Config.Labels "org.opencontainers.image.version"}}', v).stdout.strip() if "/" in v else ""
+    return lbl if lbl and lbl != "<no value>" else short_pin(v)
+
+
+def write_rollback(pins, forget=False):
+    """Put each pin back on its PREV value (the launcher default = no stored pin). One step: PREV is dropped.
+    forget: only drop PREV (keep the version in force; the rollback row goes away)."""
+    path = os.path.join(common.AGENT, "harness-pins")
+    drop = {x for n in pins for x in ((f"PREV_{n}",) if forget else (n, f"BASE_{n}", f"PREV_{n}"))}
+    lines = [l for l in open(path).read().splitlines() if l.split("=", 1)[0] not in drop]
+    for n, (_, prev, default) in ({} if forget else pins).items():
+        if prev != default:
+            lines += [f"BASE_{n}={default}", f"{n}={prev}"]
+    open(path + ".tmp", "w").write("".join(l + "\n" for l in lines))
+    os.replace(path + ".tmp", path)
+
+
+def halogen_npu():
+    """halogen's NPU model dir (beside the stock checkpoint, as scripts/upgrade-halogen.sh finds it), or ''."""
+    stock = subprocess.run(["bash", os.path.join(common.REPO, "server/start-halogen.sh"), "--print-stock"], capture_output=True, text=True).stdout.strip()
+    return os.path.join(os.path.dirname(stock), "npu") if stock else ""
+
+
+def pin_images(eng, pins):
+    """-> (image now, image before the upgrade) as docker refs, from the digest pins; (None, None) if there is none."""
+    if eng in ("llamacpp", "strata"):
+        return next(iter(pins.values()))[:2]
+    if eng not in ("halogen", "gufo"):  # osmos: a git checkout, no old build is kept
+        return None, None
+    n = {"halogen": "HALOGEN_IMAGE_DIGEST", "gufo": "GUFO_DIGEST"}[eng]
+    return tuple(f"{ENGINE_REPOS[eng]}@{d}" for d in pins[n][:2]) if n in pins else (None, None)
+
+
+# the image repos the harness pulls per engine: the only images ./harness prune ever deletes
+ENGINE_REPOS = {"halogen": "ghcr.io/peonist-ai/halogen-flash-server", "gufo": "ghcr.io/gufo-org/toolboxes/gufo-runtime",
+                "strata": "ghcr.io/niko1221/strata", "llamacpp": "ghcr.io/halo-box/strix-llama.cpp"}
+
+
+PRUNE_ENGINES = [*ENGINE_REPOS, "ciru", "osmos", "sidecar"]  # ./harness prune with no engine: images where an engine has a repo, weights everywhere
+
+
+def image_id(ref):
+    return common.tool("docker", "image", "inspect", "-f", "{{.Id}}", ref).stdout.strip() if ref else ""
+
+
+def current_images(eng):
+    """The image refs eng's launcher runs now. strix-llama.cpp: Vulkan (also the sidecar's), and ROCm only while it is in
+    use (LLAMACPP_BACKEND=rocm, or a container from it): an opt-in backend, slower here (docs/LLAMACPP.md), ~32 GB."""
+    f = ROLLBACK_PINS[eng][0]
+    if eng == "gufo":  # no --print-image: the launcher's own pin_value on its default digest
+        d = re.search(r"^DEFAULT_DIGEST=(\S+)", open(os.path.join(common.REPO, f)).read(), re.M)
+        return [f"{ENGINE_REPOS[eng]}@{pin_value('GUFO_DIGEST', d.group(1))}"] if d else []
+    if eng == "llamacpp":
+        vk, rc = (common.launcher_out(f, "--print-image", LLAMACPP_BACKEND=b) for b in ("vulkan", "rocm"))
+        rid = image_id(rc)
+        used = os.environ.get("LLAMACPP_BACKEND") == "rocm" or rid and common.tool("docker", "ps", "-aq", "--filter", f"ancestor={rid}").stdout.strip()
+        return [vk, rc] if used else [vk]
+    return [common.launcher_out(f, "--print-image")]
+
+
+def prune_plan(eng):
+    """-> ([(image id, label, bytes)], [halogen NPU backup dirs]) that are neither the version in force nor the rollback.
+    Nothing when the version in force cannot be found locally: never guess what is safe to delete."""
+    if eng not in ENGINE_REPOS:
+        return [], []
+    pins = rollback_pins(eng)
+    now = {image_id(r) for r in current_images(eng)} - {""}
+    if not now:
+        return [], []
+    # the rollback: halogen/gufo by their digest pin, strix-llama.cpp (each backend) and Strata by the stored image ref
+    back = [pin_images(eng, pins)[1]] if eng in ("halogen", "gufo") else [p[1] for p in pins.values()]
+    keep = now | {image_id(r) for r in back}
+    rocm = image_id(common.launcher_out(ROLLBACK_PINS[eng][0], "--print-image", LLAMACPP_BACKEND="rocm")) if eng == "llamacpp" else ""
+    imgs = []
+    for i in dict.fromkeys(common.tool("docker", "images", "--no-trunc", "-q", ENGINE_REPOS[eng]).stdout.split()):
+        if i not in keep:
+            info = common.tool("docker", "image", "inspect", "-f", '{{index .Config.Labels "org.opencontainers.image.version"}}|{{.Size}}', i).stdout.strip()
+            ver, _, size = info.rpartition("|")
+            lbl = ver if ver and ver != "<no value>" else i.split(":")[-1][:12]
+            imgs.append((i, f"{lbl} (ROCm, unused)" if i == rocm else lbl, int(size or 0)))
+    dirs = []
+    if eng == "halogen" and (npu := halogen_npu()):
+        prev = pins.get("HALOGEN_IMAGE_TAG", (None, None))[1]
+        dirs = [d for d in glob.glob(f"{glob.escape(npu)}-*") if os.path.isdir(d) and d != f"{npu}-{prev}-backup"
+                and re.search(r"-(backup|failed|backup\.part)$", d)]
+    return imgs, dirs
+
+
+def prune_plans(engs):
+    """-> {engine: (images, {dir: bytes})} for the engines with something old (prune_plan), and the total bytes."""
+    plans = {}
+    for e in engs:
+        imgs, dirs = prune_plan(e)
+        if imgs or dirs:
+            plans[e] = (imgs, {d: int((common.tool("du", "-sb", d).stdout.split() or [0])[0]) for d in dirs})
+    return plans, sum(s for imgs, dirs in plans.values() for s in [*(x[2] for x in imgs), *dirs.values()])
+
+
+GUFO_QUANTS = ("UD-Q4_K_XL", "UD-Q3_K_XL", "UD-IQ3_XXS", "UD-Q5_K_XL")  # start-gufo-flashnext.sh's case
+
+
+SHARED_Q4 = ("gufo", "strata", "llamacpp")  # who reads gufo's stock UD-Q4_K_XL shards: Strata builds its pack from them, strix-llama.cpp runs Flash-Next on them
+
+
+def halogen_models_dir():
+    """Where scripts/download-halogen.sh fills halogen-qwen3.8-flash-next: HALOGEN_MODELS, the folder it was told (harness-models-dir), else ~/models."""
+    try:
+        return os.environ.get("HALOGEN_MODELS") or open(os.path.join(common.AGENT, "harness-models-dir")).read().strip() or os.path.expanduser("~/models")
+    except OSError:
+        return os.path.expanduser("~/models")
+
+
+def strata_data_dir():
+    """start-strata.sh's data dir: its packs (packs/, built from gufo's shards) and, for a source install, its model folders."""
+    return os.environ.get("STRATA_DATA") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "local-ai-harness/strata-data")
+
+
+def osmos_models_dir():
+    """start-osmos.sh's OSMOS_MODELS: one folder per pack libosmos laid out, each with its osmos.json."""
+    home = os.path.expanduser("~")
+    return os.environ.get("OSMOS_MODELS") or os.path.join(home, "LLMBench/models" if os.path.isdir(os.path.join(home, "LLMBench/models")) else "models")
+
+
+def sidecar_ggufs():
+    """The Ling-3.0-tiny GGUF setup.sh downloads (start-ling-tiny.sh's default, or the repo's models/ folder)."""
+    return glob.glob(os.path.join(os.path.expanduser("~"), ".models/ling3.0-tiny/*.gguf")) + glob.glob(os.path.join(common.REPO, "models/ling3.0-tiny/*.gguf"))
+
+
+def _set_dir(path):
+    """The set a launcher's --print-model names: the folder itself (gufo's Inkling install prints it), else the file's folder."""
+    return path if os.path.isdir(path) else os.path.dirname(path)
+
+
+def weight_sets():
+    """-> [(engine, label, path, readers)] of the weight sets the harness's scripts downloaded that are on disk, each found through its
+    launcher with the answer spelled out (stock and abliterated, every quant); readers: the engines that load it, the one that downloaded
+    it first. Never a checkpoint you placed yourself: halogen's folder counts only where download-halogen.sh puts it (the abliterated .hgn
+    beside your own stock file does: our script wrote it)."""
+    gufo = lambda **env: common.launcher_out("server/start-gufo-flashnext.sh", "--print-model", **env)
+    ciru = lambda w: common.launcher_out("server/start-ciru.sh", "--print-model", CIRU_WEIGHTS=w)
+    q36 = lambda fam, *a: common.launcher_out("server/start-qwen36.sh", *a, LLAMACPP_FAMILY=fam)
+    stock = common.halogen_ckpt()
+    sets = [("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)", os.path.join(halogen_models_dir(), "halogen-qwen3.8-flash-next"), ("halogen",)),
+            ("halogen", "Flash-Next abliterated .hgn", os.path.join(os.path.dirname(stock), "qwen38-flash-next-v2-abliterated.hgn") if stock else "", ("halogen",))]
+    sets += [("gufo", f"Flash-Next stock {q}", _set_dir(gufo(GUFO_WEIGHTS="stock", GUFO_QUANT=q)), SHARED_Q4 if q == common.DEFAULT_QUANT else ("gufo",)) for q in GUFO_QUANTS]
+    sets += [("gufo", "Flash-Next abliterated", _set_dir(gufo(GUFO_WEIGHTS="abliterated")), ("gufo", "strata")),  # Strata's abliterated pack = gufo's abliterated shards
+             ("gufo", "27B (Q4, Q8, abliterated, draft, projector)", _set_dir(gufo(GUFO_FAMILY="qwen38-27b")), ("gufo",)),
+             ("gufo", "Inkling 2 Mini", gufo(GUFO_FAMILY="inkling2-mini"), ("gufo",)),  # the launcher prints the folder here
+             ("ciru", "Inkling 2 Mini stock", _set_dir(ciru("stock")), ("ciru",)), ("ciru", "Inkling 2 Mini abliterated", _set_dir(ciru("abliterated")), ("ciru",)),
+             ("llamacpp", "Flash-Next abliterated LoRA", q36("flash-next", "--print-lora"), ("llamacpp",))]
+    sets += [("llamacpp", f"{os.path.basename(d)} GGUF", d, ("llamacpp",)) for d in (_set_dir(q36(f, "--print-model")) for f in ("qwen36", "flint-q4", "ornith-q4"))
+             if d and not d.startswith(strata_data_dir())]  # a GGUF under Strata's data dir is Strata's
+    sets += [("strata", f"pack {os.path.basename(d.rstrip('/'))}", d, ("strata",)) for d in glob.glob(os.path.join(glob.escape(strata_data_dir()), "Strata-data/packs/*")) if os.path.isdir(d)]
+    sets += [("osmos", f"pack {os.path.basename(d)}", d, ("osmos",)) for d in glob.glob(os.path.join(glob.escape(osmos_models_dir()), "*")) if os.path.isfile(os.path.join(d, "osmos.json"))]
+    sets += [("sidecar", "Ling-3.0-tiny GGUF", f, ("sidecar",)) for f in sidecar_ggufs()]
+    return [s for s in sets if s[2] and os.path.exists(s[2])]
+
+
+def in_use_engines():
+    """The saved engine and the running ones: their weights stay, whoever's download they read."""
+    return {e for e in (common.saved_engine(), *(x["engine"] for x in _hw.running_engines())) if e}
+
+
+def weight_plan(engs, live=None):
+    """-> [(engine, label, path, bytes, readers)] of the engs' downloaded weight sets (weight_sets) that nothing in use loads. In use: what
+    the saved and running engines' launchers resolve with the saved answers (Strata and the Flash-Next LoRA read gufo's UD-Q4_K_XL shards)
+    and the sidecar's GGUF while the sidecar is on or up. live: the engines to treat as in use (a switch names its own)."""
+    live = in_use_engines() if live is None else live
+    try:
+        quant = open(common.QUANT_FILE).read().strip() or common.DEFAULT_QUANT
+    except OSError:
+        quant = common.DEFAULT_QUANT
+    # what gufo loads: --print-model alone answers about Flash-Next whatever the saved model, so the saved answers go in explicitly
+    saved = lambda **env: common.launcher_out("server/start-gufo-flashnext.sh", "--print-model", **{**dict(GUFO_FAMILY=common.engine_model("gufo"), GUFO_WEIGHTS=common.weights_pref(), GUFO_QUANT=quant), **env})
+    loads = {"halogen": lambda: [common.halogen_ckpt(), common.launcher_out("server/start-halogen.sh", "--print-ckpt")],
+             "gufo": lambda: [saved()],
+             "strata": lambda: [saved(GUFO_FAMILY=common.DEFAULT_MODEL, GUFO_QUANT=common.DEFAULT_QUANT), *glob.glob(os.path.join(glob.escape(strata_data_dir()), "Strata-data/packs/*"))],
+             "ciru": lambda: [common.launcher_out("server/start-ciru.sh", "--print-model")],
+             "llamacpp": lambda: [common.launcher_out("server/start-qwen36.sh", "--print-model"), common.launcher_out("server/start-qwen36.sh", "--print-lora")],
+             "osmos": lambda: [os.path.join(osmos_models_dir(), common.launcher_out("server/start-osmos.sh", "--print-pack"))]}
+    used = [p for e in live for p in loads.get(e, lambda: [])()] + (sidecar_ggufs() if common.sidecar_pref() != "0" or _hw.sidecar_up() else [])
+    out = [(e, l, p, r) for e, l, p, r in weight_sets() if e in engs and not any(u == p or u.startswith(p + "/") for u in used if u)]
+    return [(e, l, p, int((common.tool("du", "-sb", p).stdout.split() or [0])[0]), r) for e, l, p, r in out
+            if not any(p != q and p.startswith(q + "/") for _, _, q, _ in out)]  # a file inside a folder that goes too is counted with it
+
+
+def prune(engs, yes=False, weights=True):
+    """Delete the engines' old images and NPU backups and, with weights, the downloaded weight sets nothing in use loads (weight_plan).
+    A terminal ticks the rows to delete (pick_rows: Enter on nothing deletes nothing); no terminal only lists them. yes: every row, no
+    question (after a passing upgrade, images only). -> bytes freed."""
+    size = lambda b: f"{b / 1e9:.1f} GB" if b >= 10**9 else f"{b / 10**6:.0f} MB"
+    saved, running = common.saved_engine(), {x["engine"] for x in _hw.running_engines()}
+    live = {saved} | (running - {None})
+    plans, _ = prune_plans(engs)
+    unused = weight_plan(engs, live=live) if weights else []  # [(engine, label, path, bytes, readers)]
+    # a halogen NPU backup inside a folder the weights step deletes goes with it: listed and counted once
+    plans = {e: (imgs, {d: b for d, b in dirs.items() if not any(d.startswith(p + "/") for _, _, p, _, _ in unused)}) for e, (imgs, dirs) in plans.items()}
+    rows = [(e, f"{lbl} [{i.split(':')[-1][:12]}], old version", s, "image", i, (e,)) for e, (imgs, _) in plans.items() for i, lbl, s in imgs]
+    rows += [(e, f"NPU backup {os.path.basename(d)}", s, "dir", d, (e,)) for e, (_, dirs) in plans.items() for d, s in dirs.items()]
+    rows += [(e, l, s, "weights", p, r) for e, l, p, s, r in unused]
+    if not rows:
+        return 0 if yes else print("  nothing old to delete") or 0
+    item = lambda l, s, r: f"{l} ({size(s)})" + (f" · also read by {', '.join(map(common.ename, r[1:]))}" if len(r) > 1 else "")  # a row: the set, then who else loads it
+    ours = {e for e in live if common.PROFILES["engines"].get(e, {}).get("script")}  # vllm, ollama, your own llama-server run weights that are not ours
+    who = lambda e: f"{common.ename(e)} ({', '.join(t for t, ok in (('saved', e == saved), ('running', e in running)) if ok)})"
+    in_use = f"in use now: {', '.join(map(who, sorted(ours)))}; {'its' if len(ours) == 1 else 'their'} weights and every engine's version in force and rollback stay" if ours \
+        else "nothing of ours is in use; every engine's version in force and rollback stay"
+    if not yes:
+        if not sys.stdin.isatty():
+            print(f"  {in_use}")
+            print(f"  nothing in use anymore, {size(sum(r[2] for r in rows))}:")
+            for e in dict.fromkeys(r[0] for r in rows):
+                print(f"    {common.ename(e)}: " + "; ".join(item(l, s, r) for x, l, s, _, _, r in rows if x == e))
+            return print("  ./harness prune --yes deletes them") or 0
+        menu = [f"everything ({size(sum(r[2] for r in rows))})"] + [f"{common.ename(e)}: {item(l, s, r)}" for e, l, s, _, _, r in rows]
+        picked = tui.pick_rows("Delete which? only the ticked rows go; Enter on nothing deletes nothing", menu, esc=tui.BACK if tui.IN_MENU else None,
+                           notes=[in_use] + (["a deleted weight set is a fresh download again; gufo's abliterated build is a gated repo"] if unused else []))
+        if picked is tui.BACK:
+            return 0
+        rows = rows if menu[0] in picked else [r for r, m in zip(rows, menu[1:]) if m in picked]
+        if not rows:
+            return 0
+    freed = 0
+    for _, lbl, s, kind, key, _ in rows:
+        if kind == "image":  # untag it everywhere, then the id; no -f: docker refuses an image a container uses
+            tags = common.tool("docker", "image", "inspect", "-f", '{{join .RepoTags " "}}', key).stdout.split()
+            r = common.tool("docker", "rmi", *tags, key)
+            if common.tool("docker", "image", "inspect", key).returncode:
+                freed += s
+            else:
+                print(f"  ! kept {lbl}: {((r.stderr or r.stdout).strip().splitlines() or ['docker refused'])[-1]}")
+        elif kind == "dir":
+            shutil.rmtree(key, ignore_errors=True)
+            freed += 0 if os.path.exists(key) else s
+        else:
+            try:
+                shutil.rmtree(key, ignore_errors=True) if os.path.isdir(key) and not os.path.islink(key) else os.remove(key)
+            except OSError:
+                pass
+            freed += 0 if os.path.lexists(key) else s
+    print(f"  freed {size(freed)}")
+    return freed
+
+
+def cmd_prune(a):
+    """./harness prune [engine] [--yes] [--images-only]: delete old engine versions and, unless --images-only, unused weights."""
+    prune([a.engine] if a.engine else PRUNE_ENGINES, a.yes, weights=not getattr(a, "images_only", False))
+
+
+def forget_rollback(eng, pins):
+    """Keep the version in force: drop PREV, then delete every older version (its image, halogen's NPU backups)."""
+    write_rollback(pins, forget=True)
+    prune([eng], yes=True, weights=False)
+    print(f"  {common.ename(eng)} stays on {pin_label(next(iter(pins.values()))[0])}; no rollback until the next upgrade")
+
+
+def update_offer(eng):
+    """Ask once whether to check for engine updates, then check eng. -> 'Strata v0.2.22 → v0.2.23' if the user wants the safe
+    upgrade (engines with an upgrader; run later, after all questions), else ''; others get a notice with the command."""
+    pref = common.update_pref()
+    if not pref and sys.stdin.isatty():
+        pref = "1" if tui.ask_yn("Check for engine updates on setup/start? one short network call; never installs without asking") else "0"
+        os.makedirs(common.AGENT, exist_ok=True)
+        open(common.UPDATE_PREF, "w").write(pref + "\n")
+    if pref != "1" or not sys.stdin.isatty():
+        return ""
+    msg = engine_update(eng)
+    return msg.split(" · ")[0] if msg and offer_upgrade(eng, msg) else ""
+
+
+def offer_upgrade(eng, msg):
+    """The update notice, then 'Upgrade now?' when eng has an upgrader. -> True if yes."""
+    tui.notice(msg)
+    return bool(upgrader(eng)) and tui.ask_yn(f"Upgrade {common.ename(eng)} now? restarts it, checks it, rolls back on failure")
+
+
+def cmd_update_check(a):
+    """start.sh: one line if the active (or named) engine has a newer release; silent when off/offline."""
+    if common.update_pref() == "1":
+        eng = a.engine or common.saved_engine() or "halogen"
+        msg = engine_update(eng)
+        if msg:
+            tui.notice(msg + (f" · upgrade: {os.path.relpath(upgrader(eng), common.REPO)}" if upgrader(eng) else ""))
+
+
+def versioned_title(eng, mod):
+    """engine_title with the installed version after the engine (osmos v0.11.3 · DeepSeek-...), for the screens that show it."""
+    t, v = _hw.engine_title(eng, mod), installed_version(eng)
+    return t.replace(" · ", f" {v} · ", 1) if v else t

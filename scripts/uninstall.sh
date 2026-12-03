@@ -40,7 +40,9 @@ for p in extensions prompts skills themes settings.json models.json mcp.json; do
 # every state file the harness writes into the agent dir (wizard answers, tuning, markers, logs); one list for backup and removal
 STATE=(harness-profile.json harness-tuned.json harness-extras.json harness-sidecar harness-agent harness-update-check harness-update-stamp
        harness-hints-shown harness-repo harness-ubatch harness-events.jsonl harness-speed.jsonl setup.log
-       harness-weights harness-model harness-quant harness-pick.json harness-pins harness-models-dir hud.log progress-stamps.json)
+       harness-weights harness-model harness-quant harness-pick.json harness-pins harness-models-dir
+       harness-bench.json harness-engine-update.json harness-osmos-budget harness-share-pref harness-share.json
+       prompt-lint-seen.json prompt-lint-ignore.json)
 for f in "${STATE[@]}"; do [ -f "$AG/$f" ] && TAR_ARGS+=(-C "$AGPARENT" "$AGREL/$f"); done
 [ -f "$AG/rag-index.py" ] && TAR_ARGS+=(-C "$AGPARENT" "$AGREL/rag-index.py") # own -C: tar applies earlier -C to later members
 tar czf "$BACKUP" "${TAR_ARGS[@]}" || { echo "backup failed - nothing was removed"; rm -f "$BACKUP"; exit 1; }
@@ -74,6 +76,8 @@ for p in "$REPO"/extensions/*.ts "$REPO"/extensions/*/; do
   b=$(basename "$p"); [ -e "$AG/extensions/$b" ] && rm -rf "${AG:?}/extensions/$b"
 done
 [ -d "$AG/progress" ] && rm -rf "${AG:?}/progress"  # progress-tracker checkpoints
+[ -d "$AG/session-locks" ] && rm -rf "${AG:?}/session-locks"
+[ -d "$AG/pi-out" ] && rm -rf "${AG:?}/pi-out"
 for f in "${STATE[@]}"; do rm -f "${AG:?}/$f"; done  # wizard answers, tuning, markers, logs (all in the backup)
 [ -d "$AG/extensions/optional" ] && rm -rf "$AG/extensions/optional"
 [ -f "$AG/rag-index.py" ] && rm -f "$AG/rag-index.py" && echo "      rag-index.py removed (installed by setup)"

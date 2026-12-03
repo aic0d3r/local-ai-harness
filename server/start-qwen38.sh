@@ -4,8 +4,7 @@
 # deep fills past ~128k — ub4096 hits a deterministic device-lost past ~140k (2/2),
 # ub2048 probed clean to 138.8k, ub1024 proven on a real 144k session.
 #
-# Template: config/template/sharp-v22.3.2.jinja (vendored; also ships v22.1, which every
-# published benchmark number was measured on). v22.3.x adds: reasoning-effort steering
+# Template: config/template/sharp-v22.3.2.jinja (vendored). v22.3.x adds: reasoning-effort steering
 # via kwargs (aliases: minimal/low->low, high/xhigh/max/ultracode->xhigh), inline tags
 # (<|think_off|>, <|think_low|>, <|think_xhigh|>, ...), thinking-off fast-mode fixes,
 # preserve_reasoning, optional truncation kwargs (max_tool_arg_chars /

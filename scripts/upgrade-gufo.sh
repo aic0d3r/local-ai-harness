@@ -9,7 +9,8 @@ START="$REPO/server/start-gufo-flashnext.sh"
 mkdir -p "$HOME/.cache"; LOG="$HOME/.cache/gufo-upgrade.log"  # per-user dir: a fixed /tmp name can be a planted symlink
 R=gufo-org/toolboxes/gufo-runtime
 IMG=ghcr.io/$R
-PORT=8080
+export PORT=${PORT:-8080}
+POLL=${GUFO_POLL_S:-15}
 URL=http://127.0.0.1:$PORT
 . "$REPO/scripts/lib-pins.sh"
 . "$REPO/scripts/lib-docker.sh"
@@ -46,7 +47,7 @@ rollback(){
     local pid=$!
     echo "      restarting on $CUR (log: $LOG.rollback); pin unchanged"
     # wait for it: whoever sees this script exit (the wizard) must not start a second server on the same port
-    for _ in $(seq 1 18); do kill -0 "$pid" 2>/dev/null || break; curl -sf -m 3 "http://127.0.0.1:$PORT/v1/models" >/dev/null 2>&1 && break; sleep 20; done
+    for _ in $(seq 1 18); do kill -0 "$pid" 2>/dev/null || break; curl -sf -m 3 "http://127.0.0.1:$PORT/v1/models" >/dev/null 2>&1 && break; sleep "$POLL"; done
     curl -sf -m 5 "http://127.0.0.1:$PORT/v1/models" >/dev/null && echo "      $CUR is serving again" || echo "      $CUR did not come back (see $LOG.rollback)"
   else echo "      gufo was not running before; left stopped. pin unchanged"; fi
   exit 1
@@ -57,9 +58,9 @@ echo "[2/4] restarting on $TAG (first load of the model can take minutes)"
 rm -f "$LOG"
 GUFO_IMAGE="$IMG@$DIGEST" setsid nohup bash "$START" > "$LOG" 2>&1 < /dev/null &
 up(){ curl -sf -m 3 "$URL/v1/models" | grep -q '"owned_by": *"gufo"'; }
-for i in $(seq 1 60); do sleep 15; [ -t 1 ] && printf '\r      waiting for gufo to load ... %ss (gives up at 900s)' $((i*15)); up && break; done
+for i in $(seq 1 60); do sleep "$POLL"; [ -t 1 ] && printf '\r      waiting for gufo to load ... %ss (gives up at 900s)' $((i*POLL)); up && break; done
 [ -t 1 ] && printf '\r\033[K'
-up || { tail -5 "$LOG"; rollback "not answering after $((i*15))s (log: $LOG)"; }
+up || { tail -5 "$LOG"; rollback "not answering after $((i*POLL))s (log: $LOG)"; }
 echo "      answering on :$PORT"
 
 echo "[3/4] answer + decode check"
@@ -69,5 +70,5 @@ echo "[4/4] updating pin $CUR -> $TAG"
 pin_set GUFO_VERSION "$DEF_VER" "$TAG" && pin_set GUFO_DIGEST "$DEF_DIGEST" "$DIGEST" \
   || { echo "FAIL: could not write $PINS - pin unchanged"; exit 1; }
 # keep only $TAG and the rollback ($CUR): older images go (~7 GB each)
-python3 "$REPO/setup/harness.py" prune gufo --yes || echo "      WARN: could not prune old versions (./harness prune)"
+python3 "$REPO/setup/harness.py" prune gufo --yes --images-only || echo "      WARN: could not prune old versions (./harness prune)"
 echo "OK: gufo $CUR → $TAG, running and pinned (a harness update that ships a newer reviewed pin replaces it)"

@@ -67,14 +67,6 @@ except (OSError, ValueError): configured = set()
 installed_skills = {os.path.basename(os.path.dirname(p)) for r in (f"{A}/skills", os.path.expanduser("~/.agents/skills"), f"{A}/git")
                     for p in glob.glob(f"{r}/**/SKILL.md", recursive=True)}
 
-if json_out:
-    srv = collections.Counter()
-    for k, v in mcp.items(): srv[k.split("/")[0]] += v
-    print(json.dumps({"sessions": len(files), "first": first, "last": last, "mcp_servers": srv, "mcp_tools": mcp,
-                      "skills": skills, "skills_unused": sorted(installed_skills - set(skills)),
-                      "mcp_unused": sorted(configured - set(srv)), "extension_tools": ext, "hooks": hooks, "builtins": builtin, "extensions_silent": silent, "tool_calls_per_day": dict(zip(days, vals))}, indent=1))
-    sys.exit()
-
 # extensions with no logged trace: stem tokens vs hook/tool names. shortcut: heuristic, extensions that never log (npu-retrieval, turn-timer...) show up here even when active.
 seen = " ".join(list(hooks) + list(ext)).lower()
 names = [os.path.basename(f)[:-3] for f in glob.glob(f"{A}/extensions/*.ts")] + \
@@ -85,6 +77,14 @@ today = datetime.date.today()
 days = [(today - datetime.timedelta(d)).isoformat() for d in range(13, -1, -1)]
 vals = [daily[d] for d in days]
 spark = "".join(" ▁▂▃▄▅▆▇█"[round(8 * v / max(vals))] if max(vals) else " " for v in vals)
+
+if json_out:
+    srv = collections.Counter()
+    for k, v in mcp.items(): srv[k.split("/")[0]] += v
+    print(json.dumps({"sessions": len(files), "first": first, "last": last, "mcp_servers": srv, "mcp_tools": mcp,
+                      "skills": skills, "skills_unused": sorted(installed_skills - set(skills)),
+                      "mcp_unused": sorted(configured - set(srv)), "extension_tools": ext, "hooks": hooks, "builtins": builtin, "extensions_silent": silent, "tool_calls_per_day": dict(zip(days, vals))}, indent=1))
+    sys.exit()
 
 def show(title, c, unused=(), label="never used"):
     total = sum(c.values())

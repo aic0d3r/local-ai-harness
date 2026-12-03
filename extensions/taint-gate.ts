@@ -59,7 +59,7 @@ const SECRET = /\.ssh\/|\bid_(rsa|ed25519|ecdsa)\b|\.aws\/|\.netrc\b|\.npmrc\b|\
 const STARTUP = /(^|[\s/"'=~])\.(bashrc|zshrc|bash_profile|zprofile|zshenv|profile)\b|\.git\/hooks\/|\bcrontab\b|\.config\/autostart|\/etc\/(profile|cron|systemd)/;
 // env run as a command (also `sudo env`, `command env`, /usr/bin/env, `env 2>&1 | …`), not `venv env` or `process.env`
 const ENV_DUMP = /(^|[;&|(\n]\s*|\bsudo\s+|\bcommand\s+|\S*\/bin\/)(printenv|env)\s*($|[|;&)]|\d*[<>])/
-const RM_RECURSIVE = /\brm\s+(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b[^;&|\n]*/;
+const RM_RECURSIVE = /\brm\s+(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b[^;&|\n]*/g;
 const WIPE = /\b(mkfs(\.\w+)?|dd\s+[^|;&\n]*of=\/dev\/)\b/;
 
 const TMPDIR = process.env.TMPDIR || os.tmpdir();
@@ -78,8 +78,7 @@ export function riskyAfterOutside(toolName: string, input: any, cwd: string): st
 		if (SECRET.test(cmd) || (DOTENV.test(cmd) && WRITEISH.test(cmd)) || ENV_DUMP.test(cmd)) return "touches credentials or dumps the environment";
 		if (STARTUP.test(cmd) && (WRITEISH.test(cmd) || /\bchmod\b|\bcrontab\b(?!\s+-l\b)/.test(cmd))) return "changes a shell startup file, git hook or cron job";
 		if (WIPE.test(cmd)) return "formats or overwrites a disk";
-		const rm = RM_RECURSIVE.exec(cmd);
-		if (rm) {
+		for (const rm of cmd.matchAll(RM_RECURSIVE)) {
 			const targets = rm[0].split(/\s+/).slice(1).filter((a) => !a.startsWith("-"));
 			if (targets.some((t) => t === "*" || t === "/" || !inside(t, cwd))) return "deletes recursively outside the project";
 		}

@@ -1,0 +1,309 @@
+"""Shared paths, config JSON/HTTP/subprocess helpers, and catalog lookups for setup/."""
+import glob, hashlib, json, os, re, shutil, subprocess, sys, urllib.parse, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jsonio
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+AGENT = os.environ.get("PI_CODING_AGENT_DIR") or os.path.join(os.environ.get("PI_HOME", os.path.expanduser("~/.pi")), "agent")
+
+
+PROFILES = json.load(open(os.path.join(REPO, "config", "profiles.json")))
+
+
+LOGDIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "local-ai-harness")  # not /tmp: a planted symlink there would be followed
+
+
+STRATA_DATA = os.path.join(LOGDIR, "strata-data")  # Strata's Docker /data: packs, settings, the API key
+
+
+def strata_key():
+    """The bearer token Strata's Docker image serves with (docs/DOCKER.md: always a key); server/start-strata.sh drops it in the volume."""
+    try:
+        return open(os.path.join(os.environ.get("STRATA_DATA") or STRATA_DATA, "harness-key")).read().strip() or None
+    except OSError:
+        return None
+
+
+def engine_key(engine):
+    """The token an engine wants, or None when it serves without one."""
+    return strata_key() if engine == "strata" else None
+
+
+MODEL_DIRS = ["~/models", "~/.cache/huggingface/hub", "/models", "~/llm"]
+
+
+TUNE_BUDGET_S = 120
+
+
+def jget(path, default=None):
+    """The parsed file, or default when it is missing. A file that exists but is not JSON stops the run: the
+    callers read-modify-write, and falling back to the default would overwrite the user's file with only our keys."""
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+    except ValueError as e:
+        sys.exit(f"! {path} is not valid JSON ({e}); fix or remove it, then re-run. Nothing was changed.")
+    except OSError as e:  # unreadable is not missing: the default would be written over the user's file
+        sys.exit(f"! cannot read {path} ({e}); fix its owner/permissions, then re-run. Nothing was changed.")
+
+
+def jput(path, obj):
+    jsonio.put(path, obj)  # temp + rename: a crash mid-write must not leave a truncated config
+
+
+def tool(name, *a, timeout=None):
+    """Run docker / systemctl / pkill, system tools a supported box may not have (Ollama, vLLM, LM Studio and osmos run
+    without docker): exit 127 and no output there, where a bare run raised FileNotFoundError out of ./harness status/up."""
+    return subprocess.run([name, *a], capture_output=True, text=True, timeout=timeout) if shutil.which(name) else subprocess.CompletedProcess((), 127, "", "")
+
+
+def http(url, body=None, timeout=3, key=None):
+    if not key:  # Strata in Docker serves only with its key: every probe of a local engine port has to carry it
+        u = urllib.parse.urlsplit(url)
+        if u.hostname in ("127.0.0.1", "localhost"):
+            key = next(filter(None, (engine_key(e) for e, p in PROFILES["engines"].items() if u.port == p["port"])), None)
+    headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})}  # key: a custom endpoint's
+    return urllib.request.urlopen(urllib.request.Request(url, data=json.dumps(body).encode() if body else None, headers=headers), timeout=timeout)
+
+
+# ---------- recommend: hardware -> engine, weights quant, context ----------
+PICK = os.path.join(AGENT, "harness-pick.json")    # accepted recommendation: {engine, quant, ctx}; start_engine passes ctx as GUFO_CTX
+
+
+MODEL_FILE = os.path.join(AGENT, "harness-model")  # catalog id; the gufo and Strata launchers read it
+
+
+DEFAULT_MODEL = "flash-next"
+
+
+ABLITERATED = (DEFAULT_MODEL, "qwen38-27b", "qwen38-27b-q8")  # models with an abliterated build the launchers load (27B: huihui-ai's)
+
+
+QUANT_FILE = os.path.join(AGENT, "harness-quant")  # stock quant gufo loads; server/start-gufo-flashnext.sh reads it
+
+
+DEFAULT_QUANT = "UD-Q4_K_XL"
+
+
+def ename(e):
+    """What menus and messages call an engine (profiles.json name: llamacpp is strix-llama.cpp); the id stays what files and pi use."""
+    return PROFILES["engines"].get(e or "", {}).get("name", e)
+
+
+def catalog():
+    """{id: entry} of the models the wizard can set up (profiles.json "catalog", minus its _doc)."""
+    return {k: v for k, v in PROFILES["catalog"].items() if not k.startswith("_")}
+
+
+def model_pref():
+    try:
+        return open(MODEL_FILE).read().strip() or DEFAULT_MODEL
+    except OSError:
+        return DEFAULT_MODEL
+
+
+def engine_model(engine):
+    """The model the saved answer means for this engine: the answer when this engine can load it, else the engine's own
+    default (profiles.json engines.<e>.model: CIRU's Inkling 2 Mini) or the one model it loads, else Flash-Next."""
+    m = model_pref()
+    only = [k for k, v in catalog().items() if engine in v.get("engines", ())]
+    return m if engine in catalog().get(m, {}).get("engines", ()) else \
+        PROFILES["engines"].get(engine, {}).get("model") or (only[0] if len(only) == 1 else DEFAULT_MODEL)
+
+
+def quant_gb(name):
+    """Download size in GB for a stock quant: shards + MTP head + projector. None for an unknown quant."""
+    q = next((q for q in PROFILES["recommend"]["quants"] if q["name"] == name), None)
+    return q and int(q["gib"]) + PROFILES["recommend"]["extras_gb"] + 1
+
+
+def saved_quant(engine="gufo"):
+    """The stock quant the engine loads: Strata only knows the default; gufo follows the saved hardware pick."""
+    try:
+        q = open(QUANT_FILE).read().strip()
+    except OSError:
+        q = ""
+    return q if engine == "gufo" and quant_gb(q) else DEFAULT_QUANT
+
+
+# ---------- bench: fixed protocol, comparable across engines ----------
+BENCH_ID = "bench-v1"  # bump when the prompts or the method change: results of different ids are not comparable
+
+
+def run_out(*cmd):
+    """stdout of a probe command, '' when it is missing or fails (every fingerprint field is best effort)."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=15).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+# ---------- commands ----------
+def active():
+    return jget(os.path.join(AGENT, "harness-profile.json"))
+
+
+def catalog_id(served):
+    """The catalog id a served model id is (qwen3.8-27b-q8 -> qwen38-27b-q8; Strata's qwen3.6-35b-a3b-ud-q4_k_xl ->
+    qwen36-q4, from the catalog's own strata [family, size]): longest catalog id inside the served name, DEFAULT_MODEL
+    when nothing matches."""
+    norm = lambda s: re.sub(r"[^a-z0-9]", "", (s or "").lower())  # noqa: E731
+    # an id the catalog names exactly: osmos's osmos-<pack> (osmos-inkling-2-mini-liberated-s is not stock Inkling)
+    exact = next((k for k, v in catalog().items() if served and served in (v.get("served"), v.get("osmos") and "osmos-" + v["osmos"])), None)
+    if exact:
+        return exact
+    s = norm(served)
+    hit = next((k for k, v in catalog().items()  # Strata serves its own ids: family and size both have to be in them
+                if len(v.get("strata") or ()) == 2 and norm(v["strata"][0]) in s and norm(v["strata"][1]) in s), None)
+    return hit or max((k for k in catalog() if norm(k) in s), key=len, default=DEFAULT_MODEL)
+
+
+def free_gb(path):
+    """GB free where path is, or would be created: the nearest existing parent."""
+    while not os.path.isdir(path) and path != os.path.dirname(path):
+        path = os.path.dirname(path)
+    return shutil.disk_usage(path).free // 2**30
+
+
+def halogen_ckpt():
+    """The stock checkpoint: its folder also holds what every halogen checkpoint needs (tokenizer, n-gram, npu/)."""
+    return subprocess.run(["bash", os.path.join(REPO, "server", "start-halogen.sh"), "--print-stock"], capture_output=True, text=True).stdout.strip()
+
+
+# ---------- weights (stock / abliterated), one saved answer the halogen and gufo launchers read ----------
+WEIGHTS = os.path.join(AGENT, "harness-weights")
+
+
+WEIGHTS_ENGINES = {"halogen": ("--print-ckpt", 89), "gufo": ("--print-model", 112), "osmos": ("--print-weights", 1),
+                   "llamacpp": ("--print-lora", 1), "ciru": ("--print-model", 1)}  # launcher flag, download GB (llamacpp: a 2.3 MB LoRA over
+
+
+# the stock GGUF; ciru: ~0.3 GB of SC117's edit patched into a copy of the stock weights)
+WEIGHTS_ASK = (*WEIGHTS_ENGINES, "strata")  # strata: the answer picks which model scripts/install-strata.sh installs and starts
+
+
+WEIGHTS_LABELS = {"stock": "stock Qwen3.8-Flash-Next (default)",
+                  "abliterated": "abliterated (refusals removed; docs/ENGINES.md)"}
+
+
+def has_abl(engine, m):
+    """engine loads an abliterated build of catalog model m: the Qwen rows on the engines that ask, Inkling on CIRU only."""
+    return engine == "ciru" and m == "inkling2-mini" or engine in WEIGHTS_ASK and m in ABLITERATED
+
+
+def weights_pref():
+    try:
+        return open(WEIGHTS).read().strip() or "stock"
+    except OSError:
+        return "stock"
+
+
+def weights_file(engine):
+    """The main weights file the engine's launcher will load with the saved answer (it may not exist yet)."""
+    c = PROFILES["engines"][engine]
+    return subprocess.run(["bash", os.path.join(REPO, c["script"]), WEIGHTS_ENGINES[engine][0]], capture_output=True, text=True).stdout.strip()
+
+
+def weights_labels(engine):
+    """The stock/abliterated labels to offer: a profile's own (osmos runs DeepSeek, not Qwen), else the Qwen ones."""
+    return PROFILES["engines"].get(engine, {}).get("weights_labels") or WEIGHTS_LABELS
+
+
+G27_DRAFT = "Qwen3.8-27B-DFlash2-Q4_K_M.gguf"  # same name in server/start-gufo-flashnext.sh and scripts/download-qwen38-27b.sh
+
+
+def engine_log(engine):
+    os.makedirs(LOGDIR, exist_ok=True)
+    return os.path.join(LOGDIR, f"{engine}.log")
+
+
+# ---------- extras (asked once, answers saved) ----------
+EXTRAS = os.path.join(AGENT, "harness-extras.json")
+
+
+# file extension -> serena language_servers name
+LANGS = {".py": "python", ".ts": "typescript", ".tsx": "typescript", ".js": "typescript", ".jsx": "typescript",
+         ".go": "go", ".rs": "rust", ".java": "java", ".kt": "kotlin", ".rb": "ruby", ".cs": "csharp",
+         ".php": "php", ".swift": "swift", ".c": "cpp", ".cc": "cpp", ".cpp": "cpp", ".h": "cpp"}
+
+
+def sidecar_pref():
+    """'1' / '0' / '' (never asked) from the file setup.sh reads."""
+    try:
+        return open(os.path.join(AGENT, "harness-sidecar")).read().strip()
+    except OSError:
+        return ""
+
+
+def no_pi():
+    """True when the user opted out of pi wiring (file setup.sh reads: 'none'; absent = pi)."""
+    try:
+        return open(os.path.join(AGENT, "harness-agent")).read().strip() == "none"
+    except OSError:
+        return False
+
+
+UPDATE_PREF = os.path.join(AGENT, "harness-update-check")  # same answer file setup.sh and start.sh use
+
+
+def update_pref():
+    """'1' / '0' / '' (never asked); HALOGEN_CHECK_UPDATES=1|0 overrides (name kept for old setups)."""
+    try:
+        return os.environ.get("HALOGEN_CHECK_UPDATES") or open(UPDATE_PREF).read().strip()
+    except OSError:
+        return ""
+
+
+ENGINE_UPDATE = os.path.join(AGENT, "harness-engine-update.json")  # the last answer, for pi's footer (extensions/harness-status)
+
+
+def launcher_out(f, *a, **env):
+    return subprocess.run(["bash", os.path.join(REPO, f), *a], capture_output=True, text=True, env={**os.environ, **env}).stdout.strip()
+
+
+SPEED_LOG = os.path.join(AGENT, "harness-speed.jsonl")  # extensions/harness-status writes one line per reply
+
+
+def saved_engine():
+    """The engine ./setup.sh chose, or None on a box that was never set up. A pre-wizard halogen install has no profile but has the NPU extension."""
+    p = active()
+    if p:
+        return p["engine"]
+    return "halogen" if os.path.exists(os.path.join(AGENT, "extensions", "npu-retrieval.ts")) else None
+
+
+SETUP_LOG = os.path.join(AGENT, "setup.log")
+
+
+CUSTOM = "custom"  # the engine name of a profile written by ./harness endpoint: any OpenAI-compatible server, no port table, no launcher
+
+
+def custom_endpoint():
+    """{url, provider, key} when the saved profile is a custom endpoint, else None. The key stays in models.json, where pi reads it."""
+    p = active() or {}
+    if p.get("engine") != CUSTOM or not p.get("url"):
+        return None
+    key = (((jget(os.path.join(AGENT, "models.json"), {}) or {}).get("providers") or {}).get(p.get("provider")) or {}).get("apiKey")
+    return {"url": p["url"], "provider": p["provider"], "key": None if key in (None, "", "dummy") else key}
+
+
+OSMOS_BUDGET_MODE = os.path.join(AGENT, "harness-osmos-budget")  # remember (default) | auto; server/osmos-budget.py reads it
+
+
+def model_name(m):
+    return catalog().get(m, {}).get("label", m).split(" (")[0]
+
+
+def short_model(m):
+    """A menu label: the 27B quants get a short name, so a weights row stays inside an 80-column window."""
+    lbl = model_name(m)
+    return f"Qwen3.8 27B {'Q8' if m.endswith('-q8') else 'Q4'}" if "27B" in lbl else lbl
+
+
+def quant_of(m):
+    """'UD-Q8_K_XL' from the catalog label ('Qwen3.8 27B dense, UD-Q8_K_XL (+ DFlash2 draft; ...)')."""
+    return model_name(m).partition(", ")[2] if m in catalog() else ""

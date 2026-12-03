@@ -82,12 +82,14 @@ echo "== uninstall, agent dir outside PI_HOME (PI_HOME set = sandbox: real syste
 OUTSIDE="$H/elsewhere/agent"
 env -i HOME="$H" PI_HOME="$H/sandbox" PI_CODING_AGENT_DIR="$OUTSIDE" PATH="$H/bin:/usr/bin:/bin:/usr/local/bin" \
   bash "$REPO/setup.sh" --strata "http://127.0.0.1:$PORT" --no-sidecar < /dev/null >/dev/null 2>&1
+mkdir -p "$OUTSIDE/session-locks" "$OUTSIDE/pi-out"
+touch "$OUTSIDE/harness-bench.json" "$OUTSIDE/harness-share-pref" "$OUTSIDE/prompt-lint-ignore.json" "$OUTSIDE/session-locks/x.pid" "$OUTSIDE/pi-out/1.txt"
 env -i HOME="$H" PI_HOME="$H/sandbox" PI_CODING_AGENT_DIR="$OUTSIDE" PATH="$H/bin:/usr/bin:/bin:/usr/local/bin" \
   bash "$REPO/scripts/uninstall.sh" --yes < /dev/null >/dev/null 2>&1; RC5=$?
 BK=$(ls "$H"/pi-harness-uninstall-backup-*.tar.gz 2>/dev/null | head -1)
 check "uninstall exits 0 and writes a backup" '[ "$RC5" = 0 ] && [ -s "$BK" ]'
-check "the backup holds the custom agent dir's models.json" 'tar tzf "$BK" | grep -q "^agent/models.json$"'
-check "the harness's extensions are gone from the custom dir" '[ ! -e "$OUTSIDE/extensions/taint-gate.ts" ]'
+check "the backup holds the custom agent dir's models.json and newer state files" 'tar tzf "$BK" | grep -q "^agent/models.json$" && tar tzf "$BK" | grep -q "^agent/prompt-lint-ignore.json$"'
+check "the harness's extensions and state files are gone from the custom dir" '[ ! -e "$OUTSIDE/extensions/taint-gate.ts" ] && [ ! -e "$OUTSIDE/harness-bench.json" ] && [ ! -e "$OUTSIDE/prompt-lint-ignore.json" ] && [ ! -d "$OUTSIDE/session-locks" ] && [ ! -d "$OUTSIDE/pi-out" ]'
 check "the provider it wrote is removed from models.json" '! grep -q strata "$OUTSIDE/models.json"'
 rm -rf "$H/sandbox" "$H/elsewhere" "$H"/pi-harness-uninstall-backup-*.tar.gz
 

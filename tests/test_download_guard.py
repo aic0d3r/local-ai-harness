@@ -80,7 +80,7 @@ class Listing(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        b = json.dumps([{"type": "file", "path": p, "size": s, "lfs": {"size": s, "oid": None}} for p, s in SIZES.items() if p.startswith(repo_prefix) or p == proj]).encode()
+        b = json.dumps([{"type": "file", "path": p, "size": s, "lfs": {"size": s, "oid": None}} for p, s in SIZES.items()]).encode()
         self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 
 
@@ -95,5 +95,21 @@ SIZES[f"{repo_prefix}/{os.path.basename(shards[1])}"] = 3000  # the repo's real 
 r = subprocess.run(["bash", f"{REPO}/scripts/download-stock.sh", "--yes"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
 assert r.returncode == 1 and "cut short" in r.stderr and os.path.basename(shards[1]) in r.stderr and "already there" not in r.stdout, (r.returncode, r.stdout, r.stderr)
 assert not os.path.exists(f"{home}/hf-calls"), "a bad file is deleted by hand, never re-fetched over (hf skips present files)"
+
+# 6. download-abliterated.sh gufo: shard 1 + MTP alone must NOT claim "already there" when shards 2..5 are missing
+abl_first = subprocess.run(["bash", f"{REPO}/server/start-gufo-flashnext.sh", "--print-model"], env=dict(env, GUFO_WEIGHTS="abliterated"), capture_output=True, text=True).stdout.strip()
+abl_dir = os.path.dirname(abl_first)
+abl_shards = [abl_first.replace("-00001-of-", f"-{i:05d}-of-") for i in range(1, 6)]
+os.makedirs(abl_dir, exist_ok=True)
+open(abl_shards[0], "w").write("abc")
+SIZES.update({os.path.basename(f): 3 for f in abl_shards})
+stub("df", 'echo "Avail"; echo "  200G"\n')
+r = subprocess.run(["bash", f"{REPO}/scripts/download-abliterated.sh", "gufo", "--yes"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+assert r.returncode == 1 and "already there" not in r.stdout and os.path.exists(f"{home}/hf-calls"), (r.returncode, r.stdout, r.stderr)
+for f in abl_shards[1:]:
+    open(f, "w").write("abc")
+os.remove(f"{home}/hf-calls")
+r = subprocess.run(["bash", f"{REPO}/scripts/download-abliterated.sh", "gufo", "--yes"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+assert r.returncode == 0 and "already there" in r.stdout and "verified" in r.stdout and not os.path.exists(f"{home}/hf-calls"), (r.returncode, r.stdout, r.stderr)
 ls.shutdown()
 print("ok")

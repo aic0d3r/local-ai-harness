@@ -60,7 +60,7 @@ if [ -n "$IMAGE" ]; then
   # float on the tag again (drops a rollback pin); the digest that ran before is the ./harness config rollback
   pin_set STRATA_IMAGE "$IMAGE" "$IMAGE" "$([ "$OLD" != "$NEWD" ] && echo "$OLD")" || echo "      WARN: could not write $PINS"
   # keep only the new image and the rollback: older ones go
-  python3 "$REPO/setup/harness.py" prune strata --yes || echo "      WARN: could not prune old versions (./harness prune)"
+  python3 "$REPO/setup/harness.py" prune strata --yes --images-only || echo "      WARN: could not prune old versions (./harness prune)"
   NEWV=$(ver "$IMAGE")
   echo "OK: Strata ${OLDV:+v$OLDV → }${NEWV:+v$NEWV }updated and answering ($IMAGE)"
   exit 0
@@ -98,7 +98,7 @@ stop(){
   [ -n "$p" ] && kill -9 "$p" 2>/dev/null; sleep 2
 }
 # BROWSER=true: Strata's --open would pop a browser tab on every restart
-start(){ (cd "$DIR" && BROWSER=true setsid nohup "${CMD[@]}" > "$1" 2>&1 < /dev/null &); }
+start(){ { cd "$DIR" && exec env BROWSER=true setsid nohup "${CMD[@]}"; } > "$1" 2>&1 < /dev/null & }
 wait_up(){ for ((t = 0; t < WAIT; t += POLL)); do sleep "$POLL"; [ -t 1 ] && printf '\r      waiting for Strata to load ... %ss (gives up at %ss)' "$t" "$WAIT"; curl -sf -m 3 "$URL/v1/models" >/dev/null && { [ -t 1 ] && printf '\r\033[K'; return 0; }; done; return 1; }
 rollback(){
   echo "FAIL: $1 - rolling back to $CUR"
@@ -108,6 +108,7 @@ rollback(){
     || echo "      could not rebuild $CUR (log: $LOG.rollback)"
   start "$LOG.rollback-server"
   echo "      restarted on $CUR (log: $LOG.rollback-server)"
+  wait_up && echo "      $CUR is serving again" || echo "      $CUR did not come back (see $LOG.rollback-server)"
   exit 1
 }
 

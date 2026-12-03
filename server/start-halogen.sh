@@ -176,11 +176,12 @@ except (OSError, ValueError) as e:
 PY
 
 # docker would create a missing mount source as a root-owned directory; fail with the fix instead
+XRT_LIB=${HALOGEN_XRT_LIB:-/usr/lib}
 for f in libxrt_coreutil.so.2 libxrt_core.so.2 libxrt_driver_xdna.so.2; do
-  [ -e "/usr/lib/$f" ] || { echo "/usr/lib/$f is missing - install the XRT runtime (xrt / xrt-plugin-amdxdna) first" >&2; exit 1; }
+  [ -e "$XRT_LIB/$f" ] || { echo "$XRT_LIB/$f is missing - install the XRT runtime (xrt / xrt-plugin-amdxdna) first" >&2; exit 1; }
 done
 # the plugin is built against one xrt: after an xrt-only update it cannot load and the NPU engine dies with "No such device" after the image is up
-if command -v ldd >/dev/null 2>&1 && BAD=$(ldd -r /usr/lib/libxrt_driver_xdna.so.2 2>&1 | grep -m1 'undefined symbol'); then
+if [ -s "$XRT_LIB/libxrt_driver_xdna.so.2" ] && command -v ldd >/dev/null 2>&1 && BAD=$(ldd -r "$XRT_LIB/libxrt_driver_xdna.so.2" 2>&1 | grep -m1 'undefined symbol'); then
   echo "xrt-plugin-amdxdna does not match the installed xrt ($BAD) - update or rebuild xrt and xrt-plugin-amdxdna together, then start halogen again" >&2; exit 1
 fi
 RENDER_GID=$(getent group render | cut -d: -f3); VIDEO_GID=$(getent group video | cut -d: -f3)
@@ -189,12 +190,12 @@ RENDER_GID=$(getent group render | cut -d: -f3); VIDEO_GID=$(getent group video 
 exec docker run --rm -i \
   --device /dev/accel/accel0 --device /dev/kfd --device /dev/dri \
   -v /sys:/host/sys \
-  -v /usr/lib/libxrt_coreutil.so.2:/opt/xilinx/xrt/lib/libxrt_coreutil.so.2:ro \
-  -v /usr/lib/libxrt_core.so.2:/opt/xilinx/xrt/lib/libxrt_core.so.2:ro \
-  -v /usr/lib/libxrt_driver_xdna.so.2:/opt/xilinx/xrt/lib/libxrt_driver_xdna.so.2:ro \
-  -v /usr/lib/libxrt_coreutil.so.2:/usr/lib/libxrt_coreutil.so.2:ro \
-  -v /usr/lib/libxrt_core.so.2:/usr/lib/libxrt_core.so.2:ro \
-  -v /usr/lib/libxrt_driver_xdna.so.2:/usr/lib/libxrt_driver_xdna.so.2:ro \
+  -v "$XRT_LIB/libxrt_coreutil.so.2:/opt/xilinx/xrt/lib/libxrt_coreutil.so.2:ro" \
+  -v "$XRT_LIB/libxrt_core.so.2:/opt/xilinx/xrt/lib/libxrt_core.so.2:ro" \
+  -v "$XRT_LIB/libxrt_driver_xdna.so.2:/opt/xilinx/xrt/lib/libxrt_driver_xdna.so.2:ro" \
+  -v "$XRT_LIB/libxrt_coreutil.so.2:/usr/lib/libxrt_coreutil.so.2:ro" \
+  -v "$XRT_LIB/libxrt_core.so.2:/usr/lib/libxrt_core.so.2:ro" \
+  -v "$XRT_LIB/libxrt_driver_xdna.so.2:/usr/lib/libxrt_driver_xdna.so.2:ro" \
   -e HALOGEN_CTX=$CTX -e HALOGEN_KV_SLOTS=$SLOTS \
   -e HALOGEN_NPU_MODELS=${HALOGEN_NPU_MODELS:-decider-0.8b,qwen3-embedding-0.6b,qwen3guard-gen-0.6b} \
   -e HALOGEN_VISION_TOWER=$([ "$VISION" = 1 ] && [[ $CK_IN != /models/* ]] && echo /models/qwen38-flash-next-vision.hgn || echo "$VISION") \

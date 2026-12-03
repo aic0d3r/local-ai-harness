@@ -46,14 +46,23 @@ VR=main; VF=(); i=1
 while [ "$i" -lt "${#ARGS[@]}" ]; do
   case "${ARGS[$i]}" in --revision) VR=${ARGS[$((i+1))]}; i=$((i+2)) ;; --*) i=$((i+2)) ;; *) VF+=("${ARGS[$i]}"); i=$((i+1)) ;; esac
 done
+SHARDS=("$WANT")
+if [ "$ENG" = gufo ] && [[ "$WANT" =~ -00001-of-0*([0-9]+)\.gguf$ ]]; then
+  for n in $(seq 2 "${BASH_REMATCH[1]}"); do
+    SHARDS+=("${WANT/-00001-of-/-$(printf %05d "$n")-of-}")
+  done
+  VF=("${SHARDS[@]##*/}")
+fi
+have_shards=1
+for s in "${SHARDS[@]}"; do [ -f "$s" ] || { have_shards=0; break; }; done
 verify_there(){ hf_verify "${ARGS[0]}" "$VR" "$DIR" ${VF[@]:+--require "${VF[@]}"} 2>&1; }
-if [ -f "$WANT" ] && { [ "$ENG" != gufo ] || [ -f "$ROOT/$MTP" ]; }; then
+if [ "$have_shards" = 1 ] && { [ "$ENG" != gufo ] || [ -f "$ROOT/$MTP" ]; }; then
   # whole as well as there: a file a killed download or a bad disk left short used to pass as complete, and the engine then
   # failed to load without exiting. An untouched file is not hashed again (.hf-verified.json); offline the check passes
   if OUT=$(verify_there); then echo "  already there: $WANT (verified)"; exit 0; fi
   echo "  $WANT is there but does not match the repo - delete the file named and re-run:" >&2; echo "$OUT" | sed 's/^/  /' >&2; exit 1
 fi
-[ -f "$WANT" ] && GB=5  # weights there, only the gufo sidecars left
+[ "$ENG" = gufo ] && [ "$have_shards" = 1 ] && GB=5  # weights there, only the gufo sidecars left
 mkdir -p "$DIR"
 AVAIL=$(df -BG --output=avail "$DIR" 2>/dev/null | tail -1 | tr -dc '0-9')
 echo "  required download: ~$GB GB into $DIR${AVAIL:+ (free: ${AVAIL} GB)}"

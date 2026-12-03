@@ -1,0 +1,706 @@
+"""Hardware/memory inspection, live engine probing, and model/quant recommendations."""
+import glob, hashlib, json, os, re, shutil, subprocess, sys, time
+import common, entries, tui
+
+# ---------- detect ----------
+def hardware():
+    mem = 0
+    try:
+        mem = int(re.search(r"MemTotal:\s+(\d+)", open("/proc/meminfo").read()).group(1)) // 1048576
+    except Exception:
+        pass
+    gpu = "none"
+    if shutil.which("nvidia-smi"):
+        gpu = "nvidia"
+    elif os.path.exists("/dev/kfd"):
+        gpu = "amd"
+    elif sys.platform == "darwin":
+        gpu = "apple"
+    return {"cpus": os.cpu_count(), "ram_gb": mem, "gpu": gpu, "npu": bool(glob.glob("/dev/accel/accel*"))}
+
+
+def capacity():
+    """What hardware() leaves out. fast_gb: memory the GPU reads at full speed (NVIDIA VRAM; AMD VRAM+GTT, the whole
+    shared pool on an APU; Apple unified RAM). Best effort: a failed probe gives 0/"" and the recommendation says so."""
+    h = hardware()
+    name, vram, fast = "", 0, float(h["ram_gb"])
+    try:
+        if h["gpu"] == "nvidia":
+            rows = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], capture_output=True, text=True).stdout.splitlines()
+            name = rows[0].rpartition(",")[0].strip()
+            vram = sum((int(r.rpartition(",")[2]) + 512) // 1024 for r in rows)  # every card; a "24 GB" card reports 24564 MiB
+            fast = float(vram)
+        elif h["gpu"] == "amd":
+            pools = [sum(int(open(f"{c}/mem_info_{k}_total").read()) for k in ("vram", "gtt")) / 2**30 for c in glob.glob("/sys/class/drm/card[0-9]/device") if os.path.exists(f"{c}/mem_info_gtt_total")]
+            fast = max(pools) if pools else 0.0
+            vram = max([int(open(f).read()) / 2**30 for f in glob.glob("/sys/class/drm/card[0-9]/device/mem_info_vram_total")] or [0])
+            try:  # pciutils is not installed everywhere; the name is a label, the sizes above do not need it
+                lines = [l for l in subprocess.run(["lspci"], capture_output=True, text=True).stdout.splitlines() if re.search(r"VGA|Display|3D", l) and "AMD" in l]
+                name = re.sub(r"\s*(\[[^\]]*\]|\(rev [^)]*\))", "", lines[0].split("[AMD/ATI]", 1)[-1].split(": ", 1)[-1]).strip() if lines else ""
+            except OSError:
+                name = ""
+            # Strix Halo is gfx1151 (KFD gfx_target_version 110501): recognised from the kernel even without lspci or a new enough pci.ids
+            if "Strix Halo" not in name and any("gfx_target_version 110501" in open(p).read() for p in glob.glob("/sys/class/kfd/kfd/topology/nodes/*/properties")):
+                name = "Strix Halo"
+            name = name or "AMD GPU"
+    except Exception:
+        pass
+    d = os.environ.get("ENGINE_DIR") or next((p for p in map(os.path.expanduser, ("~/LLMBench/models", "~/models")) if os.path.isdir(p)), os.path.expanduser("~/models"))
+    while d != os.path.dirname(d) and not os.path.isdir(d):
+        d = os.path.dirname(d)
+    return {"gpu_name": name, "vram_gb": round(vram, 1), "fast_gb": round(fast, 1), "disk_free_gb": shutil.disk_usage(d).free // 2**30}
+
+
+def osmos_own():
+    """osmos serves another catalog pack than DeepSeek's (Inkling 2 Mini, Flash-Next; server/start-osmos.sh reads the same
+    saved answer): stock weights only."""
+    return menu_model("osmos") != "deepseek"
+
+
+def ctx_for_spare(spare):
+    """Context the spare memory (GB left after weights and extras) buys, or None when it is under the smallest tier."""
+    return next((t["ctx"] for t in common.PROFILES["recommend"]["ctx_tiers"] if spare >= t["spare_gb"]), None)
+
+
+def gufo_ctx(quant, cap):
+    """Context a gufo launch on this hardware gets for a stock quant: the same table as recommend(). The smallest tier when
+    even that does not fit (the launch then fails loudly rather than being refused here); the model maximum when the quant is unknown."""
+    q = next((q for q in common.PROFILES["recommend"]["quants"] if q["name"] == quant), None)
+    tiers = common.PROFILES["recommend"]["ctx_tiers"]
+    if not q or not cap["fast_gb"]:
+        return tiers[0]["ctx"]
+    return ctx_for_spare(cap["fast_gb"] - q["gib"] - common.PROFILES["recommend"]["extras_gb"]) or tiers[-1]["ctx"]
+
+
+def recommend(hw, cap):
+    """-> {engine|None, model, quant, ctx, kv, tested, download_gb, why}. Table in config/profiles.json ("recommend" and
+    "catalog"). Flash-Next on a 128 GB Strix Halo or 128 GB+ of VRAM, Inkling 2 Mini below that (CIRU on a Strix Halo,
+    Strata elsewhere). Only halogen on a Strix Halo with ~124 GB follows a measurement; the rest is arithmetic on published
+    shard sizes or Strata's own docs and says tested=False. Context is a heuristic on spare memory (KV size per token is
+    unmeasured). gufo and CIRU target Strix Halo (gfx1151) only; every other AMD/NVIDIA box goes to Strata."""
+    R = common.PROFILES["recommend"]
+    fast, ram, vram = cap["fast_gb"], hw["ram_gb"], cap["vram_gb"]
+    out = lambda **kw: {"engine": None, "model": None, "quant": None, "ctx": None, "kv": None, "tested": False, "download_gb": 0, **kw}
+    none = lambda why: out(why=why)
+    strix = "Strix Halo" in cap.get("gpu_name", "")
+    if hw["gpu"] == "amd" and strix:
+        if ram >= R["halogen_min_ram_gb"]:  # a 128 GB box (it reports ~121 GB): Flash-Next
+            if hw["npu"]:
+                return out(engine="halogen", model=common.DEFAULT_MODEL, tested=True, download_gb=R["halogen_download_gb"],
+                           why=f"AMD NPU + GPU with {ram} GB shared memory: halogen runs the whole model and the NPU guard/triage/dedup tools (its launcher sets context and KV slots)")
+            for q in R["quants"]:
+                spare = fast - q["gib"] - R["extras_gb"]
+                ctx = ctx_for_spare(spare)
+                if ctx:
+                    return out(engine="gufo", model=common.DEFAULT_MODEL, quant=q["name"], ctx=ctx, download_gb=int(q["gib"]) + R["extras_gb"] + 1,
+                               why=f"Strix Halo, {fast:.0f} GB addressable: {q['name']} ({q['gib']} GiB) leaves {spare:.0f} GB for context -> {ctx} tokens (gufo has no KV-cache flag)")
+        fit = ciru_fit(cap)
+        if fit:
+            return out(engine="ciru", model="inkling2-mini", ctx=fit[0], kv=f"{fit[1] // 1024} GiB", download_gb=R["ciru"]["download_gb"],
+                       why=f"Strix Halo, {fast:.0f} GB addressable: Inkling 2 Mini on CIRU, the fastest engine for it here; the KV pool is sized to what is left")
+        cat = common.catalog()
+        if ram >= cat["inkling2-mini"]["ram_gb"]:
+            return out(engine="strata", model="inkling2-mini", download_gb=cat["inkling2-mini"]["download_gb"],
+                       why=f"Strix Halo, {fast:.0f} GB addressable: too little for CIRU, so Inkling 2 Mini on Strata (19.4 GB pack, 128K context)")
+        return none(f"Strix Halo with {ram} GB RAM: under the {cat['inkling2-mini']['ram_gb']} GB Inkling 2 Mini needs")
+    if hw["gpu"] in ("amd", "nvidia"):
+        cat = common.catalog()
+        # Strata does not state a VRAM minimum; the smallest card its published speeds list is 12 GB. Say so, do not refuse (0 = probe failed)
+        small = f" Only {vram:g} GB VRAM: Strata's published speeds start at {R['strata_listed_vram_gb']} GB cards, so expect it to be slow." if 0 < vram < R["strata_listed_vram_gb"] else ""
+        if common.weights_pref() == "abliterated":  # only the Unsloth-layout Flash-Next has an abliterated build
+            if ram + vram < R["strata_min_gb"]:
+                return none(f"{vram} GB VRAM + {ram} GB RAM: Strata's UD-Q4_K_XL (the abliterated weights) needs ~{R['strata_min_gb']} GB of RAM and VRAM together to keep every expert in memory (Strata's figure)")
+            return out(engine="strata", model=common.DEFAULT_MODEL, download_gb=common.quant_gb(common.DEFAULT_QUANT),
+                       why=f"{vram} GB VRAM + {ram} GB RAM: Strata runs the abliterated Flash-Next you chose (UD-Q4_K_XL layout).{small}")
+        order = R["strata_order"] if vram >= R["flash_next_min_vram_gb"] else R["inkling_order"]
+        for mid in order:  # the biggest pack whose RAM need (experts + ~10 GB, Strata's rule) fits
+            if ram >= cat[mid]["ram_gb"]:
+                return out(engine="strata", model=mid, download_gb=cat[mid]["download_gb"],
+                           why=f"{vram} GB VRAM + {ram} GB RAM: {cat[mid]['label'].split(' (')[0]} needs ~{cat[mid]['ram_gb']} GB RAM; Strata keeps what does not fit the card in RAM (and runs on Windows and Mac too).{small}")
+        return none(f"{ram} GB RAM is under the {cat[order[-1]]['ram_gb']} GB the smallest pack needs")
+    return none(f"no supported GPU path on this box (gpu={hw['gpu']}); run Strata natively there and point pi at it: ./setup.sh --strata <url>")
+
+
+def ciru_fit(cap):
+    """(context, KV MiB) CIRU gets on this box's GPU-addressable memory, or None when its KV pool would be under kv_min_gib.
+    shortcut: below the measured 1M / 48 GiB launch this is arithmetic (profiles.json recommend.ciru); measure a 64 GB box."""
+    c = common.PROFILES["recommend"]["ciru"]
+    kv = min(c["kv_max_gib"], int(cap["fast_gb"] - c["base_gib"] - c["headroom_gib"]))
+    if kv < c["kv_min_gib"]:
+        return None
+    return min(1048576, kv * c["tokens_per_kv_gib"] // 65536 * 65536), kv * 1024
+
+
+def serves_other(engine, running):
+    """gufo is up on another model than the saved answer (its served names are ours: qwen3.8-27b-q8 -> qwen38-27b-q8).
+    Only gufo: Strata's served ids are not ours to map."""
+    served = running.get(engine, {}).get("models") or []
+    return engine == "gufo" and bool(served) and common.catalog_id(served[0]) != common.engine_model(engine)
+
+
+def best_engine(route, hw):
+    """First engine of a profiles.json route this box can run: -> {engine, why, ...} or None."""
+    ok = lambda e: (e.get("needs") != "npu" or (hw["npu"] and hw["ram_gb"] >= common.PROFILES["recommend"]["halogen_min_ram_gb"])) and hw["ram_gb"] >= e.get("min_ram_gb", 0)
+    return next((e for e in route["engines"] if ok(e)), None)
+
+
+ENGINE_MENU = object()  # ask_route's last row: the user wants the engine menu instead
+
+
+def ask_route(esc=None):
+    """Strix Halo: ask which MODEL to run and pick its best engine (profiles.json \"routes\"). Saves the model answer.
+    -> (engine, model), None when the box is not a Strix Halo / there is no terminal, ENGINE_MENU when the user wants
+    the engine instead, or esc (BACK) for Esc. Esc in the quant menu comes back here."""
+    if not sys.stdin.isatty() or "Strix Halo" not in capacity().get("gpu_name", ""):
+        return None
+    hw, routes = hardware(), {k: v for k, v in common.PROFILES["routes"].items() if not k.startswith("_")}
+    if hw["ram_gb"] < common.PROFILES["recommend"]["halogen_min_ram_gb"]:  # under 128 GB: Inkling 2 Mini is the recommendation (recommend())
+        routes = {k: routes[k] for k in sorted(routes, key=lambda k: k != "inkling2")}
+        # shortcut: the Inkling row still offers CIRU when ciru_fit() says no (a small GTT pool); add the fit to best_engine if that happens
+    other = "Pick an engine instead"
+    cur = (common.active() or {}).get("engine")
+    runs = lambda k: cur and menu_model(cur).startswith(routes[k]["model"] or "")  # noqa: E731
+    stay = {}  # route -> (your engine's entry, the fastest one): the model you run stays on your engine
+    for k, r in routes.items():
+        mine, best = next((e for e in r["engines"] if e["engine"] == cur), None), best_engine(r, hw)
+        if runs(k) and mine and best and mine is not best:
+            stay[k] = (mine, best)
+    rows = [(k, b, route_speed(b, r["model"])) for k, r in routes.items() for b in [stay[k][0] if k in stay else best_engine(r, hw)] if b]
+    w = [max(len(c) for c in col) for col in zip(*[(routes[k]["label"].split(" (")[0], routes[k].get("short", ""), common.ename(b["engine"]), s) for k, b, s in rows])]
+    is_cur = lambda k, b: b["engine"] == cur and runs(k)  # noqa: E731
+    # routes are in preference order: the first row is the recommendation
+    build = lambda rec: {(f"{routes[k]['label'].split(' (')[0]:<{w[0]}}  {routes[k].get('short', ''):<{w[1]}}  {common.ename(b['engine']):<{w[2]}}  {s:<{w[3]}}  "  # noqa: E731
+                          + ", ".join(t for t, on in (("current", is_cur(k, b)), ("recommended", rec and i == 0)) if on)).rstrip(): (k, b)
+                         for i, (k, b, s) in enumerate(rows)}
+    labels, first = build(True), ""
+    if not tui.fits([*labels]):  # an 80-column window: the tag moves to the detail line
+        labels, first = build(False), "first = recommended; "
+    notes = [f"{first}each on its fastest engine; t/s: {common.weights_pref()} weights" + (", ~ = published" if any(s.startswith("~") for *_, s in rows) else "")]
+    notes += [f"{routes[k]['label'].split(' (')[0]} stays on {common.ename(cur)}, your engine; {common.ename(b['engine'])} runs it faster ({route_speed(b, routes[k]['model'])})"
+              for k, (_, b) in stay.items()]
+    while True:
+        pick = tui.choose("Which model do you want to run?", [*labels, other], False, esc, notes)
+        if pick is tui.BACK:
+            return tui.BACK
+        if pick == other:
+            return ENGINE_MENU
+        k, b = labels[pick]
+        model = b.get("model", routes[k]["model"])  # an engine can run its own build of the route's model (osmos's Flash-Next pack)
+        if model:
+            model = ask_variant(model, b["engine"], tui.BACK)
+            if model is tui.BACK:
+                continue
+        return b["engine"], model
+
+
+def ask_variant(model, engine, esc=None):
+    """A route's model has quants the engine loads as their own catalog ids (qwen38-27b, qwen38-27b-q8): ask which, the saved
+    one first, and save it. One variant: keep a saved quant of the same family (flash-next-iq3_s) or save the route's model."""
+    cat, cur = common.catalog(), common.model_pref()
+    ids = [m for m in cat if (m == model or m.startswith(model + "-")) and engine in cat[m]["engines"]]
+    if len(ids) > 1:
+        ids.sort(key=lambda m: m != cur)
+        pick, note = model_rows(ids, engine, cur, lambda m: common.model_name(m).partition(", ")[2] or common.model_name(m))  # the quant: the family is in the question
+        choice = tui.choose(f"Which {routes_label(model)} for {common.ename(engine)}?", list(pick), False, esc, note)
+        if choice is tui.BACK:
+            return tui.BACK
+        model = pick[choice]
+    elif cur.startswith(model):
+        return model
+    if model != cur:
+        os.makedirs(common.AGENT, exist_ok=True)
+        open(common.MODEL_FILE, "w").write(model + "\n")
+    return model
+
+
+def model_rows(ids, engine, cur, name=None, groups=None):
+    """-> ({row: catalog id}, notes) for a model menu on engine: name, download, RAM (Strata's figure, so Strata only), the
+    catalog's tag for this engine, t/s and 'current', in aligned columns. Empty columns are left out.
+    groups: {id: its quants}, a row per model: download and RAM span the quants, 'current' if any of them is."""
+    cat, name, groups = common.catalog(), name or common.model_name, groups or {}
+    dl = lambda m: (common.PROFILES["recommend"]["halogen_download_gb"] if m == common.DEFAULT_MODEL else cat[m].get("halogen_gb")) if engine == "halogen" else \
+        cat[m].get("download_gb") or (common.quant_gb(common.DEFAULT_QUANT) if m == common.DEFAULT_MODEL else None)  # noqa: E731
+    ram = lambda m: (cat[m].get("ram_gb") or (common.PROFILES["recommend"]["strata_min_gb"] if m == common.DEFAULT_MODEL else None)) if engine == "strata" else None  # noqa: E731
+
+    def span(f, m, unit):
+        v = sorted({f(x) for x in groups.get(m, [m])} - {None})
+        return f"~{v[0]}" + f"-{v[-1]}" * (len(v) > 1) + unit if v else ""
+    rows = [[name(m), span(dl, m, " GB"), span(ram, m, " GB RAM"), cat[m].get("tags", {}).get(engine, ""), model_speed(engine, m),
+             "current" * (cur in groups.get(m, [m]))] for m in ids]
+    w = [max(len(r[i]) for r in rows) for i in range(6)]
+    pub = any(r[4].startswith("~") for r in rows)
+    build = lambda n: {"  ".join(f"{c:<{w[i]}}" for i, c in enumerate(r[:n]) if w[i]).rstrip(): m for r, m in zip(rows, ids)}  # noqa: E731
+    first = ""
+    if not tui.fits(list(build(6))):  # an 80-column window: the tag moves to a note, as in the model menu
+        w[5], first = 0, "first = current; " * (cur in ids)
+    rows = build(6)
+    note = first + "GB = download" + ("; RAM = Strata's figure (Flash-Next: RAM+VRAM)" if engine == "strata" else "") if any(w[1:3]) else ""
+    speed = f"t/s = decode measured here with your {common.weights_pref()} weights" + (", ~ = published" if pub else "") if w[4] else ""
+    return rows, [n for n in (note, speed) if n]
+
+
+def routes_label(model):
+    return next((r["label"].split(" (")[0] for k, r in common.PROFILES["routes"].items() if not k.startswith("_") and r.get("model") == model), model)
+
+
+def route_speed(b, model):
+    """Decode speed for a model menu row: this box's ./harness tune result for the saved variant and weights, else the published one with ~."""
+    model = b.get("model", model)
+    if model and common.model_pref().startswith(model):  # the saved variant (27B Q8), not the route's first one
+        model = common.model_pref()
+    return decode_text(b["engine"], model) or published(b["why"])
+
+
+def published(why):
+    """'~65 t/s' from a profiles.json route's why ('65 t/s decode, ...'), '' when it names no speed."""
+    m = re.search(r"~?[\d.]+(?:-[\d.]+)? t/s", why or "")
+    return "~" + m.group().lstrip("~") if m else ""
+
+
+def model_speed(engine, m):
+    """A model menu row's t/s: measured here, else the route's published figure for exactly this model on engine, else ''."""
+    why = next((e.get("why") for k, r in common.PROFILES["routes"].items() if not k.startswith("_")
+                for e in r["engines"] if e["engine"] == engine and e.get("model", r.get("model")) == m), None)
+    return decode_text(engine, m) or published(why)
+
+
+def tps(v):
+    """Every measured speed the menus show: one decimal, so 35.0 and 70.4 line up."""
+    return f"{float(v):.1f} t/s"
+
+
+def measured(engine, model):
+    """-> (weights, newest ./harness tune result) for engine running model (a catalog or served id), the weights you run
+    first; None when nothing was measured."""
+    got = speeds(engine, model)
+    w = next((x for x in (common.weights_pref(), "stock") if x in got), next(iter(got), None))
+    return None if w is None else (w, got[w])
+
+
+def decode_text(engine, model):
+    """'35 t/s' measured here, the weights named only when they are not the ones you run ('60 t/s stock'); '' when unmeasured."""
+    m = measured(engine, model)
+    return tps(m[1]["decode_tps"]) + (f" {m[0]}" if m[0] in common.WEIGHTS_LABELS and m[0] != common.weights_pref() else "") if m else ""
+
+
+def describe(rec, cap):
+    gpu = f"{cap['gpu_name'] or 'no GPU'}, {cap['fast_gb']:g} GB GPU-addressable, {cap['disk_free_gb']} GB disk free"
+    if not rec["engine"]:
+        return [f"hardware: {gpu}", f"recommended: nothing - {rec['why']}"]
+    label = common.catalog().get(rec["model"], {}).get("label") if rec["model"] and rec["model"] != common.DEFAULT_MODEL else None
+    out = [f"hardware: {gpu}",
+           f"recommended: {common.ename(rec['engine'])}" + (f", model {label}" if label else "") + (f", weights {rec['quant']}" if rec["quant"] else "") + (f", context {rec['ctx']}" if rec["ctx"] else "") + (f", {rec['kv']} KV cache" if rec["kv"] else "")
+           + ("" if rec["tested"] else "  (untested on this class of hardware)"), f"  why: {rec['why']}"]
+    if rec["download_gb"] and cap["disk_free_gb"] < rec["download_gb"] + 5:
+        out.append(f"  ! a fresh download is ~{rec['download_gb']} GB, only {cap['disk_free_gb']} GB free (fine if the weights are already on disk)")
+    return out
+
+
+def offer_recommendation(eng):
+    """Right after the engine pick: when it is the recommended one, offer its model, quant and context and save the
+    answer. Never changes the engine and never asks twice for the same settings. -> True when the user accepted
+    (the model question is then already answered)."""
+    if not sys.stdin.isatty():
+        return False
+    rec = recommend(hardware(), capacity())
+    if rec["engine"] != eng or eng not in ("gufo", "strata"):  # halogen sizes itself
+        return False
+    want = {"engine": eng, "model": rec["model"], "quant": rec["quant"], "ctx": rec["ctx"]}
+    if common.jget(common.PICK, None) == want and common.engine_model(eng) == rec["model"] and (eng != "gufo" or common.saved_quant() == rec["quant"]):
+        return True
+    what = common.catalog()[rec["model"]]["label"] + (f", {rec['quant']}" if rec["quant"] else "") + (f", context {rec['ctx']}" if rec["ctx"] else "")
+    if not tui.ask_yn(f"Use the recommended settings? {what}", True, [rec["why"]]):
+        return False
+    os.makedirs(common.AGENT, exist_ok=True)
+    open(common.MODEL_FILE, "w").write(rec["model"] + "\n")
+    if eng == "gufo" and rec["quant"]:
+        open(common.QUANT_FILE, "w").write(rec["quant"] + "\n")
+    common.jput(common.PICK, want)
+    return True
+
+
+def ask_model(engine, back=False):
+    """Which model the engine loads, when it can load more than one; current answer first. -> True if it changed, or BACK."""
+    cat = common.catalog()
+    ids = [m for m in cat if engine in cat[m]["engines"]]
+    if len(ids) < 2 or not sys.stdin.isatty():
+        return False
+    cur = menu_model(engine)
+    # a row per model, then its quants: 'Qwen3.6-35B-A3B, Q8_0' is family 'Qwen3.6-35B-A3B', quant 'Q8_0'
+    fam = lambda m: common.model_name(m).partition(", ")[0]  # noqa: E731
+    fams = {}
+    for m in sorted(ids, key=lambda m: m != cur):
+        fams.setdefault(fam(m), []).append(m)
+    groups = {g[0]: g for g in fams.values()}  # keyed by the current quant, else the catalog's first: its tag and t/s show
+    choice = None
+    while True:
+        pick, notes = model_rows(list(groups), engine, cur, fam, groups)  # the label's (aside) is about every engine: the row carries this engine's tag
+        choice = tui.choose(f"Which model for {common.ename(engine)}?", list(pick), False, tui.BACK if back else None, notes, start=choice)  # Esc in quants: cursor stays
+        if choice is tui.BACK:
+            return tui.BACK
+        g = groups[pick[choice]]
+        if len(g) == 1:
+            m = g[0]
+            break
+        qpick, qnotes = model_rows(g, engine, cur, lambda m: common.model_name(m).partition(", ")[2] or common.model_name(m))
+        q = tui.choose(f"Which {fam(g[0])} for {common.ename(engine)}?", list(qpick), False, tui.BACK, qnotes)
+        if q is not tui.BACK:  # Esc: back to the model rows
+            m = qpick[q]
+            break
+    os.makedirs(common.AGENT, exist_ok=True)
+    open(common.MODEL_FILE, "w").write(m + "\n")
+    return m != cur
+
+
+def menu_model(engine):
+    """The catalog id engine runs, for the menus: engine_model, except osmos, whose fallback is its DeepSeek pack (engine_model
+    keeps Flash-Next there, which its tune keys are filed under)."""
+    m = common.engine_model(engine)
+    return "deepseek" if engine == "osmos" and m == common.DEFAULT_MODEL else m
+
+
+def served_models(port, engine=None, base=None, key=None):
+    """Model ids the server lists, minus helper models the engine hides (halogen's NPU sidecars). base/key: a custom endpoint's."""
+    hide = common.PROFILES["engines"].get(engine or "", {}).get("hide")
+    key = key or common.engine_key(engine or "")
+    try:
+        ids = [m["id"] for m in json.load(common.http(f"{base or f'http://127.0.0.1:{port}'}/v1/models", key=key))["data"]]
+    except (OSError, ValueError, LookupError):
+        return []
+    return [i for i in ids if not (hide and re.search(hide, i))]
+
+
+def answers_ready(port, path):
+    """A server that lists models before it can answer (osmos loads 91 GiB first) is not up yet: its ready path says."""
+    try:
+        return b"ok" in common.http(f"http://127.0.0.1:{port}{path}", timeout=2).read().lower()
+    except Exception:
+        return False
+
+
+def strix_container(port):
+    """True when server/start-qwen36.sh's container (llamacpp-<port>) is up: strix-llama.cpp, not a llama-server of your own."""
+    try:
+        return bool(common.tool("docker", "ps", "-q", "--filter", f"name=^llamacpp-{port}$", timeout=10).stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def identify(name, port):
+    """Several engines share :8080 (strata / strix-llama.cpp / llama.cpp / gufo): tell them apart by what answers."""
+    if name in ("llamacpp", "llama-server", "gufo"):  # llama.cpp tags its models owned_by=llamacpp, gufo owned_by=gufo; Strata also serves /props, so that is no tell
+        try:
+            owner = any(m.get("owned_by") == ("gufo" if name == "gufo" else "llamacpp") for m in json.load(common.http(f"http://127.0.0.1:{port}/v1/models"))["data"])
+        except (OSError, ValueError, LookupError):
+            return False
+        return owner if name == "gufo" or not owner else strix_container(port) == (name == "llamacpp")
+    if name == "strata":
+        return not identify("llamacpp", port) and not identify("llama-server", port) and not identify("gufo", port)
+    return True
+
+
+def running_engines():
+    found = []
+    for name, e in common.PROFILES["engines"].items():
+        try:
+            common.http(f"http://127.0.0.1:{e['port']}{e['probe']}")
+        except Exception:
+            continue
+        if identify(name, e["port"]):
+            found.append({"engine": name, "port": e["port"], "models": served_models(e["port"], name)})
+    return found
+
+
+def gtt_gb():
+    """GPU memory in use (GiB): what decides whether the next engine fits."""
+    return sum(int(open(f).read()) for f in glob.glob("/sys/class/drm/card*/device/mem_info_gtt_used")) / 2**30
+
+
+def mem_pools():
+    """Bytes. unified: the GPU has no memory of its own (APU, Strix Halo; KFD local_mem_size 0), so GTT and the BIOS
+    carve-out (vram) both come out of system RAM; on a separate card vram is its own pool.
+    shortcut: AMD only, NVIDIA cards show RAM alone; add nvidia-smi when someone runs one."""
+    try:
+        mi = {l.split(":")[0]: int(l.split()[1]) * 1024 for l in open("/proc/meminfo")}
+    except OSError:  # no /proc (macOS): zeros, and fmt_free says n/a
+        return {"gpu": False, "unified": False, "ram_total": 0, "ram_free": 0, "vram_total": 0, "vram_used": 0, "gtt_used": 0}
+    cards = [c for c in glob.glob("/sys/class/drm/card[0-9]/device") if os.path.exists(f"{c}/mem_info_gtt_used")]
+    rd = lambda k: sum(int(open(f"{c}/mem_info_{k}").read()) for c in cards)
+    gpus = [open(p).read() for p in glob.glob("/sys/class/kfd/kfd/topology/nodes/*/properties")]
+    gpus = [p for p in gpus if not re.search(r"^simd_count 0$", p, re.M)]
+    return {"gpu": bool(cards), "unified": bool(gpus) and all(re.search(r"^local_mem_size 0$", p, re.M) for p in gpus),
+            "ram_total": mi["MemTotal"], "ram_free": mi["MemAvailable"],
+            "vram_total": rd("vram_total") if cards else 0, "vram_used": rd("vram_used") if cards else 0, "gtt_used": rd("gtt_used") if cards else 0}
+
+
+def proc_mem(pid):
+    """[ram, gtt, vram] bytes one process holds; gtt/vram None when its fds are not ours to read (a root container).
+    ram is anonymous + shared memory: an mmapped model file is page cache the kernel gives back anyway."""
+    try:
+        st = {l.split(":")[0]: int(l.split()[1]) * 1024 for l in open(f"/proc/{pid}/status") if l.startswith(("RssAnon", "RssShmem"))}
+    except OSError:
+        return [0, 0, 0]
+    out, seen = [sum(st.values()), 0, 0], set()
+    try:
+        fds = os.listdir(f"/proc/{pid}/fd")
+    except OSError:
+        return [out[0], None, None]
+    for fd in fds:
+        try:
+            if not os.readlink(f"/proc/{pid}/fd/{fd}").startswith("/dev/dri/"):
+                continue
+            kv = dict(l.split(":", 1) for l in open(f"/proc/{pid}/fdinfo/{fd}") if ":" in l)
+        except OSError:
+            continue  # closed meanwhile
+        cid = (kv.get("drm-pdev", "").strip(), kv.get("drm-client-id", fd).strip())
+        if cid in seen:  # one GPU client open on several fds counts once
+            continue
+        seen.add(cid)
+        for i, k in ((1, "gtt"), (2, "vram")):
+            v = kv.get(f"drm-total-{k}", kv.get(f"drm-memory-{k}", "0 KiB")).split()
+            out[i] += int(v[0]) * {"KiB": 1024, "MiB": 2**20, "GiB": 2**30}.get(v[1] if len(v) > 1 else "", 1)
+    return out
+
+
+def port_pids(port, engine=None):
+    """Host pids serving port: a container's whole process list, else the listener (ours only) and its children."""
+    cids = engine_containers(engine) if engine else common.tool("docker", "ps", "-q", "--filter", f"publish={port}").stdout.split()
+    if cids:
+        return {int(p) for c in cids for p in common.tool("docker", "top", c, "-eo", "pid").stdout.split()[1:]}
+    pids = {int(p) for p in re.findall(r"pid=(\d+)", subprocess.run(["ss", "-ltnpH", f"sport = :{port}"], capture_output=True, text=True).stdout)}
+    parent = {}
+    for s in glob.glob("/proc/[0-9]*/stat"):
+        try:
+            parent[int(s.split("/")[2])] = int(open(s).read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            pass
+    while True:  # osmos-api starts osmos-serve, which holds the memory
+        more = {p for p, pp in parent.items() if pp in pids} - pids
+        if not more:
+            return pids
+        pids |= more
+
+
+def mem_usage(live, sidecar):
+    """[(label, [ram, gtt, vram], estimated)] for each running engine (live: engine -> port) and the sidecar.
+    A root container's GPU memory cannot be read without sudo: what readable processes do not account for is given to
+    those engines, one combined entry when there are several."""
+    m = mem_pools()
+    rows = [(common.ename(e), port_pids(port, e)) for e, port in live.items()] + ([("sidecar", port_pids(8090))] if sidecar else [])
+    rows = [(n, [proc_mem(p) for p in pids]) for n, pids in rows]
+    known = [n for n, ps in rows if all(p[1] is not None for p in ps)]
+    out = [(n, [sum(p[i] for p in ps) for i in range(3)], False) for n, ps in rows if n in known]
+    blind = [(n, ps) for n, ps in rows if n not in known]
+    if blind:
+        mine = [proc_mem(p) for p in own_pids()] if m["gpu"] else []
+        left = [max(0, m[k] - sum(p[i] or 0 for p in mine)) for i, k in ((1, "gtt_used"), (2, "vram_used"))]
+        out.append((" + ".join(n for n, _ in blind), [sum(p[0] for _, ps in blind for p in ps), *left], True))
+    return out, m
+
+
+def own_pids():
+    for p in glob.glob("/proc/[0-9]*"):
+        try:
+            if os.stat(p).st_uid == os.getuid():
+                yield int(p.split("/")[2])
+        except OSError:
+            pass  # exited meanwhile
+
+
+def mem_line(live, sidecar, ports=True):
+    """'osmos :8091 106 GiB, sidecar 9 GiB  (8 of 121 GiB free' - the caller closes the bracket. ports=False (./harness
+    config): 'osmos 106 GiB, sidecar 9 GiB · 8 of 121 GiB free'."""
+    use, m = mem_usage(live, sidecar)
+    names = {common.ename(e): f"{common.ename(e)}{f' :{p}' if ports else ''}{'' if common.PROFILES['engines'][e].get('script') else ' (not ours)'}" for e, p in live.items()}
+    parts = [f"{' + '.join(names.get(n, n) for n in label.split(' + '))} {'~' if est else ''}{fmt_share(b, m)}" for label, b, est in use]
+    return f"{', '.join(parts) or 'nothing'}" + (f"  ({fmt_free(m)}" if ports else f" · {fmt_free(m)}")
+
+
+def fmt_share(b, m):
+    G = 2**30
+    if m["unified"] or not m["gpu"]:
+        return f"{sum(b) / G:.0f} GiB"
+    return f"{b[2] / G:.0f} GiB VRAM + {(b[0] + b[1]) / G:.0f} GiB RAM"
+
+
+def mem_after_stop():
+    m = mem_pools()
+    held = m["gtt_used"] / 2**30
+    # >3 GiB GPU memory still held with no engine left = the one stopped leaked it (halogen issue #79)
+    leak = held > 3 and not running_engines() and not sidecar_up()
+    return fmt_free(m) + (f"; {held:.0f} GiB GPU memory still held with nothing running: reboot before the next engine start" if leak else "")
+
+
+def fmt_free(m):
+    """Room for the next engine. A small carve-out folds into RAM; a large one (BIOS set to 64-96 GiB) is GPU-only room
+    a RAM-heavy engine such as osmos cannot use, so it is named apart."""
+    G = 2**30
+    if not m["ram_total"]:
+        return "n/a"  # mem_pools() found no /proc/meminfo (macOS)
+    vfree, vt = (m["vram_total"] - m["vram_used"]) / G, m["vram_total"] / G
+    ram = f"{m['ram_free'] / G:.0f} of {m['ram_total'] / G:.0f} GiB"
+    if not m["gpu"] or (m["unified"] and vt <= 8):
+        return f"{ram} free"
+    if m["unified"]:
+        return f"{m['ram_free'] / G:.0f} GiB RAM, {vfree:.0f} of {vt:.0f} GiB GPU-reserved free"
+    return f"{vfree:.0f}/{vt:.0f} GiB VRAM, {m['ram_free'] / G:.0f}/{m['ram_total'] / G:.0f} GiB RAM free"
+
+
+def sidecar_up():
+    try:
+        common.http("http://127.0.0.1:8090/health")
+        return True
+    except Exception:
+        return False
+
+
+def stop_sidecar():
+    """ling-tiny runs as a user service, or as a bare container / llama-server from an older start (as stop-all.sh stops it)."""
+    common.tool("systemctl", "--user", "stop", "ling-tiny.service")
+    common.tool("docker", "rm", "-f", "ling-tiny")
+    common.tool("pkill", "-f", "--", "-a ling3.0-tiny")
+
+
+def ggufs():
+    """Up to 20 *.gguf under the model folders: what ./harness detect prints. Not part of detect(): a recursive walk of the
+    Hugging Face cache on every ./start.sh, for a key nothing else reads."""
+    found = []
+    for d in common.MODEL_DIRS:
+        found += glob.glob(os.path.join(os.path.expanduser(d), "**", "*.gguf"), recursive=True)[:20]
+    return found[:20]
+
+
+def detect():
+    return {"hardware": hardware(), "engines": running_engines(), "docker": bool(shutil.which("docker")), "pi": bool(shutil.which("pi"))}
+
+
+# ---------- profile ----------
+def model_profile(model_id):
+    return entries.model_profile(model_id, common.PROFILES)
+
+
+def server_ctx(port, base=None, key=None):
+    """Real context window from the server, or 0 if it will not say. base/key: a custom endpoint's."""
+    key = key or next(filter(None, (common.engine_key(e) for e, p in common.PROFILES["engines"].items() if p["port"] == port)), None)
+    for path, pick in (("/props", lambda d: d["default_generation_settings"]["n_ctx"]), ("/v1/models", lambda d: d["data"][0]["meta"]["n_ctx"]),
+                       ("/v1/models", lambda d: d["data"][0]["context_length"]),  # gufo
+                       ("/v1/models", lambda d: d["data"][0]["max_model_len"])):  # vLLM
+        try:
+            return int(pick(json.load(common.http(f"{base or f'http://127.0.0.1:{port}'}{path}", key=key))))
+        except Exception:
+            pass
+    return 0
+
+
+def engine_ctx(engine):
+    """The window the engine serves: what the server says, else the profile's `ctx` (osmos reads its pack's osmos.json
+    and serves 1M without reporting it), else 0 = unknown."""
+    return server_ctx(common.PROFILES["engines"][engine]["port"]) or int(common.catalog().get(common.engine_model(engine), {}).get("ctx") or common.PROFILES["engines"][engine].get("ctx") or 0)
+
+
+def server_input(port):
+    """Input modalities from the running server (gufo >=0.32 serves images via the adjacent mmproj); text-only if it will not say."""
+    try:
+        mods = json.load(common.http(f"http://127.0.0.1:{port}/v1/models"))["data"][0].get("architecture", {}).get("input_modalities")
+        if mods:
+            return mods
+    except Exception:
+        pass
+    return ["text"]
+
+
+def build_entry(engine, model_id, ctx, tuned):
+    e = common.PROFILES["engines"][engine]
+    if not ctx:
+        print(f"  ! {common.ename(engine)} did not report its context window; assuming 32768. If it runs a different size, set contextWindow for {model_id} in models.json")
+        ctx = 32768
+    p = entries.build_provider(f"http://127.0.0.1:{e['port']}/v1", engine, model_id, ctx, e.get("input") or server_input(e["port"]), common.PROFILES,  # input: vLLM does not report it
+                               max_tokens=tuned.get("maxTokens"))
+    if common.engine_key(engine):
+        p["apiKey"] = common.engine_key(engine)  # Strata's Docker image rejects anything else; pi sends it as the bearer token
+    return p
+
+
+def reserve_for(ctx):
+    """Compaction reserve for a window: a quarter of it, at most 60k (what the halogen launcher sets at 262k)."""
+    return int(min(60000, ctx // 4))
+
+
+def reserve_is_ours(r, ctx, ours=None):
+    """Is the compaction reserve ours to move with the window? Unset, the value we last wrote (harness-profile.json), this
+    window's default, or one that no longer fits half the window. A /tune value (/tune writes settings.json only) differs
+    from all of those and stays. One rule for sync_ctx and apply(), which used to disagree."""
+    return r is None or r == ours or r == reserve_for(ctx) or r >= ctx // 2
+
+
+def known_ctx(engine, model_id, old):
+    """The server will not say what window it runs (Ollama and LM Studio do not report the loaded one, and load far less than
+    the model maximum by default). Keep what models.json already holds for this model, else ask. 0 = unknown: build_entry assumes
+    32768 and says so."""
+    prev = next((x.get("contextWindow") for x in (old or {}).get("models", []) if x.get("id") == model_id), 0)
+    if prev or not sys.stdin.isatty():
+        return prev or 0
+    hint = {"ollama": "num_ctx, or OLLAMA_CONTEXT_LENGTH", "lmstudio": "the context length the model is loaded with"}.get(engine, "the server's context setting")
+    ans = input(f"  {common.ename(engine)} does not report its context window. What is it set to? ({hint}) [32768] ").strip()
+    return int(ans) if ans.isdigit() and int(ans) >= 2048 else 0
+
+
+# ---------- tune ----------
+def hw_key(engine, model_id, weights=None, model=None):
+    """weights/model: the key a result had under other answers (speeds() reads old results back); default the saved ones."""
+    h = hardware()
+    m = model or common.engine_model(engine)
+    abl = engine in common.WEIGHTS_ENGINES and common.has_abl(engine, m) and (weights or common.weights_pref()) == "abliterated"
+    w = "|abliterated" if abl else ""  # stock keeps its old key
+    if m != common.DEFAULT_MODEL:
+        w = "|" + m + w  # another model is another speed
+    elif engine == "gufo" and not w and common.saved_quant() != common.DEFAULT_QUANT:
+        w = "|" + common.saved_quant()  # another quant is another speed; the default quant keeps its old key
+    return hashlib.sha1(f"{engine}|{model_id}|{h['gpu']}|{h['ram_gb']}{w}".encode()).hexdigest()[:12]
+
+
+def speeds(engine, model=None):
+    """{weights: newest ./harness tune result} for engine, stock and abliterated apart ("?" when an old result's key cannot
+    tell). model: a served or catalog id; only results of that model."""
+    if engine == "osmos" and model == "deepseek":  # catalog_id() files osmos's osmos-evo results under the default id
+        model = common.DEFAULT_MODEL
+    out = {}
+    for k, v in sorted(common.jget(os.path.join(common.AGENT, "harness-tuned.json"), {}).items(), key=lambda kv: kv[1].get("when", "")):
+        if v.get("engine") != engine or not v.get("decode_tps") or (model and common.catalog_id(v.get("model")) != common.catalog_id(model)):
+            continue
+        w = v.get("weights")
+        if not common.has_abl(engine, common.catalog_id(v.get("model"))):
+            w = ""  # no abliterated build of the other models: older results labelled one by the saved answer
+        elif not w:  # results before "weights" was saved: the weights are only in the key
+            keys = {x: hw_key(engine, v.get("model"), x, common.catalog_id(v.get("model"))) for x in ("stock", "abliterated")}
+            w = next((x for x, kx in keys.items() if kx == k), "?") if keys["stock"] != keys["abliterated"] else "?"
+        out[w] = v
+    if len(out) > 1:
+        out.pop("?", None)  # an unlabelled old result beside labelled ones only confuses
+    return out
+
+
+def speed_text(engine, model=None):
+    """'stock 34.3 t/s decode, 469 prefill (2026-11-15); abliterated ...', or '' when nothing was measured."""
+    return "; ".join(f"{'' if w in ('?', '') else w + ' '}{tps(v['decode_tps'])} decode, {v.get('prefill_tps', '?')} prefill "
+                     f"({v.get('when', '?')}{'' if v.get('protocol') == common.BENCH_ID else ', old probe'})" for w, v in speeds(engine, model).items())
+
+
+def engine_containers(engine):
+    """Ids of the containers serving engine. halogen and gufo run in containers whose image name says so, so an unrelated
+    container on the same port is left alone; any other engine is matched by port alone."""
+    port = common.PROFILES["engines"][engine]["port"]
+    ids = common.tool("docker", "ps", "-q", "--filter", f"publish={port}").stdout.split()
+    if engine not in ("halogen", "gufo"):
+        return ids
+    return [i for i in ids if engine in common.tool("docker", "inspect", "-f", "{{.Config.Image}}", i).stdout.lower()]
+
+
+def engine_title(eng, mod):
+    """`engine · model` for people: an engine that serves one model names it (osmos: DeepSeek-V4.1-Flash (osmos-evo)), the rest name
+    the model they run. The raw id stays what the server and pi use."""
+    cfg = common.PROFILES["engines"].get(eng, {})
+    entry = common.catalog().get(mod or "") or (common.catalog()[common.catalog_id(mod)] if eng in ("gufo", "strata", "osmos", "ciru") and mod else {})  # gufo serves qwen3.8-27b-q8 for qwen38-27b-q8
+    pack = eng in ("osmos", "ciru") and eng in entry.get("engines", ())  # osmos-inkling-2-mini: a pack named in the catalog; else its DeepSeek model_label
+    name = (pack and entry["label"].split(" (")[0]) or cfg.get("model_label") or (entry.get("label") or mod or "").split(" (")[0]  # catalog labels carry a parenthesis of notes
+    return f"{common.ename(eng)} · {name or 'no model'}"

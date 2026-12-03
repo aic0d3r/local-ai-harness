@@ -8,6 +8,7 @@
  * .pi/repomap.md for the model to read on request.
  */
 
+import * as crypto from "node:crypto";
 import * as os from "node:os";
 import * as nodePath from "node:path";
 import { uuidv7 } from "@earendil-works/pi-ai";
@@ -22,7 +23,11 @@ const MAX_FILES = 400;
 const HEAD_CHARS = 1500;
 // cache lives in ~/.pi/repomaps/<cwd-key>, not in the repo: writing .pi/ into
 // every mapped project showed up as untracked noise in git status and checkpoints
-const mapDir = () => nodePath.join(os.homedir(), ".pi", "repomaps", process.cwd().replace(/[^A-Za-z0-9]+/g, "-").slice(0, 64));
+const mapDir = () => {
+	const clean = process.cwd().replace(/[^A-Za-z0-9]+/g, "-");
+	const key = clean.length > 64 ? `${clean.slice(0, 51)}-${crypto.createHash("sha1").update(process.cwd()).digest("hex").slice(0, 12)}` : clean;
+	return nodePath.join(os.homedir(), ".pi", "repomaps", key);
+};
 
 // shared map builder: git inventory -> tiny summary
 async function buildRepoMap(pi: ExtensionAPI, ctx: any): Promise<string | null> {
@@ -107,12 +112,14 @@ export default function (pi: ExtensionAPI) {
 			// freshness cache: reuse the map while the tracked file set is unchanged
 			// (same staleness contract as the original once-per-session build: untracked
 			// files never trigger a rebuild either)
-			const { stdout: hash } = await pi.exec("sh", ["-c", "git ls-files | sha1sum | cut -d' ' -f1"]);
+			const { stdout: ls } = await pi.exec("git", ["ls-files"]);
+			const hash = crypto.createHash("sha1").update(ls).digest("hex");
 			let map: string | null = null;
 			let cached = false;
 			try {
 				const [sum, prev] = await Promise.all([fs.readFile(nodePath.join(mapDir(), "repomap.sum"), "utf-8"), fs.readFile(nodePath.join(mapDir(), "repomap.md"), "utf-8")]);
-				if (sum.trim() === hash.trim() && prev.trim()) {
+				// a resumed session keeps whatever map started its prompt so its prefix cache stays hot
+				if (prev.trim() && (resumed || sum.trim() === hash)) {
 					map = prev.trim();
 					cached = true;
 				}
@@ -123,9 +130,11 @@ export default function (pi: ExtensionAPI) {
 				map = await buildRepoMap(pi, ctx);
 			}
 			if (!map) return;
-			await fs.mkdir(mapDir(), { recursive: true });
-			await fs.writeFile(nodePath.join(mapDir(), "repomap.md"), map, "utf-8");
-			await fs.writeFile(nodePath.join(mapDir(), "repomap.sum"), hash.trim() + "\n", "utf-8");
+			if (!cached) {
+				await fs.mkdir(mapDir(), { recursive: true });
+				await fs.writeFile(nodePath.join(mapDir(), "repomap.md"), map, "utf-8");
+				await fs.writeFile(nodePath.join(mapDir(), "repomap.sum"), hash + "\n", "utf-8");
+			}
 			ctx.ui.notify(cached ? `[${TINY_MODEL}] repo map reused (tracked files unchanged)` : `[${TINY_MODEL}] repo map injected (${map.length} chars)`, "info");
 			// structured section: reaches the model's system prompt WITHOUT rendering in chat
 			// (a returned custom_message used to print the whole map into the TUI)

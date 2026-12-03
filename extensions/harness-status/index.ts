@@ -30,11 +30,10 @@ export const swapModel = (line: string, provider: string, id: string, text: stri
 	}
 	return line;
 };
-// the engine's model_label + weights stand in for the model they name (halogen's one, osmos's DeepSeek); a pack the engine
-// serves beside it keeps the name /model lists it under, with no weights answer (inkling-2-mini runs the release weights only)
-// shortcut: inkling is the only such pack; a per-model profiles.json lookup when osmos serves a second
+// the engine's model_label + weights stand in for the primary model they name (halogen's Flash-Next, osmos's DeepSeek);
+// secondary models and packs (halogen-flint, osmos-qwen38-ud-iq3_xxs, inkling-2-mini) keep the name /model lists them under.
 export const footerLabel = (m: { id: string; name: string }, e: { model_label: string }, weights: string) =>
-	/inkling/i.test(m.id) ? m.name : `${e.model_label} · ${weights}`;
+	m.id === "halogen-qwen3.8-flash-next" || m.id === "osmos-osmos-evo" ? `${e.model_label} · ${weights}` : m.name;
 // engine update hint: setup/harness.py saves its last answer here; it reads `strata v0.2.22 → v0.2.23 · notes: …` or ''
 const ENGINE_UPDATE = path.join(getAgentDir(), "harness-engine-update.json");
 export const updateHint = (saved: { engine?: string; line?: string } | undefined, engine: string) =>

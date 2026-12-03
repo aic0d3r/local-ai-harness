@@ -72,16 +72,17 @@ missing_shards() {
 case "${1:-}" in
   # upgrade-strata.sh's preflight: the shards the Docker route reads (a source install runs its finished pack)
   --check) [ -n "$IMAGE" ] && [ "$OWN" = 0 ] && missing_shards | grep . && exit 1; exit 0 ;;
-  --print-dir) echo "${DIR:-$DATA}"; exit 0 ;;
+  --print-dir) echo "${DIR:-${IMAGE:+$DATA}}"; exit 0 ;;
   --print-image) echo "$IMAGE"; exit 0 ;;
   --print-run)
     if [ -n "$IMAGE" ]; then docker image inspect "$IMAGE" >/dev/null 2>&1 && echo "docker: $IMAGE"; exit 0; fi
-    [ -f "$DIR/$RUN" ] && { [ "$OWN" = 1 ] || [ "$(cat "$DIR/.harness-weights" 2>/dev/null || echo abliterated)" = "$WEIGHTS" ]; } && echo "$DIR/$RUN"
+    [ -n "${DIR:-}" ] && [ -f "$DIR/$RUN" ] && { [ "$OWN" = 1 ] || [ "$(cat "$DIR/.harness-weights" 2>/dev/null || echo abliterated)" = "$WEIGHTS" ]; } && echo "$DIR/$RUN"
     exit 0 ;;
 esac
 
 # -- a source install: its own run script against its own packs
 if [ -z "$IMAGE" ]; then
+  [ -n "${DIR:-}" ] || { echo "Strata source checkout not found (looked in \$STRATA_DIR, ~/coding/Strata, ~/Strata, ~/strata, ~/src/Strata): scripts/install-strata.sh" >&2; exit 1; }
   BUILT=$(cat "$DIR/.harness-weights" 2>/dev/null || echo abliterated)
   if [ "$OWN" = 0 ] && [ -f "$DIR/$RUN" ] && [ "$BUILT" != "$WEIGHTS" ]; then
     # rebuild in place: the other answer's pack must go first, Strata reuses a finished pack by name
