@@ -28,6 +28,7 @@ Measured on Strix Halo 128 GB ([benchmarks](docs/BENCHMARKS.md#engines-on-strix-
 - Flash-Next: **71.6 t/s**, 256k context, keeps NPU tools
 - Inkling 2 Mini: **95.6 t/s**, 1M context
 - DeepSeek-V4.1-Flash: **36.9 t/s**, 1M context, from SSD, ~520 GB free
+- Hy4-flash: **29.5 t/s** (506.9 t/s prefill at 2K), 1M context, from SSD, 157 GB
 
 <!-- community-bench:start -->
 Community-reported, not verified here ([all results](docs/COMMUNITY-RESULTS.md); `./harness bench --share` adds yours):
