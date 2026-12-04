@@ -41,7 +41,7 @@ The full walkthrough of `./setup.sh`, the `./harness` commands and `./start.sh`.
    - whether to run the **ling-tiny sidecar**, asked on the first wizard run and shown in the summary after that (default yes where the GPU has 24 GB or more, no on smaller cards; it holds ~8 GiB of GPU memory, and "no" means the main
      model writes commits and summaries, with compaction blocking on it; non-interactive: `./setup.sh --no-sidecar` /
      `--sidecar`);
-   - the engine update check (any engine with a known release source: halogen, gufo, Strata, osmos, CIRU, strix-llama.cpp,
+   - the engine update check (any engine with a known release source: halogen, gufo, Strata, osmos, CIRU, Kyojin, strix-llama.cpp,
      plain llama.cpp, vLLM, Ollama).
      On halogen, gufo, Strata, osmos and strix-llama.cpp it offers the safe upgrade right away (`scripts/upgrade-<engine>.sh`: update, restart,
      check, roll back on failure); on the others it prints the upgrade command. If an upgrade passes its checks but runs worse, the
@@ -91,7 +91,7 @@ also works after setup: startup defaults point at the engine you chose, and exis
 | `./harness endpoint URL [...]` | = `./setup.sh --endpoint`: use any OpenAI-compatible server as the main engine |
 | `./harness refresh` | re-install for the saved engine without questions (what `/harness-update` runs after an update) |
 | `./harness tune` | re-run the speed probe and re-size the limits |
-| `./harness monitor` | live speed for the active engine: halogen and Strata dashboards; on any other engine, the prefill/decode of each pi reply (see [Operations](OPS.md#watching-speed-prefill--decode)) |
+| `./harness monitor` | live speed for the active engine: halogen and Strata dashboards; CIRU, osmos and vLLM their `/metrics` (`halogen-top.sh --vllm`); on any other engine, the prefill/decode of each pi reply (see [Operations](OPS.md#watching-speed-prefill--decode)) |
 | `./harness bench` | fixed-protocol speed benchmark (`bench-v1`, 2K/8K/32K), saved to `harness-bench.json`; compare only with other `bench` runs |
 | `./harness bench --share [--url U] [--model M]` | ~45 s `share-v1` run (16k prefill, decode at that depth, decode on code and on prose) that prints a Markdown row and a hardware fingerprint and offers to post them as an issue; `--url` measures any OpenAI-compatible server without setup ([COMMUNITY-BENCH.md](COMMUNITY-BENCH.md)) |
 | `./harness serve [--export-env] [--port N]` | start the saved engine, print its OpenAI-compatible URL, model, window and output limit, then run a bridge on 127.0.0.1:8788 that speaks Anthropic Messages (Claude Code) and the Responses API (Codex CLI) until Ctrl-C; the engine keeps running. `--export-env` prints only `export` lines for `eval` and exits |
@@ -119,7 +119,7 @@ also works after setup: startup defaults point at the engine you chose, and exis
 `./harness status` shows what pi is pointed at.
 
 In the session: `read`/`edit`/`bash` as usual, `mcp__semble__search` for "where is X implemented", `commit` for a
-sidecar-written message, `triage` when a decision is a one-word call, and `/tune` to change compaction headroom, output
+sidecar-written message, `triage` when a decision is a one-word call, `/tune` to change compaction headroom, output
 budget, temperature or ubatch mid-session, and `/trim` to check AGENTS.md, APPEND_SYSTEM.md and skill descriptions for stale or duplicate rules, then
 delete, skip, ignore or hand each finding to the agent. Codebase search needs no setup: semble indexes on first query.
 
@@ -143,5 +143,5 @@ directory, whole) and say "continue". `progress-tracker` also writes a checkpoin
 Removes everything the installer provisioned (extensions, templates, theme, any skills older releases copied, pi defaults, the providers and the
 wizard's profile files where they still match what setup set, and the systemd units) after backing all of it up to
 `~/pi-harness-uninstall-backup-*.tar.gz`. The repo ships no skills itself; the pi packages bring their own. `./harness prune` first deletes the downloaded weights nothing loads; the uninstall itself never touches weights. **Deliberately left alone:** your own model entries, `mcp.json`, the sidecar
-GGUF (the reclaim command is printed), the halogen container, your checkpoint files, and CIRU's venv and weights
+GGUF (the reclaim command is printed), the halogen and Kyojin containers, your checkpoint files, and CIRU's venv and weights
 (`~/.venvs/inkling-halo`, ~20 GB, and the `Inkling-2-Mini-CIRU-Halo-Agent-gfx1151` weights folder, ~23 GB, in `~/models` by default; delete them by hand).

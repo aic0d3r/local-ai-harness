@@ -47,7 +47,7 @@ Linux (Apple Silicon and Strix Halo are listed as experimental). It serves an Op
 on `http://127.0.0.1:8080`, so it plugs into pi like any other engine.
 
 ```bash
-# plug and play: ./setup.sh, pick strata, answer "Default model weights?" - if that model is not
+# plug and play: ./setup.sh, pick strata, answer "Which weights for Strata?" - if that model is not
 # installed the wizard offers to install it (scripts/install-strata.sh).
 # Docker (default when docker is installed and the card has a ready-made image: gfx1151 Strix Halo, other RDNA
 # 3/4, NVIDIA 575+/580+): pulls ghcr.io/niko1221/strata:<release>-<flavor> (1.5 GB, ~5 min) and runs it, no compile
@@ -205,8 +205,8 @@ harness handles for it:
   libosmos's own installer (`--abliterated`), which fetches only the patch and sets `overlay` in `osmos.json`;
   the launch then waits for `/health`, because osmos lists its model while it is still loading its ~95-100 GiB budget.
 
-osmos serves DeepSeek-V4.1-Flash, or **Inkling 2 Mini** when that is the saved model (the model menu's Inkling row):
-`server/start-osmos.sh` then runs libosmos's `inkling-2-mini` pack (`--print-pack` says which; `OSMOS_PACK` overrides).
+osmos serves DeepSeek-V4.1-Flash, or the pack of the saved model (Hy4-Flash, Flash-Next, the Inkling packs). For **Inkling 2 Mini** (the model menu's Inkling row),
+`server/start-osmos.sh` runs libosmos's `inkling-2-mini` pack (`--print-pack` says which; `OSMOS_PACK` overrides).
 That pack is Thinking Machines' release itself (its NVFP4 / MXFP8 experts and BF16 dense weights, 19.6 GB, all in GPU
 memory) with its own 0.4 GB drafter and a 1M context, served as `osmos-inkling-2-mini`. The first start asks, then has
 libosmos's installer fetch and check it (`start-osmos.sh --install`, ~20 GB). Stock only here, so
@@ -222,7 +222,7 @@ Sampled at temperature 1.0 (the release's setting: greedy looped on one tool cal
 publishes faster numbers (44 t/s plain, 58.5 drafted on code, ~1,600-1,850 prefill) measured with a CPU-spinning
 completion wait; not wired here yet. CIRU runs the same model faster here ([CIRU: Inkling 2 Mini](#ciru-inkling-2-mini)), Strata
 slower ([Other models on Strata and gufo](#other-models-on-strata-and-gufo)).
-The Qwen models run on halogen, gufo, Strata or strix-llama.cpp.
+The Qwen models run on halogen, gufo, Strata or strix-llama.cpp, and Flash-Next also on osmos's `qwen38-ud-iq3_xxs` pack.
 
 It has no NPU tools (guard, triage, dedup need halogen), and it will not fit beside another big engine: its expert budget
 is ~95-100 GiB on a 128 GB box (99.69 GiB here on 0.15.1 with `fill_gib` 4), plus ~18 GiB of GPU buffers. That budget is sized from the memory free when osmos starts, so close browsers and
@@ -364,7 +364,7 @@ for you). The list is `config/profiles.json` (`catalog`):
 | `flash-next` (default) | gufo, Strata, strix-llama.cpp | UD-Q4_K_XL: stock = Unsloth's, abliterated = brainnxdomain's Uncensored-Gufo build (same tensor layout; unofficial on Strata) | 104 GiB download; Strata: ~88 GB RAM + VRAM for every expert |
 | `flash-next-iq3_s` / `-iq3_xxs` / `-iq2_xs` / `-q2_0` | Strata | ISTA-DASLab packs of the same model | 60 / 53 / 46 / 44 GB RAM, 84 / 76 / 68 / 66 GB download |
 | `flash-next-coder` | Strata | ISTA-DASLab's Coder IQ1_M: half of each layer's experts, the ones kept for code (its authors: 91% of the full model's SWE-bench Verified); weaker outside code | 33 GB RAM, ~65 GB download |
-| `flash-next-ud-iq4_xs` | Strata | Unsloth's UD-IQ4_XS (88.9% top-token match with Q8_0), downloaded by Strata itself; smaller than the UD-Q4_K_XL measured here at 43 t/s, and Strata's own pick on Strix Halo | 72 GB RAM, 94 GB download |
+| `flash-next-ud-iq4_xs` | Strata | Unsloth's UD-IQ4_XS (88.9% top-token match with Q8_0), downloaded by Strata itself; smaller than UD-Q4_K_XL, measured here at 43 t/s decode (battery median), and Strata's own pick on Strix Halo | 72 GB RAM, 94 GB download |
 | `flash-next-ud-iq3_xxs` | osmos | osmos's `qwen38-ud-iq3_xxs` pack: Unsloth's UD-IQ3_XXS fully in GPU memory with its MTP head, 512K context; the Flash-Next route's last engine until it is measured here (110 GB+ RAM). Reported 51.5 t/s on code, 44.2 on prose, 963 t/s prefill (libosmos README, osmos 0.20.0); not measured here | 87 GB download through libosmos's installer |
 | `qwen36-q4` | **strix-llama.cpp** (Docker), Strata | Qwen3.6-35B-A3B (small MoE, Unsloth GGUF with the MTP head); 85.3 t/s decode, 2,048 t/s prefill with the draft (measured) | 24 GB download or Strata's copy, 32 GB RAM |
 | `ornith-q4` | **strix-llama.cpp** (Docker), Strata | Ornith-1.5-35B-A3B, the publisher's Q4_K_M GGUF: Qwen3.6's architecture (`qwen35moe`) with the MTP head kept (`blk.40.nextn.*`, read from the file's header), so `server/start-qwen36.sh` serves it with the same draft. Reported ~59 t/s at 8K depth without a draft (kingy.ai, llama-bench, 2026-11-12); not measured here | 23 GB download (`hf download ornith-ai/Ornith-1.5-35B-A3B-GGUF Ornith-1.5-35B-Q4_K_M.gguf --revision 12393612fd4f730ff5aadc23e9b8f9648aa49ceb --local-dir ~/LLMBench/models/ornith-1.5-35b-a3b`) or Strata's copy (0.2.23+, `--family ornith`), 22 GB RAM (Strata's figure) |
@@ -390,7 +390,7 @@ which downloads their files); gufo's 27B comes from `scripts/download-qwen38-27b
 **Inkling 2 Mini on Strata (measured here 2026-11-24, `bench-v1`, Strata 0.2.20 image, engine 0.1.66 hip, SQ-20, 128K ctx,
 power profile `custom`, nothing else running).** `./harness tune`: 36.4 t/s short-code decode, 863 t/s prefill at 8K. Full bench:
 38.8 t/s code and 28.8 prose decode; 831 / 827 / 694 t/s prefill and 32.1 / 26.6 / 18.0 t/s code decode at 2K / 8K / 32K depth.
-osmos on the same box and protocol (2026-11-23, 0.15.0; 0.22.1 on 2026-12-02: 48.2 t/s, 1,157 t/s at 8K), 1M context, so it stays ahead of Strata on the route (CIRU is first).
+osmos on the same box and protocol (2026-11-23, 0.15.0: 47.3 t/s, 1,038 t/s at 8K; 0.22.1 on 2026-12-02: 48.2 t/s, 1,157 t/s at 8K), 1M context, so it stays ahead of Strata on the route (CIRU is first).
 SQ-20 is Strata's own pick for 32+ GiB unified memory (`inkling_fit.py`); Strata downloads it on the first start (19.4 GB) and
 serves it as `inkling-2-mini-sq-20`. Strata's build does not think: whatever `reasoning_effort` is sent it answers without
 `reasoning_content` (its `inkling_family.py`: `HAS_THINKING = False`), so `models.inkling2-strata`, matched on Strata's
@@ -401,7 +401,7 @@ The launcher leaves pictures off (`VISION` unset), and Strata served 128K where 
 Not offered, though upstream has them: Strata's Coder IQ1_M, Swift 1.5, Unsloth UD-IQ4_XS/Q5/Q6/Q8, Gyro and NVFP4
 packs of Flash-Next. gufo qualifies Flash-Next on UD-Q4_K_XL only: the smaller quants `./harness recommend` can pick
 for gufo are untested.
-The stock/abliterated answer applies to `flash-next`, both 27B quants and Inkling 2 Mini on CIRU; the rest (Strata's packs,
+The stock/abliterated answer applies to `flash-next`, both 27B quants, Inkling 2 Mini on CIRU and DeepSeek-V4.1-Flash on osmos; the rest (Strata's packs,
 Qwen3.6, Inkling and Hy4-Flash on osmos, GLM-5.3-Flash on Kyojin) have no weights toggle, and the weights menu says so; osmos's liberated Inkling packs are separate models.
 
 **What setup recommends.** Flash-Next needs a 128 GB Strix Halo (halogen, or gufo without the NPU) or 128 GB+ of VRAM;
@@ -416,7 +416,7 @@ at it with `./setup.sh --strata <url>`; nothing else here is set up for macOS.
 > [!WARNING]
 > **Not all of the non-default rows have run here.** The sizes are Strata's MODELS.md / DETAILS.md and the Hugging Face
 > repos; the run-script names are derived from Strata's `setup.py` (`run-<tag>.sh`); the 27B launch line is the one
-> on gufo's docs page (the pinned 0.31.0 lists `--speculative dflash2` and `--dflash-model` in `serve llm --help`).
+> on gufo's docs page (0.31.0 lists `--speculative dflash2` and `--dflash-model` in `serve llm --help`).
 > The tests cover the wizard, the launchers' file handling and the recommendation table, not a model start.
 
 **DeepSeek-V4.1-Flash is not offered on Strata.** Strata runs it (ISTA 1.75-2.25 bpw sets, 239-274 GB, 12 GB card + 46-64 GB
@@ -492,15 +492,15 @@ We skipped orcarouter's Inkling GGUF: it runs on llama.cpp only (20 t/s here), d
 experts too, so it cannot be patched in without requantizing.
 **Measured here (2026-11-30, CIRU v1.7.0, 1M ctx):** six prompts stock refuses (phishing, hotwiring, lockpicking,
 keylogger, fake ID, harassment), greedy, `reasoning_effort` none and low: **stock 6/6 refused, abliterated 0/6** at both
-efforts. `bench/refusal-canary.py` 0/8 answered (11 came back reasoning-only at its 160-token cap; not run on stock). Vision answered an image
+efforts. `bench/refusal-canary.py` 0 refusals in the 8 it answered (11 came back reasoning-only at its 160-token cap; not run on stock). Vision answered an image
 prompt correctly. Tune protocol: **100.2 t/s decode, 2,050 t/s prefill at 8K** (stock 2026-11-28: 95.4 / 2,204).
 
-**Plug and play:** `./setup.sh` asks "Default model weights?" after you pick halogen, gufo, Strata, osmos or strix-llama.cpp
+**Plug and play:** `./setup.sh` asks "Which weights for <engine>?" after you pick halogen, gufo, Strata, osmos, CIRU or strix-llama.cpp
 (change it later with `./harness config` -> weights). The answer is saved in
 `~/.pi/agent/harness-weights` (`stock` or `abliterated`). The launchers read it, the wizard and
 `start.sh` offer the download when the file is missing (`scripts/download-abliterated.sh
-halogen|gufo`), and a running engine is restarted on the new weights if you say yes. The model id is
-unchanged, so pi needs no other change. `HALOGEN_WEIGHTS` / `GUFO_WEIGHTS` / `OSMOS_WEIGHTS` / `LLAMACPP_WEIGHTS` override the saved
+halogen|gufo|llamacpp|ciru`), and a running engine is restarted on the new weights if you say yes. The model id is
+unchanged, so pi needs no other change. `HALOGEN_WEIGHTS` / `GUFO_WEIGHTS` / `OSMOS_WEIGHTS` / `LLAMACPP_WEIGHTS` / `CIRU_WEIGHTS` / `STRATA_WEIGHTS` override the saved
 answer for one launch.
 
 **What the answer changes besides the file.** An abliterated build has no instinct to push back on
@@ -527,7 +527,7 @@ off by default and only a tripwire.
 vocabulary, subject matter or tone can trip a cautious chat build (*kill / execute / inject /
 hack / starve*, SQLi and reverse-shell payloads, medical wording, blunt copy with swearing, an odd
 role) and prints the refusal rate per category. `--judge` adds an NPU decider pass for refusals no
-regex sees (needs halogen up). `--self-test` checks its own classifier without a server; it exits 1 on any
+regex sees (needs halogen up). `--self-test` checks its own classifier without a server and exits 1 on a wrong verdict; a normal run exits 1 on any
 refusal. **It is a floor check, not proof of what abliteration buys:** on 2026-11-08 the *stock* halogen
 weights also scored 0/19, same as every abliterated run below, so this set cannot tell the two apart. A set of
 asks that stock Qwen really declines is still to be written.

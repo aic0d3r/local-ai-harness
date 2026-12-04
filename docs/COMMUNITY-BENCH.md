@@ -30,7 +30,7 @@ posted before; `./harness tune` asks every time. Turn the question off in `./har
 3. Decode on prose: 256-token answers to three fixed prose prompts, mean. Engines that draft tokens (CIRU, gufo, llama.cpp with MTP)
    guess code far better than prose: CIRU measured 94 t/s on code and 57 on prose. A code-only number would flatter
    them.
-4. Prefill: one cold prompt of about 16k tokens. Each run uses new text, so no cache serves it.
+4. Prefill: one cold prompt of about 16k tokens. Each run puts a new tag at its start, so no cache serves it.
 5. Decode at depth: a 256-token code answer after that prompt. The prompt is cached, so this is decode with 16k tokens
    in context.
 
@@ -61,7 +61,7 @@ hostname, user name, path or serial number.
 Each row also carries a status:
 
 - complete: a 16k prompt on this machine's server, read in full.
-- partial: the run fell back to 4k, or the server cut the prompt.
+- partial: the run fell back to 4k, the server cut the prompt, or another client used the server mid-run.
 - nonconforming: `--url` pointed at another machine, so the hardware columns describe the wrong box.
 
 ## Post it
@@ -78,7 +78,7 @@ its issue (you or a maintainer).
 ## How to read the results
 
 The medians count complete runs only, one line per GPU, memory, engine, model and quant. Each machine counts once, with
-its latest run: posting the same box, engine version and model again replaces your earlier run in the tables (the data
+its latest complete run (a later partial one does not replace it): posting the same box, engine version and model again replaces your earlier run in the tables (the data
 file keeps it, and `/remove` on the new post brings the old one back). *n* is the number of machines.
 A machine more than 30% off its line's median code decode is flagged once a line has three or more reports. Flagged
 reports stay in the table and in the median. Partial and nonconforming reports appear in the full list, outside the

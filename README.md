@@ -28,7 +28,7 @@ Measured on Strix Halo 128 GB ([benchmarks](docs/BENCHMARKS.md#engines-on-strix-
 - Flash-Next: **71.6 t/s**, 256k context, keeps NPU tools
 - Inkling 2 Mini: **95.6 t/s**, 1M context
 - DeepSeek-V4.1-Flash: **36.9 t/s**, 1M context, from SSD, ~520 GB free
-- Hy4-flash: **29.5 t/s** (506.9 t/s prefill at 2K), 1M context, from SSD, 157 GB
+- Hy4-Flash: **29.5 t/s** (506.9 t/s prefill at 2K), 1M context, from SSD, 157 GB
 
 <!-- community-bench:start -->
 Community-reported, not verified here ([all results](docs/COMMUNITY-RESULTS.md); `./harness bench --share` adds yours):
@@ -69,7 +69,7 @@ scores it 20 on its Intelligence Index, level with Qwen3.8-27B; Plotly's data-an
 
 </details>
 
-- **Switch engines in one command.** `./harness use <engine>`, or a menu of ten engines and cloud models. The agent re-tunes itself each time.
+- **Switch engines in one command.** `./harness use <engine>`, or a menu of eleven engines and cloud models. The agent re-tunes itself each time.
 - **Stays fast.** Engine upgrades test themselves and roll back on failure; slowdowns over 5% get flagged.
 - **Abliterated weights, one menu switch.** Refusal-removed Flash-Next, Qwen3.8-27B, DeepSeek-V4.1-Flash and Inkling 2 Mini (CIRU, osmos) for security
   work and blunt copy that cautious models decline. `taint-gate` still asks before risky commands ([details](docs/ENGINES.md#abliterated-models)).
@@ -167,7 +167,7 @@ eval "$(./harness serve --export-env)"   # in the client's shell: OPENAI_*, ANTH
 | client | how it connects |
 |---|---|
 | Claude Code | the bridge on 127.0.0.1:8788 speaks Anthropic Messages; `eval` the env above, then run `claude` |
-| Codex CLI | the bridge speaks the Responses API; `serve` prints the five-line `~/.codex/config.toml` provider block |
+| Codex CLI | the bridge speaks the Responses API; `serve` prints the `~/.codex/config.toml` provider block |
 | OpenCode, Aider, Continue | straight to the engine's OpenAI-compatible URL; Aider: `aider --model openai/$HARNESS_MODEL` |
 | Gemini CLI | not supported: it talks to Gemini models only |
 

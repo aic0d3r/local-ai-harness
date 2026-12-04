@@ -1,7 +1,7 @@
 # Measured numbers and limits
 
 The short version of [BENCHMARKS.md](BENCHMARKS.md) and [ENGINES.md](ENGINES.md), kept current with each benchmark run.
-Rig: ROG Flow Z13 tablet, Ryzen AI Max+ 395 (Strix Halo), 128 GB unified, Linux, 70 W on mains. No other hardware, no battery runs.
+Rig: ROG Flow Z13 tablet, Ryzen AI Max+ 395 (Strix Halo), 128 GB unified, Linux, 70 W on mains. No other hardware, never on battery power.
 Harness: https://github.com/aic0d3r/local-ai-harness (installs, switches and benchmarks engines; tunes the pi agent per engine).
 Decode = output t/s. Short prompts read faster than long context; both are listed. Protocol: bench-v1 unless noted.
 
@@ -30,6 +30,7 @@ Decode = output t/s. Short prompts read faster than long context; both are liste
 - Qwen3.6-35B-A3B, strix-llama.cpp + MTP: 85.3 t/s, 2,048 t/s prefill. Faster than Flash-Next, not smarter.
 - Qwen3.8-27B, gufo: 36-41 t/s, ~400 t/s prefill.
 - DeepSeek-V4.1-Flash (~768B), osmos from SSD: 30-33 t/s typical (36.9 best), ~490 t/s prefill, 1M context.
+- Hy4-Flash, osmos from SSD (`hy4-flash` pack): 29.5 t/s, 506.9 t/s prefill at 2K, 1M context.
 
 ## Not measured / caveats
 

@@ -57,7 +57,7 @@ Strata is not the upgrade, because its pitch is NVIDIA/AMD desktop GPUs. To run 
 memory heap), then `server/start-gufo-flashnext.sh` (UD-Q4_K_XL + MTP, `:8080`) and `./setup.sh --gufo` to wire pi to
 it. Full numbers: [ENGINES.md](ENGINES.md#what-breaks-on-another-engine).
 
-**Inkling 2 Mini: which engine (2026-11-28).** `bench-v1`, same day and power profile, greedy, one engine at a time:
+**Inkling 2 Mini: which engine (2026-11-28).** `bench-v1`, greedy, one engine at a time; CIRU and osmos the same day and power profile, Strata on 2026-11-24:
 
 | engine | decode, short code | decode, prose | prefill 2K / 8K / 32K | decode at 32K | context |
 |---|---|---|---|---|---|

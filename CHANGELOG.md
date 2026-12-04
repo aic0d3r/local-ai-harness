@@ -3,6 +3,12 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## Unreleased
+
+### Fixed
+- `server/start-strata.sh --print-run`, `--print-dir` and `--check` on a box with no GPU and no Strata install stopped with "Strata not found" instead of answering empty. CI runs on such a box, so the Python tests had failed there since 2.7.0.
+- Docs: Kyojin added to the engine lists in SETUP, OPS and SECURITY; `./harness monitor` on CIRU, osmos and vLLM; the weights prompt's real wording; and a dozen stale or wrong figures in ENGINES, BENCHMARKS, FACTS, OPS and COMMUNITY-BENCH.
+
 ## 2.8.0 - 2026-12-04
 
 Two new models: Hy4-Flash on osmos (1M context from the SSD) and GLM-5.3-Flash on the new Kyojin engine. Engine launchers no longer follow a shell-wide `PORT`.

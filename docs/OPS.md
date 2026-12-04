@@ -27,7 +27,8 @@ against the real window) and scales `compaction.reserveTokens` (60k at 262k, 16k
 | --- | --- | --- |
 | halogen | `./harness monitor` (halogen-top.sh) and the `halogen` footer in pi | `./harness tune` (1 min) / `./harness bench` (`bench-v1`) |
 | Strata | `./harness monitor` (`strata monitor`, else halogen-top.sh `--strata`) | same |
-| gufo, osmos, llama.cpp, Ollama, LM Studio, vLLM, custom | the `speed` footer in pi and `./harness monitor` (per-reply log) | same (`tune`/`bench` skip a custom endpoint) |
+| CIRU, osmos, vLLM | the `speed` footer in pi and `./harness monitor` (`halogen-top.sh --vllm` on their `/metrics`) | same |
+| gufo, Kyojin, llama.cpp, Ollama, LM Studio, custom | the `speed` footer in pi and `./harness monitor` (per-reply log) | same (`tune`/`bench` skip a custom endpoint) |
 
 On engines without a usable `/metrics` (gufo has none), pi times each reply itself: prefill = prompt
 tokens the server did not have cached / time to first streamed token, decode = output tokens / the rest. One line per
@@ -39,7 +40,7 @@ does not report cached tokens counts the whole prompt as new. Replies with under
 (osmos sends a whole tool call in one chunk, so where prefill ended is unknowable from the client). Checked against osmos's own
 `timings` through a logging proxy (2026-11-22, pi RPC mode, 4 replies): prefill 89-94 vs 91-96 t/s, decode 23.1-25.8 vs 22.7-25.3 t/s.
 
-The footer shows the size and the wait beside the rate (`pf 94/s (566 tok, 6.8s)`) because short prefills read far below
+The footer shows the size and the wait beside the rate (`pf 83/s (566 tok, 6.8s)`) because short prefills read far below
 `./harness tune`'s 8K figure. That is the engine, not the measurement. On osmos-evo the experts that do not fit the memory budget
 stream from the SSD, and a few hundred tokens already touch most of them. Measured here (2026-11-22, cold prompts, `/sys/block/nvme0n1/stat`):
 50 tokens 2.1 s / 5.4 GB read, 562 tokens 3.5 s / 12.3 GB, 2,135 tokens 7.0 s / 17.6 GB, 4,580 tokens 12.5 s / 28.1 GB (prefill works
@@ -90,4 +91,4 @@ the dashboards are yours to build; these two scripts exist because they cost no 
 
 ## Stopping the servers
 
-`scripts/stop-all.sh` stops halogen, gufo, Strata (Docker or source install), osmos, CIRU, strix-llama.cpp and the ling-tiny sidecar, then pops a desktop notification (it warns if GPU memory stays held, which needs a reboot). `scripts/stop-all.sh --install` adds "Stop LLM servers" and "Start LLM servers" entries to the app menu and ~/Desktop. The start one (`scripts/start-servers.sh`) runs `./harness up` headless (the first step of `start.sh`: starts the engine you picked in setup, refreshes the install), with no terminal and no pi, and notifies when the engine answers; then run `pi`. Without a terminal it asks nothing, so an engine holding the GPU memory is left running and the notification says so. pi and engines the harness does not start (Ollama, vLLM, ...) are untouched.
+`scripts/stop-all.sh` stops halogen, gufo, Strata (Docker or source install), osmos, CIRU, Kyojin, strix-llama.cpp and the ling-tiny sidecar, then pops a desktop notification (it warns if GPU memory stays held, which needs a reboot). `scripts/stop-all.sh --install` adds "Stop LLM servers" and "Start LLM servers" entries to the app menu and ~/Desktop. The start one (`scripts/start-servers.sh`) runs `./harness up` headless (the first step of `start.sh`: starts the engine you picked in setup, refreshes the install), with no terminal and no pi, and notifies when the engine answers; then run `pi`. Without a terminal it asks nothing, so an engine holding the GPU memory is left running and the notification says so. pi and engines the harness does not start (Ollama, vLLM, ...) are untouched.
