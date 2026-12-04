@@ -745,7 +745,7 @@ def pick_q8(q, o, y, esc=None, notes=(), start=None):
 h.choose = pick_q8
 assert h.ask_model("strata") is True and h.model_pref() == "qwen36-q8", asked
 models = asked[0][1]
-assert len(models) == 4 and not any("UD-Q" in r for r in models), models  # Flash-Next, Qwen3.6, Ornith, Inkling: one row each
+assert len(models) == 5 and not any("UD-Q" in r for r in models), models  # Flash-Next, Qwen3.6, Ornith, Inkling, Hy4-Flash: one row each
 assert "~24-39 GB" in next(r for r in models if r.startswith("Qwen3.6")), models
 assert [q for q, _ in asked] == ["Which model for strata?", "Which Qwen3.6-35B-A3B for strata?"] * 2, asked
 # a one-quant model (Ornith) skips the quant question
@@ -1786,4 +1786,87 @@ os.makedirs(f"{us_dir}/.pi/agent/sessions/s1")
 open(f"{us_dir}/.pi/agent/sessions/s1/a.jsonl", "w").write(json.dumps({"timestamp": "2026-01-01T00:00:00Z", "message": {"role": "assistant", "content": []}}) + "\n")
 ur = subprocess.run([sys.executable, f"{repo}/scripts/usage-stats.py", "--json"], env=dict(os.environ, HOME=us_dir), capture_output=True, text=True)
 assert ur.returncode == 0 and {"extensions_silent", "tool_calls_per_day"}.issubset(json.loads(ur.stdout)), (ur.returncode, ur.stdout, ur.stderr)
-print("ok: regression checks for download/setup/config/strata-source/usage-stats fixes")
+
+# 7. Hy4-Flash (osmos + Strata) and GLM-5.3-Flash (Kyojin) wiring
+assert h.catalog_id("osmos-hy4-flash") == "hy4-flash"
+assert h.catalog_id("hy4-flash-sq-64") == "hy4-flash-sq64"
+assert h.catalog_id("hy4-flash-sq-128") == "hy4-flash-sq128"
+assert h.catalog_id("glm-5.3-exl3") == "glm-5.3-flash"
+assert h.benchmarks.quant_in("glm-5.3-exl3") == "EXL3"
+
+# route picks & Strata variant grouping for Hy4-Flash and GLM-5.3-Flash
+r_map = h.PROFILES["routes"]
+h_halo = {"ram_gb": 128, "gpu_name": "AMD Radeon 8060S (Strix Halo)", "gpu_vram_gb": 0, "npu": True}
+h_desk = {"ram_gb": 64, "gpu_name": "NVIDIA RTX 4090", "gpu_vram_gb": 24, "npu": False}
+assert h.best_engine(r_map["hy4-flash"], h_halo)["engine"] == "osmos"
+assert h.best_engine(r_map["hy4-flash"], h_desk)["engine"] == "strata"
+assert h.best_engine(r_map["hy4-flash"], h_desk)["model"] == "hy4-flash-sq64"
+assert h.best_engine(r_map["glm53-flash"], h_halo)["engine"] == "kyojin"
+assert not h.best_engine(r_map["glm53-flash"], h_desk)
+hy_asked = []
+real_ch_hy, real_hy_stdin = h.choose, h._hw.sys.stdin
+h.choose = lambda q, o, y, esc=None, notes=(), start=None: hy_asked.append((q, o)) or next(x for x in o if x.startswith("Hy4-Flash") or x.startswith("SQ-96"))
+h._hw.sys.stdin = types.SimpleNamespace(isatty=lambda: True)
+try:
+    assert h.ask_model("strata") is True and h.model_pref() == "hy4-flash-sq96", hy_asked
+    assert [q for q, _ in hy_asked] == ["Which model for strata?", "Which Hy4-Flash for strata?"], hy_asked
+    assert [o.split()[0] for o in hy_asked[1][1]] == ["SQ-64", "SQ-96", "SQ-128"], hy_asked[1][1]
+finally:
+    h.choose, h._hw.sys.stdin = real_ch_hy, real_hy_stdin
+
+# osmos hy4-flash ignores abliterated weights setting
+hy_env = dict(os.environ, HOME=se_dir, PI_CODING_AGENT_DIR=f"{se_dir}/agent", OSMOS_PACK="hy4-flash", OSMOS_WEIGHTS="abliterated")
+assert subprocess.run(["bash", f"{repo}/server/start-osmos.sh", "--print-weights"], env=hy_env, capture_output=True, text=True).stdout.strip() == "stock"
+
+# start-kyojin.sh flags, pack check, and disk guard
+kd = tempfile.mkdtemp()
+kbin = f"{kd}/bin"
+os.makedirs(kbin)
+for name, body in (("df", 'echo "Avail"; echo "  5G"\n'), ("hf", 'echo HF >> "$HOME/hf-calls"; exit 1\n'), ("docker", 'exit 1\n')):
+    p = f"{kbin}/{name}"
+    open(p, "w").write("#!/bin/sh\n" + body)
+    os.chmod(p, 0o755)
+k_env = dict(os.environ, HOME=kd, PI_CODING_AGENT_DIR=f"{kd}/agent", KYOJIN_MODELS=f"{kd}/models", PATH=f"{kbin}:{os.environ['PATH']}")
+for k in ("KYOJIN_IMAGE", "KYOJIN_VERSION", "KYOJIN_FLOAT", "KYOJIN_MODEL_DIR"):
+    k_env.pop(k, None)
+img_pin = subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--print-image"], env=k_env, capture_output=True, text=True).stdout.strip()
+assert img_pin.startswith("ghcr.io/yamz-labs/kyojin-glm@sha256:"), img_pin
+img_flt = subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--print-image"], env=dict(k_env, KYOJIN_FLOAT="1"), capture_output=True, text=True).stdout.strip()
+assert img_flt == "ghcr.io/yamz-labs/kyojin-glm:1.9.3", img_flt
+mdir = subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--print-dir"], env=k_env, capture_output=True, text=True).stdout.strip()
+assert mdir == f"{kd}/models/glm-5.3-flash"
+assert subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--print-model"], env=k_env, capture_output=True, text=True).stdout.strip() == mdir
+assert subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--check"], env=k_env, capture_output=True, text=True).returncode == 1
+r_sp = subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--install"], env=k_env, capture_output=True, text=True)
+assert r_sp.returncode == 1 and "KYOJIN_MODELS=" in r_sp.stderr and not os.path.exists(f"{kd}/hf-calls"), (r_sp.returncode, r_sp.stderr)
+os.makedirs(mdir)
+open(f"{mdir}/config.json", "w").write('{"model_type": "glm4_moe"}\n')
+open(f"{mdir}/model.safetensors.index.json", "w").write(json.dumps({"weight_map": {"a": "part1.safetensors", "b": "part2.safetensors"}}))
+open(f"{mdir}/part1.safetensors", "w").write("x")
+assert subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--check"], env=k_env, capture_output=True, text=True).returncode == 1
+open(f"{mdir}/part2.safetensors", "w").write("y")
+assert subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--check"], env=k_env, capture_output=True, text=True).returncode == 0
+assert h.upkeep.ENGINE_REPOS["kyojin"] == "ghcr.io/yamz-labs/kyojin-glm"
+assert "kyojin" in h.upkeep.ROLLBACK_PINS and h.upkeep.current_images("kyojin") == [img_pin]
+
+# plan_start + prepare_start for kyojin
+real_run, real_yn, real_free, real_eng_mod = h.subprocess.run, h.tui.ask_yn, h.common.free_gb, h.common.engine_model
+seen_kj = []
+h.tui.ask_yn = lambda msg, default=False, notes=(): seen_kj.append(("yn", msg)) or True
+h.common.free_gb = lambda *_: 200
+h.common.engine_model = lambda e: "glm-5.3-flash" if e == "kyojin" else real_eng_mod(e)
+def fake_kj_run(cmd, *a, **k):
+    seen_kj.append(cmd)
+    if "--check" in cmd:
+        return types.SimpleNamespace(returncode=1, stdout="", stderr="")
+    return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+h.subprocess.run = fake_kj_run
+try:
+    kj_plan = h.plan_start("kyojin", {}, ask_start=False)
+    assert kj_plan and kj_plan.get("kyojin_install") is True, kj_plan
+    assert any("GLM-5.3-Flash" in x[1] for x in seen_kj if isinstance(x, tuple)), seen_kj
+    assert h.prepare_start(kj_plan, {}) is True
+    assert any("--install" in cmd for cmd in seen_kj if isinstance(cmd, list)), seen_kj
+finally:
+    h.subprocess.run, h.tui.ask_yn, h.common.free_gb, h.common.engine_model = real_run, real_yn, real_free, real_eng_mod
+print("ok: regression checks for download/setup/config/strata-source/usage-stats/hy4/kyojin fixes")

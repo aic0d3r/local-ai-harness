@@ -58,6 +58,12 @@
                  "start": "server/start-ciru.sh (CIRU_TAG, CIRU_CTX, CIRU_KV_MIB); server/start-ciru.sh --install first",
                  "update": { "have": "dir server/start-ciru.sh", "latest": "gh:ciru-ai/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151",
                              "how": "CIRU_TAG=v{new} server/start-ciru.sh --install, then restart CIRU; set CIRU_TAG to keep it (the launcher pins v1.7.0)" } },
+    "kyojin": { "port": 8092, "probe": "/v1/models", "provider": "kyojin", "npu": false, "managed": false, "name": "Kyojin", "loses": "NPU tools (guard, triage, dedup)",
+                 "note": "Yamz-Labs' Kyojin GLM runtime (EXL3 + DFlash2 + ROCm gfx1151 container, Strix Halo 128 GB only); serves GLM-5.3-Flash (131K default, up to 512K via KYOJIN_CTX). Container pulled and ~100 GB EXL3 weights fetched by server/start-kyojin.sh --install",
+                 "script": "server/start-kyojin.sh", "model_label": "GLM-5.3-Flash (EXL3)", "model": "glm-5.3-flash", "ctx": 131072, "input": ["text", "image"],
+                 "start": "server/start-kyojin.sh (KYOJIN_CTX, KYOJIN_PORT); server/start-kyojin.sh --install first",
+                 "update": { "have": "image server/start-kyojin.sh", "latest": "gh:Yamz-Labs/kyojin",
+                             "how": "KYOJIN_VERSION={new} KYOJIN_FLOAT=1 server/start-kyojin.sh, then restart Kyojin (the launcher pins 1.9.3)" } },
     "lmstudio": { "port": 1234,  "probe": "/v1/models",  "provider": "lmstudio","npu": false, "managed": false, "loses": "NPU tools (guard, triage, dedup)" }
   },
   "routes": {
@@ -133,6 +139,21 @@
       "engines": [
         {"engine": "osmos", "why": "36-42 t/s decode, 430-490 t/s prefill, 1M context (measured at 70 W, osmos-evo)"}
       ]
+    },
+    "hy4-flash": {
+      "label": "Hy4-Flash (1M ctx on osmos, or desktop GPU via Strata)", "short": "1M SSD / Strata",
+      "model": "hy4-flash",
+      "engines": [
+        {"engine": "osmos", "min_ram_gb": 110, "why": "29.5 t/s decode, 506.9 t/s prefill at 2K, 1M context (measured here, osmos hy4-flash)"},
+        {"engine": "strata", "model": "hy4-flash-sq64", "reported": true, "why": "64-128 GB RAM + 8+ GB GPU, 128K ctx, DFly2 + vision (SQ-64/96/128, reported)"}
+      ]
+    },
+    "glm53-flash": {
+      "label": "GLM-5.3-Flash (EXL3, 320B MoE on 128 GB Strix Halo)", "short": "131K-512K, EXL3",
+      "model": "glm-5.3-flash",
+      "engines": [
+        {"engine": "kyojin", "min_ram_gb": 110, "reported": true, "why": "~27.4-36.8 t/s decode, 567-633 t/s prefill, 131K-512K ctx, vision (reported)"}
+      ]
     }
   },
   "recommend": {
@@ -173,6 +194,11 @@
     "inkling2-mini-liberated-s": { "label": "Inkling 2 Mini, liberated-S (osmos's inkling-2-mini-liberated-s pack: s3bo2a10's uncensored build, NVFP4 core + Q2_0 outer layers, 12.2 GB, 1M context)", "tags": {"osmos": "uncensored, smallest"}, "engines": ["osmos"], "osmos": "inkling-2-mini-liberated-s", "download_gb": 13 },
     "flint-q4": { "label": "Flint 40B A2.5B, Q4_K_M (Recursive's coding-agent MoE, Apache-2.0: SWE-bench Verified 74.2, Terminal-Bench 2.1 54.9, vendor numbers; strix-llama.cpp: ggml-org's GGUF; halogen: its preview image with RecursiveSI's int4 weights, 23 GB)", "tags": {"llamacpp": "coding MoE", "halogen": "preview"}, "served": "halogen-flint", "engines": ["llamacpp", "halogen"], "download_gb": 24, "halogen_gb": 23 },
     "deepseek": { "label": "DeepSeek-V4.1-Flash (osmos's osmos-evo pack)", "tags": {"osmos": "from SSD, 1M ctx"}, "engines": ["osmos"] },
+    "hy4-flash": { "label": "Hy4-Flash (osmos pack, 1M context, streams from SSD)", "tags": {"osmos": "from SSD, 1M ctx"}, "engines": ["osmos"], "osmos": "hy4-flash", "ctx": 1048576, "download_gb": 157 },
+    "hy4-flash-sq64": { "label": "Hy4-Flash, SQ-64 (64 GB RAM + 8+ GB GPU, 128K ctx, vision)", "tags": {"strata": "vision, 128K"}, "engines": ["strata"], "strata": ["hy4-flash", "SQ-64"], "run": "run-hy4-flash-sq-64.sh", "ram_gb": 64, "download_gb": 131 },
+    "hy4-flash-sq96": { "label": "Hy4-Flash, SQ-96 (96 GB RAM + GPU, 128K ctx, vision)", "tags": {"strata": "vision, 128K"}, "engines": ["strata"], "strata": ["hy4-flash", "SQ-96"], "run": "run-hy4-flash-sq-96.sh", "ram_gb": 96, "download_gb": 158 },
+    "hy4-flash-sq128": { "label": "Hy4-Flash, SQ-128 (128 GB RAM + GPU, 128K ctx, vision)", "tags": {"strata": "vision, 128K"}, "engines": ["strata"], "strata": ["hy4-flash", "SQ-128"], "run": "run-hy4-flash-sq-128.sh", "ram_gb": 128, "download_gb": 182 },
+    "glm-5.3-flash": { "label": "GLM-5.3-Flash (EXL3, Strix Halo 128 GB, 131K ctx, vision)", "tags": {"kyojin": "EXL3, Strix Halo"}, "engines": ["kyojin"], "served": "glm-5.3-exl3", "ctx": 131072, "download_gb": 100 },
     "qwen38-27b": { "label": "Qwen3.8 27B dense, UD-Q4_K_XL (+ DFlash2 draft; gufo, Strix Halo; 16.4 GiB target, the faster one)", "engines": ["gufo"], "download_gb": 20 },
     "qwen38-27b-q8": { "tags": {"gufo": "closer to full"}, "label": "Qwen3.8 27B dense, UD-Q8_K_XL (+ DFlash2 draft; gufo, Strix Halo; 29.3 GiB target, closer to the full model, ~40% slower decode in gufo's benchmarks)", "engines": ["gufo"], "download_gb": 34 }
   },
@@ -215,6 +241,22 @@
       "compat": { "thinkingFormat": "openai" },
       "thinkingLevelMap": { "off": "none", "minimal": "minimal", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max" },
       "samplingParams": { "temperature": 1.0 }
+    },
+    "hy4": {
+      "match": "hy4|hy_v4",
+      "reasoning": true,
+      "maxTokens": 4096,
+      "compat": { "thinkingFormat": "openai" },
+      "thinkingLevelMap": { "off": "none", "minimal": null, "low": "low", "medium": null, "high": "high", "xhigh": null, "max": "max" },
+      "samplingParams": { "temperature": 0.9, "top_p": 1.0 }
+    },
+    "glm-5.3": {
+      "match": "glm-5\\.3|glm_5\\.3|glm53",
+      "reasoning": true,
+      "maxTokens": 4096,
+      "compat": { "thinkingFormat": "openai" },
+      "thinkingLevelMap": { "off": null, "minimal": null, "low": "low", "medium": "medium", "high": "high", "xhigh": null, "max": "max" },
+      "samplingParams": { "temperature": 1.0, "top_p": 0.95 }
     },
     "osmos-deepseek": {
    "match": "osmos-",

@@ -49,4 +49,15 @@ srv.shutdown()
 got = json.load(open(os.path.join(AGENT, "models.json")))["providers"]["gufo"]
 assert got == entries.build_provider(url + "/v1", "gufo", "qwen3.8-flash-next", 65536, ["text", "image"]), got
 assert got["models"][0]["compat"] == QWEN3_COMPAT  # the settings the old adopt.provider left out
+
+# Hy4-Flash (must match models.hy4 rather than models.osmos-deepseek) and GLM-5.3-Flash on Kyojin
+hy4 = entries.build_provider("http://x/v1", "osmos", "osmos-hy4-flash", 1048576, ["text"])["models"][0]
+assert hy4["samplingParams"] == {"temperature": 0.9, "top_p": 1.0} and hy4["maxTokens"] == 4096, hy4
+assert hy4["thinkingLevelMap"] == {"off": "none", "minimal": None, "low": "low", "medium": None, "high": "high", "xhigh": None, "max": "max"}, hy4
+hy4_s = entries.build_provider("http://x/v1", "strata", "hy4-flash-sq-64", 131072, ["text", "image"])["models"][0]
+assert hy4_s["samplingParams"] == {"temperature": 0.9, "top_p": 1.0} and hy4_s["input"] == ["text", "image"], hy4_s
+glm = entries.build_provider("http://x/v1", "kyojin", "glm-5.3-exl3", 131072, ["text", "image"])["models"][0]
+assert glm["samplingParams"] == {"temperature": 1.0, "top_p": 0.95} and glm["maxTokens"] == 4096, glm
+assert glm["thinkingLevelMap"] == {"off": None, "minimal": None, "low": "low", "medium": "medium", "high": "high", "xhigh": None, "max": "max"}, glm
+assert glm["input"] == ["text", "image"], glm
 print("ok")

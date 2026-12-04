@@ -225,7 +225,7 @@ def model_rows(ids, engine, cur, name=None, groups=None):
     def span(f, m, unit):
         v = sorted({f(x) for x in groups.get(m, [m])} - {None})
         return f"~{v[0]}" + f"-{v[-1]}" * (len(v) > 1) + unit if v else ""
-    rows = [[name(m), span(dl, m, " GB"), span(ram, m, " GB RAM"), cat[m].get("tags", {}).get(engine, ""), model_speed(engine, m),
+    rows = [[name(m), span(dl, m, " GB"), span(ram, m, "GB RAM"), cat[m].get("tags", {}).get(engine, ""), model_speed(engine, m),
              "current" * (cur in groups.get(m, [m]))] for m in ids]
     w = [max(len(r[i]) for r in rows) for i in range(6)]
     pub = any(r[4].startswith("~") for r in rows)

@@ -10,7 +10,7 @@ you run; the status column shows how far each is tested. Cloud models are option
 
 | Your hardware | What runs | Status |
 |---|---|---|
-| **Strix Halo, 128 GB** | halogen: Qwen3.8 Flash-Next, CIRU: Inkling 2 Mini, or [osmos](docs/ENGINES.md#osmos-deepseek-v41-flash-from-the-ssd-1m-context-strix-halo): DeepSeek-V4.1-Flash (1M context) | verified: measured here |
+| **Strix Halo, 128 GB** | halogen: Qwen3.8 Flash-Next, CIRU: Inkling 2 Mini, [osmos](docs/ENGINES.md#osmos-deepseek-v41-flash-from-the-ssd-1m-context-strix-halo): DeepSeek-V4.1-Flash / Hy4-Flash (1M context), or Kyojin: GLM-5.3-Flash | verified: measured here (GLM-5.3-Flash reported) |
 | **Strix Halo, 64 GB** | CIRU: Inkling 2 Mini, context sized to fit | experimental: sized for 64 GB, not yet run on one |
 | **NVIDIA RTX 20-50**, **AMD RX 7000/9000** | Strata: Inkling 2 Mini; Flash-Next w/ 128 GB VRAM | community-tested via Strata ([its reports](https://github.com/Niko1221/Strata/blob/main/docs/COMMUNITY_BENCHMARKS.md)); no harness run yet |
 | Intel Arc, Apple Silicon, other | Strata, Ollama, LM Studio, vLLM or llama.cpp; you start it, setup connects | experimental: connect only |
@@ -98,7 +98,7 @@ scores it 20 on its Intelligence Index, level with Qwen3.8-27B; Plotly's data-an
 
 | tool | what it does | what this harness adds |
 |---|---|---|
-| Ollama, LM Studio | run models in their own engine | installs the engines tuned for Strix Halo (halogen, gufo, Strata, osmos, CIRU, strix-llama.cpp); Ollama and LM Studio stay as engines you can switch to |
+| Ollama, LM Studio | run models in their own engine | installs the engines tuned for Strix Halo (halogen, gufo, Strata, osmos, CIRU, Kyojin, strix-llama.cpp); Ollama and LM Studio stay as engines you can switch to |
 | [llama-swap](https://github.com/mostlygeek/llama-swap) | a proxy that loads and swaps models on any OpenAI-compatible server | sizes the coding agent for each model, not only the server |
 | [Harbor](https://github.com/av/harbor) | one command brings up a pre-wired Docker stack of 30+ backends (halogen, llama.cpp, vLLM, Ollama; no Strata, gufo, osmos or CIRU), frontends and services; `harbor launch pi` gives pi the server URL and model ids | sets pi's context, output limit, compaction, thinking levels and vision per engine and model; halogen 0.19.1 (Harbor's default: 0.6.3, November 2026); engine upgrades that test themselves and roll back |
 
@@ -116,7 +116,7 @@ git clone https://github.com/aic0d3r/local-ai-harness && cd local-ai-harness
 ```
 
 Setup asks every question first and installs nothing until you confirm. Its menus use arrow keys, and Esc goes back.
-It installs halogen, gufo, Strata, osmos, CIRU and strix-llama.cpp itself; start Ollama, vLLM, LM Studio or llama.cpp
+It installs halogen, gufo, Strata, osmos, CIRU, Kyojin and strix-llama.cpp itself; start Ollama, vLLM, LM Studio or llama.cpp
 before running it. `./setup.sh --doctor` checks the whole install, including a live model ping. Flags and the full
 walkthrough: [docs/SETUP.md](docs/SETUP.md).
 
@@ -193,6 +193,8 @@ On Strix Halo, setup asks which model you want and picks its fastest engine. Off
 | Flint 40B A2.5B (Recursive, built for coding agents) | strix-llama.cpp, ~53.6 t/s reported, not measured here | no |
 | Qwen3.8-27B | gufo | yes |
 | DeepSeek-V4.1-Flash (~768B) | osmos, 1M context from SSD, 36.9 t/s | yes |
+| Hy4-Flash | osmos: 29.5 t/s decode, 506.9 t/s prefill at 2K, 1M context from SSD (text only); Strata: `SQ-64`/`SQ-96`/`SQ-128` for desktop GPUs (128K, vision, reported) | no |
+| GLM-5.3-Flash (320B MoE, EXL3) | Kyojin container (`ghcr.io/yamz-labs/kyojin-glm:1.9.3`), Strix Halo 128 GB, ~27.4-36.8 t/s decode, 633 t/s prefill reported, 131K-512K ctx, vision | no |
 
 Apple Silicon: run Strata natively and connect with `./setup.sh --strata <url>`; the launchers are Linux only. What setup
 recommends and why: [ENGINES.md](docs/ENGINES.md#strata-the-pick-for-nvidia-and-amd-desktop-gpus).

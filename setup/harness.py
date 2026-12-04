@@ -456,6 +456,12 @@ def plan_start(engine, running, ask_start=True, ask=True):
         if not yes(f"Install CIRU for {common.model_name(m)}? {what}, {free} GB free, no sudo; CIRU's installer checks every checksum"):
             return None
         plan["ciru_install"] = True
+    if engine == "kyojin" and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True).returncode:
+        free = common.free_gb(os.path.expanduser("~"))
+        if not yes(f"Download Kyojin's {common.model_name(m)} EXL3 pack (~{common.catalog()[m]['download_gb']} GB) and pull its ROCm container (~11 GB on disk)? "
+                      f"{free} GB free, resumable"):
+            return None
+        plan["kyojin_install"] = True
     gb = weights_download_gb(engine) if engine in common.WEIGHTS_ENGINES and (not own or engine == "ciru" and common.has_abl(engine, m)) and common.weights_pref() != "stock" else 0
     if gb:
         free = common.free_gb(os.path.expanduser("~"))
@@ -480,6 +486,8 @@ def prepare_start(plan, running):
         return False
     if plan.pop("ciru_install", False) and subprocess.run(["bash", os.path.join(common.REPO, common.PROFILES["engines"]["ciru"]["script"]), "--install"]).returncode:
         return False  # before the weights: abliterated CIRU is patched from the stock folder
+    if plan.pop("kyojin_install", False) and subprocess.run(["bash", os.path.join(common.REPO, common.PROFILES["engines"]["kyojin"]["script"]), "--install"]).returncode:
+        return False
     if wd and subprocess.run(["bash", os.path.join(common.REPO, "scripts", "download-abliterated.sh"), wd, "--yes"]).returncode:
         return False  # before the install: abliterated Strata installs on top of gufo's shards
     g27 = plan.pop("g27", False)
@@ -1173,6 +1181,7 @@ def cmd_setup(a):
             [f"download {common.catalog()[plan['g27']]['label'].split(' (')[0]} (~{plan.get('g27_gb', common.catalog()[plan['g27']]['download_gb'])} GB, {free}, resumable)"] if plan and plan.get("g27") else []) + (
             [(lambda m: f"download osmos's {common.model_name(m)} pack (~{common.catalog()[m]['download_gb']} GB, {free})")(plan["osmos_pack"] if isinstance(plan["osmos_pack"], str) else "inkling2-mini")] if plan and plan.get("osmos_pack") else []) + (
             [f"install CIRU and Inkling 2 Mini (~43 GB with its venv, {free}, resumable)"] if plan and plan.get("ciru_install") else []) + (
+            [f"download GLM-5.3-Flash EXL3 (~100 GB) and pull Kyojin's container (~11 GB, {free}, resumable)"] if plan and plan.get("kyojin_install") else []) + (
             [f"download the stock {plan['stock']} (~{common.quant_gb(plan['stock'])} GB, {free}, resumable)"] if plan and plan.get("stock") else []) + (
             [f"download the abliterated {common.ename(eng)} weights (~{plan.get('weights_gb')} GB, {free}, resumable"
              + ("; gated: accept its terms on Hugging Face and run `hf auth login` first)" if eng == "strata" else ")")] if plan and plan.get("weights") else []) + (

@@ -203,6 +203,7 @@ def upgrader(eng):
 ROLLBACK_PINS = {
     "halogen": ("server/start-halogen.sh", {"HALOGEN_IMAGE_TAG": "DEFAULT_TAG", "HALOGEN_IMAGE_DIGEST": "DEFAULT_DIGEST"}),
     "gufo": ("server/start-gufo-flashnext.sh", {"GUFO_VERSION": "DEFAULT_VERSION", "GUFO_DIGEST": "DEFAULT_DIGEST"}),
+    "kyojin": ("server/start-kyojin.sh", {"KYOJIN_VERSION": "DEFAULT_VERSION", "KYOJIN_DIGEST": "DEFAULT_DIGEST"}),
     "llamacpp": ("server/start-qwen36.sh", {"LLAMACPP_VULKAN_IMAGE": "VULKAN_IMAGE", "LLAMACPP_ROCM_IMAGE": "ROCM_IMAGE"}),
     "strata": ("server/start-strata.sh", {"STRATA_IMAGE": None}),
     "osmos": ("server/start-osmos.sh", {"OSMOS_TAG": None})}
@@ -272,15 +273,16 @@ def pin_images(eng, pins):
     """-> (image now, image before the upgrade) as docker refs, from the digest pins; (None, None) if there is none."""
     if eng in ("llamacpp", "strata"):
         return next(iter(pins.values()))[:2]
-    if eng not in ("halogen", "gufo"):  # osmos: a git checkout, no old build is kept
+    if eng not in ("halogen", "gufo", "kyojin"):  # osmos: a git checkout, no old build is kept
         return None, None
-    n = {"halogen": "HALOGEN_IMAGE_DIGEST", "gufo": "GUFO_DIGEST"}[eng]
+    n = {"halogen": "HALOGEN_IMAGE_DIGEST", "gufo": "GUFO_DIGEST", "kyojin": "KYOJIN_DIGEST"}[eng]
     return tuple(f"{ENGINE_REPOS[eng]}@{d}" for d in pins[n][:2]) if n in pins else (None, None)
 
 
 # the image repos the harness pulls per engine: the only images ./harness prune ever deletes
 ENGINE_REPOS = {"halogen": "ghcr.io/peonist-ai/halogen-flash-server", "gufo": "ghcr.io/gufo-org/toolboxes/gufo-runtime",
-                "strata": "ghcr.io/niko1221/strata", "llamacpp": "ghcr.io/halo-box/strix-llama.cpp"}
+                "kyojin": "ghcr.io/yamz-labs/kyojin-glm", "strata": "ghcr.io/niko1221/strata",
+                "llamacpp": "ghcr.io/halo-box/strix-llama.cpp"}
 
 
 PRUNE_ENGINES = [*ENGINE_REPOS, "ciru", "osmos", "sidecar"]  # ./harness prune with no engine: images where an engine has a repo, weights everywhere
@@ -314,8 +316,8 @@ def prune_plan(eng):
     now = {image_id(r) for r in current_images(eng)} - {""}
     if not now:
         return [], []
-    # the rollback: halogen/gufo by their digest pin, strix-llama.cpp (each backend) and Strata by the stored image ref
-    back = [pin_images(eng, pins)[1]] if eng in ("halogen", "gufo") else [p[1] for p in pins.values()]
+    # the rollback: halogen/gufo/kyojin by their digest pin, strix-llama.cpp (each backend) and Strata by the stored image ref
+    back = [pin_images(eng, pins)[1]] if eng in ("halogen", "gufo", "kyojin") else [p[1] for p in pins.values()]
     keep = now | {image_id(r) for r in back}
     rocm = image_id(common.launcher_out(ROLLBACK_PINS[eng][0], "--print-image", LLAMACPP_BACKEND="rocm")) if eng == "llamacpp" else ""
     imgs = []
@@ -394,6 +396,7 @@ def weight_sets():
              ("gufo", "27B (Q4, Q8, abliterated, draft, projector)", _set_dir(gufo(GUFO_FAMILY="qwen38-27b")), ("gufo",)),
              ("gufo", "Inkling 2 Mini", gufo(GUFO_FAMILY="inkling2-mini"), ("gufo",)),  # the launcher prints the folder here
              ("ciru", "Inkling 2 Mini stock", _set_dir(ciru("stock")), ("ciru",)), ("ciru", "Inkling 2 Mini abliterated", _set_dir(ciru("abliterated")), ("ciru",)),
+             ("kyojin", "GLM-5.3-Flash EXL3", _set_dir(common.launcher_out("server/start-kyojin.sh", "--print-model")), ("kyojin",)),
              ("llamacpp", "Flash-Next abliterated LoRA", q36("flash-next", "--print-lora"), ("llamacpp",))]
     sets += [("llamacpp", f"{os.path.basename(d)} GGUF", d, ("llamacpp",)) for d in (_set_dir(q36(f, "--print-model")) for f in ("qwen36", "flint-q4", "ornith-q4"))
              if d and not d.startswith(strata_data_dir())]  # a GGUF under Strata's data dir is Strata's
@@ -423,6 +426,7 @@ def weight_plan(engs, live=None):
              "gufo": lambda: [saved()],
              "strata": lambda: [saved(GUFO_FAMILY=common.DEFAULT_MODEL, GUFO_QUANT=common.DEFAULT_QUANT), *glob.glob(os.path.join(glob.escape(strata_data_dir()), "Strata-data/packs/*"))],
              "ciru": lambda: [common.launcher_out("server/start-ciru.sh", "--print-model")],
+             "kyojin": lambda: [common.launcher_out("server/start-kyojin.sh", "--print-model")],
              "llamacpp": lambda: [common.launcher_out("server/start-qwen36.sh", "--print-model"), common.launcher_out("server/start-qwen36.sh", "--print-lora")],
              "osmos": lambda: [os.path.join(osmos_models_dir(), common.launcher_out("server/start-osmos.sh", "--print-pack"))]}
     used = [p for e in live for p in loads.get(e, lambda: [])()] + (sidecar_ggufs() if common.sidecar_pref() != "0" or _hw.sidecar_up() else [])

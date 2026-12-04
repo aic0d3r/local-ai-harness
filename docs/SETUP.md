@@ -10,14 +10,14 @@ The full walkthrough of `./setup.sh`, the `./harness` commands and `./start.sh`.
    a fast-forward to that tag, then restarts on the new code. Unreleased master commits are not offered. Local edits
    that block the update are named in one line; it stays quiet offline or when there is nothing new.
 1. **Detects** your hardware and which engines are already serving: halogen, gufo, strix-llama.cpp, Strata, osmos,
-   CIRU, a plain llama.cpp llama-server, vLLM, Ollama, LM Studio.
+   CIRU, Kyojin, a plain llama.cpp llama-server, vLLM, Ollama, LM Studio.
 2. **Asks which model, then which engine, every run.** On Strix Halo the first menu is the model (each on its fastest
    engine here, the recommended one first; "Pick an engine instead" opens the engine menu). Esc in any menu after the
    first goes back one menu; Esc in the first one cancels, and Ctrl-C always does. The engine menu (current engine
    first) shows the installed version, the measured decode speed of the model each would run, which one is current, running
    (and its model) or recommended, what you lose off halogen (the NPU tools) and which running engine a start would stop.
    llama.cpp, LM Studio, Ollama and vLLM get their own row only while they answer; otherwise one "Another server on this
-   box" row lists them. Picking an engine that is down offers to start it (halogen, gufo, Strata, osmos, CIRU, strix-llama.cpp), asks before
+   box" row lists them. Picking an engine that is down offers to start it (halogen, gufo, Strata, osmos, CIRU, Kyojin, strix-llama.cpp), asks before
    stopping the one holding the memory, and waits until it answers. On a fresh box with no engine running the menu still
    shows, halogen first on an NPU box, and picking halogen without a checkpoint offers the ~124 GB download
    ([`scripts/download-halogen.sh`](../scripts/download-halogen.sh)). Other engines print how to start them. A start you decline (or one this
@@ -83,11 +83,11 @@ also works after setup: startup defaults point at the engine you chose, and exis
 | `./harness setup` | the wizard above |
 | `./harness detect` | list hardware and running engines, change nothing |
 | `./harness recommend` | pick an engine and model for the detected hardware |
-| `./harness use <engine>[/<model>]` | switch pi to another engine or model; in a terminal, if that engine is down (halogen, gufo, Strata, osmos, CIRU, strix-llama.cpp) it offers to stop the engine holding the GPU memory, download what is missing and start it. Without a terminal it only switches to what is already up |
+| `./harness use <engine>[/<model>]` | switch pi to another engine or model; in a terminal, if that engine is down (halogen, gufo, Strata, osmos, CIRU, Kyojin, strix-llama.cpp) it offers to stop the engine holding the GPU memory, download what is missing and start it. Without a terminal it only switches to what is already up |
 | `./harness status` | engine up/down, model, NPU, saved tuning, sidecar state |
 | `./harness config` | menu of saved answers (engine, model, weights, agent, sidecar, voice, update check, sudo hints) plus a `running` row that stops engines; change one, applied right away. While they apply it also shows `upgrade` (a newer engine release), `rollback` (after an upgrade: back to the previous version, or keep the new one and delete the old) and `reclaim` (disk held by old engine versions and by downloaded weights nothing loads) |
 | `./harness update-check [engine]` | check for a newer release of the active (or named) engine and print the offer |
-| `./harness prune [engine] [--yes]` | delete older halogen, gufo, Strata or strix-llama.cpp images and NPU backups (keeping the version in force and the rollback), and the downloaded weights nothing in use loads: halogen's folder, gufo's stock, abliterated, 27B and Inkling sets, CIRU's, the Flash-Next LoRA, Strata's and osmos's packs, the sidecar GGUF. The saved engine's and the running engines' sets stay, whoever's download they read (Strata and strix-llama.cpp's Flash-Next LoRA read gufo's UD-Q4_K_XL shards), and the sidecar's GGUF while the sidecar is on; a checkpoint you placed yourself is never listed. Each row names the engine that downloaded the set, then the others that read it (`gufo: Flash-Next stock UD-Q4_K_XL (111.3 GB) · also read by Strata, strix-llama.cpp`), under a line naming the engines in use. On a terminal every row is ticked separately (gum: space; without it: type the numbers), an `everything` row on top; Enter on nothing deletes nothing, Esc backs out. No terminal: it lists them and `--yes` takes all. A switch prints the GB it kept |
+| `./harness prune [engine] [--yes]` | delete older halogen, gufo, Strata, Kyojin or strix-llama.cpp images and NPU backups (keeping the version in force and the rollback), and the downloaded weights nothing in use loads: halogen's folder, gufo's stock, abliterated, 27B and Inkling sets, CIRU's, Kyojin's EXL3 pack, the Flash-Next LoRA, Strata's and osmos's packs, the sidecar GGUF. The saved engine's and the running engines' sets stay, whoever's download they read (Strata and strix-llama.cpp's Flash-Next LoRA read gufo's UD-Q4_K_XL shards), and the sidecar's GGUF while the sidecar is on; a checkpoint you placed yourself is never listed. Each row names the engine that downloaded the set, then the others that read it (`gufo: Flash-Next stock UD-Q4_K_XL (111.3 GB) · also read by Strata, strix-llama.cpp`), under a line naming the engines in use. On a terminal every row is ticked separately (gum: space; without it: type the numbers), an `everything` row on top; Enter on nothing deletes nothing, Esc backs out. No terminal: it lists them and `--yes` takes all. A switch prints the GB it kept |
 | `./harness endpoint URL [...]` | = `./setup.sh --endpoint`: use any OpenAI-compatible server as the main engine |
 | `./harness refresh` | re-install for the saved engine without questions (what `/harness-update` runs after an update) |
 | `./harness tune` | re-run the speed probe and re-size the limits |
@@ -109,7 +109,7 @@ also works after setup: startup defaults point at the engine you chose, and exis
 
 `start.sh` (= `./harness up`, then pi) does five things:
 
-1. Starts the engine you picked if it is down (halogen, gufo, Strata, osmos, CIRU, strix-llama.cpp). It asks first if another
+1. Starts the engine you picked if it is down (halogen, gufo, Strata, osmos, CIRU, Kyojin, strix-llama.cpp). It asks first if another
    engine holds the GPU memory, and never launches one engine beside another that holds it.
 2. Re-checks the install quietly. Only problems print; the full log is `~/.pi/agent/setup.log`.
 3. Shows the update notice with the upgrade offer.

@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Kyojin (Yamz-Labs/kyojin, ghcr.io/yamz-labs/kyojin-glm) serving GLM-5.3-Flash-EXL3 on :8092 by default.
+# Prebuilt container targets AMD Strix Halo (gfx1151 ROCm, 128 GB); ~100 GB EXL3 weights + ~3 GB image download (~11 GB on disk).
+# First start compiles HIP/Triton kernels (~4 min) into KYOJIN_CACHE_DIR (~/.cache/kyojin) and reuses them on later starts.
+set -u
+REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+AGENT="${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}"
+SAVED_MODELS=$(cat "$AGENT/harness-models-dir" 2>/dev/null || true)
+BASE="${KYOJIN_MODELS:-${SAVED_MODELS:-$([ -d "$HOME/LLMBench/models" ] && echo "$HOME/LLMBench/models" || echo "$HOME/models")}}"
+MDIR="${KYOJIN_MODEL_DIR:-$BASE/glm-5.3-flash}"
+HF_REPO="${KYOJIN_HF_REPO:-yamz-labs/GLM-5.3-Flash-EXL3-Yamz}"
+
+DEFAULT_VERSION=1.9.3
+DEFAULT_DIGEST=sha256:a2803c6a4410be6538f07217772da55e5fe0c14a057ae9cde6f38faea76df7ac
+. "$REPO/scripts/lib-pins.sh"
+if [ -n "${KYOJIN_IMAGE:-}" ]; then
+  :
+elif [ -n "${KYOJIN_VERSION:-}" ] || [ "${KYOJIN_FLOAT:-}" = 1 ]; then
+  KYOJIN_IMAGE="ghcr.io/yamz-labs/kyojin-glm:${KYOJIN_VERSION:-$DEFAULT_VERSION}"
+else
+  KYOJIN_IMAGE="ghcr.io/yamz-labs/kyojin-glm@$(pin_value KYOJIN_DIGEST "$DEFAULT_DIGEST")"
+fi
+
+case "${1:-}" in
+  --print-dir|--print-model) echo "$MDIR"; exit 0 ;;
+  --print-image) echo "$KYOJIN_IMAGE"; exit 0 ;;
+esac
+
+check_pack() {
+  python3 - "$MDIR" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+cfg, idx = p / "config.json", p / "model.safetensors.index.json"
+if not cfg.is_file() or not idx.is_file():
+    sys.exit(1)
+try:
+    names = sorted(set(json.loads(idx.read_text(encoding="utf-8"))["weight_map"].values()))
+except (OSError, ValueError, KeyError):
+    sys.exit(1)
+sys.exit(0 if names and all((p / n).is_file() for n in names) else 1)
+PY
+}
+
+if [ "${1:-}" = --check ]; then
+  check_pack && exit 0
+  echo "Kyojin GLM-5.3-Flash pack not found or incomplete in $MDIR - get it: $0 --install" >&2
+  exit 1
+fi
+
+if [ "${1:-}" = --install ]; then
+  . "$REPO/scripts/lib-hf.sh"
+  AVAIL=$(free_gb "$MDIR")
+  HAVE_GB=$(du -sBG "$MDIR" 2>/dev/null | cut -f1 | tr -dc '0-9')
+  IMG_GB=11
+  docker image inspect "$KYOJIN_IMAGE" >/dev/null 2>&1 && IMG_GB=0
+  NEED=$((101 + IMG_GB + 4 - ${HAVE_GB:-0}))
+  [ "${AVAIL:-999}" -lt "$NEED" ] && {
+    echo "only ${AVAIL} GB free in $MDIR - GLM-5.3-Flash + Kyojin need ~$((101 + IMG_GB)) GB (set KYOJIN_MODELS=/path/to/dir to put it elsewhere)" >&2
+    exit 1
+  }
+  HF_BIN="$(command -v hf || command -v huggingface-cli || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null || true)"
+  if [ -z "$HF_BIN" ]; then
+    echo "  no hf cli found - bootstrapping a venv (~40 MB) ..."
+    python3 -m venv "$HOME/.hf-venv" 2>/dev/null && "$HOME/.hf-venv/bin/pip" install -q -U huggingface_hub 2>/dev/null \
+      && HF_BIN="$HOME/.hf-venv/bin/hf" || { echo "could not bootstrap huggingface_hub - install it and re-run" >&2; exit 1; }
+  fi
+  mkdir -p "$MDIR"
+  echo "  downloading $HF_REPO (~100 GB, resumable) into $MDIR ..."
+  hf_dl "$HF_REPO" --local-dir "$MDIR" || { echo "download failed/incomplete - re-run to resume" >&2; exit 1; }
+  hf_verify "$HF_REPO" main "$MDIR" --require config.json model.safetensors.index.json || exit 1
+  if ! docker image inspect "$KYOJIN_IMAGE" >/dev/null 2>&1; then
+    echo "  pulling $KYOJIN_IMAGE (~3 GB) ..."
+    docker pull "$KYOJIN_IMAGE" || exit 1
+  fi
+  exit 0
+fi
+
+check_pack || {
+  echo "Kyojin GLM-5.3-Flash pack not found or incomplete in $MDIR - get it: $0 --install" >&2
+  exit 1
+}
+
+PORT="${KYOJIN_PORT:-${PORT:-8092}}"
+CTX="${KYOJIN_CTX:-${CONTEXT:-131072}}"
+CACHE_DIR="${KYOJIN_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/kyojin}"
+mkdir -p "$CACHE_DIR"
+RENDER_GID=$(getent group render | cut -d: -f3); VIDEO_GID=$(getent group video | cut -d: -f3)
+# KYOJIN_MODEL_ID left unset uses Kyojin's default (glm-5.3-exl3), matching profiles.json catalog["glm-5.3-flash"].served
+exec docker run --rm -i \
+  --device /dev/kfd --device /dev/dri \
+  --group-add "${RENDER_GID:-44}" --group-add "${VIDEO_GID:-99}" \
+  --security-opt seccomp=unconfined --ipc=host --ulimit memlock=-1:-1 \
+  -v "$MDIR":/models:ro \
+  -v "$CACHE_DIR":/root/.cache \
+  -e PORT="$PORT" \
+  -e CONTEXT="$CTX" \
+  -e KYOJIN_MODEL=glm \
+  -e KYOJIN_DOWNLOAD=0 \
+  ${KYOJIN_MODEL_ID:+-e "KYOJIN_MODEL_ID=$KYOJIN_MODEL_ID"} \
+  -p "127.0.0.1:$PORT:$PORT" \
+  "$KYOJIN_IMAGE" "$@"

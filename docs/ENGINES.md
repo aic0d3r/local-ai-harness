@@ -1,7 +1,7 @@
-# Inference engines: halogen, gufo, Strata, osmos, CIRU, strix-llama.cpp and the rest
+# Inference engines: halogen, gufo, Strata, osmos, CIRU, Kyojin, strix-llama.cpp and the rest
 
 Any OpenAI-compatible server (or cloud provider) works with pi. Only Strix Halo was measured here. On Strix Halo,
-**halogen and gufo are the best options**. The harness can install and start halogen, gufo, Strata, osmos, CIRU and
+**halogen and gufo are the best options**. The harness can install and start halogen, gufo, Strata, osmos, CIRU, Kyojin and
 strix-llama.cpp (`./setup.sh`, `./harness use`); for a plain llama.cpp `llama-server`, vLLM, Ollama and LM Studio it
 detects what is running and wires pi to it, and you start them yourself. strix-llama.cpp (engine id `llamacpp`) is
 [halo-box's Strix Halo fork](https://github.com/halo-box/strix-llama.cpp) in Docker and only recommended on Strix Halo;
@@ -18,12 +18,14 @@ llama.cpp).
 | **strix-llama.cpp (halo-box fork, Vulkan)** | Docker image via `server/start-qwen36.sh` (nothing to build), release zips or source; full control, MTP/DFlash2 spec decode, vision, local GGUFs, no network needed to run, **262k ctx** max | Qwen3.6-35B-A3B (85 t/s with MTP), tuning: see [the llama.cpp path](LLAMACPP.md) |
 | **gufo** | open engine, Flash-Next and Qwen3.8-27B (DFlash2 draft), vision | open-source Flash-Next, the **27B** |
 | **Strata** | Docker image or source, ISTA packs; NVIDIA and AMD desktop GPUs too | open source, smaller boxes, Inkling 2 Mini at 128K |
-| **osmos** (libosmos) | streams experts from the SSD | DeepSeek-V4.1-Flash (~768B) or Inkling 2 Mini at **1M ctx** on one box |
+| **osmos** (libosmos) | streams experts from the SSD | DeepSeek-V4.1-Flash (~768B), Hy4-Flash, or Inkling 2 Mini at **1M ctx** on one box |
 | **CIRU** | vLLM 0.34 ROCm + CIRU's native gfx1151 HIP kernels + Inco AI's DFlash 2 drafter; Strix Halo only, Inkling 2 Mini only | the fastest **Inkling 2 Mini**, 1M ctx, vision ([below](#ciru-inkling-2-mini)) |
+| **Kyojin** | EXL3 + DFlash2 ROCm (`gfx1151`) container on `:8092`; Strix Halo 128 GB only | **GLM-5.3-Flash** (320B MoE, EXL3), 131K-512K ctx, vision ([below](#kyojin-glm-53-flash-strix-halo)) |
 
 **Which engine for which model (Strix Halo).** Setup asks for the model first and takes the first usable engine of its route
 (`routes` in `config/profiles.json`, each with the numbers behind the order and whether they were measured here or only reported):
 Flash-Next: halogen (NPU + 110 GB RAM) > gufo > Strata > osmos (110 GB RAM, its 512K pack; reported, so after the measured ones); Qwen3.6-35B-A3B: strix-llama.cpp > Strata; Qwen3.8-27B: gufo (DFlash2 draft); DeepSeek-V4.1-Flash: osmos;
+Hy4-Flash: osmos (110 GB RAM, measured) > Strata (`SQ-64`/`SQ-96`/`SQ-128`, reported); GLM-5.3-Flash: Kyojin (110 GB RAM, reported);
 Inkling 2 Mini: CIRU > osmos > Strata > gufo (gufo reported, the rest measured here); Flint: strix-llama.cpp > halogen's preview (both reported; halogen's wiring untested); Ornith: strix-llama.cpp > Strata; Tess 4.5: CIRU; Inkling 2 Small: osmos (all reported).
 The 27B order is measured here (2026-11-18, `bench-v1`, UD-Q4_K_XL + DFlash2, 262k ctx, back to back): gufo 0.32.0 decodes
 40.2 t/s code / 30.2 prose / 28.0 at 8K / 21.6 at 32K and prefills 453-464 (401 at 32K); halo-box llama.cpp with
@@ -298,6 +300,27 @@ to run (13 t/s spread on short code) because DFlash 2's acceptance depends on th
 Updates: the update check compares the checkout's tag with CIRU's latest GitHub release. There is no upgrader script: run
 `CIRU_TAG=vX.Y.Z server/start-ciru.sh --install` and restart it.
 
+## Kyojin: GLM-5.3-Flash (Strix Halo)
+
+[Kyojin](https://github.com/Yamz-Labs/kyojin) serves GLM-5.3-Flash (320B MoE, 18B active) in EXL3 quantization with
+MTP/DFlash2 drafting, vision, and Composable Kernel prefill attention inside the prebuilt `ghcr.io/yamz-labs/kyojin-glm:1.9.3`
+container (`gfx1151` ROCm, Strix Halo 128 GB only). `server/start-kyojin.sh --install` downloads
+[yamz-labs/GLM-5.3-Flash-EXL3-Yamz](https://huggingface.co/yamz-labs/GLM-5.3-Flash-EXL3-Yamz) (100.1 GB on disk:
+12 weight shards plus `mtp_eh_proj.st` and `draft2s.st`) and pulls the pinned container (~3 GB download, ~11 GB on disk).
+The launcher binds `127.0.0.1:8092` (`KYOJIN_PORT`) so it does not collide with halogen (`:8731`) or vLLM (`:8000`), mounts
+the weights read-only at `/models`, and defaults to 131,072 tokens (`KYOJIN_CTX`, up to 524,288). At 131K context a 128 GB
+box keeps roughly 10 GiB free, so close large browser sessions or desktop apps before starting. The first launch compiles
+HIP and Triton kernels into `~/.cache/kyojin` (`KYOJIN_CACHE_DIR`, ~4 min) and reuses them on later starts.
+
+**API and thinking behavior.** Kyojin exposes OpenAI endpoints (`/v1/chat/completions`, `/v1/models` with `glm-5.3-exl3`,
+`/tokenize`, `/health`), OpenAI tool calls, and native image input, with no Anthropic `/v1/messages` endpoint (use
+`./harness serve` for Claude Code). `models.glm-5.3` sets temperature 1.0 and top_p 0.95 and maps `reasoning_effort` onto
+`low`, `medium`, `high`, and `max`. The GLM template always emits a thinking block and treats unknown efforts as `max`, so `off`,
+`minimal`, and `xhigh` are left unmapped.
+
+Yamz-Labs reports 27.4-36.8 t/s decode (36.8 code, 30.0 chat, 27.4 prose; 32.3 at 8K, 32.8 at 500K) and 633 t/s prefill
+at 8K (567 at 500K) on a 128 GB Strix Halo (Kyojin 1.8.10); not yet measured here.
+
 ## Any OpenAI-compatible server: a custom endpoint
 
 For a server this harness does not start: another machine, a non-default port, LM Studio, Ollama or vLLM running elsewhere,
@@ -355,6 +378,9 @@ for you). The list is `config/profiles.json` (`catalog`):
 | `inkling2-mini-sq15` / `-sq10` / `-iq3_s` | Strata | Inkling 2 Mini, Strata's SQ-15 and SQ-10 native packs and ISTA-DASLab's GSQ-RCO IQ3_S GGUF (0.2.23+): smaller than SQ-20, so at least its 36.4 t/s | 24 / 16 / 16 GB RAM, 16 / 12 / 13 GB download |
 | `inkling2-mini-liberated` | osmos | osmos's `inkling-2-mini-liberated` pack: s3bo2a10's uncensored Inkling, native NVFP4 / MXFP8 weights, 1M context; the full-size counterpart of `-s` | 20 GB download |
 | `inkling2-mini-liberated-s` | osmos | osmos's `inkling-2-mini-liberated-s` pack: s3bo2a10's uncensored Inkling, NVFP4 core + Q2_0 outer layers, 1M context; smaller than the stock pack | 13 GB download |
+| `hy4-flash` | osmos | Hy4-Flash Q3_K + DFly2 drafter (`hy4-flash` pack), 1M context streaming from SSD, text only (`libosmos` rejects image inputs); measured here at 29.5 t/s decode, 506.9 t/s prefill at 2K; thinking levels `none`, `low`, `high`, `max` | 157 GB pack (`start-osmos.sh --install`), 110 GB+ RAM |
+| `hy4-flash-sq64` / `-sq96` / `-sq128` | Strata | Hy4-Flash native Strata builds (`0.2.25+`) with DFly2 and vision, 128K default context (`run-hy4-flash-sq-64/96/128.sh`); not measured here | 64 / 96 / 128 GB RAM + 8+ GB GPU, 131 / 158 / 182 GB download |
+| `glm-5.3-flash` | Kyojin | GLM-5.3-Flash EXL3 (320B MoE, 18B active, `glm-5.3-exl3`) with MTP + DFlash2 drafting and vision, 131K-512K context; reported ~27.4-36.8 t/s decode, 633 t/s prefill at 8K (not measured here) | 100.1 GB weights + ~11 GB container, 128 GB Strix Halo |
 
 Strata installs the non-default rows through its own `setup.sh --family F --model SIZE` (`scripts/install-strata.sh`,
 which downloads their files); gufo's 27B comes from `scripts/download-qwen38-27b.sh` at the revisions gufo's docs pin
@@ -376,7 +402,7 @@ Not offered, though upstream has them: Strata's Coder IQ1_M, Swift 1.5, Unsloth 
 packs of Flash-Next. gufo qualifies Flash-Next on UD-Q4_K_XL only: the smaller quants `./harness recommend` can pick
 for gufo are untested.
 The stock/abliterated answer applies to `flash-next`, both 27B quants and Inkling 2 Mini on CIRU; the rest (Strata's packs,
-Qwen3.6, Inkling on osmos) have no weights toggle, and the weights menu says so; osmos's liberated Inkling packs are separate models.
+Qwen3.6, Inkling and Hy4-Flash on osmos, GLM-5.3-Flash on Kyojin) have no weights toggle, and the weights menu says so; osmos's liberated Inkling packs are separate models.
 
 **What setup recommends.** Flash-Next needs a 128 GB Strix Halo (halogen, or gufo without the NPU) or 128 GB+ of VRAM;
 below that it recommends Inkling 2 Mini. A smaller Strix Halo gets CIRU with its KV pool sized to the memory left (1M

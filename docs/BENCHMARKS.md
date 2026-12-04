@@ -68,6 +68,10 @@ it. Full numbers: [ENGINES.md](ENGINES.md#what-breaks-on-another-engine).
 CIRU is the route's first engine. Its decode varies more between runs (DFlash 2's acceptance depends on the text). Details
 and quant notes: [ENGINES.md](ENGINES.md#ciru-inkling-2-mini).
 
+**Other SSD / EXL3 routes on Strix Halo (128 GB):**
+- **Hy4-Flash on osmos** (`hy4-flash` pack, `Q3_K` + DFly2 drafter, 157 GB on disk, 1M context, text only): measured here at **29.5 t/s** decode, **506.9 t/s** prefill at 2K. Desktop GPUs run Strata `SQ-64`/`SQ-96`/`SQ-128` (128K context, vision; reported, not measured here).
+- **GLM-5.3-Flash on Kyojin** (`v1.9.3`, `yamz-labs/GLM-5.3-Flash-EXL3-Yamz`, 100.1 GB EXL3 pack, 131K default context up to 512K, vision): Yamz-Labs reports **27.4-36.8 t/s** decode (36.8 code, 30.0 chat, 27.4 prose; 32.3 at 8K, 32.8 at 500K) and **633 t/s** prefill at 8K (567 at 500K) on Strix Halo 128 GB; not yet measured here.
+
 **Abliterated weights on Strata** (2026-11-08, Strata 0.2.12, the Orca `orca-uncensored/` shards: UD-Q4_K_XL layout, not
 IQ4, so slower than the table above, as abliterated GGUFs are on halogen too). 128k ctx, thinking off, one run each, GPU
 at full power (85 W median); not the `halogen-cmp.py` battery, so compare within this table only:
