@@ -25,12 +25,15 @@ def test_sync_text_updates_stale_numbers_and_keeps_prose() -> None:
     facts = (ROOT / "docs/FACTS.md").read_text(encoding="utf-8")
     benchmarks = (ROOT / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
     engines = (ROOT / "docs/ENGINES.md").read_text(encoding="utf-8")
+    community = (ROOT / "docs/COMMUNITY-RESULTS.md").read_text(encoding="utf-8")
 
     bumped_bench = benchmarks.replace("**95.6 t/s**", "**99.9 t/s**").replace("**71.6 t/s**", "**75.0 t/s**")
-    updated = sync_facts.sync_text(facts, bumped_bench, engines)
+    bumped_comm = community.replace("| qwen4-q4 | UD-Q4_K_XL | 96.6 |", "| qwen4-q4 | UD-Q4_K_XL | 99.1 |")
+    updated = sync_facts.sync_text(facts, bumped_bench, engines, bumped_comm)
 
     assert "99.9 / 64.8 t/s" in updated
     assert "halogen 0.21.0: 75.0 t/s short" in updated
+    assert "qwen4-q4 | 99.1 / 91.6 t/s" in updated
     assert "Qwen3.8-27B, gufo: 36-41 t/s, ~400 t/s prefill." in updated
     assert "## Not measured / caveats" in updated
 
@@ -38,8 +41,9 @@ def test_sync_text_updates_stale_numbers_and_keeps_prose() -> None:
 def test_sync_text_rejects_missing_markers() -> None:
     benchmarks = (ROOT / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
     engines = (ROOT / "docs/ENGINES.md").read_text(encoding="utf-8")
+    community = (ROOT / "docs/COMMUNITY-RESULTS.md").read_text(encoding="utf-8")
     try:
-        sync_facts.sync_text("# no markers\n", benchmarks, engines)
+        sync_facts.sync_text("# no markers\n", benchmarks, engines, community)
     except ValueError as err:
         assert "Missing" in str(err)
     else:

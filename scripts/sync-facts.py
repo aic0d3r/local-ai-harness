@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BENCHMARKS = ROOT / "docs/BENCHMARKS.md"
 ENGINES = ROOT / "docs/ENGINES.md"
+COMMUNITY = ROOT / "docs/COMMUNITY-RESULTS.md"
 FACTS = ROOT / "docs/FACTS.md"
 
 
@@ -124,20 +125,52 @@ def _extract_other_models(benchmarks: str, engines: str) -> str:
     ])
 
 
-def sync_text(facts_text: str, benchmarks_text: str, engines_text: str) -> str:
+def _extract_community(community: str) -> str:
+    m = re.search(
+        r"\| GPU \| Memory \| Engine \| Model \| Quant \| Decode code \| Decode prose \| Prefill \| Decode @depth \| n \| Flagged \|\n"
+        r"\|[-|]+\|\n"
+        r"((?:\|[^\n]*\n?)*)",
+        community,
+    )
+    if not m:
+        raise ValueError("Could not find Medians table in docs/COMMUNITY-RESULTS.md")
+
+    rows = [
+        "| GPU | Engine | Model | decode, code / @depth | prefill | n |",
+        "|---|---|---|---|---|---|",
+    ]
+    for line in m.group(1).strip().splitlines():
+        cols = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cols) < 10:
+            continue
+        gpu, mem, eng, model, _quant, dec_code, _dec_prose, prefill, dec_depth, n = cols[:10]
+        hw = f"{gpu} ({mem})" if mem else gpu
+        rows.append(f"| {hw} | {eng} | {model} | {dec_code} / {dec_depth} t/s | {prefill} t/s | {n} |")
+    if len(rows) == 2:
+        return "No complete community runs yet."
+    return "\n".join(rows)
+
+
+def sync_text(facts_text: str, benchmarks_text: str, engines_text: str, community_text: str) -> str:
     out = _replace_block(facts_text, "facts-inkling", _extract_inkling_table(benchmarks_text, engines_text))
     out = _replace_block(out, "facts-flashnext", _extract_flashnext(benchmarks_text))
     out = _replace_block(out, "facts-other", _extract_other_models(benchmarks_text, engines_text))
+    out = _replace_block(out, "facts-community", _extract_community(community_text))
     return out
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Sync docs/FACTS.md from docs/BENCHMARKS.md and docs/ENGINES.md.")
+    ap = argparse.ArgumentParser(description="Sync docs/FACTS.md from docs/BENCHMARKS.md, docs/ENGINES.md, and docs/COMMUNITY-RESULTS.md.")
     ap.add_argument("--check", action="store_true", help="Exit 1 with unified diff if docs/FACTS.md is out of sync.")
     args = ap.parse_args()
 
     current = FACTS.read_text(encoding="utf-8")
-    updated = sync_text(current, BENCHMARKS.read_text(encoding="utf-8"), ENGINES.read_text(encoding="utf-8"))
+    updated = sync_text(
+        current,
+        BENCHMARKS.read_text(encoding="utf-8"),
+        ENGINES.read_text(encoding="utf-8"),
+        COMMUNITY.read_text(encoding="utf-8"),
+    )
 
     if args.check:
         if current == updated:

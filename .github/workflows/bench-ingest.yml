@@ -31,9 +31,10 @@ jobs:
           NUM: ${{ github.event.issue.number }}
           WHAT: ${{ github.event_name == 'issues' && 'add' || 'remove' }}
         run: |
+          python3 scripts/sync-facts.py
           git config user.name "bench-bot"
           git config user.email "bench-bot@users.noreply.github.com"
-          git add data docs/COMMUNITY-RESULTS.md README.md
+          git add data docs/COMMUNITY-RESULTS.md docs/FACTS.md README.md
           git commit -m "bench: $WHAT community row from #$NUM"
           git pull --rebase && git push
       - name: Reply
