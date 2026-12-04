@@ -163,5 +163,12 @@ json.dump({"packages": ["git:github.com/DietrichGebert/ponytail", "npm:@juicesha
 adopt.pi_cmd, adopt.rtk_binary, adopt.rtk_config = (lambda: "pi"), (lambda: None), (lambda: None)
 out = run(adopt.packages)
 assert out.count("reviewed version") == 1 and f"pi install {P[0][1]}; pi install {P[1][1]}" in out and "pi-rtk-optimizer package present" in out, out
+# declined in the wizard: quiet for those specs; a newer reviewed spec (not in the file) warns again
+assert adopt.loose_packages() == [(P[0][2], P[0][1]), (P[1][2], P[1][1])]
+open(adopt.PIN_DECLINED, "w").write(f"{P[0][1]}\n{P[1][1]}\n")
+assert "reviewed version" not in run(adopt.packages)
+open(adopt.PIN_DECLINED, "w").write(f"{P[0][1]}\n")
+assert "reviewed version" in run(adopt.packages)
+os.remove(adopt.PIN_DECLINED)
 
 print("ok")

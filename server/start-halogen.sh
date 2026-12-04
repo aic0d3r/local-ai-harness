@@ -47,6 +47,9 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = flint-
     -e HALOGEN_SERVE_MODEL=flint -e HALOGEN_MODEL_ID=halogen-flint \
     -v "$FW":/models/flint-int4 -p 127.0.0.1:8731:8731 "$FLINT_IMAGE"
 fi
+# a flag this path has no answer for must not fall through to a start (the wizard runs them with output captured)
+case "${1:-}" in ""|--print-image|--print-stock|--print-ckpt) ;; *)
+  echo "start-halogen.sh: $1 only applies with Flint saved and no HALOGEN_CHECKPOINT" >&2; exit 2 ;; esac
 [ "${1:-}" = --print-image ] && { echo "$IMAGE"; exit 0; }
 
 # locate the stock v2 checkpoint (exclude ngram/vision/mtp/w4b sidecars); its folder also holds
@@ -54,9 +57,9 @@ fi
 # ~/models/*/ covers scripts/download-halogen.sh's ~/models/halogen-qwen3.8-flash-next
 # HALOGEN_MODELS (or the folder download-halogen.sh was told to use, remembered in harness-models-dir) comes first
 MODELS_DIR="${HALOGEN_MODELS:-$(cat "${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}/harness-models-dir" 2>/dev/null)}"
-STOCK=$(ls ${MODELS_DIR:+"$MODELS_DIR"/*.hgn "$MODELS_DIR"/*/*.hgn} "$PWD"/*.hgn /models/*.hgn "$HOME"/models/*.hgn "$HOME"/models/*/*.hgn "$HOME"/Downloads/*.hgn \
+STOCK=$(ls -1U ${MODELS_DIR:+"$MODELS_DIR"/*.hgn "$MODELS_DIR"/*/*.hgn} "$PWD"/*.hgn /models/*.hgn "$HOME"/models/*.hgn "$HOME"/models/*/*.hgn "$HOME"/Downloads/*.hgn \
   "${LLMBENCH:-$HOME/LLMBench}"/models/*/*.hgn 2>/dev/null \
-  | grep -v 'ngram\|vision\|mtp\|w4b' | grep 'v2\.hgn' | head -1)
+  | grep -v 'ngram\|vision\|mtp\|w4b' | grep 'v2\.hgn' | head -1)  # -U: the order above, not ls's sorted one
 [ "${1:-}" = --print-stock ] && { echo "$STOCK"; exit 0; }
 # default weights: the wizard's saved answer (stock|abliterated); HALOGEN_WEIGHTS overrides it.
 # the abliterated .hgn sits beside the stock one (scripts/download-abliterated.sh halogen puts it there)
@@ -110,6 +113,14 @@ if [ "$VISION" = 1 ] && [ ! -f "$W/qwen38-flash-next-vision.hgn" ]; then
   exit 1
 fi
 
+# already up: follow it instead. The memory it holds would fail the check below, which writes 65k into pi's settings
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../scripts/lib-docker.sh"
+RUNNING=$(container_ids 8731 halogen | head -1)
+if [ -n "$RUNNING" ]; then
+  echo "  halogen is already running (container $RUNNING): following its log; stop it with docker stop $RUNNING"
+  exec docker logs -f "$RUNNING"
+fi
+
 # pre-flight: contiguous 2MiB-equivalent units (order-9 x1, order-10 x2, ...).
 # counting only order-9 false-positives on kernels where free memory coalesces up.
 units() { awk '$4=="Normal"{u=0; for(i=14;i<=NF;i++) u+=$(i)*2**(i-14); print u}' /proc/buddyinfo 2>/dev/null | head -1; }
@@ -136,7 +147,7 @@ PY
     if [ -z "$U" ] || [ "$U" -lt 1000 ]; then
       echo "contiguous units = ${U:-?} (<1000) after recovery: 262k would wedge. FALLING BACK to 65k/2-slot." >&2
       echo "for 262k later: reboot fresh, or sudo sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches; echo 1 > /proc/sys/vm/compact_memory'" >&2
-      CTX=65536; SLOTS=2
+      CTX=65536; [ "$SLOTS" -gt 2 ] && SLOTS=2  # never more: a GGUF checkpoint stays on 1 (above)
     else
       echo "contiguous units recovered to $U - proceeding at 262k"
     fi

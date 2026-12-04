@@ -20,6 +20,7 @@ Profiles live in config/profiles.json. Stdlib only. Never kills or restarts serv
 """
 import glob, json, os, re, shutil, subprocess, sys, textwrap, time, types, urllib.error, urllib.parse, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import adopt
 import apiproxy
 import benchmarks
 import common
@@ -195,8 +196,8 @@ def engine_menu(running, esc=None):
     others = [e for e in order if not common.PROFILES["engines"][e].get("script") and e not in running]
     shown = [e for e in order if e not in others]
     vers = {e: upkeep.installed_version(e) for e in shown}
-    # the model each would run: what it serves, else the saved answer (start-qwen36.sh serves Qwen3.6 unless that answer is flash-next or Ornith)
-    would = lambda e: (running.get(e, {}).get("models") or [None])[0] or ("qwen36-q4" if e == "llamacpp" and common.model_pref() != common.DEFAULT_MODEL and common.engine_model(e) == common.DEFAULT_MODEL else common.engine_model(e))  # noqa: E731
+    # the model each would run: what it serves, else what the saved answer means for it
+    would = lambda e: (running.get(e, {}).get("models") or [None])[0] or common.engine_model(e)  # noqa: E731
     speed = {e: _hw.decode_text(e, would(e)) for e in shown}
     # the family only (the quant is in the model menu), except the 27B, whose Q4/Q8 differ a lot
     mod = {e: common.short_model(common.catalog_id(would(e))) if "27B" in common.model_name(common.catalog_id(would(e))) else
@@ -492,37 +493,44 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
     return plan
 
 
-def prepare_start(plan, running):
-    """The parts of a start plan an upgrade also needs first: stop the memory holder, download. Runs once (clears them)."""
+def prepare_start(plan, running, say=lambda key: None):
+    """The parts of a start plan an upgrade also needs first: stop the memory holder, download. Runs once (clears them).
+    say(plan key) runs before each part that is in the plan (setup's numbered step headers)."""
     stop, dl, wd = plan["stop"], plan["download"], plan.get("weights")
     plan["stop"], plan["download"], plan["weights"] = [], False, None
+
+    def failed(key, cmd, **kw):  # its step header, then the command: -> True when it failed
+        say(key)
+        return subprocess.run(cmd, **kw).returncode != 0
+    if stop:
+        say("stop")
     if any(not stop_engine(e, running) for e in stop or []):
         return False
-    if dl and subprocess.run(["bash", os.path.join(common.REPO, "scripts", "download-halogen.sh"), "--yes"]).returncode:
+    if dl and failed("download", ["bash", os.path.join(common.REPO, "scripts", "download-halogen.sh"), "--yes"]):
         return False
-    if plan.pop("ciru_install", False) and subprocess.run(["bash", os.path.join(common.REPO, common.PROFILES["engines"]["ciru"]["script"]), "--install"]).returncode:
+    if plan.pop("ciru_install", False) and failed("ciru_install", ["bash", os.path.join(common.REPO, common.PROFILES["engines"]["ciru"]["script"]), "--install"]):
         return False  # before the weights: abliterated CIRU is patched from the stock folder
-    if plan.pop("kyojin_install", False) and subprocess.run(["bash", os.path.join(common.REPO, common.PROFILES["engines"]["kyojin"]["script"]), "--install"]).returncode:
+    if plan.pop("kyojin_install", False) and failed("kyojin_install", ["bash", os.path.join(common.REPO, common.PROFILES["engines"]["kyojin"]["script"]), "--install"]):
         return False
-    if wd and subprocess.run(["bash", os.path.join(common.REPO, "scripts", "download-abliterated.sh"), wd, "--yes"]).returncode:
+    if wd and failed("weights", ["bash", os.path.join(common.REPO, "scripts", "download-abliterated.sh"), wd, "--yes"]):
         return False  # before the install: abliterated Strata installs on top of gufo's shards
     g27 = plan.pop("g27", False)
     plan.pop("g27_gb", None)
-    if g27 and subprocess.run(["bash", os.path.join(common.REPO, "scripts", "download-qwen38-27b.sh"), "--yes"], env=dict(os.environ, GUFO_FAMILY=g27)).returncode:
+    if g27 and failed("g27", ["bash", os.path.join(common.REPO, "scripts", "download-qwen38-27b.sh"), "--yes"], env=dict(os.environ, GUFO_FAMILY=g27)):
         return False
-    if plan.pop("osmos_pack", False) and subprocess.run(["bash", os.path.join(common.REPO, common.PROFILES["engines"]["osmos"]["script"]), "--install"]).returncode:
+    if plan.pop("osmos_pack", False) and failed("osmos_pack", ["bash", os.path.join(common.REPO, common.PROFILES["engines"]["osmos"]["script"]), "--install"]):
         return False
-    if plan.pop("halogen_flint", False) and subprocess.run(["bash", os.path.join(common.REPO, common.PROFILES["engines"]["halogen"]["script"]), "--install"]).returncode:
+    if plan.pop("halogen_flint", False) and failed("halogen_flint", ["bash", os.path.join(common.REPO, common.PROFILES["engines"]["halogen"]["script"]), "--install"]):
         return False
     gimg = plan.pop("gufo_image", None)  # a pending upgrade's image: the pinned one is too old to install this model
-    if plan.pop("gufo_model", False) and subprocess.run(["bash", os.path.join(common.REPO, common.PROFILES["engines"]["gufo"]["script"]), "--install"],
-                                                       env=dict(os.environ, GUFO_IMAGE=gimg) if gimg else None).returncode:
+    if plan.pop("gufo_model", False) and failed("gufo_model", ["bash", os.path.join(common.REPO, common.PROFILES["engines"]["gufo"]["script"]), "--install"],
+                                                **({"env": dict(os.environ, GUFO_IMAGE=gimg)} if gimg else {})):
         return False
     sq = plan.pop("stock", False)
-    if sq and subprocess.run(["bash", os.path.join(common.REPO, "scripts", "download-stock.sh"), "--yes"], env=dict(os.environ, GUFO_QUANT=sq)).returncode:
+    if sq and failed("stock", ["bash", os.path.join(common.REPO, "scripts", "download-stock.sh"), "--yes"], env=dict(os.environ, GUFO_QUANT=sq)):
         return False  # same for stock: Strata installs on top of the shared UD-Q4_K_XL
     inst = plan.pop("install", None)
-    return not (inst and subprocess.run(["bash", os.path.join(common.REPO, "scripts", f"install-{inst}.sh"), "--yes"]).returncode)
+    return not (inst and failed("install", ["bash", os.path.join(common.REPO, "scripts", f"install-{inst}.sh"), "--yes"]))
 
 
 def start_engine(engine, running, plan=None, wait_s=900):
@@ -534,7 +542,7 @@ def start_engine(engine, running, plan=None, wait_s=900):
     log = open(common.engine_log(engine), "w")
     env = dict(os.environ)
     pick = common.jget(common.PICK, {}) or {}
-    if engine == "gufo" and pick.get("engine") == "gufo" and pick.get("ctx"):
+    if engine == "gufo" and pick.get("engine") == "gufo" and pick.get("ctx") and pick.get("model") in (None, common.engine_model("gufo")):  # not Flash-Next's on Inkling
         env.setdefault("GUFO_CTX", str(pick["ctx"]))  # the accepted hardware pick; an explicit GUFO_CTX still wins
     fit = _hw.ciru_fit(_hw.capacity()) if engine == "ciru" else None
     if fit:  # a 128 GB box gets CIRU's own defaults (1M, 48 GiB); a smaller one a KV pool that fits; explicit values still win
@@ -660,14 +668,14 @@ def pick_engine(d, yes, want=None, on_pick=None, esc=None, engine_first=False, a
         yours = [common.ename(e) for e, c in common.PROFILES["engines"].items() if not c.get("script")]
         print("\n".join(textwrap.wrap("No engine is running yet. The one you pick is downloaded, installed and started for you, "
                                       f"except {', '.join(yours)}: start those yourself.", tui.term_width())))
-    before_pref = common.model_pref()
+    before_pref = common.saved_model()
     while True:  # Esc in any menu below, or a start that did not happen, comes back to the first menu
         pick = choose_engine(running, esc, engine_first)
         if pick is tui.BACK:
             return tui.BACK, None
         eng, route_model = pick
         # the model answer before this run: ask_route has already saved the new one
-        before = before_pref if eng in common.catalog().get(before_pref, {}).get("engines", ()) else common.DEFAULT_MODEL
+        before = common.engine_model(eng, before_pref)  # the same fallback as now: Kyojin's only model is not "a change"
         if not (route_model and route_model != common.DEFAULT_MODEL) and not _hw.offer_recommendation(eng):  # a model picked by name is already answered
             if _hw.ask_model(eng, back=True) is tui.BACK:
                 continue
@@ -811,6 +819,11 @@ def rollback_engine(eng):
         return
     if pick == opt_keep:
         return upkeep.forget_rollback(eng, pins)
+    # a gufo too old for the saved model (Qwen4, Inkling) would be stopped here and then refuse to start: refuse first
+    m = common.engine_model(eng)
+    need, (_, old, dflt) = common.catalog().get(m, {}).get("gufo_min"), pins.get("GUFO_VERSION", (None, None, None))
+    if eng == "gufo" and need and (old or dflt) and (upkeep._ver(old or dflt) or ("v", ())) < upkeep._ver(need):
+        return print(f"! gufo {lp} cannot load {common.model_name(m)} (it needs {need}): pick another model first (./harness config), then roll back")
     if eng == "osmos":  # a source build: upgrade-osmos.sh checks out, rebuilds, checks, and goes back to now if that fails
         if subprocess.run(["bash", upkeep.upgrader(eng), prev]).returncode:
             return print(f"! the rollback to {lp} failed; osmos stays on {ln}")
@@ -1179,72 +1192,117 @@ def cmd_setup(a):
             d = _hw.detect()
     up = []  # the update check runs as soon as the engine is chosen, before "Start <engine>?"
     # ask=False: no stop/download/start question one by one, the "about to" list below names them all and Continue? confirms
-    eng, plan = pick_engine(d, a.yes, on_pick=None if a.yes else lambda e: up.append(upkeep.update_offer(e)) or up[0], ask=False)
+    eng, plan = pick_engine(d, a.yes, on_pick=None if a.yes else lambda e: up.clear() or up.append(upkeep.update_offer(e)) or up[0], ask=False)  # the last engine picked: Esc back to another one replaces the answer
     upgrade = up[0] if up else ""  # 'Strata v0.2.22 → v0.2.23' when chosen
     if not a.yes:
         ask_sidecar(a.reconfigure)
     if not common.sidecar_pref() and not sidecar_default():  # not asked (--yes, no terminal) on a small card: do not reserve 8 GiB of it unasked
         set_sidecar(False)
     voice = not a.yes and ask_once("voice", "Set up voice? local STT/TTS via Lemonade", a.reconfigure)
+    pins, loose = [], []  # pi packages off the reviewed version: pinned in the first step if you say yes, else not warned about again
+    if not a.yes and sys.stdin.isatty() and not common.no_pi() and adopt.pi_cmd():
+        loose = [(l, s) for l, s in adopt.loose_packages() if s not in adopt.pin_declined()]
+        if loose and tui.ask_yn(f"Pin {', '.join(l for l, _ in loose)} to the reviewed versions? they run in every pi session; "
+                                "`pi update` would move them unreviewed"):
+            pins = [s for _, s in loose]
+    steps = []  # (plan key, text) in the order they run: the "about to" list, then a numbered header as each one starts
+
+    def say(key):
+        for n, (k, s) in enumerate(steps, 1):
+            if k == key:
+                print("\n" + tui.paint("1", textwrap.fill(s, tui.term_width(), initial_indent=f"[{n}/{len(steps)}] ", subsequent_indent="      ")))
     if not a.yes and sys.stdin.isatty():
         # shortcut: this reads speeds() by model and weights while finish() checks the exact tune key (gufo quant included), so a
         # quant change can probe without being listed; pass that key here if it confuses anyone
         tuned = bool(_hw.measured(eng, common.engine_model(eng))) and not upgrade
         free = f"{common.free_gb(os.path.expanduser('~'))} GB free"  # every download but halogen's lands under ~
         stops = [e for e in plan["stop"] if e != eng] if plan else []  # eng itself in there = a restart onto the new answer
-        steps = [("skip pi wiring (engine + sidecar only)" if common.no_pi() else "update pi extensions, providers, skills")] + (
-            [f"stop {', '.join(map(common.ename, stops))} and the ling-tiny sidecar"] if stops else []) + (
-            [f"download halogen (~124 GB, {common.free_gb(os.environ.get('HALOGEN_MODELS') or os.path.expanduser('~/models'))} GB free, resumable)"] if plan and plan["download"] else []) + (
-            [f"install Strata with {common.catalog()[common.engine_model('strata')]['label']} (its setup downloads ~{common.catalog()[common.engine_model('strata')]['download_gb']} GB, resumable)" if common.engine_model("strata") != common.DEFAULT_MODEL else
-             f"install Strata for the {common.weights_pref()} weights (" + ("orca-uncensored in place" if common.weights_pref() == "abliterated" else "shared stock UD-Q4_K_XL in place") + ")"] if plan and plan.get("install") == "strata" else []) + (
-            [f"download {common.catalog()[plan['g27']]['label'].split(' (')[0]} (~{plan.get('g27_gb', common.catalog()[plan['g27']]['download_gb'])} GB, {free}, resumable)"] if plan and plan.get("g27") else []) + (
-            [(lambda m: f"download osmos's {common.model_name(m)} pack (~{common.catalog()[m]['download_gb']} GB, {free})")(plan["osmos_pack"] if isinstance(plan["osmos_pack"], str) else "inkling2-mini")] if plan and plan.get("osmos_pack") else []) + (
-            [f"install CIRU and Inkling 2 Mini (~43 GB with its venv, {free}, resumable)"] if plan and plan.get("ciru_install") else []) + (
-            [f"download {common.model_name(common.engine_model(eng))} for gufo (~{common.catalog()[common.engine_model(eng)]['download_gb']} GB, {free}, resumable)"] if plan and plan.get("gufo_model") else []) + (
-            [f"download GLM-5.3-Flash EXL3 (~100 GB) and pull Kyojin's container (~11 GB, {free}, resumable)"] if plan and plan.get("kyojin_install") else []) + (
-            [f"download the stock {plan['stock']} (~{common.quant_gb(plan['stock'])} GB, {free}, resumable)"] if plan and plan.get("stock") else []) + (
-            [f"download the abliterated {common.ename(eng)} weights (~{plan.get('weights_gb')} GB, {free}, resumable"
-             + ("; gated: accept its terms on Hugging Face and run `hf auth login` first)" if eng == "strata" else ")")] if plan and plan.get("weights") else []) + (
-            [f"upgrade {upgrade}"] if upgrade else []) + (
-            [f"restart {common.ename(eng)} on {common.model_name(common.engine_model(eng))}" if eng in plan["stop"] else f"start {common.ename(eng)}"] if plan else [f"use the running {common.ename(eng)}"]) + (
-            [] if a.no_tune or tuned else ["measure speed (<2 min)"])
+        p = plan or {}
+        ms = common.engine_model("strata")
+        steps += [(k, s) for k, s in (  # prepare_start's order
+            ("pi", ("skip pi wiring (engine + sidecar only)" if common.no_pi() else "update pi extensions, providers, skills")
+             + (f"; pin {', '.join(l for l, _ in loose)} to the reviewed versions" if pins else "")),
+            ("stop", stops and f"stop {', '.join(map(common.ename, stops))} and the ling-tiny sidecar"),
+            ("download", p.get("download") and f"download halogen (~124 GB, {common.free_gb(os.environ.get('HALOGEN_MODELS') or os.path.expanduser('~/models'))} GB free, resumable)"),
+            ("ciru_install", p.get("ciru_install") and f"install CIRU and Inkling 2 Mini (~43 GB with its venv, {free}, resumable)"),
+            ("kyojin_install", p.get("kyojin_install") and f"download GLM-5.3-Flash EXL3 (~100 GB) and pull Kyojin's container (~11 GB, {free}, resumable)"),
+            ("weights", p.get("weights") and f"download the abliterated {common.ename(eng)} weights (~{p.get('weights_gb')} GB, {free}, resumable"
+             + ("; gated: accept its terms on Hugging Face and run `hf auth login` first)" if eng == "strata" else ")")),
+            ("g27", p.get("g27") and f"download {common.catalog()[p['g27']]['label'].split(' (')[0]} (~{p.get('g27_gb', common.catalog()[p['g27']]['download_gb'])} GB, {free}, resumable)"),
+            ("osmos_pack", p.get("osmos_pack") and (lambda m: f"download osmos's {common.model_name(m)} pack (~{common.catalog()[m]['download_gb']} GB, {free})")(
+                p["osmos_pack"] if isinstance(p["osmos_pack"], str) else "inkling2-mini")),
+            ("halogen_flint", p.get("halogen_flint") and f"download Flint's int4 weights for halogen (~{common.catalog()['flint-q4']['halogen_gb']} GB, {free}, resumable)"),
+            ("gufo_model", p.get("gufo_model") and f"download {common.model_name(common.engine_model(eng))} for gufo (~{common.catalog()[common.engine_model(eng)]['download_gb']} GB, {free}, resumable)"),
+            ("stock", p.get("stock") and f"download the stock {p['stock']} (~{common.quant_gb(p['stock'])} GB, {free}, resumable)"),
+            ("install", p.get("install") == "strata" and (
+                f"install Strata with {common.catalog()[ms]['label']} (its setup downloads ~{common.catalog()[ms]['download_gb']} GB, resumable)" if ms != common.DEFAULT_MODEL else
+                f"install Strata for the {common.weights_pref()} weights (" + ("orca-uncensored in place" if common.weights_pref() == "abliterated" else "shared stock UD-Q4_K_XL in place") + ")")),
+            ("upgrade", upgrade and f"upgrade {upgrade}"),
+            ("start", (f"restart {common.ename(eng)} on {common.model_name(common.engine_model(eng))}" if eng in plan["stop"] else f"start {common.ename(eng)}")
+             if plan else f"use the running {common.ename(eng)}"),
+            ("tune", not (a.no_tune or tuned) and "measure speed (<2 min)")) if s]
         items = choices_items(eng)
         mine = [i for i in items if i.startswith(("model ", "weights "))]
         width = tui.term_width() + 2
         print("\n" + tui.paint("1", "your choices") + "\n" + tui.summary_row("engine", [f"{it} ·" for it in [common.ename(eng), *mine][:-1]] + [mine[-1]], width)
               + "\n" + tui.summary_row("extras", " · ".join(i for i in items if i not in mine) + " (change: ./harness config)", width))
-        print("\n" + tui.paint("1", "about to") + "\n" + "".join(textwrap.fill(s, tui.term_width(), initial_indent=f"  {n}. ", subsequent_indent="     ") + "\n" for n, s in enumerate(steps, 1)))
+        print("\n" + tui.paint("1", "about to") + "\n" + "".join(textwrap.fill(s, tui.term_width(), initial_indent=f"  {n}. ", subsequent_indent="     ") + "\n" for n, (_, s) in enumerate(steps, 1)))
         if not tui.ask_yn("Continue?", True):
             sys.exit("nothing changed")  # main() puts the answers back
     UNDO = None
+    if loose and not pins:  # declined: setup.sh's warning stays quiet until the reviewed versions change
+        with open(adopt.PIN_DECLINED, "a") as f:
+            f.write("".join(s + "\n" for _, s in loose))
     # 2. ... then run without stopping: install, free memory/download, upgrade, and start the engine last
+    pull, log = None, os.path.expanduser("~/.cache/gufo-pull.log")
+    if upgrade and eng == "gufo":  # the image does not need the model: pull it from the start, upgrade-gufo.sh's pull then finds it
+        new = upkeep.vtag(upgrade.rpartition("→")[2].strip())
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        try:
+            pull = subprocess.Popen(["docker", "pull", f"{upkeep.ENGINE_REPOS['gufo']}:{new.lstrip('v')}"], stdout=open(log, "w"), stderr=subprocess.STDOUT,
+                                    stdin=subprocess.DEVNULL, start_new_session=True)
+            print(f"\n  pulling gufo {new} in the background (log: {log.replace(os.path.expanduser('~'), '~', 1)})")
+        except OSError:
+            pass  # no docker on PATH: upgrade-gufo.sh says so when it pulls
+    say("pi")
+    for label, s in loose if pins else []:
+        r = subprocess.run([adopt.pi_cmd(), "install", s], capture_output=True, text=True)
+        print(f"  {tui.paint('32', '✓')} {label} pinned ({s.rpartition('@')[2]})" if not r.returncode else
+              f"  {tui.paint('33', '!')} could not pin {label}: {((r.stderr or r.stdout).strip().splitlines() or ['pi install failed'])[-1]}")
     if not install_extensions(eng, ["--voice"] if voice else [], verbose, launch=False):
         print(f"! setup.sh reported problems (see above{'' if verbose else ' and ' + common.SETUP_LOG})")
     added = [] if common.no_pi() else serena_languages()
     if added:
         print(f"serena: enabled language servers {added} in .serena/project.yml (restart serena to load them)")
     stopped = plan and plan.get("stop")
-    if upgrade and eng == "gufo":  # the image does not need the model: pull it while the downloads run, upgrade-gufo.sh's pull then finds it
-        img, log = f"{upkeep.ENGINE_REPOS['gufo']}:{upkeep.vtag(upgrade.rpartition('→')[2].strip()).lstrip('v')}", os.path.expanduser("~/.cache/gufo-pull.log")
-        os.makedirs(os.path.dirname(log), exist_ok=True)
-        try:
-            subprocess.Popen(["docker", "pull", img], stdout=open(log, "w"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
-            print(f"  pulling {img} in the background (log: {log})")
-        except OSError:
-            pass  # no docker on PATH: upgrade-gufo.sh says so when it pulls
-    if plan and not prepare_start(plan, {x["engine"]: x for x in d["engines"]}):
+    if plan and not prepare_start(plan, {x["engine"]: x for x in d["engines"]}, say):
         sys.exit(f"\n! a step before starting {common.ename(eng)} failed (output above); nothing was started." + (f" {', '.join(map(common.ename, stopped))} was stopped for it: ./start.sh brings the saved engine back." if stopped else "")
                  + " Re-run ./setup.sh to resume: downloads continue where they stopped.")
     if upgrade:  # a gufo upgrade needs halogen already stopped; the upgraders start/restart the server themselves
-        print(f"\n== upgrading {common.ename(eng)} ==")
+        say("upgrade") if steps else print(f"\n== upgrading {common.ename(eng)} ==")
+        if pull and pull.poll() is None:
+            print("  still pulling the image, waiting …", flush=True)
+        if pull and pull.wait() == 0:
+            print(f"  {tui.paint('32', '✓')} image pulled in the background")
+        elif pull:
+            tail = [l for l in open(log, errors="replace").read().splitlines() if l.strip()][-3:]
+            print(f"  {tui.paint('33', '!')} the background pull failed; the upgrade pulls again" + "".join(f"\n    {l}" for l in tail))
         if not upkeep.run_upgrade(eng):
             print("! upgrade failed; continuing on the pinned version")
         d["engines"] = _hw.detect()["engines"]
         if plan and _hw.served_models(common.PROFILES["engines"][eng]["port"], eng):
             plan = None  # the upgrade left it running: nothing to start
+            if steps:  # its header still prints, so the count does not skip a number
+                say("start")
+                print(f"  {tui.paint('32', '✓')} the upgrade already started {common.ename(eng)}")
+    if plan:  # nothing to say for an engine already running (or left running by its upgrade)
+        say("start")
     eng, mod = bring_up(d, eng, plan, a.yes)
     saved = common.jget(os.path.join(common.AGENT, "harness-tuned.json"), {}).get(_hw.hw_key(eng, mod), {}).get("decode_tps")
-    finish(eng, mod, a.no_tune or (bool(saved) and not upgrade), launch=not a.yes)
+    no_tune = a.no_tune or (bool(saved) and not upgrade)
+    if not no_tune:
+        say("tune")
+    finish(eng, mod, no_tune, launch=not a.yes)
 
 
 def cmd_use(a):

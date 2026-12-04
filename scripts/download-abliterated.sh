@@ -69,9 +69,12 @@ echo "  required download: ~$GB GB into $DIR${AVAIL:+ (free: ${AVAIL} GB)}"
 if [ "${2:-}" != --yes ]; then
   prompt_yn "download now?" n || { echo "  aborted" >&2; exit 1; }
 fi
-# a resume only needs the part still missing; $DIR also holds the stock files, so count just hf partials
+# a resume only needs the part still missing; $DIR also holds the stock files, so count just hf partials and, for gufo, the
+# shards already finished (3 of 4 done needs ~30 GB, not the whole 117)
 HAVE_GB=$(du -scBG "$DIR"/.cache/huggingface/download/*.incomplete 2>/dev/null | tail -1 | cut -f1 | tr -dc 0-9)
-NEED=$((GB + 5 - ${HAVE_GB:-0}))
+DONE=(); [ "$ENG" = gufo ] && [ "$have_shards" = 0 ] && for s in "${SHARDS[@]}"; do [ -f "$s" ] && DONE+=("$s"); done
+DONE_GB=0; [ "${#DONE[@]}" -gt 0 ] && DONE_GB=$(du -cBG "${DONE[@]}" 2>/dev/null | tail -1 | cut -f1 | tr -dc 0-9)
+NEED=$((GB + 5 - ${HAVE_GB:-0} - ${DONE_GB:-0}))
 [ "${AVAIL:-999}" -lt "$NEED" ] && { echo "  only ${AVAIL} GB free - free up at least $NEED GB first" >&2; exit 1; }
 HF_BIN="$(command -v hf || command -v huggingface-cli || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null || true)"
 if [ -z "$HF_BIN" ]; then

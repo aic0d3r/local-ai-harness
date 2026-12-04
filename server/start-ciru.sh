@@ -27,7 +27,9 @@ SERVE=$MODEL; [ "$WEIGHTS" = abliterated ] && SERVE=$MODEL-abliterated
 DRAFT=$MODELS/Inkling-2-Mini-DFlash2
 PORT=${CIRU_PORT:-18753}
 REPO=https://github.com/ciru-ai/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151.git
-HF_REPO=jcbtc/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151 HF_REV= NAME=ciru-inkling-2-mini BUNDLED=
+# third-party repos, pinned to the commits installed and measured here (2026-11-28 / 11-24): a later push must not change what runs
+HF_REPO=jcbtc/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151 HF_REV=${CIRU_HF_REV:-48e65d56df9dcddd0de4b8500b67dfe81fe664b3} NAME=ciru-inkling-2-mini BUNDLED=
+DRAFT_REPO=incoai/Inkling-2-Mini-DFlash2 DRAFT_REV=${CIRU_DRAFT_REV:-4f9088ea66c21f2b99ed657d1941c306b03e84d2}
 FAMILY=${CIRU_FAMILY:-$(cat "$PI_DIR/harness-model" 2>/dev/null)}
 case "$FAMILY" in
   tess-4.5)  # its own v1.6.0 runtime, installed from the download (scripts/install.sh), into its own prefix
@@ -62,9 +64,9 @@ case "${1:-}" in
       uv pip install --python "$VENV/bin/python" --target "$DEPS" --no-deps 'huggingface-hub==1.31.0' 'safetensors==0.8.0'
     fi
     HF_BIN=$(command -v hf || echo "$VENV/bin/hf")
-    hf_dl "$HF_REPO" ${HF_REV:+--revision "$HF_REV"} --local-dir "$MODEL"
-    hf_dl incoai/Inkling-2-Mini-DFlash2 --local-dir "$DRAFT"
-    # install.sh checks the bundle and weight checksums itself; Tess installs the runtime its download carries
+    hf_dl "$HF_REPO" --revision "$HF_REV" --local-dir "$MODEL" && hf_verify "$HF_REPO" "$HF_REV" "$MODEL"
+    hf_dl "$DRAFT_REPO" --revision "$DRAFT_REV" --local-dir "$DRAFT" && hf_verify "$DRAFT_REPO" "$DRAFT_REV" "$DRAFT"
+    # install.sh checks the bundle's checksums itself (not the weights: no --download-model); Tess installs the runtime its download carries
     exec bash "$([ -n "$BUNDLED" ] && echo "$MODEL" || echo "$SRC")/scripts/install.sh" --venv "$VENV" --transformers-deps "$DEPS" --prefix "$PREFIX" ;;
   "") ;;
   *) echo "usage: $0 [--check|--install|--print-dir|--print-model]" >&2; exit 2 ;;

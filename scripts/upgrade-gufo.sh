@@ -40,6 +40,7 @@ echo "      upgrading $CUR -> $TAG"
 OLD_ID=$(container_ids $PORT gufo)
 WAS_UP=$([ -n "$OLD_ID" ] && echo 1 || echo 0)
 rollback(){
+  trap - INT TERM HUP
   echo "FAIL: $1 - rolling back to $CUR"
   local id; id=$(container_ids $PORT gufo)
   [ -n "$id" ] && docker stop -t 30 "$id" >/dev/null
@@ -54,12 +55,19 @@ rollback(){
   exit 1
 }
 
+# gufo down but Strata or strix-llama.cpp on :$PORT: the new image could not bind, and the wait below would run out its 900 s
+if [ "$WAS_UP" = 0 ] && { [ -n "$(docker ps -q --filter "publish=$PORT" 2>/dev/null)" ] || curl -s -m 3 -o /dev/null "$URL/"; }; then
+  echo "FAIL: something else serves :$PORT - stop it first (./harness config, running)"; exit 1
+fi
+
 echo "[2/4] restarting on $TAG (first load of the model can take minutes)"
+trap 'echo; rollback interrupted' INT TERM HUP  # Ctrl-C or a closed terminal from here on: back on $CUR
 [ "$WAS_UP" = 1 ] && docker stop -t 30 "$OLD_ID" >/dev/null
 rm -f "$LOG"
 GUFO_IMAGE="$IMG@$DIGEST" setsid nohup bash "$START" > "$LOG" 2>&1 < /dev/null &
+SPID=$!
 up(){ curl -sf -m 3 "$URL/v1/models" | grep -q '"owned_by": *"gufo"'; }
-for i in $(seq 1 60); do sleep "$POLL"; [ -t 1 ] && printf '\r      waiting for gufo to load ... %ss (gives up at 900s)' $((i*POLL)); up && break; done
+for i in $(seq 1 60); do sleep "$POLL"; [ -t 1 ] && printf '\r      waiting for gufo to load ... %ss (gives up at 900s)' $((i*POLL)); up && break; kill -0 "$SPID" 2>/dev/null || break; done
 [ -t 1 ] && printf '\r\033[K'
 up || { tail -5 "$LOG"; rollback "not answering after $((i*POLL))s (log: $LOG)"; }
 echo "      answering on :$PORT"

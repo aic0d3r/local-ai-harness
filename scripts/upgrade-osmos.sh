@@ -28,8 +28,10 @@ fi
 git -C "$DIR" rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null || { echo "FAIL: no tag $TAG in $DIR"; exit 1; }
 NEWC=$(git -C "$DIR" rev-parse "$TAG^{commit}")
 if [ "$NEWC" = "$OLD" ]; then echo "already on $CUR - nothing to do"; exit 0; fi
-# a branch that holds commits the release does not contain would be rewound: keep those out of an automatic upgrade
-if [ -n "$BRANCH" ] && ! git -C "$DIR" merge-base --is-ancestor "$OLD" "$NEWC"; then
+# a branch that holds commits the release does not contain would be rewound: keep those out of an automatic upgrade.
+# HEAD exactly on a release (what this script checks out) has none: going back to an older tag is the ./harness config rollback
+if [ -n "$BRANCH" ] && ! git -C "$DIR" describe --tags --exact-match "$OLD" >/dev/null 2>&1 \
+   && ! git -C "$DIR" merge-base --is-ancestor "$OLD" "$NEWC"; then
   echo "FAIL: $DIR ($BRANCH) has commits that $TAG does not contain - update it by hand"; exit 1
 fi
 # a pack with a file gone (a cleaned HF cache, say) fails on every engine, the rollback's too: refuse before stopping it
@@ -56,8 +58,10 @@ stop(){
   # shellcheck disable=SC2046
   kill -9 $(PIDS) 2>/dev/null; sleep 2  # osmos-serve holds ~91 GiB: it must be gone before the next load
 }
-build(){  # what osmos_install.py runs; the same NPU choice as the existing build (the NPU build links XRT)
-  local npu=(); ldd "$DIR/bin/osmos-serve" 2>/dev/null | grep -q xrt && npu=(NPU=1)
+# the same NPU choice as the existing build (the NPU build links XRT), read once: a failed link deletes osmos-serve, and the
+# rollback's rebuild must not then drop NPU support
+npu=(); ldd "$DIR/bin/osmos-serve" 2>/dev/null | grep -q xrt && npu=(NPU=1)
+build(){  # what osmos_install.py runs
   (cd "$DIR" && git submodule update --init && make -j "${npu[@]}" && make -j serve "${npu[@]}" && make -j api "${npu[@]}") > "$1" 2>&1
 }
 start(){ setsid nohup bash "$START" > "$1" 2>&1 < /dev/null & }
@@ -72,6 +76,7 @@ wait_up(){  # /health is 503 while osmos loads its 91 GiB; a launcher that exits
   [ -t 1 ] && printf '\r\033[K'; return 1
 }
 rollback(){
+  trap - INT TERM HUP
   echo "FAIL: $1 - rolling back to $CUR"
   stop
   move "$OLD" >/dev/null 2>&1 && build "$LOG.rollback" || echo "      could not rebuild $CUR (log: $LOG.rollback)"
@@ -85,6 +90,7 @@ rollback(){
 echo "[1/5] checking out $TAG in $DIR (running: $CUR)"
 # before anything is stopped: a conflict with your local edits ends the upgrade with the old server still up
 move "$TAG" || { echo "FAIL: $TAG changes the same lines as your local edits (kept, still on $CUR) - commit or stash them, then re-run"; exit 1; }
+trap 'echo; rollback interrupted' INT TERM HUP  # Ctrl-C or a closed terminal from here on: back to $CUR, not a half-built $TAG
 echo "[2/5] stopping osmos, building $TAG (log: $LOG)"
 stop
 build "$LOG" || { tail -5 "$LOG"; rollback "build failed (log: $LOG)"; }

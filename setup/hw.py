@@ -16,7 +16,16 @@ def hardware():
         gpu = "amd"
     elif sys.platform == "darwin":
         gpu = "apple"
-    return {"cpus": os.cpu_count(), "ram_gb": mem, "gpu": gpu, "npu": bool(glob.glob("/dev/accel/accel*"))}
+    # mem_gb: what a model can live in. On an APU (Strix Halo) the BIOS carve-out is cut out of MemTotal but holds weights
+    # just the same: a 128 GB box set to 96 GB VRAM reports ~30 GB. ram_gb stays MemTotal (it keys measured speeds)
+    pools = mem_pools() if gpu == "amd" else {}
+    big = (pools["ram_total"] + pools["vram_total"]) // 2**30 if pools.get("unified") else mem
+    return {"cpus": os.cpu_count(), "ram_gb": mem, "mem_gb": max(mem, big), "gpu": gpu, "npu": bool(glob.glob("/dev/accel/accel*"))}
+
+
+def mem_gb(hw):
+    """hardware()'s mem_gb; a dict without it (an older caller, a test) counts its ram_gb."""
+    return hw.get("mem_gb", hw["ram_gb"])
 
 
 def capacity():
@@ -79,7 +88,7 @@ def recommend(hw, cap):
     shard sizes or Strata's own docs and says tested=False. Context is a heuristic on spare memory (KV size per token is
     unmeasured). gufo and CIRU target Strix Halo (gfx1151) only; every other AMD/NVIDIA box goes to Strata."""
     R = common.PROFILES["recommend"]
-    fast, ram, vram = cap["fast_gb"], hw["ram_gb"], cap["vram_gb"]
+    fast, ram, vram = cap["fast_gb"], mem_gb(hw), cap["vram_gb"]
     out = lambda **kw: {"engine": None, "model": None, "quant": None, "ctx": None, "kv": None, "tested": False, "download_gb": 0, **kw}
     none = lambda why: out(why=why)
     strix = "Strix Halo" in cap.get("gpu_name", "")
@@ -140,7 +149,7 @@ def serves_other(engine, running):
 
 def best_engine(route, hw):
     """First engine of a profiles.json route this box can run: -> {engine, why, ...} or None."""
-    ok = lambda e: (e.get("needs") != "npu" or (hw["npu"] and hw["ram_gb"] >= common.PROFILES["recommend"]["halogen_min_ram_gb"])) and hw["ram_gb"] >= e.get("min_ram_gb", 0)
+    ok = lambda e: (e.get("needs") != "npu" or (hw["npu"] and mem_gb(hw) >= common.PROFILES["recommend"]["halogen_min_ram_gb"])) and mem_gb(hw) >= e.get("min_ram_gb", 0)
     return next((e for e in route["engines"] if ok(e)), None)
 
 
@@ -154,7 +163,7 @@ def ask_route(esc=None):
     if not sys.stdin.isatty() or "Strix Halo" not in capacity().get("gpu_name", ""):
         return None
     hw, routes = hardware(), {k: v for k, v in common.PROFILES["routes"].items() if not k.startswith("_")}
-    if hw["ram_gb"] < common.PROFILES["recommend"]["halogen_min_ram_gb"]:  # under 128 GB: Inkling 2 Mini is the recommendation (recommend())
+    if mem_gb(hw) < common.PROFILES["recommend"]["halogen_min_ram_gb"]:  # under 128 GB: Inkling 2 Mini is the recommendation (recommend())
         routes = {k: routes[k] for k in sorted(routes, key=lambda k: k != "inkling2")}
         # shortcut: the Inkling row still offers CIRU when ciru_fit() says no (a small GTT pool); add the fit to best_engine if that happens
     other = "Pick an engine instead"
@@ -170,11 +179,12 @@ def ask_route(esc=None):
     is_cur = lambda k, b: b["engine"] == cur and runs(k)  # noqa: E731
     # routes are in preference order: the first row is the recommendation
     build = lambda rec: {(f"{routes[k]['label'].split(' (')[0]:<{w[0]}}  {routes[k].get('short', ''):<{w[1]}}  {common.ename(b['engine']):<{w[2]}}  {s:<{w[3]}}  "  # noqa: E731
-                          + ", ".join(t for t, on in (("current", is_cur(k, b)), ("recommended", rec and i == 0)) if on)).rstrip(): (k, b)
+                          + ", ".join(t for t, on in (("current", rec and is_cur(k, b)), ("recommended", rec and i == 0)) if on)).rstrip(): (k, b)
                          for i, (k, b, s) in enumerate(rows)}
     labels, first = build(True), ""
-    if not tui.fits([*labels]):  # an 80-column window: the tag moves to the detail line
-        labels, first = build(False), "first = recommended; "
+    if not tui.fits([*labels]):  # an 80-column window: the tags move to the detail line
+        now = next((routes[k]["label"].split(" (")[0] for k, b, _ in rows if is_cur(k, b)), None)
+        labels, first = build(False), "first = recommended; " + (f"current = {now}; " if now else "")
     notes = [f"{first}each on its fastest engine; t/s: {common.weights_pref()} weights" + (", ~ = published" if any(s.startswith("~") for *_, s in rows) else "")]
     notes += [f"{routes[k]['label'].split(' (')[0]} stays on {common.ename(cur)}, your engine; {common.ename(b['engine'])} runs it faster ({route_speed(b, routes[k]['model'])})"
               for k, (_, b) in stay.items()]
@@ -205,7 +215,9 @@ def ask_variant(model, engine, esc=None):
         if choice is tui.BACK:
             return tui.BACK
         model = pick[choice]
-    elif cur.startswith(model):
+    # keep a saved variant this engine loads, or one whose fallback is this model anyway (osmos's Flash-Next pack on gufo);
+    # not Strata's hy4-flash-sq64 on osmos, which would fall back to Flash-Next
+    elif cur.startswith(model) and common.engine_model(engine, cur) in (cur, model):
         return model
     if model != cur:
         os.makedirs(common.AGENT, exist_ok=True)

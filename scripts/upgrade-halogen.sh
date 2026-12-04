@@ -34,16 +34,24 @@ if [ "$TAG" = "$CUR" ]; then
   exit 0
 fi
 echo "      upgrading $CUR -> $TAG"
-REFRESHED=0
-# any failed check: stop the new server, restore the NPU files it was given, restart on the old pin
+# one big engine at a time: the new halogen would load next to it (device-lost)
+OTHER=$(container_ids 8080 'gufo\|strata\|strix-llama'; container_ids 8092 kyojin)
+[ -n "$OTHER" ] && { echo "FAIL: another engine holds the GPU (container $(echo $OTHER)) - stop it first (./harness config)"; exit 1; }
+WAS_UP=$([ -n "$(container_ids "$HALOGEN_PORT" halogen)" ] && echo 1 || echo 0)
+REFRESHED=0 STOPPED=0
+# any failed check: stop the new server, restore the NPU files it was given, start the old pin if halogen was up before.
+# Before step 2 nothing was stopped: only the NPU files go back, the running server is left alone
 rollback(){
+  trap - INT TERM HUP
   echo "FAIL: $1 - rolling back to $CUR"
   local id; id=$(container_ids "$HALOGEN_PORT" halogen)
-  [ -n "$id" ] && docker stop -t 30 "$id" >/dev/null
+  [ "$STOPPED" = 1 ] && [ -n "$id" ] && docker stop -t 30 "$id" >/dev/null
   if [ "$REFRESHED" = 1 ] && [ -d "$NPU-$CUR-backup" ]; then
     rm -rf "$NPU-$TAG-failed"; mv "$NPU" "$NPU-$TAG-failed" && mv "$NPU-$CUR-backup" "$NPU" \
       && echo "      NPU models restored (failed set kept at $NPU-$TAG-failed)"
   fi
+  [ "$STOPPED" = 1 ] || { echo "      nothing was stopped; pin unchanged"; exit 1; }
+  [ "$WAS_UP" = 1 ] || { echo "      halogen was not running before: left stopped; pin unchanged"; exit 1; }
   HALOGEN_IMAGE_TAG="$CUR" setsid nohup bash "$START" > "$LOG.rollback" 2>&1 < /dev/null &
   local pid=$!
   echo "      restarting on $CUR (log: $LOG.rollback); pin unchanged"
@@ -58,6 +66,7 @@ rollback(){
 CKPT=$(bash "$START" --print-stock)  # npu/ lives beside the stock checkpoint whatever weights are loaded
 NPU="$(dirname "${CKPT:-/nonexistent/x}")/npu"
 HF_BIN=$(command -v hf || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null)
+trap 'echo; rollback interrupted' INT TERM HUP  # Ctrl-C or a closed terminal: the old NPU files and image back, not a half-done upgrade
 if [ -d "$NPU" ] && [ -n "$HF_BIN" ]; then
   # keep the old files so a rollback to $CUR still has what it was validated on. The copy is staged and renamed only once
   # complete: a copy that died midway (full disk, no reflink) used to be kept as "the backup", and a later failed check then
@@ -80,6 +89,7 @@ fi
 
 echo "[2/6] restarting on $TAG"
 OLD_ID=$(container_ids "$HALOGEN_PORT" halogen)
+STOPPED=1
 [ -n "$OLD_ID" ] && docker stop -t 30 "$OLD_ID" >/dev/null
 rm -f "$LOG"
 # empty digest: run the freshly pulled tag, not the old pinned digest

@@ -99,7 +99,9 @@ echo "sha256:cccc" > "$S/tagref:latest-test"; echo "sha256:cccc" > "$S/slow"
 runp
 check "exit 1, says it rolls back to bbbb" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "rolling back to sha256:bbbb"'
 check "bbbb is serving again before the script exits" 'echo "$OUT" | grep -q "sha256:bbbb is serving again" && [ "$(serving_digest)" = "ghcr.io/niko1221/strata@sha256:bbbb" ] && up'
-check "the failed image was run first, its container stopped after" 'grep -q "^run ghcr.io/niko1221/strata@sha256:cccc" "$S/log" && [ "$(grep -c "^pull " "$S/log")" = 5 ] && [ "$(grep -c "^stop c1" "$S/log")" = 3 ]'
+mkdir -p "$T/kfd/1"; printf 'gfx_target_version 110501\n' > "$T/kfd/1/properties"  # a gfx1151 box: the launcher's own tag, not STRATA_IMAGE
+check "the next start runs bbbb too, not the tag that now points at cccc" '[ "$(env -u STRATA_IMAGE KFD_NODES="$T/kfd" STRATA_TAG=latest-test bash "$REPO/server/start-strata.sh" --print-image)" = "ghcr.io/niko1221/strata@sha256:bbbb" ]'
+check "the failed image was run first, its container stopped after" 'grep -q "^run ghcr.io/niko1221/strata@sha256:cccc" "$S/log" && [ "$(grep -c "^pull " "$S/log")" = 4 ] && [ "$(grep -c "^stop c1" "$S/log")" = 3 ]'
 rm -f "$S/slow"
 
 echo "== a release that never answers is rolled back too"

@@ -268,13 +268,33 @@ RTK_ASSETS = {  # pinned sha256: the binary lands on PATH, so a swapped release 
 }
 
 
+PIN_DECLINED = os.path.join(AGENT, "harness-pin-declined")  # the specs the wizard offered to pin and you declined: no warning for them
+
+
+def installed_packages():
+    return " ".join(p if isinstance(p, str) else p.get("source", "") for p in read_json(os.path.join(AGENT, "settings.json"), {}).get("packages", []))  # pi allows {"source": ...} entries
+
+
+def loose_packages():
+    """[(label, spec)] installed but not on the reviewed version: older, unpinned, so `pi update` would move them."""
+    have = installed_packages()
+    return [(label, spec) for key, spec, label in PACKAGES if spec not in have and key in have]
+
+
+def pin_declined():
+    try:
+        return set(open(PIN_DECLINED).read().split())
+    except OSError:
+        return set()
+
+
 def packages():
     pi = pi_cmd()
     if not pi:
         return
-    have = " ".join(p if isinstance(p, str) else p.get("source", "") for p in read_json(os.path.join(AGENT, "settings.json"), {}).get("packages", []))  # pi allows {"source": ...} entries
-    loose = [(label, spec) for key, spec, label in PACKAGES if spec not in have and key in have]  # older, unpinned: `pi update` would move them
-    if loose:  # one warning, one paste: "; " chains commands in bash and every PowerShell
+    have = installed_packages()
+    loose = loose_packages()
+    if loose and not {s for _, s in loose} <= pin_declined():  # one warning, one paste: "; " chains commands in bash and every PowerShell
         warn(f"{', '.join(l for l, _ in loose)} {'is' if len(loose) == 1 else 'are'} not on the reviewed version; to pin, run:\n      "
              + "; ".join(f"pi install {s}" for _, s in loose))
     for key, spec, label in PACKAGES:

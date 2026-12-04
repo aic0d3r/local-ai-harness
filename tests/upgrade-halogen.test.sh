@@ -67,7 +67,7 @@ esac
 DK
 cat > "$T/bin/hf" <<'HF'
 #!/usr/bin/env bash
-exit 0
+[ ! -f "$FAKE_STATE/hf_fail" ]
 HF
 cat > "$T/bin/pi" <<'PI'
 #!/usr/bin/env bash
@@ -93,5 +93,11 @@ echo "none" > "$PI_CODING_AGENT_DIR/harness-agent"
 rm -f "$T/bin/pi"
 OUT3=$(bash "$REPO/scripts/upgrade-halogen.sh" 2>&1); RC3=$?
 check "--no-pi install skips pi smoke without rolling back" '[ "$RC3" = 0 ] && echo "$OUT3" | grep -q "skipped (pi not wired)" && grep -q "HALOGEN_IMAGE_TAG=0.99.2" "$PINS" && up "0.99.2"'
+
+echo "0.99.3" > "$S/tagver:latest"; echo "0.99.3" > "$S/tagver:0.99.3"; touch "$S/hf_fail"
+PID0=$(cat "$S/pid")
+OUT4=$(bash "$REPO/scripts/upgrade-halogen.sh" 2>&1); RC4=$?
+check "a failed NPU refresh leaves the running server alone (no stop, no restart)" '[ "$RC4" = 1 ] && echo "$OUT4" | grep -q "nothing was stopped" && [ "$(cat "$S/pid")" = "$PID0" ] && up "0.99.2" && grep -q "HALOGEN_IMAGE_TAG=0.99.2" "$PINS"'
+rm -f "$S/hf_fail"
 
 echo; [ "$fails" = 0 ] && echo "all checks passed" || { echo "$fails check(s) failed"; exit 1; }

@@ -86,6 +86,11 @@ check "0.2.0 is serving again before the script exits" 'echo "$OUT" | grep -q "v
 check "the checkout and the binary are back on 0.2.0" '[ "$(git -C "$OSMOS_DIR" describe --tags)" = v0.2.0 ] && [ "$(ver)" = "osmos 0.2.0" ]'
 check "a failed upgrade leaves the rollback alone" 'grep -qx OSMOS_TAG=v0.2.0 "$PI_CODING_AGENT_DIR/harness-pins" && grep -qx PREV_OSMOS_TAG=v0.1.0 "$PI_CODING_AGENT_DIR/harness-pins"'
 
+echo "== ./harness config's rollback: back to the older release (HEAD on a tag, so not 'commits the release lacks')"
+OUT=$(run v0.1.0); RC=$?
+check "exit 0, serving 0.1.0" '[ "$RC" = 0 ] && [ "$(ver)" = "osmos 0.1.0" ] && curl -sf localhost:$PORT/health >/dev/null'
+OUT=$(run v0.2.0); check "and forward again" '[ "$(ver)" = "osmos 0.2.0" ]'
+
 echo "== a pack with a file gone is refused before anything is stopped"
 P="$T/models/osmos-evo"; touch "$P/m-00001-of-00003.gguf" "$P/m-00002-of-00003.gguf"; ln -s "$T/nowhere" "$P/patch.gguf"
 echo "{\"model\": \"$P/m-00001-of-00003.gguf\", \"overlay\": \"$P/patch.gguf\"}" > "$P/osmos.json"

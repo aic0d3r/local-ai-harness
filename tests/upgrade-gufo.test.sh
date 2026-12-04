@@ -87,4 +87,14 @@ echo '{"tags":["0.99.0","0.99.1","0.99.2"]}' > "$S/tags"
 OUT3=$(bash "$REPO/scripts/upgrade-gufo.sh" 2>&1); RC3=$?
 check "Qwen4 on a too-old pin upgrades onto the new image" '[ "$RC3" = 0 ] && grep -qx "GUFO_VERSION=0.99.2" "$PINS" && grep -q "0.99.2" "$S/c" && up'
 
+# gufo down, another server on its port (Strata, strix-llama.cpp): refused at once, not after a 900 s wait
+docker stop c1
+for _ in $(seq 1 50); do (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null || break; sleep 0.2; done  # the fake gufo lets go of the port
+python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1 & OTHER=$!
+for _ in $(seq 1 50); do curl -s -m 1 -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.2; done
+echo '{"tags":["0.99.0","0.99.1","0.99.2","0.99.3"]}' > "$S/tags"
+OUT4=$(bash "$REPO/scripts/upgrade-gufo.sh" 2>&1); RC4=$?
+kill "$OTHER" 2>/dev/null
+check "another server on the port: refused, pin unchanged" '[ "$RC4" = 1 ] && echo "$OUT4" | grep -q "something else serves" && grep -qx "GUFO_VERSION=0.99.2" "$PINS"'
+
 echo; [ "$fails" = 0 ] && echo "all checks passed" || { echo "$fails check(s) failed"; exit 1; }

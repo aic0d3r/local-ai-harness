@@ -47,6 +47,14 @@ for e, label in (({"HALOGEN_MODELS": os.path.join(T, "bigdisk")}, "env"), ({}, "
         open(os.path.join(home, "agent", "harness-models-dir"), "w").write(os.path.join(T, "bigdisk") + "\n")
     out = subprocess.run(["bash", f"{REPO}/server/start-halogen.sh", "--print-stock"], env=en, capture_output=True, text=True).stdout.strip()
     assert out == os.path.join(big, "qwen38-flash-next-v2.hgn"), (label, out)
+# ... even when an older copy in ~/models sorts first (ls sorts its arguments unless -U)
+z = os.path.join(T, "zdisk", "halogen-qwen3.8-flash-next")
+for d in (z, os.path.join(home, "models", "halogen-qwen3.8-flash-next")):
+    os.makedirs(d, exist_ok=True)
+    open(os.path.join(d, "qwen38-flash-next-v2.hgn"), "w").write("x")
+out = subprocess.run(["bash", f"{REPO}/server/start-halogen.sh", "--print-stock"], env=dict(env, HALOGEN_MODELS=os.path.join(T, "zdisk")),
+                     capture_output=True, text=True).stdout.strip()
+assert out == os.path.join(z, "qwen38-flash-next-v2.hgn"), out
 
 # 4. no script clones or snapshot-downloads a whole model repo: every fetch names its files (hf_dl REPO files... / --include)
 for f in glob.glob(f"{REPO}/scripts/*.sh") + glob.glob(f"{REPO}/server/*.sh") + [f"{REPO}/setup.sh"]:
@@ -106,6 +114,12 @@ SIZES.update({os.path.basename(f): 3 for f in abl_shards})
 stub("df", 'echo "Avail"; echo "  200G"\n')
 r = subprocess.run(["bash", f"{REPO}/scripts/download-abliterated.sh", "gufo", "--yes"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
 assert r.returncode == 1 and "already there" not in r.stdout and os.path.exists(f"{home}/hf-calls"), (r.returncode, r.stdout, r.stderr)
+# a resume counts the shards already finished: 90 GB done, so 50 GB free covers the rest
+stub("df", 'echo "Avail"; echo "  50G"\n')
+stub("du", 'case "$*" in *incomplete*) printf "0G\\ttotal\\n" ;; *) printf "90G\\ttotal\\n" ;; esac\n')
+r = subprocess.run(["bash", f"{REPO}/scripts/download-abliterated.sh", "gufo", "--yes"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+assert "only 50 GB free" not in r.stderr, r.stderr
+stub("df", 'echo "Avail"; echo "  200G"\n')
 for f in abl_shards[1:]:
     open(f, "w").write("abc")
 os.remove(f"{home}/hf-calls")

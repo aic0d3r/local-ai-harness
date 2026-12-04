@@ -387,7 +387,8 @@ def weight_sets():
     beside your own stock file does: our script wrote it)."""
     gufo = lambda **env: common.launcher_out("server/start-gufo-flashnext.sh", "--print-model", **env)
     ciru = lambda w: common.launcher_out("server/start-ciru.sh", "--print-model", CIRU_WEIGHTS=w)
-    q36 = lambda fam, *a: common.launcher_out("server/start-qwen36.sh", *a, LLAMACPP_FAMILY=fam)
+    # no QWEN36_GGUF/QWEN36_DIR from your shell: a GGUF you pointed at (~/Downloads/x.gguf) would make its folder a "set" to delete
+    q36 = lambda fam, *a: common.launcher_out("server/start-qwen36.sh", *a, LLAMACPP_FAMILY=fam, QWEN36_GGUF="", QWEN36_DIR="")
     stock = common.halogen_ckpt()
     home = os.path.expanduser("~")
     roots = {os.path.join(home, "models"), os.path.join(home, "LLMBench/models"), halogen_models_dir(), osmos_models_dir()}  # never a set: other models live there

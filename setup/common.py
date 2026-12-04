@@ -99,17 +99,23 @@ def catalog():
     return {k: v for k, v in PROFILES["catalog"].items() if not k.startswith("_")}
 
 
-def model_pref():
+def saved_model():
+    """The saved model answer as written, "" when there is none."""
     try:
-        return open(MODEL_FILE).read().strip() or DEFAULT_MODEL
+        return open(MODEL_FILE).read().strip()
     except OSError:
-        return DEFAULT_MODEL
+        return ""
 
 
-def engine_model(engine):
-    """The model the saved answer means for this engine: the answer when this engine can load it, else the engine's own
-    default (profiles.json engines.<e>.model: CIRU's Inkling 2 Mini) or the one model it loads, else Flash-Next."""
-    m = model_pref()
+def model_pref():
+    return saved_model() or DEFAULT_MODEL
+
+
+def engine_model(engine, pref=None):
+    """The model a saved answer (pref, default: the one on disk) means for this engine: the answer when this engine can load
+    it, else the engine's own default (profiles.json engines.<e>.model: CIRU's Inkling 2 Mini, strix-llama.cpp's Qwen3.6,
+    what its launcher serves then) or the one model it loads, else Flash-Next."""
+    m = saved_model() if pref is None else pref
     only = [k for k, v in catalog().items() if engine in v.get("engines", ())]
     return m if engine in catalog().get(m, {}).get("engines", ()) else \
         PROFILES["engines"].get(engine, {}).get("model") or (only[0] if len(only) == 1 else DEFAULT_MODEL)

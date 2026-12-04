@@ -31,10 +31,13 @@ if [ -n "$IMAGE" ]; then
   # every failed check lands here: stop the new image, pull and restart the OLD DIGEST (the launcher would recompute the
   # moving tag and run the new one again), and confirm it answers before this script exits
   rollback(){
+    trap - INT TERM HUP
     echo "FAIL: $1 - rolling back to ${OLD##*@}"
     [ -n "$OLD" ] || { echo "      no digest of the previous image is known - nothing to roll back to; Strata left as it is"; exit 1; }
-    docker pull "$OLD" >/dev/null 2>&1 || { echo "      could not pull $OLD - Strata left stopped"; exit 1; }
+    docker image inspect "$OLD" >/dev/null 2>&1 || docker pull "$OLD" >/dev/null 2>&1 || { echo "      could not pull $OLD - Strata left stopped"; exit 1; }
     stop_it
+    # the pull moved the tag onto the failed image: pin the old digest so the next start runs it too
+    pin_set STRATA_IMAGE "$IMAGE" "$OLD" "$(_pin_get PREV_STRATA_IMAGE)" || echo "      WARN: could not write $PINS - the next start runs the failed image"
     STRATA_IMAGE="$OLD" setsid nohup bash "$REPO/server/start-strata.sh" > "$LOG.rollback" 2>&1 < /dev/null &
     for ((t = 0; t < WAIT; t += POLL)); do sleep "$POLL"; up && { echo "      ${OLD##*@} is serving again (log: $LOG.rollback)"; exit 1; }; done
     echo "      ${OLD##*@} did not come back (see $LOG.rollback)"; exit 1
@@ -51,6 +54,7 @@ if [ -n "$IMAGE" ]; then
   # the running container is already on what the tag holds: a restart would change nothing
   [ -n "$CID" ] && [ "$NEWD" = "$OLD" ] && { echo "OK: Strata ${OLDV:+v$OLDV }is already the newest image - nothing restarted"; exit 0; }
   echo "[2/3] restarting it (server/start-strata.sh)"
+  trap 'echo; rollback interrupted' INT TERM HUP  # Ctrl-C or a closed terminal from here on: back on the old digest
   stop_it
   start_it "$LOG.server"
   for ((t = 0; t < WAIT; t += POLL)); do sleep "$POLL"; up && break; done
@@ -105,6 +109,7 @@ stop(){
 start(){ { cd "$DIR" && exec env BROWSER=true setsid nohup "${CMD[@]}"; } > "$1" 2>&1 < /dev/null & }
 wait_up(){ for ((t = 0; t < WAIT; t += POLL)); do sleep "$POLL"; [ -t 1 ] && printf '\r      waiting for Strata to load ... %ss (gives up at %ss)' "$t" "$WAIT"; curl -sf -m 3 "$URL/v1/models" >/dev/null && { [ -t 1 ] && printf '\r\033[K'; return 0; }; done; return 1; }
 rollback(){
+  trap - INT TERM HUP
   echo "FAIL: $1 - rolling back to $CUR"
   stop
   git -C "$DIR" checkout -q -B "$BRANCH" "$OLD" \
@@ -117,6 +122,7 @@ rollback(){
 }
 
 echo "[1/4] stopping Strata $CUR (pid $PID, $DIR)"
+trap 'echo; rollback interrupted' INT TERM HUP  # Ctrl-C or a closed terminal from here on: back on $CUR
 stop
 echo "[2/4] ./update.sh: git pull + engine and packages (log: $LOG)"
 (cd "$DIR" && sh ./update.sh --yes < /dev/null > "$LOG" 2>&1) || { tail -5 "$LOG"; rollback "update.sh failed (log: $LOG)"; }

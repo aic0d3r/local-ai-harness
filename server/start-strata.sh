@@ -160,7 +160,10 @@ else  # Flash-Next from the GGUF folder gufo already has, read-only; the pack is
   fi
   if [ "$(cat "$DATA/harness-weights" 2>/dev/null)" != "$WEIGHTS" ]; then
     echo "  rebuilding Strata's pack for the $WEIGHTS weights (Strata reuses a finished pack by name)"
-    rm -rf "$DATA/Strata-data/packs/unsloth-ud-q4_k_xl" 2>/dev/null
+    # the container wrote it as root, so delete it through the image; a pack left behind would be served as the new weights
+    PACK=Strata-data/packs/unsloth-ud-q4_k_xl
+    docker run --rm -v "$DATA":/data --entrypoint rm "$IMAGE" -rf "/data/$PACK" >/dev/null 2>&1
+    [ ! -e "$DATA/$PACK" ] || { echo "could not delete Strata's old pack $DATA/$PACK: remove it, then start again" >&2; exit 1; }
   fi
   printf '%s\n' "$WEIGHTS" > "$DATA/harness-weights"
   ARGS+=(-e FAMILY=unsloth -e MODEL=UD-Q4_K_XL -e MODEL_PATH=/models -v "$(dirname "$SHARD1")":/models:ro)

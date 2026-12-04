@@ -5,7 +5,31 @@
 
 ## Unreleased
 
+### Changed
+- Setup numbers its steps as it runs them (`[2/5] download Qwen4-35B-A3B ...`), with the same wording as the "about to" list.
+- Hugging Face downloads on a terminal show one line instead of hf's two bars: `12.4 / 36.2 GB · 24.0 MB/s · ~17 min left`. A resumed download starts the count where it stopped. Without a terminal, or with an hf too old for `--dry-run`, hf's own output stays.
+- Setup asks once whether to pin pi packages that are not on the reviewed version, and runs the `pi install` commands itself. If you say no, the warning stays quiet until the reviewed versions change.
+- At the gufo upgrade step, setup says whether the background image pull finished, is still running or failed. It starts that pull right after "Continue?", before the pi update.
+
 ### Fixed
+- Switching Strata (Docker) between stock and abliterated weights kept serving the old ones: the container writes its pack as root, the launcher's delete failed silently, and Strata reused the pack by name. The launcher now deletes it through the image and refuses to start if it is still there.
+- A failed Strata upgrade came back at the next start: the rollback restarted the old digest but the tag already pointed at the failed image. The rollback now pins the old digest, and skips the re-pull when that image is still on disk (offline).
+- `./harness prune` could list a folder of yours as a weight set when `QWEN36_GGUF` pointed into it (`~/Downloads/x.gguf` made `~/Downloads` deletable). It now ignores `QWEN36_GGUF`/`QWEN36_DIR` from your shell.
+- Setup could run the upgrade offered for the first engine you picked after you went back and chose another. It now acts on the answer for the engine you end up with.
+- The osmos rollback in `./harness config` always failed ("has commits that ... does not contain"). Going back to an older release tag works now; the osmos rollback also keeps the NPU build when a failed link deleted the binary.
+- halogen: a GGUF checkpoint's one-slot limit (halogen #172) went back to two slots when memory was fragmented; the checkpoint search ignored `HALOGEN_MODELS` when `~/models` held an older copy (`ls` sorted the folders); a second start while halogen ran wrote 65K into pi's settings before failing on the port (it now follows the running server's log); and a Flint flag on the Flash-Next path started the engine inside the wizard instead of answering.
+- Picking Hy4-Flash for osmos with Strata's `hy4-flash-sq64` saved started DeepSeek: the osmos id was never saved.
+- A gufo rollback below the saved model's minimum version (Qwen4 needs 0.40.0) stopped gufo and then could not start it. It is refused first now.
+- Every `./setup.sh` restarted a running Kyojin (and CIRU without a saved Inkling/Tess answer), reloading ~100 GB for nothing.
+- strix-llama.cpp with no saved model, or one it cannot load: Python assumed Flash-Next (a ~108 GB download offer) while the launcher serves Qwen3.6. Both say Qwen3.6 now (`engines.llamacpp.model`).
+- A saved gufo context from the Flash-Next recommendation capped Inkling 2 Mini and Qwen4 on gufo at 131K.
+- The model menu in an 80-column window could cut off the row tagged "current"; that tag now moves to the note line like "recommended".
+- halogen upgrade: a failed NPU file refresh stopped and restarted a healthy server (or started one that was off). It now restores the files and leaves the server alone, leaves halogen stopped after a failure if it was off before, and refuses while gufo, Strata, strix-llama.cpp or Kyojin hold the GPU.
+- Ctrl-C or a closed terminal during a halogen, gufo, osmos or Strata upgrade skipped the rollback. They roll back now.
+- CIRU's Inkling weights and DFlash2 drafter downloaded whatever the third-party repos held that day. Both are pinned to the commits measured here and verified after download (`CIRU_HF_REV`, `CIRU_DRAFT_REV` override).
+- A 128 GB Strix Halo with a large BIOS VRAM carve-out (96 GB) reported ~30 GB RAM, so setup recommended Inkling on CIRU and hid halogen and osmos. The memory checks now count the carve-out on unified memory.
+- Resuming a gufo abliterated download demanded the full 122 GB free even with most shards done; finished shards count now.
+- The gufo upgrade waited 15 minutes when another engine held :8080 with gufo down. It refuses up front, and stops waiting when the new server dies.
 - Strata's Docker image now matches more cards. A GTX 10, P100 or V100 on driver 580+ got `cuda13`, which no longer runs them; it now gets `cuda12`. An NVIDIA driver older than 575, which no image supports, and the Radeon 780M/890M iGPUs, which Strata publishes no image for, now get a source install instead of an image that fails. An AMD desktop whose iGPU the kernel lists before the graphics card now gets the card's image. `scripts/install-strata.sh` stops with the toolkit steps when Docker cannot reach the NVIDIA card, instead of letting the first start fail. A `STRATA_IMAGE` set to a `sycl` image gets Intel's device flags.
 - Off a Strix Halo, `./harness config` hides the engines that cannot start there: halogen, gufo, CIRU and Kyojin, plus strix-llama.cpp on non-AMD cards. One that is running or saved stays listed.
 - On NVIDIA and Intel boxes the Ling-tiny sidecar ran the AMD-only strix-llama.cpp image and failed on the missing `/dev/kfd`. Without an AMD GPU it now runs a `llama-server` from PATH or `~/.local/bin` (or `$LLAMA_SERVER`), and says so when there is none.

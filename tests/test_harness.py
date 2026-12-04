@@ -620,17 +620,20 @@ h.pick_engine = lambda d, yes, want=None, on_pick=None, ask=True: (on_pick("gufo
 h.update_offer = lambda e: calls.append("update_offer") or "gufo v1 → v2"
 h.upgrader = lambda e: "/bin/true"
 h.install_extensions = lambda e, x, v, launch=True: calls.append(f"install launch={launch}") or True
-h.prepare_start = lambda p, r: calls.append("prepare") or True
+h.prepare_start = lambda p, r, say=None: calls.append("prepare") or True
 h.served_models = lambda *a: []
+real_popen, h.subprocess.Popen = h.subprocess.Popen, lambda a, **k: calls.append(" ".join(a)) or types.SimpleNamespace(poll=lambda: 0, wait=lambda: 0)
 h.bring_up = lambda d, e, p, y: calls.append(f"start plan={p is not None}") or (e, "Qwen3-8B")
 h.finish = lambda e, m, no_tune, launch=False, share=False: calls.append(f"probe={not no_tune}")
 real_cap, h.capacity = h.capacity, lambda: {"gpu_name": "t", "vram_gb": 0, "fast_gb": 8, "disk_free_gb": 500}  # keeps lspci out of the recorded calls
 real_run, h.subprocess.run = h.subprocess.run, lambda *a, **k: calls.append("upgrade" if a[0][0] == "bash" else " ".join(a[0][:3])) or types.SimpleNamespace(returncode=0)
 h.cmd_setup(argparse.Namespace(yes=False, verbose=False, reconfigure=False, no_tune=False))
-h.subprocess.run = real_run
+h.subprocess.run, h.subprocess.Popen = real_run, real_popen
 h.capacity = real_cap
 for n, f in saved.items(): setattr(h, n, f)
-assert calls == ["restart_offer", "agent", "update_offer", "plan_start ask=False", "install launch=False", "prepare", "upgrade", "start plan=True", "probe=True"], calls
+# the gufo image is pulled in the background from the start (before install and downloads), not by the upgrade after them
+assert calls == ["restart_offer", "agent", "update_offer", "plan_start ask=False", "docker pull ghcr.io/gufo-org/toolboxes/gufo-runtime:2",
+                 "install launch=False", "prepare", "upgrade", "start plan=True", "probe=True"], calls
 # upgrade chosen: pick_engine must not ask "Start <engine>?" (declining it used to exit setup); without one it does
 asked, saved = [], {n: getattr(h, n) for n in ("engine_menu", "plan_start", "ask_weights", "ask_yn", "ask_route", "ask_model")}
 h.engine_menu = lambda r, esc=None: "halogen"
@@ -653,6 +656,13 @@ h.ask_yn = lambda q, d=False, notes=(): (_ for _ in ()).throw(AssertionError(f"a
 p = h.pick_engine(hal, False, ask=False)[1]
 assert p["stop"] == ["halogen"] and p["ask"] is False, p
 asked.pop()
+# Kyojin up with no model saved: its one model is not "a change", so setup leaves it running instead of reloading ~100 GB
+had_model = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
+os.path.exists(h.MODEL_FILE) and os.remove(h.MODEL_FILE)
+h.engine_menu = lambda r, esc=None: "kyojin"
+assert h.pick_engine({"engines": [{"engine": "kyojin", "port": 8092, "models": ["glm"]}]}, False, ask=False) == ("kyojin", None)
+h.engine_menu = lambda r, esc=None: "halogen"
+had_model is None or open(h.MODEL_FILE, "w").write(had_model)
 h.sys.stdin = real_stdin
 for n, f in saved.items(): setattr(h, n, f)
 assert asked == [False, True], asked
@@ -754,6 +764,9 @@ h.choose = lambda q, o, y, esc=None, notes=(): routes_seen.extend(o) or next(x f
 assert h.ask_route() == ("gufo", "qwen38-27b-q8") and h.model_pref() == "qwen38-27b-q8"
 h.choose = lambda q, o, y, esc=None, notes=(): o[0]
 assert h.ask_variant("qwen38-27b", "gufo") == "qwen38-27b-q8"  # saved one listed first
+open(h.MODEL_FILE, "w").write("hy4-flash-sq64\n")  # Strata's variant saved, then Hy4-Flash picked for osmos: osmos's own id is saved
+assert h.ask_variant("hy4-flash", "osmos") == "hy4-flash" and h.model_pref() == "hy4-flash"
+open(h.MODEL_FILE, "w").write("qwen38-27b-q8\n")
 # the model menu: a row per model (download and RAM span its quants), then that model's quants; Esc there goes back to the models
 asked = []
 def pick_q8(q, o, y, esc=None, notes=(), start=None):
@@ -803,7 +816,7 @@ assert h.ask_route() == ("gufo", "qwen38-27b-q8") and [q.split("?")[0] for q in 
 # gum cuts a label at the window edge and a too-wide one drops the menu to numbers: rows fit 80 columns, detail goes in notes
 # (the first row's "recommended" tag is dropped by ask_route when it does not fit)
 assert routes_seen[0].endswith("  recommended") and not any(o.endswith("recommended") for o in routes_seen[1:5])
-bare = [o.removesuffix("recommended").rstrip() for o in routes_seen]
+bare = [re.sub(r"\s+(current|recommended|current, recommended)$", "", o) for o in routes_seen]  # both tags move to the note when a row does not fit
 assert all(len(o) + 2 <= 80 for o in bare), [o for o in bare if len(o) + 2 > 80]
 # model menus: one row per model in aligned columns, this engine's tag only, 80 columns whichever row is current
 # (in an 80-column window the current tag moves to a note, as the route menu's recommended one does)
@@ -826,7 +839,7 @@ saved_active, h.active, h.MODEL_FILE_SAVED = h.active, (lambda: {"engine": "stra
 open(h.MODEL_FILE, "w").write("inkling2-mini\n")
 h.ask_route(h.BACK)
 ink = next(o for o in routes_seen[-1][1] if o.startswith("Inkling"))
-assert "strata" in ink and ink.endswith("current") and any("stays on strata" in n and "CIRU" in n for n in routes_seen[-1][2]), routes_seen[-1]
+assert "strata" in ink and "current = Inkling 2 Mini" in routes_seen[-1][2][0] and any("stays on strata" in n and "CIRU" in n for n in routes_seen[-1][2]), routes_seen[-1]  # 80 columns: the tag is in the note
 # the text rule: the question is one line, at most 2 notes under it
 assert all(len(q) <= 78 and len(n) <= 2 for q, _, n in routes_seen[-2:]), routes_seen[-2:]
 h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if x.startswith("Inkling"))
@@ -903,7 +916,7 @@ names = [o.split()[0] for o in seen]
 assert not set(h.STRIX_ONLY) & set(names) and "strata" in names, names
 
 # words, not marks; engines we cannot start share one row until they answer, and picking it asks which
-assert seen[0].endswith("Qwen3.8-Flash-Next   current") and seen[1].startswith("strata")  # current without running: it is down and seen[1].endswith("recommended") and not any(s in o for o in seen for s in (" | ", "*", " !")), seen
+assert re.search(r"Qwen3\.6-35B-A3B +current$", seen[0]) and seen[1].startswith("strata")  # nothing saved: start-qwen36.sh serves Qwen3.6, and the menu says so  # current without running: it is down and seen[1].endswith("recommended") and not any(s in o for o in seen for s in (" | ", "*", " !")), seen
 assert seen[-1].startswith("Another server on this box (") and "vllm" not in names, seen
 seen.clear()
 h.engine_menu({"halogen": {"engine": "halogen", "port": 1, "models": ["m"]}})
@@ -933,6 +946,10 @@ R = h.PROFILES["recommend"]
 rec = lambda gpu, ram, fast, vram=0, npu=False, name="Strix Halo": h.recommend({"gpu": gpu, "ram_gb": ram, "npu": npu}, {"fast_gb": fast, "vram_gb": vram, "gpu_name": name})
 r = rec("amd", 124, 124.5, npu=True)
 assert r["engine"] == "halogen" and r["tested"], r
+# 96 GB set aside as VRAM in the BIOS: MemTotal says ~30 GB, but the carve-out holds weights too
+r = h.recommend({"gpu": "amd", "ram_gb": 30, "mem_gb": 126, "npu": True}, {"fast_gb": 124.5, "vram_gb": 96, "gpu_name": "Strix Halo"})
+assert r["engine"] == "halogen", r
+assert h.best_engine(h.PROFILES["routes"]["flash-next"], {"ram_gb": 30, "mem_gb": 126, "npu": True})["engine"] == "halogen"
 r = rec("amd", 124, 124.5)          # same box without the NPU: gufo at the shipped default quant and context
 assert (r["engine"], r["quant"], r["ctx"], r["tested"]) == ("gufo", "UD-Q4_K_XL", 262144, False), r
 assert (rec("amd", 120, 102)["quant"], rec("amd", 120, 102)["ctx"]) == ("UD-Q3_K_XL", 262144)
@@ -1038,7 +1055,8 @@ for mid, need in (("qwen4-q4", "0.40.0"), ("inkling2-mini", "0.37.0")):
     plan = h.plan_start("gufo", {}, upgrade=f"gufo v0.32.0 → v{need}")
     img = f"ghcr.io/gufo-org/toolboxes/gufo-runtime:{need}"
     assert plan["gufo_model"] and plan["gufo_image"] == img and envs == [("--check", img)], (plan, envs)
-    assert h.prepare_start(plan, {}) and envs[-1] == ("--install", img), envs
+    said = []  # setup's numbered headers: one per part that runs, just before it runs
+    assert h.prepare_start(dict(plan, stock="UD-Q4_K_XL"), {}, said.append) and envs[-2] == ("--install", img) and said == ["gufo_model", "stock"], (envs, said)
 h.upkeep.engine_have = real_have
 h.subprocess.run = real_run
 for n, f in saved.items(): setattr(h, n, f)
@@ -1119,6 +1137,8 @@ args = subprocess.run(["bash", hl], capture_output=True, text=True, env=he).stdo
 assert "HALOGEN_SERVE_MODEL=flint" in args and "HALOGEN_MODEL_ID=halogen-flint" in args and f"-v {hd}/flint-int4:/models/flint-int4" in args, args
 assert "/dev/accel" not in args and "xrt" not in args, args
 assert subprocess.run(["bash", hl], capture_output=True, text=True, env=dict(he, HALOGEN_IMAGE_TAG="0.22.0")).returncode == 1
+r = subprocess.run(["bash", hl, "--check"], capture_output=True, text=True, env=dict(he, HALOGEN_CHECKPOINT="/x.gguf"))
+assert r.returncode == 2 and "docker" not in r.stdout, r  # Flint's flag on the Flash-Next path: refused, never a start
 assert "docker" not in subprocess.run(["bash", hl, "--print-stock"], capture_output=True, text=True, env=he).stdout  # Flash-Next's answer, nothing started
 assert "flint-preview" not in subprocess.run(["bash", hl, "--print-image"], capture_output=True, text=True, env=dict(he, HALOGEN_FAMILY="flash-next")).stdout
 # --check (the upgrades' preflight): every Flash-Next shard, not just shard 1; Strata's Docker route checks the same shards
@@ -1255,6 +1275,18 @@ os.remove(f"{h.AGENT}/harness-pins")
 subprocess.run(["bash", "-c", f'. "{lib}"; pin_set GUFO_VERSION {dg} 9.1.0'], env=pins_env, check=True)
 h.write_rollback(h.rollback_pins("gufo"))  # PREV is the launcher default: the stored pin goes
 assert h.pin_value("GUFO_VERSION", dg) == dg and h.rollback_pins("gufo") == {} and "GUFO" not in open(f"{h.AGENT}/harness-pins").read()
+# a rollback below the saved model's gufo_min (Qwen4 needs 0.40.0) is refused before anything is stopped or pinned
+for v in ("0.38.1", "0.40.0"):
+    subprocess.run(["bash", "-c", f'. "{lib}"; pin_set GUFO_VERSION {dg} {v}'], env=pins_env, check=True)
+had_model = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
+open(h.MODEL_FILE, "w").write("qwen4-q4\n")
+real_choose, real_detect = h.choose, h.detect
+h.choose, h.detect = (lambda q, opts, *a, **k: opts[0]), (lambda: (_ for _ in ()).throw(AssertionError("rollback went on to stop gufo")))
+h.rollback_engine("gufo")
+h.choose, h.detect = real_choose, real_detect
+assert h.pin_value("GUFO_VERSION", dg) == "0.40.0" and h.rollback_pins("gufo"), open(f"{h.AGENT}/harness-pins").read()
+os.remove(h.MODEL_FILE) if had_model is None else open(h.MODEL_FILE, "w").write(had_model)
+os.remove(f"{h.AGENT}/harness-pins")
 assert h.short_pin("ghcr.io/x@sha256:30370c206723e1c1") == "30370c206723" and h.short_pin("0.21.0") == "0.21.0"
 # prune keeps the version in force (bbb) and the rollback (aaa), deletes the rest (ccc: untagged, then by id). Keep (forget
 # the rollback) drops PREV and prunes, so aaa goes too; the pin in force stays
@@ -1302,6 +1334,7 @@ def fake_out(f, *a, **env):
     if "kyojin" in f:
         return f"{W}/models/glm-5.3-flash"  # never downloaded: the launcher still prints its folder
     if "qwen36" in f:
+        assert env.get("QWEN36_GGUF") == "" and env.get("QWEN36_DIR") == "", env  # your override's folder (~/Downloads) is never a set
         return f"{W}/models/qwen38-flash-next/HUIHUI.gguf" if a[0] == "--print-lora" else f"{W}/models/x.gguf"  # a QWEN36_GGUF override in the models folder
     if "gufo" not in f or env.get("GUFO_FAMILY", "flash-next") != "flash-next":
         return f"{W}/models/gufo-models" if env.get("GUFO_FAMILY") == "inkling2-mini" else ""
