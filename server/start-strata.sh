@@ -53,13 +53,7 @@ if [ -z "$IMAGE" ] && command -v docker >/dev/null 2>&1; then
   . "$HERE/../scripts/lib-pins.sh"
   [ -n "$IMAGE" ] && [ "${STRATA_FLOAT:-0}" != 1 ] && IMAGE=$(pin_value STRATA_IMAGE "$IMAGE")
 fi
-# shortcut: no source install is an error only when neither route can work; say which knob fixes it
-if [ -z "${DIR:-}" ] && [ -z "$IMAGE" ]; then
-  echo "Strata not found (looked in \$STRATA_DIR, ~/coding/Strata, ~/Strata, ~/strata, ~/src/Strata) and no ready-made image" >&2
-  echo "for this card: install it with scripts/install-strata.sh (or ./setup.sh, which offers it), or set STRATA_DIR," >&2
-  echo "STRATA_IMAGE (ghcr.io/niko1221/strata:<release>-<flavor>, docs/DOCKER.md) or STRATA_SOURCE=1" >&2
-  exit 1
-fi
+NO_ROUTE=0; [ -z "${DIR:-}" ] && [ -z "$IMAGE" ] && NO_ROUTE=1
 [ -n "${DIR:-}" ] || [ "${STRATA_SOURCE:-0}" = 1 ] && IMAGE=""  # a source install wins over the image
 
 # Flash-Next's GGUF for the saved weights (shard 1; the Docker route builds its pack from it) and its shards not on disk
@@ -79,6 +73,14 @@ case "${1:-}" in
     [ -n "${DIR:-}" ] && [ -f "$DIR/$RUN" ] && { [ "$OWN" = 1 ] || [ "$(cat "$DIR/.harness-weights" 2>/dev/null || echo abliterated)" = "$WEIGHTS" ]; } && echo "$DIR/$RUN"
     exit 0 ;;
 esac
+
+# after the queries above, which answer empty when nothing is installed; say which knob fixes it
+if [ "$NO_ROUTE" = 1 ]; then
+  echo "Strata not found (looked in \$STRATA_DIR, ~/coding/Strata, ~/Strata, ~/strata, ~/src/Strata) and no ready-made image" >&2
+  echo "for this card: install it with scripts/install-strata.sh (or ./setup.sh, which offers it), or set STRATA_DIR," >&2
+  echo "STRATA_IMAGE (ghcr.io/niko1221/strata:<release>-<flavor>, docs/DOCKER.md) or STRATA_SOURCE=1" >&2
+  exit 1
+fi
 
 # -- a source install: its own run script against its own packs
 if [ -z "$IMAGE" ]; then
