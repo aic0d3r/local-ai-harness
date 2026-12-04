@@ -12,6 +12,7 @@
 - At the gufo upgrade step, setup says whether the background image pull finished, is still running or failed. It starts that pull right after "Continue?", before the pi update.
 
 ### Fixed
+- Ctrl-C did not stop a Hugging Face download. hf lets the files it is fetching finish after Ctrl-C, so it kept downloading whole shards after the wizard had exited, and the retry loop read its exit as a dropped connection and started it again. Ctrl-C now ends hf at once and says how to resume.
 - Switching Strata (Docker) between stock and abliterated weights kept serving the old ones: the container writes its pack as root, the launcher's delete failed silently, and Strata reused the pack by name. The launcher now deletes it through the image and refuses to start if it is still there.
 - A failed Strata upgrade came back at the next start: the rollback restarted the old digest but the tag already pointed at the failed image. The rollback now pins the old digest, and skips the re-pull when that image is still on disk (offline).
 - `./harness prune` could list a folder of yours as a weight set when `QWEN36_GGUF` pointed into it (`~/Downloads/x.gguf` made `~/Downloads` deletable). It now ignores `QWEN36_GGUF`/`QWEN36_DIR` from your shell.

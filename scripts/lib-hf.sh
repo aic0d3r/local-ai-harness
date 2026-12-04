@@ -14,21 +14,27 @@ hf_verify() { python3 "$(dirname "${BASH_SOURCE[0]}")/verify-hf.py" "$@"; }
 free_gb() { local p=$1; while [ ! -d "$p" ] && [ "$p" != / ]; do p=$(dirname "$p"); done; df -BG --output=avail "$p" 2>/dev/null | tail -1 | tr -dc '0-9'; }
 # On a terminal with --local-dir, hf runs --quiet and scripts/hf-progress.py draws one line (GB, MB/s, time left) instead
 # of hf's two bars; without a --dry-run total (older hf, offline) hf's own bars stay.
+# Ctrl-C stops it for good. hf's own SIGINT only cancels the files not yet started and lets the running ones finish (whole
+# shards, minutes to hours, outliving the wizard that started it), and the retry loop read its exit as a dropped connection.
+# So hf runs in the background (where it ignores SIGINT) and the trap ends it with SIGTERM, which stops it at once.
 hf_dl() {
-  local n i dir= total pid rc args=("$@")
+  local n i dir= total pid= hp= rc args=("$@")
   for ((i = 0; i < $#; i++)); do [ "${args[i]}" = --local-dir ] && dir=${args[i+1]:-}; done
+  trap 'kill -TERM $hp $pid 2>/dev/null; wait $hp 2>/dev/null; echo "  download stopped; run the same command again to resume" >&2; exit 130' INT TERM HUP
   for n in 1 2 3 4 5; do
-    total=
+    total= pid=
     [ -t 2 ] && [ -n "$dir" ] && total=$("$HF_BIN" download "$@" --dry-run 2>/dev/null | sed -n 's/.* totalling \([0-9.]*[KMGT]\?\)\.\?$/\1/p')
     if [ -n "$total" ]; then
       python3 "$(dirname "${BASH_SOURCE[0]}")/hf-progress.py" "$dir" "$total" & pid=$!
-      "$HF_BIN" download "$@" --quiet >/dev/null; rc=$?
-      kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
-      [ "$rc" = 0 ] && return 0
+      "$HF_BIN" download "$@" --quiet >/dev/null & hp=$!
     else
-      "$HF_BIN" download "$@" && return 0
+      "$HF_BIN" download "$@" & hp=$!
     fi
+    wait "$hp"; rc=$?
+    [ -n "$pid" ] && { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; }
+    [ "$rc" = 0 ] && { trap - INT TERM HUP; return 0; }
     [ "$n" -lt 5 ] && { echo "  download interrupted (attempt $n of 5) - resuming ..." >&2; sleep 5; }
   done
+  trap - INT TERM HUP
   return 1
 }

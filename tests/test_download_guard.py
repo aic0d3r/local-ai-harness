@@ -126,4 +126,36 @@ os.remove(f"{home}/hf-calls")
 r = subprocess.run(["bash", f"{REPO}/scripts/download-abliterated.sh", "gufo", "--yes"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
 assert r.returncode == 0 and "already there" in r.stdout and "verified" in r.stdout and not os.path.exists(f"{home}/hf-calls"), (r.returncode, r.stdout, r.stderr)
 ls.shutdown()
+# Ctrl-C stops a download for good: real hf lets running files finish after SIGINT (it outlived the wizard, and hf_dl's retry
+# loop restarted it). This fake hf ignores SIGINT the same way; Ctrl-C on the terminal must still end it, with no retry.
+import pty, select, time
+fake = os.path.join(T, "fakehf")
+open(fake, "w").write("#!/usr/bin/env python3\nimport signal, sys, time\nsignal.signal(signal.SIGINT, lambda *a: None)\n"
+                       "sys.exit(0) if '--dry-run' in sys.argv else time.sleep(60)\n")
+os.chmod(fake, 0o755)
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvpe("bash", ["bash", "-c", f'. "{REPO}/scripts/lib-hf.sh"; hf_dl some/repo f.gguf --local-dir "{T}/dl"'], dict(env, HF_BIN=fake))
+out, t0 = b"", time.time()
+while time.time() - t0 < 2:
+    if select.select([fd], [], [], 0.1)[0]:
+        out += os.read(fd, 4096)
+hf = [l.split()[0] for l in subprocess.run(["ps", "-o", "pid=,args=", "--ppid", str(pid)], capture_output=True, text=True).stdout.splitlines() if "fakehf" in l]
+os.write(fd, b"\x03")
+t0, st = time.time(), None
+while st is None and time.time() - t0 < 5:  # the old loop kept going (retry after retry): fail, do not hang
+    done, s = os.waitpid(pid, os.WNOHANG)
+    st = s if done else time.sleep(0.05)
+if st is None:
+    os.kill(pid, 9)
+    [os.kill(int(p), 9) for p in hf if os.path.exists(f"/proc/{p}")]
+    raise AssertionError("hf_dl still running 5 s after Ctrl-C")
+try:
+    while select.select([fd], [], [], 0.2)[0]:
+        out += os.read(fd, 4096)
+except OSError:
+    pass  # the terminal closes with the shell
+time.sleep(0.3)
+assert hf and not any(os.path.exists(f"/proc/{p}") for p in hf), hf
+assert os.waitstatus_to_exitcode(st) == 130 and b"download stopped" in out and b"resuming" not in out, (st, out)
 print("ok")
