@@ -158,4 +158,21 @@ except OSError:
 time.sleep(0.3)
 assert hf and not any(os.path.exists(f"/proc/{p}") for p in hf), hf
 assert os.waitstatus_to_exitcode(st) == 130 and b"download stopped" in out and b"resuming" not in out, (st, out)
+# hf's messages under the one-line progress: each on its own line (they ran on from the progress text); a read timeout and
+# hf's "Trying to resume" become one short line naming the file, other messages print as hf wrote them
+open(fake, "w").write("#!/usr/bin/env python3\nimport sys\nif '--dry-run' in sys.argv: print('[dry-run] Will download 1 files (out of 1) totalling 1.0G.'); sys.exit()\n"
+                       "sys.stderr.write('Error while downloading from https://huggingface.co/r/resolve/abc/UD/f-00001-of-00002.gguf: The read operation timed out\\n'"
+                       "'Trying to resume download...\\nsomething else\\n')\n")
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvpe("bash", ["bash", "-c", f'. "{REPO}/scripts/lib-hf.sh"; hf_dl some/repo f.gguf --local-dir "{T}/dl"'], dict(env, HF_BIN=fake))
+out = b""
+try:
+    while select.select([fd], [], [], 5)[0]:
+        out += os.read(fd, 4096)
+except OSError:
+    pass
+os.waitpid(pid, 0)
+assert b"\r\x1b[K  ! f-00001-of-00002.gguf: the server stopped sending; hf resumes it" in out and b"\r\x1b[K  something else" in out, out
+assert b"Trying to resume" not in out and b"read operation" not in out, out
 print("ok")

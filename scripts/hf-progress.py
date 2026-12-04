@@ -29,8 +29,10 @@ def left(s):
     return f"~{m} min left" if m < 60 else f"~{m // 60} h {m % 60} min left"
 
 
-def line(done, total, rate):
-    speed = f"{rate / 1e6:.1f} MB/s · {left((total - done) / rate)}" if rate > 0 else "measuring speed"
+def line(done, total, rate, idle=0):
+    """idle: seconds without a byte. Past 10 s the line says so: a stalled server is not a speed being measured."""
+    speed = (f"no data for {int(idle)} s, hf retries on its own" if idle >= 10 else
+             f"{rate / 1e6:.1f} MB/s · {left((total - done) / rate)}" if rate > 0 else "measuring speed")
     return f"  {min(done, total) / 1e9:.1f} / {total / 1e9:.1f} GB · {speed}"
 
 
@@ -42,6 +44,7 @@ def main(d, total_s):
     base = size(d) - size(d, partial=True)  # bytes already in DIR that are not part of this download
     seen = collections.deque(maxlen=6)  # (time, done): the speed over the last ~10 s, not since the start
     state = {"text": ""}
+    last, moved = -1, time.monotonic()  # the last count and when it last grew
 
     def stop(*_):
         sys.stderr.write(f"\r{state['text']}\033[K\n")
@@ -49,9 +52,12 @@ def main(d, total_s):
     signal.signal(signal.SIGTERM, stop)
     while True:
         done = max(0, size(d) - base)
-        seen.append((time.monotonic(), done))
+        now = time.monotonic()
+        if done != last:
+            last, moved = done, now
+        seen.append((now, done))
         (t0, d0), (t1, d1) = seen[0], seen[-1]
-        state["text"] = line(done, total, (d1 - d0) / (t1 - t0) if t1 > t0 else 0)
+        state["text"] = line(done, total, (d1 - d0) / (t1 - t0) if t1 > t0 else 0, now - moved)
         sys.stderr.write(f"\r{state['text']}\033[K")
         sys.stderr.flush()
         time.sleep(2)
@@ -62,5 +68,6 @@ if __name__ == "__main__":
         assert gb("36.2G") == 36.2e9 and gb("902.8M") == 902.8e6 and gb("0.0") == 0 and gb("-") is None
         assert line(12.4e9, 36.2e9, 24e6) == "  12.4 / 36.2 GB · 24.0 MB/s · ~17 min left", line(12.4e9, 36.2e9, 24e6)
         assert left(2 * 3600 + 5 * 60) == "~2 h 6 min left" and line(0, 1e9, 0).endswith("measuring speed")
+        assert line(30.8e9, 36.2e9, 0, 25).endswith("no data for 25 s, hf retries on its own") and line(1e9, 2e9, 5e6, 9).endswith("left")
         sys.exit(0)
     sys.exit(main(*sys.argv[1:3]))

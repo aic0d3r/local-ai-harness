@@ -7,7 +7,7 @@
 
 ### Changed
 - Setup numbers its steps as it runs them (`[2/5] download Qwen4-35B-A3B ...`), with the same wording as the "about to" list.
-- Hugging Face downloads on a terminal show one line instead of hf's two bars: `12.4 / 36.2 GB · 24.0 MB/s · ~17 min left`. A resumed download starts the count where it stopped. Without a terminal, or with an hf too old for `--dry-run`, hf's own output stays.
+- Hugging Face downloads on a terminal show one line instead of hf's two bars: `12.4 / 36.2 GB · 24.0 MB/s · ~17 min left`. A resumed download starts the count where it stopped. Without a terminal, or with an hf too old for `--dry-run`, hf's own output stays. hf's messages print on their own line below it; a read timeout and hf's resume after it show as one short line naming the file. When no data arrives for 10 s, the line says so instead of "measuring speed".
 - Setup asks once whether to pin pi packages that are not on the reviewed version, and runs the `pi install` commands itself. If you say no, the warning stays quiet until the reviewed versions change.
 - At the gufo upgrade step, setup says whether the background image pull finished, is still running or failed. It starts that pull right after "Continue?", before the pi update.
 

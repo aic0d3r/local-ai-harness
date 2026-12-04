@@ -17,6 +17,18 @@ free_gb() { local p=$1; while [ ! -d "$p" ] && [ "$p" != / ]; do p=$(dirname "$p
 # Ctrl-C stops it for good. hf's own SIGINT only cancels the files not yet started and lets the running ones finish (whole
 # shards, minutes to hours, outliving the wizard that started it), and the retry loop read its exit as a dropped connection.
 # So hf runs in the background (where it ignores SIGINT) and the trap ends it with SIGTERM, which stops it at once.
+# hf_msgs: hf's stderr under the progress line, each message on a line of its own (it used to run on from the progress
+# text). A read timeout and hf's "Trying to resume" after it become one short line; anything else prints as hf wrote it.
+hf_msgs() {
+  local l
+  while IFS= read -r l; do
+    case $l in
+      "Trying to resume download"*) ;;
+      "Error while downloading from "*"timed out"*) printf '\r\033[K  ! %s: the server stopped sending; hf resumes it\n' "$(basename "${l%%: *}")" >&2 ;;
+      *) printf '\r\033[K  %s\n' "$l" >&2 ;;
+    esac
+  done
+}
 hf_dl() {
   local n i dir= total pid= hp= rc args=("$@")
   for ((i = 0; i < $#; i++)); do [ "${args[i]}" = --local-dir ] && dir=${args[i+1]:-}; done
@@ -26,7 +38,7 @@ hf_dl() {
     [ -t 2 ] && [ -n "$dir" ] && total=$("$HF_BIN" download "$@" --dry-run 2>/dev/null | sed -n 's/.* totalling \([0-9.]*[KMGT]\?\)\.\?$/\1/p')
     if [ -n "$total" ]; then
       python3 "$(dirname "${BASH_SOURCE[0]}")/hf-progress.py" "$dir" "$total" & pid=$!
-      "$HF_BIN" download "$@" --quiet >/dev/null & hp=$!
+      "$HF_BIN" download "$@" --quiet >/dev/null 2> >(hf_msgs) & hp=$!
     else
       "$HF_BIN" download "$@" & hp=$!
     fi
