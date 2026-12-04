@@ -106,7 +106,7 @@ case "${1:-}" in
   --print-image) echo "$IMAGE"; exit 0 ;;
 esac
 qwen4_dl_hint() {
-  echo "  hf download $HF_REPO --include \"$GGUF_SUBDIR/*\" \"MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf\" \"mmproj-BF16.gguf\" --revision $HF_REV --local-dir ~/LLMBench/models/$MDIR" >&2
+  echo "  hf download $HF_REPO $GGUF_SUBDIR/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf $GGUF_SUBDIR/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf mmproj-BF16.gguf --revision $HF_REV --local-dir ~/LLMBench/models/$MDIR" >&2
 }
 [ -f "$GGUF" ] || {  # -f: a QWEN36_GGUF pointing nowhere too
   echo "$GGUF_NAME is not on disk: put it in ~/LLMBench/models/$MDIR/, set QWEN36_GGUF to its path, or" >&2

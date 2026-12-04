@@ -1095,6 +1095,13 @@ r = subprocess.run(["bash", gl], capture_output=True, text=True, env=gq4_env)
 assert r.returncode == 1 and "needs gufo 0.40.0" in r.stderr and "upgrade-gufo.sh" in r.stderr, r
 gq4_args = subprocess.run(["bash", gl], capture_output=True, text=True, env=dict(gq4_env, GUFO_IMAGE="gufo:0.40", GUFO_CTX="65536")).stdout
 assert "-m /models/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf --served-model-name qwen4-q4 --speculative mtp --mmproj /models/mmproj-BF16.gguf" in gq4_args, gq4_args
+# --install names every file (a list after one --include became file names and dropped the shards); the sidecar only when gufo uses it
+open(f"{gb}/hf", "w").write(f'#!/bin/sh\necho "$@" >> {gd}/hf-args\n'); os.chmod(f"{gb}/hf", 0o755)
+for side in ("0", "1"):
+    subprocess.run(["bash", gl, "--install"], capture_output=True, env=dict(gq4_env, GUFO_QWEN4_MTP_SIDECAR=side, HF_ENDPOINT="http://127.0.0.1:9"))
+hf_args = open(f"{gd}/hf-args").read().splitlines()
+assert len(hf_args) == 2 and "--include" not in hf_args[0] and "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf mmproj-BF16.gguf --revision" in hf_args[0], hf_args
+assert "MTP/" not in hf_args[0] and "mmproj-BF16.gguf MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf --revision" in hf_args[1], hf_args
 assert "--mtp-model /models/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf" in subprocess.run(["bash", gl], capture_output=True, text=True, env=dict(gq4_env, GUFO_IMAGE="gufo:0.40", GUFO_CTX="65536", GUFO_QWEN4_MTP_SIDECAR="1")).stdout
 # Flint on halogen: the saved answer switches start-halogen.sh to the pinned preview image with RecursiveSI's int4 weights,
 # GPU only (no NPU device, no XRT mounts), its own model id; an upgrade's HALOGEN_IMAGE_TAG is refused there

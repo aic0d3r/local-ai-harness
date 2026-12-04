@@ -1224,6 +1224,14 @@ def cmd_setup(a):
     if added:
         print(f"serena: enabled language servers {added} in .serena/project.yml (restart serena to load them)")
     stopped = plan and plan.get("stop")
+    if upgrade and eng == "gufo":  # the image does not need the model: pull it while the downloads run, upgrade-gufo.sh's pull then finds it
+        img, log = f"{upkeep.ENGINE_REPOS['gufo']}:{upkeep.vtag(upgrade.rpartition('→')[2].strip()).lstrip('v')}", os.path.expanduser("~/.cache/gufo-pull.log")
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        try:
+            subprocess.Popen(["docker", "pull", img], stdout=open(log, "w"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+            print(f"  pulling {img} in the background (log: {log})")
+        except OSError:
+            pass  # no docker on PATH: upgrade-gufo.sh says so when it pulls
     if plan and not prepare_start(plan, {x["engine"]: x for x in d["engines"]}):
         sys.exit(f"\n! a step before starting {common.ename(eng)} failed (output above); nothing was started." + (f" {', '.join(map(common.ename, stopped))} was stopped for it: ./start.sh brings the saved engine back." if stopped else "")
                  + " Re-run ./setup.sh to resume: downloads continue where they stopped.")

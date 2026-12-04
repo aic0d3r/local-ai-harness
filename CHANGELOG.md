@@ -11,6 +11,8 @@
 - On NVIDIA and Intel boxes the Ling-tiny sidecar ran the AMD-only strix-llama.cpp image and failed on the missing `/dev/kfd`. Without an AMD GPU it now runs a `llama-server` from PATH or `~/.local/bin` (or `$LLAMA_SERVER`), and says so when there is none.
 - `server/start-strata.sh --print-run`, `--print-dir` and `--check` on a box with no GPU and no Strata install stopped with "Strata not found" instead of answering empty. CI runs on such a box, so its Python tests failed there.
 - Setup refused Qwen4-35B-A3B and Inkling 2 Mini on gufo even after you accepted the gufo upgrade they need ("gufo 0.38.1 cannot load Qwen4-35B-A3B ... Upgrade first"). It now checks the model against the version you are upgrading to, downloads Inkling with the new gufo image, and lists the model download under "about to". `scripts/upgrade-gufo.sh` checks the model files with the new image too.
+- The Qwen4-35B-A3B download for gufo fetched only the projector and the MTP sidecar, then failed its integrity check on the two missing UD-Q4_K_XL shards. `hf download` takes one pattern per `--include`, so the shard pattern was dropped. The download now names each file, fetches both shards in parallel, and skips the ~2 GB sidecar unless `GUFO_QWEN4_MTP_SIDECAR=1`. The download hint in `server/start-qwen36.sh` had the same mistake.
+- Setup pulls the new gufo image in the background while the model downloads, so the upgrade step no longer waits for the pull.
 
 ## 2.8.0 - 2026-12-04
 

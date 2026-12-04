@@ -109,9 +109,12 @@ elif [ "${QWEN4:-}" = 1 ]; then
         && HF_BIN="$HOME/.hf-venv/bin/hf" || { echo "could not bootstrap hf downloader - install huggingface_hub" >&2; exit 1; }
     fi
     mkdir -p "$MDIR"
-    hf_dl "$Q4_REPO" --include "UD-Q4_K_XL/*" "MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf" "mmproj-BF16.gguf" --revision "$Q4_REV" --local-dir "$MDIR" || exit 1
-    hf_verify "$Q4_REPO" "$Q4_REV" "$MDIR" --require UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf \
-      UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf mmproj-BF16.gguf || exit 1
+    # named files, one call: hf's workers fetch the shards side by side (--include takes one pattern per flag: a list after one
+    # --include turned into file names and dropped the shards). The ~2 GB MTP sidecar only when gufo is told to use it.
+    Q4_FILES=(UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf mmproj-BF16.gguf)
+    [ "${GUFO_QWEN4_MTP_SIDECAR:-0}" = 1 ] && Q4_FILES+=(MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf)
+    hf_dl "$Q4_REPO" "${Q4_FILES[@]}" --revision "$Q4_REV" --local-dir "$MDIR" || exit 1
+    hf_verify "$Q4_REPO" "$Q4_REV" "$MDIR" --require "${Q4_FILES[@]}" || exit 1
     exit 0
   fi
   SHARD2=${MODEL_REL/-00001-of-/-00002-of-}
