@@ -25,6 +25,8 @@ def gb(s):
 
 
 def left(s):
+    if s < 60:
+        return "<1 min left"
     m = int(s // 60) + 1
     return f"~{m} min left" if m < 60 else f"~{m // 60} h {m % 60} min left"
 
@@ -67,7 +69,7 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--self-test"]:
         assert gb("36.2G") == 36.2e9 and gb("902.8M") == 902.8e6 and gb("0.0") == 0 and gb("-") is None
         assert line(12.4e9, 36.2e9, 24e6) == "  12.4 / 36.2 GB · 24.0 MB/s · ~17 min left", line(12.4e9, 36.2e9, 24e6)
-        assert left(2 * 3600 + 5 * 60) == "~2 h 6 min left" and line(0, 1e9, 0).endswith("measuring speed")
+        assert left(2 * 3600 + 5 * 60) == "~2 h 6 min left" and left(20) == "<1 min left" and line(0, 1e9, 0).endswith("measuring speed")
         assert line(30.8e9, 36.2e9, 0, 25).endswith("no data for 25 s, hf retries on its own") and line(1e9, 2e9, 5e6, 9).endswith("left")
         sys.exit(0)
     sys.exit(main(*sys.argv[1:3]))

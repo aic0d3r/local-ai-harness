@@ -5,6 +5,9 @@
 
 ## Unreleased
 
+### Added
+- Downloads switch to ModelScope when Hugging Face stalls. If Hugging Face sends under 1 MB/s for a minute, setup stops `hf` once, fetches the files that ModelScope's copy of the repo has with the same SHA-256 (measured here: 31 MB/s while Hugging Face sent 0.03 MB/s), checks them against Hugging Face's hash again, and lets `hf` fetch the rest. ModelScope continues `hf`'s partial file, so nothing downloaded is lost. Hashes always come from huggingface.co, never from ModelScope. Today only Unsloth's repos (Qwen4, Flash-Next stock, 27B) are on ModelScope; the others stay on Hugging Face. `HF_MODELSCOPE=0` turns it off.
+
 ### Changed
 - Setup numbers its steps as it runs them (`[2/5] download Qwen4-35B-A3B ...`), with the same wording as the "about to" list.
 - Hugging Face downloads on a terminal show one line instead of hf's two bars: `12.4 / 36.2 GB · 24.0 MB/s · ~17 min left`. A resumed download starts the count where it stopped. Without a terminal, or with an hf too old for `--dry-run`, hf's own output stays. hf's messages print on their own line below it; a read timeout and hf's resume after it show as one short line naming the file. When no data arrives for 10 s, the line says so instead of "measuring speed".

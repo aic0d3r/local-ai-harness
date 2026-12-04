@@ -29,12 +29,16 @@ hf_msgs() {
     esac
   done
 }
+# Hugging Face's file server stalls at times (0.03 MB/s measured while ModelScope gave 12-32 MB/s): under 1 MB/s for a
+# minute, hf stops once and scripts/modelscope.py fetches the files ModelScope has with Hugging Face's SHA-256 (checked
+# again after), into hf's own partial files; hf then resumes and does the rest. HF_MODELSCOPE=0 keeps it on Hugging Face.
 hf_dl() {
-  local n i dir= total pid= hp= rc args=("$@")
+  local n=0 i dir= total pid= hp= rc b0 b1 t switch=${HF_MODELSCOPE:-1} args=("$@")
   for ((i = 0; i < $#; i++)); do [ "${args[i]}" = --local-dir ] && dir=${args[i+1]:-}; done
+  [ -n "$dir" ] || switch=0
   trap 'kill -TERM $hp $pid 2>/dev/null; wait $hp 2>/dev/null; echo "  download stopped; run the same command again to resume" >&2; exit 130' INT TERM HUP
-  for n in 1 2 3 4 5; do
-    total= pid=
+  while [ "$n" -lt 5 ]; do
+    total= pid= rc=
     [ -t 2 ] && [ -n "$dir" ] && total=$("$HF_BIN" download "$@" --dry-run 2>/dev/null | sed -n 's/.* totalling \([0-9.]*[KMGT]\?\)\.\?$/\1/p')
     if [ -n "$total" ]; then
       python3 "$(dirname "${BASH_SOURCE[0]}")/hf-progress.py" "$dir" "$total" & pid=$!
@@ -42,9 +46,22 @@ hf_dl() {
     else
       "$HF_BIN" download "$@" & hp=$!
     fi
-    wait "$hp"; rc=$?
+    t=0; b0=$(du -sb "$dir" 2>/dev/null | cut -f1)
+    while [ "$switch" = 1 ] && kill -0 "$hp" 2>/dev/null; do
+      sleep 2; t=$((t + 2)); [ "$t" -lt "${HF_STALL_S:-60}" ] && continue  # HF_STALL_S: the window (tests shorten it)
+      b1=$(du -sb "$dir" 2>/dev/null | cut -f1)
+      [ $((${b1:-0} - ${b0:-0})) -ge $((t * 1000000)) ] && { b0=$b1; t=0; continue; }
+      switch=0; kill -TERM "$hp"; wait "$hp" 2>/dev/null; rc=switched
+      [ -n "$pid" ] && { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; pid=; }
+      printf '\r\033[K  ! Hugging Face sent under 1 MB/s for a minute: trying ModelScope'"'"'s copy (SHA-256 checked against Hugging Face)\n' >&2
+      python3 "$(dirname "${BASH_SOURCE[0]}")/modelscope.py" "$@"
+      [ $? = 2 ] && echo "  ModelScope does not have these files; back to Hugging Face" >&2
+    done
+    [ -z "$rc" ] && { wait "$hp"; rc=$?; }
     [ -n "$pid" ] && { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; }
     [ "$rc" = 0 ] && { trap - INT TERM HUP; return 0; }
+    [ "$rc" = switched ] && continue  # hf again: it finds ModelScope's files done and fetches the rest
+    n=$((n + 1))
     [ "$n" -lt 5 ] && { echo "  download interrupted (attempt $n of 5) - resuming ..." >&2; sleep 5; }
   done
   trap - INT TERM HUP
