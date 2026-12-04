@@ -24,6 +24,14 @@ if [ "$FAMILY" = qwen38-27b ] || [ "$FAMILY" = qwen38-27b-q8 ]; then
     [ -f "$MDIR/$f" ] || { echo "gufo 27B file missing: $MDIR/$f - get it: scripts/download-qwen38-27b.sh" >&2; exit 1; }
   done
   NAME=qwen3.8-27b; [ "$Q" = Q8 ] && NAME=qwen3.8-27b-q8; SPEC=(--speculative dflash2 --dflash-model "/models/$DRAFT")
+elif [ "$FAMILY" = qwen4-q4 ] || [ "$FAMILY" = qwen4 ]; then
+  # Qwen4-35B-A3B (gufo 0.40.0+): Unsloth UD-Q4_K_XL (2 shards) + built-in blk.40 MTP head (82.1 t/s reported; or
+  # GUFO_QWEN4_MTP_SIDECAR=1 for MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf, 75.9 t/s) + mmproj-BF16.gguf. Shares MDIR with strix-llama.cpp.
+  MDIR="${GUFO_QWEN4_DIR:-$([ -d "$HOME/LLMBench/models/qwen4-35b-a3b" ] && echo "$HOME/LLMBench/models/qwen4-35b-a3b" || echo "$(dirname "$ENGINE_DIR")/qwen4-35b-a3b")}"
+  MODEL_REL=UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
+  [ -f "$MDIR/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf" ] && [ ! -f "$MDIR/$MODEL_REL" ] && MODEL_REL=Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
+  [ "${1:-}" = --print-model ] && { echo "$MDIR/$MODEL_REL"; exit 0; }
+  NAME=qwen4-q4; QWEN4=1; SPEC=()
 elif [ "$FAMILY" = inkling2-mini ]; then
   # Inkling 2 Mini (gufo 0.37.0+): `gufo model install inkling-2-mini` fetches Unsloth's UD-Q4_K_XL, its DSpark drafter and
   # the vision projector into MDIR, pinned and SHA-256 checked by gufo, and the server finds them by that id. Not measured here.
@@ -84,20 +92,65 @@ m = next((m for m in json.load(sys.stdin)["models"] if m["id"] == "inkling-2-min
 sys.exit(0 if m and all(c["installed"] for c in m["components"] if c["install"] in ("required", "default")) else 1)' && exit 0
     echo "gufo's Inkling 2 Mini is not (all) in $MDIR - get it: $0 --install" >&2; exit 1
   fi
-  # the pinned gufo, unless GUFO_IMAGE names another one (upgrade-gufo.sh trying a newer tag)
-  V=$(pin_value GUFO_VERSION "$DEFAULT_VERSION"); NEED=$(python3 "$(dirname "$0")/../setup/harness.py" model-info inkling2-mini gufo_min 2>/dev/null)
-  if [ -z "${GUFO_IMAGE_SET:-}" ] && [ -n "$NEED" ] && [ "$(printf '%s\n%s\n' "$NEED" "$V" | sort -V | head -1)" != "$NEED" ]; then
-    echo "gufo $V cannot load Inkling 2 Mini: it needs gufo $NEED or newer - scripts/upgrade-gufo.sh" >&2; exit 1
+  [ "${1:-}" = --install ] && {
+    V=$(pin_value GUFO_VERSION "$DEFAULT_VERSION"); NEED=$(python3 "$(dirname "$0")/../setup/harness.py" model-info inkling2-mini gufo_min 2>/dev/null)
+    if [ -z "${GUFO_IMAGE_SET:-}" ] && [ -n "$NEED" ] && [ "$(printf '%s\n%s\n' "$NEED" "$V" | sort -V | head -1)" != "$NEED" ]; then
+      echo "gufo $V cannot load inkling2-mini: it needs gufo $NEED or newer - scripts/upgrade-gufo.sh" >&2; exit 1
+    fi
+    mkdir -p "$MDIR" && gufo_in model install inkling-2-mini; exit
+  }
+elif [ "${QWEN4:-}" = 1 ]; then
+  Q4_REPO=unsloth/Qwen4-35B-A3B-GGUF Q4_REV=85a51187d937d87d799be9a10fa30732ee31432c
+  if [ "${1:-}" = --install ]; then
+    . "$(dirname "$0")/../scripts/lib-hf.sh"
+    HF_BIN="$(command -v hf || command -v huggingface-cli || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null || true)"
+    if [ -z "$HF_BIN" ]; then
+      python3 -m venv "$HOME/.hf-venv" 2>/dev/null && "$HOME/.hf-venv/bin/pip" install -q -U huggingface_hub 2>/dev/null \
+        && HF_BIN="$HOME/.hf-venv/bin/hf" || { echo "could not bootstrap hf downloader - install huggingface_hub" >&2; exit 1; }
+    fi
+    mkdir -p "$MDIR"
+    hf_dl "$Q4_REPO" --include "UD-Q4_K_XL/*" "MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf" "mmproj-BF16.gguf" --revision "$Q4_REV" --local-dir "$MDIR" || exit 1
+    hf_verify "$Q4_REPO" "$Q4_REV" "$MDIR" --require UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf \
+      UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf mmproj-BF16.gguf || exit 1
+    exit 0
   fi
-  [ "${1:-}" = --install ] && { mkdir -p "$MDIR" && gufo_in model install inkling-2-mini; exit; }
+  SHARD2=${MODEL_REL/-00001-of-/-00002-of-}
+  for f in "$MODEL_REL" "$SHARD2"; do
+    [ -f "$MDIR/$f" ] || { echo "gufo Qwen4 target missing: $MDIR/$f - get it: GUFO_FAMILY=qwen4-q4 $0 --install" >&2; exit 1; }
+  done
+  SPEC=(--speculative mtp)
+  if [ "${GUFO_QWEN4_MTP_SIDECAR:-0}" = 1 ]; then
+    MTP_REL=
+    for f in MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf mtp-Qwen4-35B-A3B-Q8_0.gguf; do
+      [ -f "$MDIR/$f" ] && { MTP_REL=$f; break; }
+    done
+    [ -n "$MTP_REL" ] || { echo "gufo Qwen4 MTP sidecar missing in $MDIR - get it: GUFO_FAMILY=qwen4-q4 $0 --install" >&2; exit 1; }
+    SPEC+=(--mtp-model "/models/$MTP_REL")
+  fi
+  if [ "${QWEN4_MMPROJ:-1}" = 1 ]; then
+    MMPROJ_REL=
+    for f in mmproj-BF16.gguf UD-Q4_K_XL/mmproj-BF16.gguf; do
+      [ -f "$MDIR/$f" ] && { MMPROJ_REL=$f; break; }
+    done
+    [ -n "$MMPROJ_REL" ] || { echo "gufo Qwen4 vision projector missing: $MDIR/mmproj-BF16.gguf (QWEN4_MMPROJ=0 disables) - get it: GUFO_FAMILY=qwen4-q4 $0 --install" >&2; exit 1; }
+    SPEC+=(--mmproj "/models/$MMPROJ_REL")
+  fi
 fi
 [ "${1:-}" = --check ] && exit 0  # upgrade-gufo.sh's preflight: every file above is on disk (each missing one exits 1, named)
+if [ "${INKLING:-}" = 1 ] || [ "${QWEN4:-}" = 1 ]; then
+  MIN_ID=$FAMILY; [ "$MIN_ID" = qwen4 ] && MIN_ID=qwen4-q4
+  # the pinned gufo, unless GUFO_IMAGE names another one (upgrade-gufo.sh trying a newer tag)
+  V=$(pin_value GUFO_VERSION "$DEFAULT_VERSION"); NEED=$(python3 "$(dirname "$0")/../setup/harness.py" model-info "$MIN_ID" gufo_min 2>/dev/null)
+  if [ -z "${GUFO_IMAGE_SET:-}" ] && [ -n "$NEED" ] && [ "$(printf '%s\n%s\n' "$NEED" "$V" | sort -V | head -1)" != "$NEED" ]; then
+    echo "gufo $V cannot load $MIN_ID: it needs gufo $NEED or newer - scripts/upgrade-gufo.sh" >&2; exit 1
+  fi
+fi
 # pre-flight: gufo at 65k has never wedged, but at large ctx the same allocator
 # physics as halogen applies. recover mild fragmentation, fail fast otherwise.
 # ctx: GUFO_CTX, else what this hardware's spare memory buys for the quant (config/profiles.json ctx_tiers; 262144 = the model's
 # maximum, measured on the 124 GB box with UD-Q4_K_XL x 2 sessions), else 262144 (27B: its KV is f16 but llama.cpp runs it at 262144 here)
 if [ "${INKLING:-}" = 1 ]; then DEFCTX=1048576  # the model's native window; gufo maps its state only as a conversation grows
-elif [ -n "${GUFO_CTX:-}" ] || [ "${NAME#qwen3.8-27b}" != "$NAME" ]; then DEFCTX=262144
+elif [ -n "${GUFO_CTX:-}" ] || [ "${NAME#qwen3.8-27b}" != "$NAME" ] || [ "${QWEN4:-}" = 1 ]; then DEFCTX=262144
 else DEFCTX=$(python3 "$(dirname "$0")/../setup/harness.py" ctx-info "$([ "$WEIGHTS" = abliterated ] && echo UD-Q4_K_XL || echo "$QUANT")" 2>/dev/null || echo 262144); fi
 CTX="${GUFO_CTX:-$DEFCTX}"
 # contiguous 2MiB units (order-9 x1 + order-10 x2); order-9 alone false-positives when free memory coalesces to order-10 (same as start-halogen.sh)

@@ -7,13 +7,15 @@
 #   gufo                       cannot load qwen35moe at all
 # The drafter is the model's own MTP layer (blk.40.nextn.* in the GGUF), so no second model and no extra download:
 # --spec-type draft-mtp is llama.cpp's MTP path (upstream PR #22673) and --spec-draft-n-max 2 was the best of 2 / 3 here.
-# Image: ghcr.io/halo-box/strix-llama.cpp:server-vulkan-b13600 (Halobox v1.1.0 + 11 commits), the Vulkan build of github.com/halo-box/strix-llama.cpp (the Strix Halo fork that absorbed the older
+# Image: ghcr.io/halo-box/strix-llama.cpp:server-vulkan-b13672 (Halobox v1.2.0), the Vulkan build of github.com/halo-box/strix-llama.cpp (the Strix Halo fork that absorbed the older
 # strix-halo-llamacpp work); it bundles Mesa RADV, so the host needs only the amdgpu driver. LLAMACPP_BACKEND=rocm runs
 # the same build's ROCm image instead (v1.1.0 notes: faster prefill, slower decode than Vulkan on Strix Halo).
 # The GGUF: $QWEN36_GGUF, else a known models folder, else the copy Strata's Docker volume already downloaded (no move).
+# Qwen4-35B-A3B when the saved model is qwen4-q4: Unsloth UD-Q4_K_XL (2 shards) + MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf + mmproj-BF16.gguf
+# (qwen4exp in Halobox v1.2.0, -lm none -lzm on-direct, 256k default ctx). Not measured here yet.
 # Ornith-1.5-35B-A3B instead when the saved model is ornith-q4: Qwen3.6's architecture (qwen35moe) and MTP head
 # (blk.40.nextn.* is in the publisher's Q4_K_M), so only the file and the served name change. Not measured here yet.
-# Flint 40B A2.5B when it is flint-q4: ggml-org's Q4_K_M (the flint architecture is in b13600), no draft. Not measured here yet.
+# Flint 40B A2.5B when it is flint-q4: ggml-org's Q4_K_M (the flint architecture is in b13600+), no draft. Not measured here yet.
 #   QWEN36_IMAGE, QWEN36_CTX (default 131072), QWEN36_SPEC (draft tokens, default 2), QWEN36_BATCH (default 2048),
 #   QWEN36_PORT (default 8080), QWEN36_ALT_MODEL (serve another GGUF file name, for the 27B/Flash-Next llama.cpp route)
 #   --print-model   the GGUF it serves (empty when none is on disk)
@@ -31,8 +33,8 @@ PORT=${QWEN36_PORT:-8080}  # not plain PORT: an exported PORT=3000 would move it
 CTX=${QWEN36_CTX:-131072}
 SPEC=${QWEN36_SPEC:-2}
 BATCH=${QWEN36_BATCH:-2048}
-VULKAN_IMAGE=ghcr.io/halo-box/strix-llama.cpp@sha256:30370c206723e1c110052e7f1a82cbbf71ca1c7dd865aeca3461df394bc03cc1  # server-vulkan-b13600
-ROCM_IMAGE=ghcr.io/halo-box/strix-llama.cpp@sha256:1eaf1f2e7b2a7c02d4b8fd559dd7f65a81fdd6968b8ed08af492cb1559be5bd1    # server-rocm-b13600
+VULKAN_IMAGE=ghcr.io/halo-box/strix-llama.cpp@sha256:c6f9d90471e8df2839b4ea73c9d6a933a73578112e2d2a4891a30699752b695c  # server-vulkan-b13672 (Halobox v1.2.0)
+ROCM_IMAGE=ghcr.io/halo-box/strix-llama.cpp@sha256:e5a9396b14e2662a393e77be038af6367fe8f54e8d285d423bb09b04feb77e5f    # server-rocm-b13672 (Halobox v1.2.0)
 # scripts/upgrade-llamacpp.sh stores a validated newer digest per user (harness-pins); a harness update with a newer default wins
 . "$HERE/../scripts/lib-pins.sh"
 [ "${LLAMACPP_BACKEND:-vulkan}" = rocm ] && IMAGE=${QWEN36_IMAGE:-$(pin_value LLAMACPP_ROCM_IMAGE "$ROCM_IMAGE")} \
@@ -43,13 +45,17 @@ find_gguf() {
   local d
   # the Strata folder is its run tag: <family tag><size>, qwen36-UD-Q4_K_XL (Strata's setup.py run_tag)
   for d in "${QWEN36_DIR:-}" "$HOME/LLMBench/models/$MDIR" "$HOME/models/$MDIR" \
-           "$XDG/local-ai-harness/strata-data/Strata-data/models/$SDIR"; do
+           ${SDIR:+"$XDG/local-ai-harness/strata-data/Strata-data/models/$SDIR"}; do
+    [ -n "$d" ] && [ -n "${GGUF_SUBDIR:-}" ] && [ -f "$d/$GGUF_SUBDIR/$GGUF_NAME" ] && { echo "$d/$GGUF_SUBDIR/$GGUF_NAME"; return; }
     [ -n "$d" ] && [ -f "$d/$GGUF_NAME" ] && { echo "$d/$GGUF_NAME"; return; }
   done
 }
 AGENT_DIR=${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}
 FAMILY=${LLAMACPP_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}  # no saved answer: Qwen3.6, this script's own model
-if [ "$FAMILY" = ornith-q4 ]; then
+GGUF_SUBDIR=
+if [ "$FAMILY" = qwen4-q4 ] || [ "$FAMILY" = qwen4 ]; then
+  GGUF_NAME=Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf GGUF_SUBDIR=UD-Q4_K_XL MDIR=qwen4-35b-a3b SDIR= DEF_NAME=qwen4-q4 HF_REPO=unsloth/Qwen4-35B-A3B-GGUF HF_REV=85a51187d937d87d799be9a10fa30732ee31432c
+elif [ "$FAMILY" = ornith-q4 ]; then
   GGUF_NAME=Ornith-1.5-35B-Q4_K_M.gguf MDIR=ornith-1.5-35b-a3b SDIR=ornith-1.5-35b-a3b-Q4_K_M DEF_NAME=ornith-q4 HF_REPO=ornith-ai/Ornith-1.5-35B-A3B-GGUF HF_REV=12393612fd4f730ff5aadc23e9b8f9648aa49ceb
 elif [ "$FAMILY" = flint-q4 ]; then
   GGUF_NAME=Flint-Q4_K_M.gguf MDIR=flint-40b-a2.5b SDIR= DEF_NAME=flint-q4 HF_REPO=ggml-org/Flint-GGUF HF_REV=b6763353f6f47bb4ae94f9f57d2d36906d2e4543 NO_MTP=1
@@ -88,18 +94,56 @@ else
   GGUF=$(find_gguf); MOUNT=$(dirname "$GGUF"); NAME=${QWEN36_NAME:-$DEF_NAME}
   SPEC_ARGS=(--spec-type draft-mtp --spec-draft-n-max "$SPEC")
   [ -n "${NO_MTP:-}" ] && SPEC_ARGS=()
+  if [ -n "$GGUF" ] && [ -n "$GGUF_SUBDIR" ] && [ "$(basename "$MOUNT")" = "$GGUF_SUBDIR" ]; then
+    MOUNT=$(dirname "$MOUNT"); GGUF_NAME="$GGUF_SUBDIR/$(basename "$GGUF")"
+  elif [ -n "$GGUF" ]; then
+    GGUF_NAME=$(basename "$GGUF")
+  fi
   [ "${1:-}" = --print-lora ] && exit 0
 fi
 case "${1:-}" in
   --print-model) echo "$GGUF"; exit 0 ;;
   --print-image) echo "$IMAGE"; exit 0 ;;
 esac
+qwen4_dl_hint() {
+  echo "  hf download $HF_REPO --include \"$GGUF_SUBDIR/*\" \"MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf\" \"mmproj-BF16.gguf\" --revision $HF_REV --local-dir ~/LLMBench/models/$MDIR" >&2
+}
 [ -f "$GGUF" ] || {  # -f: a QWEN36_GGUF pointing nowhere too
   echo "$GGUF_NAME is not on disk: put it in ~/LLMBench/models/$MDIR/, set QWEN36_GGUF to its path, or" >&2
   [ -n "$SDIR" ] && echo "let Strata download it (scripts/install-strata.sh) - this launcher reuses that copy. ~22 GB." >&2
-  [ -n "$HF_REPO" ] && echo "  or: hf download $HF_REPO $GGUF_NAME --revision $HF_REV --local-dir ~/LLMBench/models/$MDIR" >&2
+  if [ "$FAMILY" = qwen4-q4 ] || [ "$FAMILY" = qwen4 ]; then qwen4_dl_hint
+  elif [ -n "$HF_REPO" ]; then echo "  or: hf download $HF_REPO $GGUF_NAME --revision $HF_REV --local-dir ~/LLMBench/models/$MDIR" >&2; fi
   exit 1
 }
+if [ "$FAMILY" = qwen4-q4 ] || [ "$FAMILY" = qwen4 ]; then
+  if [[ "$GGUF" =~ -00001-of-0*([0-9]+)\.gguf$ ]]; then
+    N=${BASH_REMATCH[1]}; i=2
+    while [ "$i" -le "$N" ]; do
+      S=${GGUF/-00001-of-/-$(printf %05d "$i")-of-}
+      [ -f "$S" ] || { echo "Qwen4 shard $i of $N missing: $S" >&2; qwen4_dl_hint; exit 1; }
+      i=$((i + 1))
+    done
+  fi
+  CTX=${QWEN36_CTX:-262144}
+  EXTRA+=(-lm none -lzm on-direct)
+  SPEC_ARGS=()
+  if [ "${QWEN4_MTP:-1}" = 1 ]; then
+    MTP=""
+    for p in "$MOUNT/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf" "$MOUNT/mtp-Qwen4-35B-A3B-Q8_0.gguf" "$(dirname "$GGUF")/mtp-Qwen4-35B-A3B-Q8_0.gguf"; do
+      [ -f "$p" ] && { MTP=$p; break; }
+    done
+    [ -n "$MTP" ] || { echo "Qwen4 MTP head missing beside $MOUNT (MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf; QWEN4_MTP=0 disables):" >&2; qwen4_dl_hint; exit 1; }
+    SPEC_ARGS=(-md "/models/${MTP#"$MOUNT"/}" --spec-type draft-mtp --spec-draft-n-max "${QWEN36_SPEC:-3}")
+  fi
+  if [ "${QWEN4_MMPROJ:-1}" = 1 ]; then
+    MMPROJ=""
+    for p in "$MOUNT/mmproj-BF16.gguf" "$(dirname "$GGUF")/mmproj-BF16.gguf"; do
+      [ -f "$p" ] && { MMPROJ=$p; break; }
+    done
+    [ -n "$MMPROJ" ] || { echo "Qwen4 vision projector missing beside $MOUNT (mmproj-BF16.gguf; QWEN4_MMPROJ=0 disables):" >&2; qwen4_dl_hint; exit 1; }
+    EXTRA+=(-mm "/models/${MMPROJ#"$MOUNT"/}" --mmproj-offload)
+  fi
+fi
 [ "${1:-}" = --check ] && exit 0  # upgrade-llamacpp.sh's preflight: the model files are on disk (each missing one exits 1, named)
 # one engine at a time on the shared heap: a Strata (or another llama-server) on the same port must go first
 if [ -n "$(docker ps -q --filter "publish=$PORT")" ]; then

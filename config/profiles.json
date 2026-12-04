@@ -78,6 +78,14 @@
         {"engine": "osmos", "model": "flash-next-ud-iq3_xxs", "min_ram_gb": 110, "why": "~51.5 t/s decode on code (44.2 prose) with the MTP head, 963 t/s prefill, 512K context: its qwen38-ud-iq3_xxs pack, fully in GPU memory (libosmos README, osmos 0.20.0; reported, not measured here)"}
       ]
     },
+    "qwen4": {
+      "label": "Qwen4-35B-A3B (35B MoE, 3B active, vision)", "short": "35B MoE, vision",
+      "model": "qwen4-q4",
+      "engines": [
+        {"engine": "gufo", "reported": true, "why": "~82.1 t/s decode with built-in MTP (75.9 with MTP sidecar, 58.2 AR), 3,336 t/s prefill at 0 / 3,280 at 8K / 3,123 at 32K on UD-Q4_K_XL (gufo v0.40.0 docs, Strix Halo 128 GB; reported, not measured here)"},
+        {"engine": "llamacpp", "reported": true, "why": "~55-58 t/s code decode with MTP sidecar (48-50 without), 2,117 t/s pp512 / 1,850 at 8K on UD-Q4_K_XL (Halobox v1.2.0, Strix Halo 128 GB Vulkan; reported, not measured here)"}
+      ]
+    },
     "ornith": {
     "label": "Ornith-1.5-35B-A3B (35B MoE, 3B active, Qwen3.6 tuned for coding)", "short": "35B MoE, coding",
     "model": "ornith-q4",
@@ -180,6 +188,7 @@
     "flash-next-coder":   { "label": "Qwen3.8-Flash-Next, Coder IQ1_M (half the experts, the ones kept for code: 91% of the full model's SWE-bench Verified, weaker outside code)", "tags": {"strata": "coding only"}, "engines": ["strata"], "strata": ["coder", "IQ1_M"], "run": "run-coder-iq1_m.sh", "ram_gb": 33, "download_gb": 65 },
     "flash-next-ud-iq4_xs": { "label": "Qwen3.8-Flash-Next, UD-IQ4_XS (Unsloth's smallest 4-bit, 88.9% top-token match with Q8_0; Strata downloads it and picks it on Strix Halo)", "engines": ["strata"], "strata": ["unsloth", "UD-IQ4_XS"], "run": "run-unsloth-ud-iq4_xs.sh", "ram_gb": 72, "download_gb": 94 },
     "flash-next-ud-iq3_xxs": { "label": "Qwen3.8-Flash-Next, UD-IQ3_XXS (osmos's qwen38-ud-iq3_xxs pack: Unsloth's UD-IQ3_XXS fully in GPU memory + its MTP head, 512K context)", "tags": {"osmos": "512K ctx"}, "engines": ["osmos"], "osmos": "qwen38-ud-iq3_xxs", "ctx": 524288, "download_gb": 87 },
+    "qwen4-q4": { "label": "Qwen4-35B-A3B, UD-Q4_K_XL (35B MoE, 3B active, 20B n-gram, vision, MTP; gufo 0.40+: built-in MTP ~82 t/s; strix-llama.cpp v1.2.0+: Q8_0 MTP sidecar ~55-58 t/s)", "tags": {"gufo": "82 t/s MTP, vision", "llamacpp": "MTP + vision"}, "engines": ["gufo", "llamacpp"], "gufo_min": "0.40.0", "ram_gb": 42, "download_gb": 40 },
     "qwen36-q4": { "label": "Qwen3.6-35B-A3B, UD-Q4_K_XL (small MoE, runs on 32 GB RAM)", "tags": {"strata": "small MoE", "llamacpp": "small MoE"}, "engines": ["llamacpp", "strata"], "strata": ["qwen36", "UD-Q4_K_XL"], "run": "run-qwen36-ud-q4_k_xl.sh", "ram_gb": 32, "download_gb": 24 },
     "qwen36-q6": { "label": "Qwen3.6-35B-A3B, UD-Q6_K_XL", "engines": ["strata"], "strata": ["qwen36", "UD-Q6_K_XL"], "run": "run-qwen36-ud-q6_k_xl.sh", "ram_gb": 44, "download_gb": 34 },
     "qwen36-q8": { "label": "Qwen3.6-35B-A3B, Q8_0", "engines": ["strata"], "strata": ["qwen36", "Q8_0"], "run": "run-qwen36-q8_0.sh", "ram_gb": 52, "download_gb": 39 },
@@ -219,6 +228,13 @@
                   "chatTemplateKwargs": { "reasoning_effort": { "$var": "thinking.effort" }, "enable_thinking": { "$var": "thinking.enabled" } } },
       "thinkingLevelMap": { "minimal": null, "low": "low", "medium": "medium", "high": "xhigh", "xhigh": null, "max": null },
       "samplingParams": { "temperature": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0.0 }
+    },
+    "qwen4": {
+      "match": "qwen4|qwen-4",
+      "reasoning": true,
+      "compat": { "thinkingFormat": "openai" },
+      "thinkingLevelMap": { "off": "off", "minimal": null, "low": "low", "medium": null, "high": "high", "xhigh": "xhigh", "max": null },
+      "samplingParams": { "temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0 }
     },
     "qwen3": {
       "match": "qwen3|qwen-3",

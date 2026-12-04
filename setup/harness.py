@@ -432,15 +432,16 @@ def plan_start(engine, running, ask_start=True, ask=True):
                       f"~{gb} GB of {common.catalog()[m]['download_gb']} still to fetch (target, DFlash2 draft, vision projector), {free} GB free, resumable"):
             return None
         plan["g27"], plan["g27_gb"] = m, gb
-    if engine == "gufo" and common.catalog().get(m, {}).get("gufo_min"):  # Inkling 2 Mini: a model newer gufo releases added
+    if engine == "gufo" and common.catalog().get(m, {}).get("gufo_min"):  # Inkling 2 Mini / Qwen4: models newer gufo releases added
         have, need = upkeep.engine_have("gufo"), common.catalog()[m]["gufo_min"]
         if (upkeep._ver(have) or ("v", ())) < upkeep._ver(need):
             print(f"gufo {have or '?'} cannot load {common.model_name(m)}: it needs gufo {need} or newer. Upgrade first: scripts/upgrade-gufo.sh")
             return None
         if subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True).returncode:
             free = common.free_gb(os.path.expanduser("~"))
-            if not yes(f"Download {common.model_name(m)} for gufo? Unsloth's UD-Q4_K_XL + its DSpark drafter, ~{common.catalog()[m]['download_gb']} GB, {free} GB free, "
-                       "fetched and checked by `gufo model install`"):
+            desc = "Unsloth's UD-Q4_K_XL + MTP + vision projector, ~{gb} GB, {free} GB free, resumable" if m == "qwen4-q4" \
+                else "Unsloth's UD-Q4_K_XL + its DSpark drafter, ~{gb} GB, {free} GB free, fetched and checked by `gufo model install`"
+            if not yes(f"Download {common.model_name(m)} for gufo? " + desc.format(gb=common.catalog()[m]["download_gb"], free=free)):
                 return None
             plan["gufo_model"] = True
     if engine == "osmos" and _hw.osmos_own() and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True).returncode:

@@ -13,8 +13,7 @@ Use `./setup.sh --no-halogen` for the pi wiring on this path, or wire it by hand
 [halo-box/strix-llama.cpp](https://github.com/halo-box/strix-llama.cpp) publishes both routes: release zips
 (`llama-b<build>-ubuntu-vulkan-x64.zip`, `-ubuntu-rocm-gfx1151-x64.zip`, ROCm 10.1 bundled) and container images:
 `ghcr.io/halo-box/strix-llama.cpp:server-vulkan` (1.3 GB, Mesa RADV bundled, entrypoint `/app/llama-server`) and
-`:server-rocm`. `server/start-qwen36.sh` runs the Vulkan image (pinned by digest: `server-vulkan-b13600`, Halobox v1.1.0 +
-11 commits) for Qwen3.6-35B-A3B, so nothing is built here. Updates follow releases only: images are tagged by build
+`:server-rocm`. `server/start-qwen36.sh` runs the Vulkan image (pinned by digest: `server-vulkan-b13672`, Halobox v1.2.0) for Qwen3.6-35B-A3B, Qwen4-35B-A3B, Ornith, Flint, and Flash-Next, so nothing is built here. Updates follow releases only: images are tagged by build
 (no `:v1.1.0`), so the update check offers one when the pinned image's commit does not contain the latest GitHub release, and
 `scripts/upgrade-llamacpp.sh` then pulls the newest build, confirms it contains that release, restarts on it, runs the
 acceptance check and stores the new digest per user (`harness-pins`) only if it passes, else restarts the old pin.
@@ -36,7 +35,7 @@ also held (a ~51.6K-token summarize: 1,353 t/s prefill, 106 decode vs 1,325 / 10
 (#252-#289) was already in the old image; what is new for us is the Flash-Next + MTP long-context load fix (#304),
 slot sampler reuse (#274) and the upstream sync.
 
-**ROCm** (`LLAMACPP_BACKEND=rocm`, the same build's `server-rocm-b13600` image): slower here. Qwen3.6 decoded 70.0 t/s
+**ROCm** (`LLAMACPP_BACKEND=rocm`, the same build's `server-rocm-b13672` image): slower here. Qwen3.6 decoded 70.0 t/s (on b13600)
 (83.1 on Vulkan) at the same 2,136 t/s prefill and used twice the CPU. Kept as an opt-in for comparison, not a default. Its image is ~32 GB: `./harness prune` (and the cleanup after an upgrade)
 deletes it unless `LLAMACPP_BACKEND=rocm` is set or a container uses it; opting in again pulls it again.
 

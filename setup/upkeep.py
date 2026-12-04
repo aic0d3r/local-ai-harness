@@ -402,6 +402,10 @@ def weight_sets():
              ("llamacpp", "Flash-Next abliterated LoRA", q36("flash-next", "--print-lora"), ("llamacpp",))]
     sets += [("llamacpp", f"{os.path.basename(d)} GGUF", d, ("llamacpp",)) for d in (_set_dir(q36(f, "--print-model")) for f in ("qwen36", "flint-q4", "ornith-q4"))
              if d and not d.startswith(strata_data_dir()) and d not in roots]  # a GGUF under Strata's data dir is Strata's; a QWEN36_GGUF placed in a models root is yours, not a set
+    q4d = _set_dir(q36("qwen4-q4", "--print-model"))
+    q4d = os.path.dirname(q4d) if os.path.basename(q4d) == "UD-Q4_K_XL" else q4d  # keep MTP/ and mmproj-BF16.gguf in the same weight set
+    if q4d and q4d not in roots:
+        sets.append(("llamacpp", f"{os.path.basename(q4d)} GGUF", q4d, ("llamacpp", "gufo")))
     sets += [("strata", f"pack {os.path.basename(d.rstrip('/'))}", d, ("strata",)) for d in glob.glob(os.path.join(glob.escape(strata_data_dir()), "Strata-data/packs/*")) if os.path.isdir(d)]
     sets += [("osmos", f"pack {os.path.basename(d)}", d, ("osmos",)) for d in glob.glob(os.path.join(glob.escape(osmos_models_dir()), "*")) if os.path.isfile(os.path.join(d, "osmos.json"))]
     sets += [("sidecar", "Ling-3.0-tiny GGUF", f, ("sidecar",)) for f in sidecar_ggufs()]

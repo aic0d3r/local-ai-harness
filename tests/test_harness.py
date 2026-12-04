@@ -363,7 +363,26 @@ open(f"{fn_dir}/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf", "w").close()
 args = subprocess.run(["bash", lc], capture_output=True, text=True, env=fd_env).stdout
 assert "-md /models/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf --spec-type draft-mtp --spec-draft-n-max 3 -lzm on-direct" in args, args
 assert "draft-mtp" not in subprocess.run(["bash", lc], capture_output=True, text=True, env=dict(fd_env, FLASHNEXT_MTP="0")).stdout
-assert "sha256:1eaf1f2e" in subprocess.run(["bash", lc], capture_output=True, text=True, env=dict(fd_env, LLAMACPP_BACKEND="rocm")).stdout
+assert "sha256:e5a9396b" in subprocess.run(["bash", lc], capture_output=True, text=True, env=dict(fd_env, LLAMACPP_BACKEND="rocm")).stdout
+# Qwen4-35B-A3B on strix-llama.cpp: nested Unsloth UD-Q4_K_XL shards + MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf + mmproj-BF16.gguf
+q4_env = dict(orn_env, LLAMACPP_FAMILY="qwen4-q4")
+q4_err = subprocess.run(["bash", lc], capture_output=True, text=True, env=q4_env).stderr
+assert "hf download unsloth/Qwen4-35B-A3B-GGUF" in q4_err and "mmproj-BF16.gguf" in q4_err, q4_err
+q4_dir = os.path.join(fn_dir, "LLMBench", "models", "qwen4-35b-a3b")
+os.makedirs(f"{q4_dir}/UD-Q4_K_XL"); os.makedirs(f"{q4_dir}/MTP")
+open(f"{q4_dir}/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf", "w").close()
+assert "shard 2 of 2 missing" in subprocess.run(["bash", lc], capture_output=True, text=True, env=q4_env).stderr
+open(f"{q4_dir}/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf", "w").close()
+assert "MTP head missing" in subprocess.run(["bash", lc], capture_output=True, text=True, env=q4_env).stderr
+open(f"{q4_dir}/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf", "w").close()
+assert "vision projector missing" in subprocess.run(["bash", lc], capture_output=True, text=True, env=q4_env).stderr
+open(f"{q4_dir}/mmproj-BF16.gguf", "w").close()
+assert subprocess.run(["bash", lc, "--check"], capture_output=True, text=True, env=q4_env).returncode == 0
+q4_args = subprocess.run(["bash", lc], capture_output=True, text=True, env=q4_env).stdout
+assert f"-v {q4_dir}:/models:ro" in q4_args and "-m /models/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf --alias qwen4-q4 -c 262144" in q4_args, q4_args
+assert "-md /models/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf --spec-type draft-mtp --spec-draft-n-max 3" in q4_args, q4_args
+assert "-lm none -lzm on-direct -mm /models/mmproj-BF16.gguf --mmproj-offload" in q4_args, q4_args
+assert h.catalog_id("qwen4-q4") == "qwen4-q4" and [e["engine"] for e in h.PROFILES["routes"]["qwen4"]["engines"]] == ["gufo", "llamacpp"]
 shutil.rmtree(fn_dir)
 # Inkling 2 Mini runs on osmos: the saved model picks its inkling-2-mini pack, anything else DeepSeek's osmos-evo, OSMOS_PACK wins
 so = os.path.join(h.REPO, "server", "start-osmos.sh")
@@ -1042,6 +1061,23 @@ assert subprocess.run(["bash", gl, "--check"], capture_output=True, text=True, e
 args = subprocess.run(["bash", gl], capture_output=True, text=True, env=dict(ie, GUFO_IMAGE="gufo:new", GUFO_CTX="65536")).stdout
 assert f"-v {gd}/gm:/models:ro -e GUFO_MODELS_DIR=/models" in args and "-m inkling-2-mini --served-model-name inkling-2-mini" in args, args
 assert "--speculative" not in args, args  # DSpark comes with the installed model
+# Qwen4-35B-A3B on gufo (0.40.0+): shared folder, built-in blk.40 MTP (or sidecar via GUFO_QWEN4_MTP_SIDECAR=1) + mmproj
+gq4_dir = f"{gd}/qwen4"
+gq4_env = dict(ge, GUFO_FAMILY="qwen4-q4", GUFO_QWEN4_DIR=gq4_dir, PATH=f"{gb}:{os.environ['PATH']}")
+assert subprocess.run(["bash", gl, "--print-model"], capture_output=True, text=True, env=gq4_env).stdout.strip() == f"{gq4_dir}/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
+os.makedirs(f"{gq4_dir}/UD-Q4_K_XL"); os.makedirs(f"{gq4_dir}/MTP")
+open(f"{gq4_dir}/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf", "w").close()
+assert subprocess.run(["bash", gl, "--check"], capture_output=True, text=True, env=gq4_env).returncode == 1
+open(f"{gq4_dir}/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf", "w").close()
+assert subprocess.run(["bash", gl, "--check"], capture_output=True, text=True, env=gq4_env).returncode == 1  # mmproj missing
+open(f"{gq4_dir}/mmproj-BF16.gguf", "w").close()
+open(f"{gq4_dir}/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf", "w").close()
+assert subprocess.run(["bash", gl, "--check"], capture_output=True, text=True, env=gq4_env).returncode == 0
+r = subprocess.run(["bash", gl], capture_output=True, text=True, env=gq4_env)
+assert r.returncode == 1 and "needs gufo 0.40.0" in r.stderr and "upgrade-gufo.sh" in r.stderr, r
+gq4_args = subprocess.run(["bash", gl], capture_output=True, text=True, env=dict(gq4_env, GUFO_IMAGE="gufo:0.40", GUFO_CTX="65536")).stdout
+assert "-m /models/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf --served-model-name qwen4-q4 --speculative mtp --mmproj /models/mmproj-BF16.gguf" in gq4_args, gq4_args
+assert "--mtp-model /models/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf" in subprocess.run(["bash", gl], capture_output=True, text=True, env=dict(gq4_env, GUFO_IMAGE="gufo:0.40", GUFO_CTX="65536", GUFO_QWEN4_MTP_SIDECAR="1")).stdout
 # Flint on halogen: the saved answer switches start-halogen.sh to the pinned preview image with RecursiveSI's int4 weights,
 # GPU only (no NPU device, no XRT mounts), its own model id; an upgrade's HALOGEN_IMAGE_TAG is refused there
 hd = tempfile.mkdtemp(); open(f"{hd}/harness-model", "w").write("flint-q4\n")

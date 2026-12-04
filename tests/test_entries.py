@@ -60,4 +60,7 @@ glm = entries.build_provider("http://x/v1", "kyojin", "glm-5.3-exl3", 131072, ["
 assert glm["samplingParams"] == {"temperature": 1.0, "top_p": 0.95} and glm["maxTokens"] == 4096, glm
 assert glm["thinkingLevelMap"] == {"off": None, "minimal": None, "low": "low", "medium": "medium", "high": "high", "xhigh": None, "max": "max"}, glm
 assert glm["input"] == ["text", "image"], glm
+q4 = entries.build_provider("http://x/v1", "gufo", "qwen4-q4", 262144, ["text", "image"])["models"][0]
+assert q4["compat"] == {"thinkingFormat": "openai"} and q4["thinkingLevelMap"] == {"off": "off", "minimal": None, "low": "low", "medium": None, "high": "high", "xhigh": "xhigh", "max": None}, q4
+assert q4["samplingParams"] == {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0} and q4["input"] == ["text", "image"], q4
 print("ok")
