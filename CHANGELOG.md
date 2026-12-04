@@ -7,7 +7,6 @@
 
 ### Fixed
 - `server/start-strata.sh --print-run`, `--print-dir` and `--check` on a box with no GPU and no Strata install stopped with "Strata not found" instead of answering empty. CI runs on such a box, so the Python tests had failed there since 2.7.0.
-- Docs: Kyojin added to the engine lists in SETUP, OPS and SECURITY; `./harness monitor` on CIRU, osmos and vLLM; the weights prompt's real wording; and a dozen stale or wrong figures in ENGINES, BENCHMARKS, FACTS, OPS and COMMUNITY-BENCH.
 
 ## 2.8.0 - 2026-12-04
 
