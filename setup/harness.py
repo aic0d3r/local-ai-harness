@@ -175,12 +175,19 @@ def heap_holder(running):
     return [e for e in running if common.PROFILES["engines"].get(e, {}).get("script")]
 
 
+STRIX_ONLY = ("halogen", "gufo", "ciru", "kyojin")  # built for gfx1151 only (docs/ENGINES.md)
+
+
 def engine_menu(running, esc=None):
     """One screen: state, model, last speed, what you lose, memory conflicts. -> engine name, or BACK."""
     cur = (common.active() or {}).get("engine")
     hw = _hw.hardware()  # fresh box: the recommended engine, halogen where it can run, then the NVIDIA engines on an NVIDIA box, then engines we can start for you
-    rec = _hw.recommend(hw, _hw.capacity())["engine"]
-    order = sorted(common.PROFILES["engines"], key=lambda e: (e != cur, e not in running, e != rec, not (hw["npu"] and e == "halogen"),
+    cap = _hw.capacity()
+    rec = _hw.recommend(hw, cap)["engine"]
+    # off a Strix Halo, hide the engines that cannot start there (strix-llama.cpp's images need an AMD GPU), unless up or saved
+    fits = lambda e: ("Strix Halo" in cap.get("gpu_name", "") or e in running or e == cur  # noqa: E731
+                      or not (e in STRIX_ONLY or (e == "llamacpp" and hw["gpu"] != "amd")))
+    order = sorted(filter(fits, common.PROFILES["engines"]), key=lambda e: (e != cur, e not in running, e != rec, not (hw["npu"] and e == "halogen"),
                                                        not (hw["gpu"] == "nvidia" and e == "strata"),
                                                        "script" not in common.PROFILES["engines"][e], e))
     holder = heap_holder(running)
@@ -348,10 +355,11 @@ def halogen_preflight():
     return out
 
 
-def plan_start(engine, running, ask_start=True, ask=True):
+def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
     """Ask everything starting engine needs (stop the memory holder, download, start); nothing runs yet.
     ask_start=False (start.sh): starting the saved engine needs no question, only stopping another one does.
     ask=False (./setup.sh): no question at all, its "about to" list and Continue? confirm the whole plan.
+    upgrade: the upgrade the user accepted ('gufo v0.38.1 → v0.40.0'), run before the start: a model that needs it is allowed.
     -> plan dict, or None when there is no launcher or the user declined."""
     yes = tui.ask_yn if ask else (lambda q, default=False, notes=(): True)
     c = common.PROFILES["engines"][engine]
@@ -435,9 +443,14 @@ def plan_start(engine, running, ask_start=True, ask=True):
     if engine == "gufo" and common.catalog().get(m, {}).get("gufo_min"):  # Inkling 2 Mini / Qwen4: models newer gufo releases added
         have, need = upkeep.engine_have("gufo"), common.catalog()[m]["gufo_min"]
         if (upkeep._ver(have) or ("v", ())) < upkeep._ver(need):
-            print(f"gufo {have or '?'} cannot load {common.model_name(m)}: it needs gufo {need} or newer. Upgrade first: scripts/upgrade-gufo.sh")
-            return None
-        if subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True).returncode:
+            new = upgrade.rpartition("→")[2].strip()
+            if (upkeep._ver(new) or ("v", ())) < upkeep._ver(need):
+                print(f"gufo {have or '?'} cannot load {common.model_name(m)}: it needs gufo {need} or newer. Upgrade first: scripts/upgrade-gufo.sh")
+                return None
+            # the pinned image cannot list or install it (Inkling: `gufo model ...`): check and download with the one the upgrade pulls
+            plan["gufo_image"] = f"{upkeep.ENGINE_REPOS['gufo']}:{upkeep.vtag(new).lstrip('v')}"
+        genv = dict(os.environ, GUFO_IMAGE=plan["gufo_image"]) if plan.get("gufo_image") else None
+        if subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True, env=genv).returncode:
             free = common.free_gb(os.path.expanduser("~"))
             desc = "Unsloth's UD-Q4_K_XL + MTP + vision projector, ~{gb} GB, {free} GB free, resumable" if m == "qwen4-q4" \
                 else "Unsloth's UD-Q4_K_XL + its DSpark drafter, ~{gb} GB, {free} GB free, fetched and checked by `gufo model install`"
@@ -501,7 +514,9 @@ def prepare_start(plan, running):
         return False
     if plan.pop("halogen_flint", False) and subprocess.run(["bash", os.path.join(common.REPO, common.PROFILES["engines"]["halogen"]["script"]), "--install"]).returncode:
         return False
-    if plan.pop("gufo_model", False) and subprocess.run(["bash", os.path.join(common.REPO, common.PROFILES["engines"]["gufo"]["script"]), "--install"]).returncode:
+    gimg = plan.pop("gufo_image", None)  # a pending upgrade's image: the pinned one is too old to install this model
+    if plan.pop("gufo_model", False) and subprocess.run(["bash", os.path.join(common.REPO, common.PROFILES["engines"]["gufo"]["script"]), "--install"],
+                                                       env=dict(os.environ, GUFO_IMAGE=gimg) if gimg else None).returncode:
         return False
     sq = plan.pop("stock", False)
     if sq and subprocess.run(["bash", os.path.join(common.REPO, "scripts", "download-stock.sh"), "--yes"], env=dict(os.environ, GUFO_QUANT=sq)).returncode:
@@ -669,7 +684,8 @@ def pick_engine(d, yes, want=None, on_pick=None, esc=None, engine_first=False, a
             return eng, None
         if upgrading:  # every upgrader starts the engine itself: "Start?" would be a question with only one answer
             print(f"  the {common.ename(eng)} upgrade starts it")
-        plan = plan_start(eng, {k: v for k, v in running.items() if k != eng}, ask_start=not (upgrading or restart), ask=ask)
+        plan = plan_start(eng, {k: v for k, v in running.items() if k != eng}, ask_start=not (upgrading or restart), ask=ask,
+                          upgrade=upgrading or "")
         if plan:
             break
         print(f"  {common.ename(eng)} not started; pick again, or Esc at the first menu to {'go back' if esc is tui.BACK else 'quit'}")
@@ -1184,6 +1200,7 @@ def cmd_setup(a):
             [f"download {common.catalog()[plan['g27']]['label'].split(' (')[0]} (~{plan.get('g27_gb', common.catalog()[plan['g27']]['download_gb'])} GB, {free}, resumable)"] if plan and plan.get("g27") else []) + (
             [(lambda m: f"download osmos's {common.model_name(m)} pack (~{common.catalog()[m]['download_gb']} GB, {free})")(plan["osmos_pack"] if isinstance(plan["osmos_pack"], str) else "inkling2-mini")] if plan and plan.get("osmos_pack") else []) + (
             [f"install CIRU and Inkling 2 Mini (~43 GB with its venv, {free}, resumable)"] if plan and plan.get("ciru_install") else []) + (
+            [f"download {common.model_name(common.engine_model(eng))} for gufo (~{common.catalog()[common.engine_model(eng)]['download_gb']} GB, {free}, resumable)"] if plan and plan.get("gufo_model") else []) + (
             [f"download GLM-5.3-Flash EXL3 (~100 GB) and pull Kyojin's container (~11 GB, {free}, resumable)"] if plan and plan.get("kyojin_install") else []) + (
             [f"download the stock {plan['stock']} (~{common.quant_gb(plan['stock'])} GB, {free}, resumable)"] if plan and plan.get("stock") else []) + (
             [f"download the abliterated {common.ename(eng)} weights (~{plan.get('weights_gb')} GB, {free}, resumable"

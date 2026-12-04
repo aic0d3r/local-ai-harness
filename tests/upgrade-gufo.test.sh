@@ -78,4 +78,13 @@ OUT2=$(bash "$REPO/scripts/upgrade-gufo.sh" 2>&1); RC2=$?
 check "slow decode rolls back to 0.99.0 and confirms server is answering" '[ "$RC2" = 1 ] && echo "$OUT2" | grep -q "rolling back to 0.99.0" && echo "$OUT2" | grep -q "0.99.0 is serving again" && up'
 check "pins stayed on 0.99.0 after rollback" 'grep -qx "GUFO_VERSION=0.99.0" "$PINS"'
 
+# Qwen4 saved on a pin too old for it (0.38.1 < its gufo_min 0.40.0): the upgrade is the way there, so it must load it on the new image
+Q4="$T/qwen4"; export GUFO_QWEN4_DIR=$Q4; mkdir -p "$Q4/UD-Q4_K_XL"
+for i in 1 2; do touch "$Q4/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-0000${i}-of-00002.gguf"; done; touch "$Q4/mmproj-BF16.gguf"
+echo qwen4-q4 > "$PI_CODING_AGENT_DIR/harness-model"
+sed -i 's/^GUFO_VERSION=.*/GUFO_VERSION=0.38.1/' "$PINS"
+echo '{"tags":["0.99.0","0.99.1","0.99.2"]}' > "$S/tags"
+OUT3=$(bash "$REPO/scripts/upgrade-gufo.sh" 2>&1); RC3=$?
+check "Qwen4 on a too-old pin upgrades onto the new image" '[ "$RC3" = 0 ] && grep -qx "GUFO_VERSION=0.99.2" "$PINS" && grep -q "0.99.2" "$S/c" && up'
+
 echo; [ "$fails" = 0 ] && echo "all checks passed" || { echo "$fails check(s) failed"; exit 1; }

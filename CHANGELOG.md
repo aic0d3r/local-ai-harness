@@ -6,7 +6,11 @@
 ## Unreleased
 
 ### Fixed
+- Strata's Docker image now matches more cards. A GTX 10, P100 or V100 on driver 580+ got `cuda13`, which no longer runs them; it now gets `cuda12`. An NVIDIA driver older than 575, which no image supports, and the Radeon 780M/890M iGPUs, which Strata publishes no image for, now get a source install instead of an image that fails. An AMD desktop whose iGPU the kernel lists before the graphics card now gets the card's image. `scripts/install-strata.sh` stops with the toolkit steps when Docker cannot reach the NVIDIA card, instead of letting the first start fail. A `STRATA_IMAGE` set to a `sycl` image gets Intel's device flags.
+- Off a Strix Halo, `./harness config` hides the engines that cannot start there: halogen, gufo, CIRU and Kyojin, plus strix-llama.cpp on non-AMD cards. One that is running or saved stays listed.
+- On NVIDIA and Intel boxes the Ling-tiny sidecar ran the AMD-only strix-llama.cpp image and failed on the missing `/dev/kfd`. Without an AMD GPU it now runs a `llama-server` from PATH or `~/.local/bin` (or `$LLAMA_SERVER`), and says so when there is none.
 - `server/start-strata.sh --print-run`, `--print-dir` and `--check` on a box with no GPU and no Strata install stopped with "Strata not found" instead of answering empty. CI runs on such a box, so its Python tests failed there.
+- Setup refused Qwen4-35B-A3B and Inkling 2 Mini on gufo even after you accepted the gufo upgrade they need ("gufo 0.38.1 cannot load Qwen4-35B-A3B ... Upgrade first"). It now checks the model against the version you are upgrading to, downloads Inkling with the new gufo image, and lists the model download under "about to". `scripts/upgrade-gufo.sh` checks the model files with the new image too.
 
 ## 2.8.0 - 2026-12-04
 

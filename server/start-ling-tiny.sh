@@ -16,6 +16,11 @@ PORT=8090
 ARGS=(-a ling3.0-tiny -ngl all -fa on -c 131072 -np 1 -b $UBBATCH -ub $UBBATCH -t 16 -tb 32 --jinja
       --metrics --sleep-idle-seconds 600)
 LLS=${LLAMA_SERVER:-${ENGINE_DIR:+$ENGINE_DIR/llama-server}}
+# the image needs an AMD GPU (/dev/kfd): elsewhere (NVIDIA, Intel) run a native llama-server
+if [ -z "$LLS" ] && [ ! -e /dev/kfd ]; then
+  for c in "$(command -v llama-server || true)" "$HOME/.local/bin/llama-server"; do [ -x "$c" ] && { LLS=$c; break; }; done
+  [ -n "$LLS" ] || { echo "no AMD GPU for the strix-llama.cpp image and no llama-server found (PATH, ~/.local/bin): set LLAMA_SERVER=<path>" >&2; exit 1; }
+fi
 [ -n "$LLS" ] && exec "$LLS" -m "$GGUF" "${ARGS[@]}" --host 127.0.0.1 --port $PORT
 IMAGE=${LING_IMAGE:-$(bash "$HERE/start-qwen36.sh" --print-image)}
 docker rm -f ling-tiny >/dev/null 2>&1 || true  # a container left by a killed client would hold the port

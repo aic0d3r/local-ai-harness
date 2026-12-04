@@ -49,6 +49,12 @@ if [ -n "$IMAGE" ]; then
   echo "  data volume: $DATA (Strata writes its pack there: ~40 GB for UD-Q4_K_XL${AVAILD:+, free: $AVAILD GB})"
   if [ "${1:-}" != --yes ]; then prompt_yn "install now?" n || { echo "  aborted" >&2; exit 1; }; fi
   docker pull "$IMAGE" || { echo "  docker pull failed - check the image name for this card (docs/DOCKER.md)" >&2; exit 1; }
+  # --gpus all needs the NVIDIA Container Toolkit; without it the first start would fail, so catch it here
+  case "$IMAGE" in *cuda*)
+    docker run --rm --gpus all --entrypoint true "$IMAGE" >/dev/null 2>&1 || {
+      echo "  Docker cannot reach the NVIDIA card: install the NVIDIA Container Toolkit, then run" >&2
+      echo "  sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker (Strata's docs/DOCKER.md)" >&2; exit 1; } ;;
+  esac
   [ -n "$(bash "$REPO/server/start-strata.sh" --print-run)" ] || { echo "  image pulled but start-strata.sh does not see it" >&2; exit 1; }
   echo "  Strata installed ($IMAGE, data in $DATA). Start it with server/start-strata.sh or ./harness up"
   exit 0

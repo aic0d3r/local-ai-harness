@@ -113,14 +113,15 @@ fclk_held(){
   done
   return 1
 }
-# the sidecar runs server/start-ling-tiny.sh: the pinned strix-llama.cpp image when docker is here, else a native
-# llama-server ($LLAMA_SERVER always wins; PATH and ~/.local/bin only without docker). TINY_RUN = it can run at all.
+# the sidecar runs server/start-ling-tiny.sh: the pinned strix-llama.cpp image when docker and an AMD GPU (/dev/kfd) are
+# here, else a native llama-server ($LLAMA_SERVER always wins; PATH and ~/.local/bin otherwise). TINY_RUN = it can run at all.
 LLS="${LLAMA_SERVER:-}"; [ -x "$LLS" ] || LLS=""
-if [ -z "$LLS" ] && ! command -v docker >/dev/null; then
+TINY_DOCKER=""; command -v docker >/dev/null && [ -e /dev/kfd ] && TINY_DOCKER=1
+if [ -z "$LLS" ] && [ -z "$TINY_DOCKER" ]; then
   LLS="$(command -v llama-server 2>/dev/null || true)"
   [ -z "$LLS" ] && [ -x "$HOME/.local/bin/llama-server" ] && LLS="$HOME/.local/bin/llama-server"
 fi
-TINY_RUN="$LLS"; [ -z "$TINY_RUN" ] && command -v docker >/dev/null && TINY_RUN=docker
+TINY_RUN="$LLS"; [ -z "$TINY_RUN" ] && [ -n "$TINY_DOCKER" ] && TINY_RUN=docker
 # find the main halogen checkpoint: one search, owned by the launcher
 find_ckpt(){ bash "$REPO/server/start-halogen.sh" --print-ckpt; }
 # sudo one-time fixes: full command on the first install run (always in --doctor), then only in the log until fixed
@@ -397,7 +398,7 @@ else
   GGUF="$(ls "$HOME"/.models/ling3.0-tiny/*.gguf "$REPO"/models/ling3.0-tiny/*.gguf 2>/dev/null | head -1)"
   # no llama-server to run it: do not fetch 4.5 GB first
   if [ -z "${GGUF:-}" ] && [ -z "$TINY_RUN" ]; then
-    GGUF=skip; warn "no docker and no llama-server (PATH, ~/.local/bin) - not downloading the sidecar model; install docker and re-run ./setup.sh"
+    GGUF=skip; warn "no llama-server (PATH, ~/.local/bin) and no docker with an AMD GPU - not downloading the sidecar model; install llama-server (or docker on AMD) and re-run ./setup.sh"
   fi
   # no terminal and no saved answer (the wizard or --sidecar saves one): never download 4.5 GB unasked
   if [ -z "${GGUF:-}" ] && [ ! -t 0 ] && [ ! -s "$SC_PREF" ]; then
@@ -440,7 +441,7 @@ else
     warn "fix: get Ling-3.0-tiny-Q4_K_M.gguf (Hugging Face) and docker (or LLAMA_SERVER=<llama-server>), then:"
     warn "  LING_GGUF=<gguf> server/start-ling-tiny.sh"
     [ -z "${GGUF:-}" ] && warn "  (looked in ~/.models/ling3.0-tiny/ and ./models/ling3.0-tiny/)"
-    [ -z "$TINY_RUN" ] && warn "  (no docker and no llama-server binary found)"
+    [ -z "$TINY_RUN" ] && warn "  (no llama-server binary found, and no docker with an AMD GPU)"
   fi
 fi
 

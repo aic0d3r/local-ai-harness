@@ -28,12 +28,13 @@ fi
 # one big engine at a time: gufo and halogen share the GPU heap (device-lost if both run)
 [ -n "$(container_ids 8731 halogen)" ] && { echo "FAIL: halogen is running - stop it first (gufo and halogen share the GPU memory)"; exit 1; }
 
-# a model file gone fails every image, the rollback's too: refuse before stopping anything (start-gufo names the file)
-bash "$START" --check || { echo "FAIL: the model is missing files (above), so no image would load it - nothing stopped"; exit 1; }
 echo "[1/4] pulling $IMG:$TAG (pinned: $CUR)"
 docker pull "$IMG:$TAG" >/dev/null 2>&1 || { echo "FAIL: pull $IMG:$TAG"; exit 1; }
 DIGEST=$(docker image inspect -f '{{index .RepoDigests 0}}' "$IMG:$TAG" 2>/dev/null | cut -d@ -f2)
 case "$DIGEST" in sha256:*) ;; *) echo "FAIL: no registry digest for $IMG:$TAG"; exit 1 ;; esac
+# a model file gone fails every image, the rollback's too: refuse before stopping anything (start-gufo names the file).
+# Checked with the new image: Inkling's check asks gufo itself, and a pin older than the model cannot answer
+GUFO_IMAGE="$IMG@$DIGEST" bash "$START" --check || { echo "FAIL: the model is missing files (above), so no image would load it - nothing stopped"; exit 1; }
 echo "      upgrading $CUR -> $TAG"
 
 OLD_ID=$(container_ids $PORT gufo)

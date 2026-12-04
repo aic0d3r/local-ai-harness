@@ -637,7 +637,7 @@ h.engine_menu = lambda r, esc=None: "halogen"
 h.ask_model = lambda e, back=False: False  # halogen loads two models now (Flash-Next, Flint): the model menu is tested below
 h.ask_route = lambda esc=None: None  # the model-first menu is tested below
 h.ask_weights = lambda e, back=False: False
-h.plan_start = lambda e, r, ask_start=True, ask=True: asked.append(ask_start) or {"stop": [], "download": False, "ask": ask}
+h.plan_start = lambda e, r, ask_start=True, ask=True, **kw: asked.append(ask_start) or {"stop": [], "download": False, "ask": ask}
 real_stdin, h.sys.stdin = h.sys.stdin, types.SimpleNamespace(isatty=lambda: True)
 for want in (True, False):
     h.pick_engine({"engines": []}, False, on_pick=lambda e: want)
@@ -891,25 +891,30 @@ h.stock_ready = lambda *a: True
 assert not h.plan_start("gufo", {}).get("stock")
 for n, f in saved.items(): setattr(h, n, f)
 assert h.heap_holder({"strata": 1}) == ["strata"] and "tabbyapi" not in h.PROFILES["engines"]
-# an NVIDIA box lists strata before the Strix-oriented engines (menu order on a fresh box)
-real_hw, real_choose = h.hardware, h.choose
+# an NVIDIA box lists strata first and hides the gfx1151-only engines; the saved current one (llamacpp) stays
+real_hw, real_choose, real_cap = h.hardware, h.choose, h.capacity
 h.hardware = lambda: {"cpus": 8, "ram_gb": 64, "gpu": "nvidia", "npu": False}
+h.capacity = lambda: {"gpu_name": "NVIDIA RTX 4090", "vram_gb": 24, "fast_gb": 24, "disk_free_gb": 500}
 seen = []
 h.choose = lambda q, opts, yes, esc=None, notes=(): seen.extend(opts) or opts[0]
 h.engine_menu({})
 assert all(len(o) + 2 <= 80 for o in seen), [o for o in seen if len(o) + 2 > 80]
 names = [o.split()[0] for o in seen]
-assert names.index("strata") < names.index("gufo"), names
+assert not set(h.STRIX_ONLY) & set(names) and "strata" in names, names
+
 # words, not marks; engines we cannot start share one row until they answer, and picking it asks which
 assert seen[0].endswith("Qwen3.8-Flash-Next   current") and seen[1].startswith("strata")  # current without running: it is down and seen[1].endswith("recommended") and not any(s in o for o in seen for s in (" | ", "*", " !")), seen
 assert seen[-1].startswith("Another server on this box (") and "vllm" not in names, seen
+seen.clear()
+h.engine_menu({"halogen": {"engine": "halogen", "port": 1, "models": ["m"]}})
+assert "halogen" in [o.split()[0] for o in seen], seen  # running: still listed
 seen.clear()
 h.choose = lambda q, opts, yes, esc=None, notes=(): seen.append((q, notes)) or next((o for o in opts if o.startswith(("Another", "vllm on"))), opts[0])
 assert h.engine_menu({}) == "vllm" and seen[1][0].startswith("Which server will you run?")
 h.choose = lambda q, opts, yes, esc=None, notes=(): seen.append(opts) or h.BACK
 h.engine_menu({"vllm": {"engine": "vllm", "port": 8000, "models": ["some-model"]}}, h.BACK)
 assert any(o.startswith("vllm") and re.search(r"some-model +running$", o) for o in seen[-1]) and "vllm" not in seen[-1][-1], seen[-1]  # the served model in its column
-h.hardware, h.choose = real_hw, real_choose
+h.hardware, h.choose, h.capacity = real_hw, real_choose, real_cap
 # Strata keys its repacked dense weights by model name, so a start on the other weights answer must be refused, not run on the wrong pack
 sd = tempfile.mkdtemp()
 for f in ("setup.py", "update.sh"): open(f"{sd}/{f}", "w").close()
@@ -1022,6 +1027,19 @@ assert plan["osmos_pack"] and "Inkling 2 Mini pack" in asked[-2] and "~20 GB" in
 assert h.prepare_start(plan, {}) and ran[-1][-1] == "--install" and ran[-1][0].endswith("start-osmos.sh"), ran
 h.subprocess.run = lambda a, **k: types.SimpleNamespace(returncode=0, stdout="stock")
 assert not h.plan_start("osmos", {}).get("osmos_pack")  # laid out already
+# a gufo model newer than the pin: refused, unless the upgrade the user just accepted reaches it (the wizard used to refuse then too);
+# Inkling's check and install then use that upgrade's image, the pinned one cannot list or install it
+real_have, h.upkeep.engine_have = h.upkeep.engine_have, lambda e: "0.32.0"
+for mid, need in (("qwen4-q4", "0.40.0"), ("inkling2-mini", "0.37.0")):
+    open(h.MODEL_FILE, "w").write(mid + "\n")
+    envs = []
+    h.subprocess.run = lambda a, **k: envs.append((a[-1], (k.get("env") or {}).get("GUFO_IMAGE"))) or types.SimpleNamespace(returncode=int(a[-1] == "--check"))
+    assert h.plan_start("gufo", {}) is None and h.plan_start("gufo", {}, upgrade="gufo v0.32.0 → v0.36.0") is None and not envs
+    plan = h.plan_start("gufo", {}, upgrade=f"gufo v0.32.0 → v{need}")
+    img = f"ghcr.io/gufo-org/toolboxes/gufo-runtime:{need}"
+    assert plan["gufo_model"] and plan["gufo_image"] == img and envs == [("--check", img)], (plan, envs)
+    assert h.prepare_start(plan, {}) and envs[-1] == ("--install", img), envs
+h.upkeep.engine_have = real_have
 h.subprocess.run = real_run
 for n, f in saved.items(): setattr(h, n, f)
 # Strata launcher by model: the catalog's run script is used whatever the weights answer says, a missing one is named, an unknown model means Flash-Next

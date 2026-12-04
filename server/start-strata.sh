@@ -34,17 +34,30 @@ done
 
 # the ready-made image a card needs (docs/DOCKER.md), or nothing. Read from the kernel, like the wizard's own hw: the
 # image needs no ROCm userspace on the host, and asking rocminfo would require one.
+# Intel Arc gets none: Strata's sycl image needs model files prepared outside the container. Neither do the 780M/890M
+# iGPUs (gfx1103/gfx1150): Strata publishes no rocm-igpu image. Both go to a source install.
 flavor() {
   if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
-    local drv; drv=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -1 | cut -d. -f1)
-    if [ "${drv:-0}" -ge 580 ] 2>/dev/null; then echo cuda13; else echo cuda12; fi
-    return
+    local drv cap; read -r drv cap <<< "$(nvidia-smi --query-gpu=driver_version,compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d ,)"
+    drv=${drv%%.*}; cap=${cap/./}
+    [ "${drv:-0}" -ge 575 ] 2>/dev/null || return 0  # no image runs on an older driver
+    # cuda13 needs driver 580+ and an RTX (Turing, compute 7.5+); GTX 10 / P100 / V100 stay on cuda12
+    if [ "$drv" -ge 580 ] && [ "${cap:-0}" -ge 75 ] 2>/dev/null; then echo cuda13; else echo cuda12; fi
+    return 0
   fi
-  case "$(cat /sys/class/kfd/kfd/topology/nodes/*/properties 2>/dev/null | awk '/gfx_target_version/{if ($2 > 0) {print $2; exit}}')" in
-    1105*) echo rocm-gfx1151 ;;
-    12*) echo rocm-gfx120x ;;
-    1100*|1101*|1102*) echo rocm-gfx110x ;;
-  esac
+  # KFD encodes gfx1151 as 110501. Every GPU node, discrete cards (local_mem_size > 0) first: a desktop's iGPU can come first.
+  local f v
+  for f in "${KFD_NODES:-/sys/class/kfd/kfd/topology/nodes}"/*/properties; do  # KFD_NODES: tests point it at a fake topology
+    awk '/^local_mem_size/{m = $2 > 0} /^gfx_target_version/{v = $2} END{if (v > 0) print !m, v}' "$f"
+  done 2>/dev/null | sort -s -k1,1n | while read -r _ v; do
+    case "$v" in
+      110501) echo rocm-gfx1151 ;;
+      1200??) echo rocm-gfx120x ;;
+      11000[012]) echo rocm-gfx110x ;;
+      *) continue ;;
+    esac
+    break
+  done
 }
 IMAGE=${STRATA_IMAGE:-}
 if [ -z "$IMAGE" ] && command -v docker >/dev/null 2>&1; then
@@ -126,14 +139,14 @@ ARGS=(--rm -i --name "strata-$PORT"
   -p "127.0.0.1:$PORT:8080" -v "$DATA":/data -e "API_KEY=$(cat "$KEYFILE")"
   -e "PARALLEL=${STRATA_PARALLEL:-1}")  # one slot: the MoE prompt chunk grows 1024 -> 4096, measured 479 -> 692 t/s prefill
 [ -n "${STRATA_SET:-}" ] && ARGS+=(-e "STRATA_SET=$STRATA_SET")  # advanced engine settings (strata launch --set), e.g. prefill=4096
-if case "$IMAGE" in *cuda*) true ;; *) false ;; esac; then
-  ARGS+=(--gpus all)
-else
-  ARGS+=(--device /dev/kfd --device /dev/dri
-    --group-add "${RENDER_GID:-$(stat -c %g /dev/dri/renderD128 2>/dev/null || echo 44)}"
+RENDER=${RENDER_GID:-$(stat -c %g /dev/dri/renderD128 2>/dev/null || echo 44)}
+case "$IMAGE" in
+  *cuda*) ARGS+=(--gpus all) ;;
+  *sycl*) ARGS+=(--device /dev/dri --group-add "$RENDER") ;;  # Intel Arc, only via STRATA_IMAGE (see flavor)
+  *) ARGS+=(--device /dev/kfd --device /dev/dri --group-add "$RENDER"
     --group-add "${VIDEO_GID:-$(stat -c %g /dev/dri/card0 2>/dev/null || echo 44)}"
-    --security-opt seccomp=unconfined --ipc=host)
-fi
+    --security-opt seccomp=unconfined --ipc=host) ;;
+esac
 if [ "$OWN" = 1 ]; then  # a catalog model Strata downloads itself (qwen36-q4 etc.)
   read -r FAM SIZE <<< "$(python3 "$HERE/../setup/harness.py" model-info "$MODEL" strata)" || exit 1
   [ -n "${SIZE:-}" ] || { echo "Strata has no image model for $MODEL: set it up with its own setup.sh" >&2; exit 1; }
