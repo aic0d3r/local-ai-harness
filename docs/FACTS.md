@@ -7,12 +7,14 @@ Decode = output t/s. Short prompts read faster than long context; both are liste
 
 ## Inkling 2 Mini (26B looped MoE), the default
 
+<!-- facts-inkling:start -->
 | engine | decode, short / at 32k | prefill at 8k | context |
 |---|---|---|---|
 | CIRU v1.7.0 (DFlash 2) | 95.6 / 64.8 t/s | 2,168 t/s | 1M, vision |
 | osmos v0.19.0 | 46.8 / 44.9 | 1,107 | 1M, vision |
 | Strata 0.2.20 (SQ-20) | 38.8 / 18.0 | 827 | 128k, text only, no thinking |
 | strix-llama.cpp (Vulkan) | 20 | 324 | |
+<!-- facts-inkling:end -->
 
 - CIRU ~2x osmos, same session (2026-11-28). CIRU decode varies run to run (drafter acceptance depends on the text).
 - vs Qwen3.8-27B, vendor scores only (not re-run): ahead on all 4 coding and 3 of 4 agentic tests, behind on
@@ -22,15 +24,19 @@ Decode = output t/s. Short prompts read faster than long context; both are liste
 
 ## Qwen3.8 Flash-Next 125B (128 GB pick)
 
+<!-- facts-flashnext:start -->
 - halogen 0.21.0: 71.6 t/s short, 70.7 at 32k, 1,769 t/s prefill at 8k (2026-11-29). Only engine with NPU tools.
 - halogen 0.18.5 at 2k-119k: 47-50 t/s, ~1,520 t/s cold prefill. Strata: 32-36. gufo: 29-32 (older battery).
+<!-- facts-flashnext:end -->
 
 ## Other models
 
-- Qwen3.6-35B-A3B, strix-llama.cpp + MTP: 85.3 t/s, 2,048 t/s prefill. Faster than Flash-Next, not smarter.
 - Qwen3.8-27B, gufo: 36-41 t/s, ~400 t/s prefill.
-- DeepSeek-V4.1-Flash (~768B), osmos from SSD: 30-33 t/s typical (36.9 best), ~490 t/s prefill, 1M context.
+<!-- facts-other:start -->
+- Qwen3.6-35B-A3B, strix-llama.cpp + MTP: 85.3 t/s, 2,048 t/s prefill. Faster than Flash-Next, not smarter.
+- DeepSeek-V4.1-Flash (~768B), osmos from SSD: 30-33 t/s typical (36.9 best), 482-495 t/s prefill (497 best), 1M context.
 - Hy4-Flash, osmos from SSD (`hy4-flash` pack): 29.5 t/s, 506.9 t/s prefill at 2K, 1M context.
+<!-- facts-other:end -->
 
 ## Not measured / caveats
 

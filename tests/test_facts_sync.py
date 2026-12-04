@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Verify docs/FACTS.md stays in sync with docs/BENCHMARKS.md and docs/ENGINES.md."""
+from __future__ import annotations
+
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "scripts/sync-facts.py"
+
+spec = importlib.util.spec_from_file_location("sync_facts", SCRIPT)
+sync_facts = importlib.util.module_from_spec(spec)
+assert spec.loader is not None
+spec.loader.exec_module(sync_facts)
+
+
+def test_repo_facts_in_sync() -> None:
+    res = subprocess.run([sys.executable, str(SCRIPT), "--check"], capture_output=True, text=True)
+    assert res.returncode == 0, f"docs/FACTS.md is out of sync; run `python3 scripts/sync-facts.py`:\n{res.stdout}{res.stderr}"
+
+
+def test_sync_text_updates_stale_numbers_and_keeps_prose() -> None:
+    facts = (ROOT / "docs/FACTS.md").read_text(encoding="utf-8")
+    benchmarks = (ROOT / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
+    engines = (ROOT / "docs/ENGINES.md").read_text(encoding="utf-8")
+
+    bumped_bench = benchmarks.replace("**95.6 t/s**", "**99.9 t/s**").replace("**71.6 t/s**", "**75.0 t/s**")
+    updated = sync_facts.sync_text(facts, bumped_bench, engines)
+
+    assert "99.9 / 64.8 t/s" in updated
+    assert "halogen 0.21.0: 75.0 t/s short" in updated
+    assert "Qwen3.8-27B, gufo: 36-41 t/s, ~400 t/s prefill." in updated
+    assert "## Not measured / caveats" in updated
+
+
+def test_sync_text_rejects_missing_markers() -> None:
+    benchmarks = (ROOT / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
+    engines = (ROOT / "docs/ENGINES.md").read_text(encoding="utf-8")
+    try:
+        sync_facts.sync_text("# no markers\n", benchmarks, engines)
+    except ValueError as err:
+        assert "Missing" in str(err)
+    else:
+        raise AssertionError("Expected ValueError when markers are missing")
+
+
+if __name__ == "__main__":
+    test_repo_facts_in_sync()
+    test_sync_text_updates_stale_numbers_and_keeps_prose()
+    test_sync_text_rejects_missing_markers()
+    print("ok")
