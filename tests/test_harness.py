@@ -1843,6 +1843,8 @@ assert subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--print-model"
 assert subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--check"], env=k_env, capture_output=True, text=True).returncode == 1
 r_sp = subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--install"], env=k_env, capture_output=True, text=True)
 assert r_sp.returncode == 1 and "KYOJIN_MODELS=" in r_sp.stderr and not os.path.exists(f"{kd}/hf-calls"), (r_sp.returncode, r_sp.stderr)
+r_cs = subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--check-space"], env=k_env, capture_output=True, text=True)
+assert r_cs.returncode == 1 and "KYOJIN_MODELS=" in r_cs.stderr, (r_cs.returncode, r_cs.stderr)
 os.makedirs(mdir)
 open(f"{mdir}/config.json", "w").write('{"model_type": "glm4_moe"}\n')
 open(f"{mdir}/model.safetensors.index.json", "w").write(json.dumps({"weight_map": {"a": "part1.safetensors", "b": "part2.safetensors"}}))
@@ -1871,6 +1873,11 @@ try:
     assert any("GLM-5.3-Flash" in x[1] for x in seen_kj if isinstance(x, tuple)), seen_kj
     assert h.prepare_start(kj_plan, {}) is True
     assert any("--install" in cmd for cmd in seen_kj if isinstance(cmd, list)), seen_kj
+    # too little disk: plan_start stops before the download question, not after Continue?
+    seen_kj.clear()
+    h.subprocess.run = lambda cmd, *a, **k: seen_kj.append(cmd) or types.SimpleNamespace(returncode=1, stdout="", stderr="")
+    assert h.plan_start("kyojin", {}, ask_start=False) is None
+    assert not any(isinstance(x, tuple) for x in seen_kj) and any("--check-space" in cmd for cmd in seen_kj), seen_kj
 finally:
     h.subprocess.run, h.tui.ask_yn, h.common.free_gb, h.common.engine_model = real_run, real_yn, real_free, real_eng_mod
 print("ok: regression checks for download/setup/config/strata-source/usage-stats/hy4/kyojin fixes")

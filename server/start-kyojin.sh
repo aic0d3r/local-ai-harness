@@ -47,17 +47,23 @@ if [ "${1:-}" = --check ]; then
   exit 1
 fi
 
-if [ "${1:-}" = --install ]; then
+# space_ok: enough disk for what is still missing (weights already on disk and a pulled image count); setup asks this before its questions
+space_ok() {
   . "$REPO/scripts/lib-hf.sh"
-  AVAIL=$(free_gb "$MDIR")
-  HAVE_GB=$(du -sBG "$MDIR" 2>/dev/null | cut -f1 | tr -dc '0-9')
-  IMG_GB=11
-  docker image inspect "$KYOJIN_IMAGE" >/dev/null 2>&1 && IMG_GB=0
-  NEED=$((101 + IMG_GB + 4 - ${HAVE_GB:-0}))
-  [ "${AVAIL:-999}" -lt "$NEED" ] && {
-    echo "only ${AVAIL} GB free in $MDIR - GLM-5.3-Flash + Kyojin need ~$((101 + IMG_GB)) GB (set KYOJIN_MODELS=/path/to/dir to put it elsewhere)" >&2
-    exit 1
-  }
+  local avail have img=11 need
+  avail=$(free_gb "$MDIR")
+  have=$(du -sBG "$MDIR" 2>/dev/null | cut -f1 | tr -dc '0-9')
+  docker image inspect "$KYOJIN_IMAGE" >/dev/null 2>&1 && img=0
+  need=$((101 + img + 4 - ${have:-0}))
+  [ "${avail:-999}" -ge "$need" ] && return 0
+  echo "only ${avail} GB free in $MDIR - GLM-5.3-Flash + Kyojin still need ~${need} GB there; free $((need - avail)) GB, or put it on a bigger disk: KYOJIN_MODELS=/path/to/dir ./setup.sh" >&2
+  return 1
+}
+
+[ "${1:-}" = --check-space ] && { space_ok; exit $?; }
+
+if [ "${1:-}" = --install ]; then
+  space_ok || exit 1
   HF_BIN="$(command -v hf || command -v huggingface-cli || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null || true)"
   if [ -z "$HF_BIN" ]; then
     echo "  no hf cli found - bootstrapping a venv (~40 MB) ..."

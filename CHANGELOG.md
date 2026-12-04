@@ -5,6 +5,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Kyojin setup now checks free disk space before asking to download GLM-5.3-Flash, as halogen's setup does. Before, it asked `Continue?`, updated pi, and only then stopped because the disk was too full.
+
 ## 2.7.0 - 2026-12-02
 
 `./harness prune` deletes unused downloaded weights, and `--strata`/`--gufo` URLs on another machine now work.

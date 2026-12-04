@@ -457,6 +457,8 @@ def plan_start(engine, running, ask_start=True, ask=True):
             return None
         plan["ciru_install"] = True
     if engine == "kyojin" and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True).returncode:
+        if subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check-space"]).returncode:  # before the question, like halogen's
+            return None
         free = common.free_gb(os.path.expanduser("~"))
         if not yes(f"Download Kyojin's {common.model_name(m)} EXL3 pack (~{common.catalog()[m]['download_gb']} GB) and pull its ROCm container (~11 GB on disk)? "
                       f"{free} GB free, resumable"):
