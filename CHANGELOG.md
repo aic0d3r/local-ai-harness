@@ -3,11 +3,31 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
-## Unreleased
+## 2.8.0 - 2026-12-04
+
+Two new models: Hy4-Flash on osmos (1M context from the SSD) and GLM-5.3-Flash on the new Kyojin engine. Engine launchers no longer follow a shell-wide `PORT`.
+
+### Added
+- Hy4-Flash in the model menu. On a Strix Halo with 110 GB+ RAM it runs on osmos's `hy4-flash` pack (157 GB, streamed from the SSD, 1M context, text only). Measured here: 29.5 t/s decode, 506.9 t/s prefill at 2K. Desktop GPUs get it through Strata's `SQ-64`, `SQ-96` and `SQ-128` packs (128K context, vision). **Not measured here:** the Strata route.
+- Kyojin, a new engine for GLM-5.3-Flash (320B MoE, 18B active, EXL3, vision) on a 128 GB Strix Halo. `server/start-kyojin.sh --install` downloads the 100 GB EXL3 pack and pulls the pinned `ghcr.io/yamz-labs/kyojin-glm:1.9.3` container. The engine listens on `127.0.0.1:8092` with 131K context by default (`KYOJIN_CTX`, up to 512K). Setup, `./harness use`, `./start.sh`, `stop-all.sh`, `./harness prune` and the update check all handle it. **Not measured here:** the ~27.4-36.8 t/s decode and 567-633 t/s prefill in the menu come from Kyojin's own figures for 1.8.10.
+
+### Changed
+- gufo and strix-llama.cpp read `GUFO_PORT` and `QWEN36_PORT`, and Kyojin reads only `KYOJIN_PORT`. They used to read plain `PORT`, so a `PORT=3000` exported for web work moved the engine off the port the harness waits on. If you set `PORT` to move one of them, use the new name.
+- Every script now finds pi's agent folder the same way (`setup/common.py`: `PI_CODING_AGENT_DIR`, then `PI_HOME`, then `~/.pi/agent`). `scripts/usage-stats.py` used to read `~/.pi/agent` no matter what was set, and an empty `PI_HOME` pointed `strata_doctor` and others at a relative `agent/` folder.
 
 ### Fixed
-
-- Kyojin setup now checks free disk space before asking to download GLM-5.3-Flash, as halogen's setup does. Before, it asked `Continue?`, updated pi, and only then stopped because the disk was too full.
+- Kyojin setup checks free disk space before it asks to download GLM-5.3-Flash, as halogen's setup does. It used to ask `Continue?`, update pi, and only then stop on a full disk.
+- `scripts/upgrade-strata.sh` stops when another server answers on Strata's port (gufo shares :8080). The new image failed to bind, and the other server's answer passed the checks.
+- `scripts/upgrade-halogen.sh` refuses while Flint is the saved model, since Flint's preview image ignores the tag pin and both the upgrade and the rollback failed after stopping it. It also clears a half-copied NPU backup left by a Ctrl-C, which the next copy used to nest itself inside.
+- `scripts/stop-all.sh` stops CIRU when it serves Tess 4.5, not only Inkling 2 Mini.
+- `scripts/uninstall.sh` puts `speak.json` in its backup before removing it. That file may be one you wrote.
+- Adopting a running engine that does not answer adds no provider. It used to write a guessed Flash-Next entry that a re-run then kept. Adoption also stopped deleting a `plan-mode` extension (the harness never installed one; pi ships an example with that name), and it reads `{"source": ...}` package entries in `settings.json`.
+- tool-trim saves the full output when it cuts a long line and names the file in the cut marker. Before, only cutting middle lines saved it.
+- The taint gate catches `curl -sd`, `| sudo -E bash`, `| /bin/sh` and `rm -f -r`, and no longer reads curl's `-D` (dump headers) as an upload. `gh issue`, `gh pr`, `gh api`, `gh gist` and `gh release` count as network commands.
+- The ling-tiny commit tool took pi's abort signal for its context argument.
+- `./harness prune` no longer lists a GGUF you placed straight in `~/models` or another models folder as a deletable set.
+- `scripts/bench-ingest.py` rejects a community row with 0 t/s decode, which crashed the outlier check. The bench-ingest workflow pins `actions/checkout` by commit, as CI already did.
+- `setup/mcp.py` reads its config as UTF-8, so a non-UTF-8 Windows locale no longer breaks it.
 
 ## 2.7.0 - 2026-12-02
 
