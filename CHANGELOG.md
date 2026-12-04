@@ -3,9 +3,12 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
-## Unreleased
+## 2.9.0 - 2026-12-04
+
+Qwen4-35B-A3B on gufo and strix-llama.cpp (Halobox v1.2.0), plus automatic ModelScope fallback when Hugging Face stalls. Downloads show one progress line and stop on Ctrl-C, while Strata weight switches, gufo rollbacks, and NPU upgrades handle failures without losing state.
 
 ### Added
+- Qwen4-35B-A3B (`qwen4-q4`, 35B MoE, 3B active, vision, MTP, Unsloth `UD-Q4_K_XL`, ~40 GB download) on gufo 0.40.0+ and strix-llama.cpp (`server-vulkan-b13672`, Halobox v1.2.0). gufo runs its built-in MTP (`GUFO_QWEN4_MTP_SIDECAR=1` uses the Q8_0 sidecar instead) and skips downloading the ~2 GB sidecar by default; strix-llama.cpp uses the Q8_0 sidecar (`QWEN4_MTP=0` disables). Both load `mmproj-BF16.gguf` (`QWEN4_MMPROJ=0` disables). **Not measured here:** gufo v0.40.0 reports ~82.1 t/s decode and 3,123-3,336 t/s prefill on a 128 GB Strix Halo; Halobox v1.2.0 reports ~55-58 t/s code decode and 1,850-2,117 t/s prefill.
 - Downloads switch to ModelScope when Hugging Face stalls. If Hugging Face sends under 1 MB/s for a minute, setup stops `hf` once, fetches the files that ModelScope's copy of the repo has with the same SHA-256 (measured here: 31 MB/s while Hugging Face sent 0.03 MB/s), checks them against Hugging Face's hash again, and lets `hf` fetch the rest. ModelScope continues `hf`'s partial file, so nothing downloaded is lost. Hashes always come from huggingface.co, never from ModelScope. Today only Unsloth's repos (Qwen4, Flash-Next stock, 27B) are on ModelScope; the others stay on Hugging Face. `HF_MODELSCOPE=0` turns it off.
 
 ### Changed
