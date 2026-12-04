@@ -6,21 +6,37 @@
 ## Unreleased
 
 ### Fixed
-- `server/start-strata.sh --print-run`, `--print-dir` and `--check` on a box with no GPU and no Strata install stopped with "Strata not found" instead of answering empty. CI runs on such a box, so the Python tests had failed there since 2.7.0.
+- `server/start-strata.sh --print-run`, `--print-dir` and `--check` on a box with no GPU and no Strata install stopped with "Strata not found" instead of answering empty. CI runs on such a box, so its Python tests failed there.
 
 ## 2.8.0 - 2026-12-04
 
-Two new models: Hy4-Flash on osmos (1M context from the SSD) and GLM-5.3-Flash on the new Kyojin engine. Engine launchers no longer follow a shell-wide `PORT`.
+Two new models: Hy4-Flash on osmos (1M context from the SSD) and GLM-5.3-Flash on the new Kyojin engine. An engine upgrade no longer deletes downloaded weights, and engine launchers no longer follow a shell-wide `PORT`.
 
 ### Added
 - Hy4-Flash in the model menu. On a Strix Halo with 110 GB+ RAM it runs on osmos's `hy4-flash` pack (157 GB, streamed from the SSD, 1M context, text only). Measured here: 29.5 t/s decode, 506.9 t/s prefill at 2K. Desktop GPUs get it through Strata's `SQ-64`, `SQ-96` and `SQ-128` packs (128K context, vision). **Not measured here:** the Strata route.
 - Kyojin, a new engine for GLM-5.3-Flash (320B MoE, 18B active, EXL3, vision) on a 128 GB Strix Halo. `server/start-kyojin.sh --install` downloads the 100 GB EXL3 pack and pulls the pinned `ghcr.io/yamz-labs/kyojin-glm:1.9.3` container. The engine listens on `127.0.0.1:8092` with 131K context by default (`KYOJIN_CTX`, up to 512K). Setup, `./harness use`, `./start.sh`, `stop-all.sh`, `./harness prune` and the update check all handle it. **Not measured here:** the ~27.4-36.8 t/s decode and 567-633 t/s prefill in the menu come from Kyojin's own figures for 1.8.10.
+- `HALOGEN_XRT_LIB` points halogen at XRT libraries outside `/usr/lib`.
+- `./harness bench --share` reads the quant from osmos 0.22.1's `/v1/models`, so osmos rows name it.
 
 ### Changed
+- `setup/harness.py` (nearly 4,000 lines) is split by job: `common.py` (paths, profiles), `tui.py` (menus), `hw.py` (hardware and model menus), `benchmarks.py` (tune, bench, share, monitor) and `upkeep.py` (updates, rollbacks, prune). `harness.py` keeps the commands and the wizard. Commands and flags are unchanged.
+- Removed the vendored `config/template/sharp-v22.1.jinja`. The Qwen3.8 launcher has used v22.3.2 since 1.0.0.
 - gufo and strix-llama.cpp read `GUFO_PORT` and `QWEN36_PORT`, and Kyojin reads only `KYOJIN_PORT`. They used to read plain `PORT`, so a `PORT=3000` exported for web work moved the engine off the port the harness waits on. If you set `PORT` to move one of them, use the new name.
 - Every script now finds pi's agent folder the same way (`setup/common.py`: `PI_CODING_AGENT_DIR`, then `PI_HOME`, then `~/.pi/agent`). `scripts/usage-stats.py` used to read `~/.pi/agent` no matter what was set, and an empty `PI_HOME` pointed `strata_doctor` and others at a relative `agent/` folder.
 
 ### Fixed
+- An engine upgrade that passed its checks deleted that engine's downloaded weights that nothing was loading at the time, such as gufo's abliterated or 27B sets. The upgrade scripts ran `./harness prune <engine> --yes`, which deletes weights too since 2.7.0. They now pass `--images-only` and remove only old images and NPU backups.
+- `scripts/download-abliterated.sh gufo` reported "already there" when shard 1 and the MTP file were on disk but shards 2-5 were not. It checks every shard now, and the download prompt counts them (112 GB).
+- In setup, picking an osmos pack other than Inkling 2 Mini (Flash-Next's `qwen38-ud-iq3_xxs`) planned the Inkling download and showed its size. It downloads the pack you picked and shows its 87 GB.
+- `./harness config`: turning the sidecar off left it running.
+- `./setup.sh --no-pi` printed a literal `{ename(eng)}` in place of the engine name and URL.
+- `scripts/upgrade-halogen.sh` rolled back a working upgrade when pi was not wired (agent set to none); it skips the pi check there. It honours `HALOGEN_PORT`. `scripts/upgrade-strata.sh` says whether the old version came back after a rollback.
+- `scripts/uninstall.sh` left newer state files behind: `harness-bench.json`, the share and prompt-lint files, `session-locks/` and `pi-out/`. It backs them up and removes them.
+- The pi footer labelled Flint on halogen and Flash-Next on osmos with the engine's main model and weights answer. Only halogen's Flash-Next and osmos's DeepSeek get that label; other models keep the name `/model` lists.
+- The ling-tiny repo map: two projects whose paths shared the first 64 characters shared one map. A resumed session keeps the map it started with, so its prompt cache stays warm.
+- The taint gate checked only the first `rm -r` in a command.
+- The ui-ux guard looked for impeccable only under `~/.pi/agent` and missed a custom `PI_CODING_AGENT_DIR`.
+- `scripts/usage-stats.py --json` crashed with a `NameError`.
 - Kyojin setup checks free disk space before it asks to download GLM-5.3-Flash, as halogen's setup does. It used to ask `Continue?`, update pi, and only then stop on a full disk.
 - `scripts/upgrade-strata.sh` stops when another server answers on Strata's port (gufo shares :8080). The new image failed to bind, and the other server's answer passed the checks.
 - `scripts/upgrade-halogen.sh` refuses while Flint is the saved model, since Flint's preview image ignores the tag pin and both the upgrade and the rollback failed after stopping it. It also clears a half-copied NPU backup left by a Ctrl-C, which the next copy used to nest itself inside.
