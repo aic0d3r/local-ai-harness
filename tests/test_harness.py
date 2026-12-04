@@ -1232,14 +1232,16 @@ for p in ("models/halogen-qwen3.8-flash-next/x.hgn", "models/halogen-qwen3.8-fla
           "models/qwen38-flash-next/UD-Q5_K_XL/a-00001-of-00006.gguf", "models/qwen38-flash-next/orca-uncensored/a.gguf", "models/qwen38-flash-next/HUIHUI.gguf",
           "models/osmos-evo/osmos.json", "models/osmos-evo/a.gguf", "models/gufo-models/inkling/x", ".models/ling3.0-tiny/Ling.gguf", "local-ai-harness/strata-data/Strata-data/packs/unsloth-ud-q4_k_xl/x"):
     os.makedirs(os.path.dirname(f"{W}/{p}"), exist_ok=True); open(f"{W}/{p}", "w").write("x" * 1000)
-os.environ["XDG_CACHE_HOME"] = W
+os.environ["XDG_CACHE_HOME"], os.environ["STRATA_DATA"] = W, f"{W}/local-ai-harness/strata-data"  # common.STRATA_DATA is fixed at import
 
 
 def fake_out(f, *a, **env):
     if "halogen" in f:
         return f"{W}/models/halogen-qwen3.8-flash-next/" + ("qwen38-flash-next-v2-abliterated.hgn" if a[0] == "--print-ckpt" and h.weights_pref() == "abliterated" else "x.hgn")
+    if "kyojin" in f:
+        return f"{W}/models/glm-5.3-flash"  # never downloaded: the launcher still prints its folder
     if "qwen36" in f:
-        return f"{W}/models/qwen38-flash-next/HUIHUI.gguf" if a[0] == "--print-lora" else ""
+        return f"{W}/models/qwen38-flash-next/HUIHUI.gguf" if a[0] == "--print-lora" else f"{W}/models/x.gguf"  # a QWEN36_GGUF override in the models folder
     if "gufo" not in f or env.get("GUFO_FAMILY", "flash-next") != "flash-next":
         return f"{W}/models/gufo-models" if env.get("GUFO_FAMILY") == "inkling2-mini" else ""
     return f"{W}/models/qwen38-flash-next/" + ("orca-uncensored/a.gguf" if (env.get("GUFO_WEIGHTS") or h.weights_pref()) == "abliterated" else f"{env.get('GUFO_QUANT', 'UD-Q4_K_XL')}/a-00001-of-00004.gguf")
@@ -1261,6 +1263,7 @@ open(h.WEIGHTS, "w").write("abliterated\n")  # gufo, the saved engine, on the ab
 p1 = h.weight_plan(h.PRUNE_ENGINES)
 assert labels(p1) == [("gufo", "Flash-Next stock UD-Q4_K_XL"), ("gufo", "Flash-Next stock UD-Q5_K_XL"), ("gufo", "Inkling 2 Mini"), ("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)"),
                       ("llamacpp", "Flash-Next abliterated LoRA"), ("osmos", "pack osmos-evo"), ("sidecar", "Ling-3.0-tiny GGUF"), ("strata", "pack unsloth-ud-q4_k_xl")], labels(p1)
+assert all(x[2] != f"{W}/models" for x in p1)  # never the models folder itself (a missing Kyojin folder, a QWEN36_GGUF override)
 assert [x[3] for x in p1] == [1000] * 8 and labels(h.weight_plan(["halogen"], live={"gufo"})) == [("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)")] and h.weight_plan(["ciru"], live={"gufo"}) == []
 assert next(x[4] for x in p1 if x[1] == "Flash-Next stock UD-Q4_K_XL") == ("gufo", "strata", "llamacpp") and next(x[4] for x in p1 if x[1].startswith("pack ") and x[0] == "strata") == ("strata",)  # who reads a set
 open(h.WEIGHTS, "w").write("stock\n")
@@ -1282,7 +1285,7 @@ assert left == {"models/halogen-qwen3.8-flash-next/x.hgn", "models/qwen38-flash-
                 "local-ai-harness/strata-data/Strata-data/packs/unsloth-ud-q4_k_xl/x"}, left
 for n, f in real_w.items():
     setattr(h, n, f)
-os.remove(h.WEIGHTS); os.environ.pop("XDG_CACHE_HOME"); shutil.rmtree(W)
+os.remove(h.WEIGHTS); os.environ.pop("XDG_CACHE_HOME"); os.environ.pop("STRATA_DATA"); shutil.rmtree(W)
 assert gone == {"id-a", "id-c"}, gone  # the rollback went with Keep; the version in force never
 # strix-llama.cpp's ROCm image is in force only while chosen (LLAMACPP_BACKEND=rocm) or a container uses it
 ps_out = ""
@@ -1687,6 +1690,7 @@ def ingest(num, payload, login="alice", comment=None):
 pay = h.share_payload(r, fp, "Ollama 0.12", "qwen-Q4_K_M", 32768)
 assert ingest(1, pay) == (0, "") and ingest(1, pay)[0] == 4  # same issue twice
 assert ingest(2, {**pay, "decode": 101})[1] == "decode is not the mean of runs.decode"
+assert ingest(90, {**pay, "decode": 0, "runs": {**pay["runs"], "decode": [0.05]}}) == (3, "prefill and decode must be above 0")  # a zero speed never reaches the medians
 assert ingest(3, {**pay, "status": "maybe"})[0] == 3 and ingest(4, {**pay, "gpu": ""})[0] == 3
 slow = {**pay, "decode": 50, "runs": {**pay["runs"], "decode": [50, 50, 50]}}
 assert ingest(5, pay, "bob")[0] == 0 and ingest(6, slow, "carol")[0] == 0 and ingest(7, {**pay, "status": "partial"}, "dan")[0] == 0
@@ -1784,7 +1788,7 @@ assert subprocess.run(["bash", f"{repo}/server/start-strata.sh", "--print-dir"],
 us_dir = tempfile.mkdtemp()
 os.makedirs(f"{us_dir}/.pi/agent/sessions/s1")
 open(f"{us_dir}/.pi/agent/sessions/s1/a.jsonl", "w").write(json.dumps({"timestamp": "2026-01-01T00:00:00Z", "message": {"role": "assistant", "content": []}}) + "\n")
-ur = subprocess.run([sys.executable, f"{repo}/scripts/usage-stats.py", "--json"], env=dict(os.environ, HOME=us_dir), capture_output=True, text=True)
+ur = subprocess.run([sys.executable, f"{repo}/scripts/usage-stats.py", "--json"], env=dict(os.environ, HOME=us_dir, PI_CODING_AGENT_DIR=f"{us_dir}/.pi/agent"), capture_output=True, text=True)
 assert ur.returncode == 0 and {"extensions_silent", "tool_calls_per_day"}.issubset(json.loads(ur.stdout)), (ur.returncode, ur.stdout, ur.stderr)
 
 # 7. Hy4-Flash (osmos + Strata) and GLM-5.3-Flash (Kyojin) wiring

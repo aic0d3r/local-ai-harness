@@ -53,8 +53,8 @@ def validate(body):
     row["weights"] = d.get("weights", "?")  # absent in posts before it existed
     if row["weights"] not in ("stock", "abliterated", "?"):
         return None, "weights: one of stock, abliterated, ?"
-    if row["prefill"] <= 0:
-        return None, "prefill must be above 0"
+    if min(row["prefill"], row["decode"]) <= 0:  # decode 0 (runs of [0.05]) would divide by zero in flagged()
+        return None, "prefill and decode must be above 0"
     return row, ""
 
 

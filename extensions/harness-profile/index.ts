@@ -31,7 +31,7 @@ export const weights = (): string => {
 const NET_TOOL = /^(webfetch|websearch|fetch|fetch_url|read_url|browser|list_mcp_resources|read_mcp_resource|list_mcp_resource_templates)$/;
 const NET_MCP = /^mcp__(ddg|jina|firecrawl|exa|brave|tavily|perplexity|context7|playwright|browserless|http)[_t]/;
 /** bash that pulled bytes from elsewhere: its stdout carries remote text. */
-const NET_BASH = /\b(curl|wget|lynx|httpie|ssh|scp|rsync|git\s+(clone|fetch|pull)|npm\s+(view|show|info)|pip(?:3)?\s+download|docker\s+pull)\b|https?:\/\//i;
+const NET_BASH = /\b(curl|wget|lynx|httpie|ssh|scp|rsync|git\s+(clone|fetch|pull)|npm\s+(view|show|info)|pip(?:3)?\s+download|docker\s+pull|gh\s+(issue|pr|api|gist|release))\b|https?:\/\//i;
 
 /** Is this tool result outside content? Local file reads and project greps are not. */
 export function isOutsideContent(toolName: string, input: any): boolean {

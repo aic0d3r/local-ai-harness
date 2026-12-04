@@ -21,6 +21,9 @@ DEF_DIGEST=$(grep -oE '^DEFAULT_DIGEST=sha256:[0-9a-f]+' "$START" | cut -d= -f2)
 CUR=$(pin_value HALOGEN_IMAGE_TAG "$DEF_TAG")
 IMG=ghcr.io/peonist-ai/halogen-flash-server
 
+# Flint (saved model) runs its own preview image and refuses HALOGEN_IMAGE_TAG: the new start and the rollback would both fail after stopping it
+case "$(bash "$START" --print-image)" in *flint-preview*) echo "FAIL: Flint is the saved model - switch to Flash-Next first"; exit 1 ;; esac
+
 echo "[1/6] pulling $IMG:$TAG (pinned: $CUR)"
 docker pull "$IMG:$TAG" >/dev/null 2>&1 || { echo "FAIL: pull $IMG:$TAG"; exit 1; }
 # resolve floating tags (latest) to the image's version label so the pin is a real version
@@ -60,6 +63,7 @@ if [ -d "$NPU" ] && [ -n "$HF_BIN" ]; then
   # complete: a copy that died midway (full disk, no reflink) used to be kept as "the backup", and a later failed check then
   # restored half a set under the old image. Nothing is stopped yet, so failing here costs nothing
   if [ ! -d "$NPU-$CUR-backup" ]; then
+    rm -rf "$NPU-$CUR-backup.part"  # a Ctrl-C'd copy left one: cp would nest the folder inside it
     cp -a --reflink=auto "$NPU" "$NPU-$CUR-backup.part" \
       && mv "$NPU-$CUR-backup.part" "$NPU-$CUR-backup" \
       || { rm -rf "$NPU-$CUR-backup.part"; echo "FAIL: cannot back up $NPU to $NPU-$CUR-backup (disk full?) - nothing stopped, nothing changed"; exit 1; }

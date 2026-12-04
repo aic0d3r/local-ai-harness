@@ -32,6 +32,8 @@ test("one huge line is capped, not dropped", () => {
 	const r = trim("x".repeat(5000), "/tmp/x");
 	expect(r.text.length).toBeLessThan(2200);
 	expect(r.text).toContain("line cut, 5000 chars");
+	expect(r.cut).toBe(true); // so the caller saves the original, and the marker names the file
+	expect(r.text).toContain("/tmp/x");
 });
 
 test("a codemode script's own read is left alone: its result goes to the script, not the model", async () => {

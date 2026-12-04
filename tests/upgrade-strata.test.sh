@@ -116,6 +116,12 @@ check "upgrade to eeee succeeds" '[ "$RC" = 0 ] && [ "$(serving_digest)" = "ghcr
 check "the failed upgrades left the rollback alone; eeee's is bbbb" 'grep -qx "PREV_STRATA_IMAGE=ghcr.io/niko1221/strata@sha256:bbbb" "$PINS" && [ "$(grep -c ^PREV_ "$PINS")" = 1 ]'
 check "the gufo container was never stopped in any scenario" '! grep -q "^stop g1" "$S/log" && gufo_alive'
 
+echo "== Strata down, gufo answering on its port: refused before anything is pulled or stopped"
+docker stop c1 >/dev/null 2>&1; sleep 0.5
+PULLS=$(grep -c '^pull ' "$S/log"); echo "sha256:ffff" > "$S/tagref:latest-test"
+runp
+check "exit 1, names the other server, nothing pulled, gufo kept" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "something else serves" && [ "$(grep -c "^pull " "$S/log")" = "$PULLS" ] && gufo_alive'
+
 echo "== source rollback waits until the restored server answers before exiting"
 docker stop c1 >/dev/null 2>&1 || true
 SR="$T/src-strata"

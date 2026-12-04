@@ -7,14 +7,14 @@
 # shellcheck disable=SC2034  # the check() expressions read OUT, RC through eval
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-PORT=${LLAMACPP_TEST_PORT:-18093}
+PORT=${LLAMACPP_TEST_PORT:-18093}; QWEN36_PORT=$PORT
 fails=0
 check() { if eval "$2"; then echo "  ok   $1"; else echo "  FAIL $1"; fails=$((fails+1)); fi; }
 if (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null; then echo "port $PORT is already in use" >&2; exit 2; fi
 
 T=$(mktemp -d); S=$T/state
 trap '[ -f "$S/pid" ] && kill "$(cat "$S/pid")" 2>/dev/null; rm -rf "$T"' EXIT
-export HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" PORT FAKE_STATE=$S LLAMACPP_POLL_S=1 LLAMACPP_WAIT_S=8
+export HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" PORT QWEN36_PORT FAKE_STATE=$S LLAMACPP_POLL_S=1 LLAMACPP_WAIT_S=8
 export LLAMACPP_FAMILY=qwen36 QWEN36_GGUF="$T/model.gguf"
 mkdir -p "$HOME" "$PI_CODING_AGENT_DIR" "$S" "$T/bin"; touch "$QWEN36_GGUF"
 PINS="$PI_CODING_AGENT_DIR/harness-pins"

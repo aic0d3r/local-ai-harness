@@ -9,7 +9,7 @@ START="$REPO/server/start-gufo-flashnext.sh"
 mkdir -p "$HOME/.cache"; LOG="$HOME/.cache/gufo-upgrade.log"  # per-user dir: a fixed /tmp name can be a planted symlink
 R=gufo-org/toolboxes/gufo-runtime
 IMG=ghcr.io/$R
-export PORT=${PORT:-8080}
+PORT=${GUFO_PORT:-8080}; export GUFO_PORT=$PORT  # the launcher's own knob, not a shell-wide PORT
 POLL=${GUFO_POLL_S:-15}
 URL=http://127.0.0.1:$PORT
 . "$REPO/scripts/lib-pins.sh"

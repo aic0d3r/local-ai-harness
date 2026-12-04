@@ -34,9 +34,9 @@ import { isOutsideContent, subagentSawOutside, ev } from "./harness-profile/inde
 const runsString = /\b(ba|z|da)?sh\s+-\w*c\b|\beval\b|\bxargs\b|\b(python3?|node|perl|ruby|php)\s+-[cer]\b/;
 const emptyQuotes = (s: string) => s.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, '""');
 const SEND: [RegExp, string][] = [
-	[/\bcurl\b(?![^|;&\n]*(localhost|127\.0\.0\.1|\[::1\]))[^|;&\n]*(\s-d\b|\s-F\b|\s-T\b|--data|--form|--upload-file|--json|--request\s*(POST|PUT|PATCH|DELETE))/i, "uploads data with curl"],
+	[/\bcurl\b(?![^|;&\n]*(localhost|127\.0\.0\.1|\[::1\]))[^|;&\n]*(\s-[a-zA-Z]*[dFT]\b|--data|--form|--upload-file|--json|--request\s*(POST|PUT|PATCH|DELETE))/, "uploads data with curl"],
 	[/\bwget\b[^|;&\n]*(--post-data|--post-file|--method)/i, "uploads data with wget"],
-	[/\|\s*(sudo\s+)?(ba|z|da|k)?sh\b|\beval\s+"?\$\(\s*(curl|wget)/i, "pipes into a shell"],
+	[/\|\s*(sudo(\s+-\S+)*\s+)?(\S*\/)?(ba|z|da|k)?sh\b|\beval\s+"?\$\(\s*(curl|wget)/i, "pipes into a shell"],
 	// a shell or interpreter whose program is a process substitution: bash <(curl …), python3 <(curl …), node <(curl …)
 	[/\b((ba|z|da|k)?sh|python3?|node|perl|ruby|php)(\s+-\S+)*\s+<\(\s*(sudo\s+)?(curl|wget)\b/i, "runs a program fetched on the spot"],
 	// an interpreter with no script argument reads the program from the pipe; `| python3 -c ...` and `| node file.js` do not match
@@ -59,7 +59,7 @@ const SECRET = /\.ssh\/|\bid_(rsa|ed25519|ecdsa)\b|\.aws\/|\.netrc\b|\.npmrc\b|\
 const STARTUP = /(^|[\s/"'=~])\.(bashrc|zshrc|bash_profile|zprofile|zshenv|profile)\b|\.git\/hooks\/|\bcrontab\b|\.config\/autostart|\/etc\/(profile|cron|systemd)/;
 // env run as a command (also `sudo env`, `command env`, /usr/bin/env, `env 2>&1 | …`), not `venv env` or `process.env`
 const ENV_DUMP = /(^|[;&|(\n]\s*|\bsudo\s+|\bcommand\s+|\S*\/bin\/)(printenv|env)\s*($|[|;&)]|\d*[<>])/
-const RM_RECURSIVE = /\brm\s+(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b[^;&|\n]*/g;
+const RM_RECURSIVE = /\brm\s+(?:-\S+\s+)*(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b[^;&|\n]*/g;
 const WIPE = /\b(mkfs(\.\w+)?|dd\s+[^|;&\n]*of=\/dev\/)\b/;
 
 const TMPDIR = process.env.TMPDIR || os.tmpdir();

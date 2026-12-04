@@ -80,7 +80,7 @@ check_pack || {
   exit 1
 }
 
-PORT="${KYOJIN_PORT:-${PORT:-8092}}"
+PORT="${KYOJIN_PORT:-8092}"
 CTX="${KYOJIN_CTX:-${CONTEXT:-131072}}"
 CACHE_DIR="${KYOJIN_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/kyojin}"
 mkdir -p "$CACHE_DIR"

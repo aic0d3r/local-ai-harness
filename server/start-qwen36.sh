@@ -15,7 +15,7 @@
 # (blk.40.nextn.* is in the publisher's Q4_K_M), so only the file and the served name change. Not measured here yet.
 # Flint 40B A2.5B when it is flint-q4: ggml-org's Q4_K_M (the flint architecture is in b13600), no draft. Not measured here yet.
 #   QWEN36_IMAGE, QWEN36_CTX (default 131072), QWEN36_SPEC (draft tokens, default 2), QWEN36_BATCH (default 2048),
-#   PORT (default 8080), QWEN36_ALT_MODEL (serve another GGUF file name, for the 27B/Flash-Next llama.cpp route)
+#   QWEN36_PORT (default 8080), QWEN36_ALT_MODEL (serve another GGUF file name, for the 27B/Flash-Next llama.cpp route)
 #   --print-model   the GGUF it serves (empty when none is on disk)
 #   --print-image   the image it runs
 #   --print-lora    the abliteration LoRA path (Flash-Next only; may not exist yet)
@@ -27,7 +27,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 XDG=${XDG_CACHE_HOME:-$HOME/.cache}
-PORT=${PORT:-8080}
+PORT=${QWEN36_PORT:-8080}  # not plain PORT: an exported PORT=3000 would move it off the port the harness waits on
 CTX=${QWEN36_CTX:-131072}
 SPEC=${QWEN36_SPEC:-2}
 BATCH=${QWEN36_BATCH:-2048}

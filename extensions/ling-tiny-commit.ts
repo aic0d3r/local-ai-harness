@@ -195,7 +195,7 @@ ${fullDiff}
 				cwd: { type: "string", description: "Repo directory to commit in (default: session cwd). Use for sibling repos instead of git -C." },
 			},
 		},
-		execute: async (_callId: string, args: { extra?: string; message?: string; cwd?: string }, ctx: any) => {
+		execute: async (_callId: string, args: { extra?: string; message?: string; cwd?: string }, _signal: any, _onUpdate: any, ctx: any) => {
 			const outcome = await runCommit((args?.extra ?? "").trim(), ctx, args?.message ?? "", (args?.cwd ?? "").trim());
 			return { content: [{ type: "text", text: outcome }] };
 		},

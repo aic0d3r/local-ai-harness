@@ -22,10 +22,11 @@ export function clean(text: string): string {
 
 /** Returns the text to show, plus whether the middle was cut (caller must save the original then). */
 export function trim(text: string, savedTo: string): { text: string; cut: boolean } {
-	const lines = clean(text).split("\n").map((l) => (l.length > LIMITS.lineChars ? `${l.slice(0, LIMITS.lineChars)} [line cut, ${l.length} chars]` : l));
+	let lineCut = false; // a cut line needs the saved original as much as cut middle lines do
+	const lines = clean(text).split("\n").map((l) => (l.length > LIMITS.lineChars ? (lineCut = true, `${l.slice(0, LIMITS.lineChars)} [line cut, ${l.length} chars; full original output: ${savedTo}]`) : l));
 	const joined = lines.join("\n");
-	if (lines.length <= LIMITS.lines && joined.length <= LIMITS.chars) return { text: joined, cut: false };
-	if (lines.length <= LIMITS.head + LIMITS.tail) return { text: joined, cut: false }; // few but long lines: already capped per line
+	if (lines.length <= LIMITS.lines && joined.length <= LIMITS.chars) return { text: joined, cut: lineCut };
+	if (lines.length <= LIMITS.head + LIMITS.tail) return { text: joined, cut: lineCut }; // few but long lines: already capped per line
 	const head = lines.slice(0, LIMITS.head), tail = lines.slice(-LIMITS.tail);
 	const omitted = lines.length - head.length - tail.length;
 	const marker = `[tool-trim: ${omitted} middle lines omitted of ${lines.length}; full original output: ${savedTo}]`;

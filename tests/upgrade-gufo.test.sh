@@ -5,14 +5,14 @@
 # shellcheck disable=SC2034
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-PORT=${GUFO_TEST_PORT:-18094}
+PORT=${GUFO_TEST_PORT:-18094}; GUFO_PORT=$PORT
 fails=0
 check() { if eval "$2"; then echo "  ok   $1"; else echo "  FAIL $1"; fails=$((fails+1)); fi; }
 if (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null; then echo "port $PORT is already in use" >&2; exit 2; fi
 
 T=$(mktemp -d); S=$T/state
 trap '[ -f "$S/pid" ] && kill "$(cat "$S/pid")" 2>/dev/null; rm -rf "$T"' EXIT
-export HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" PORT GUFO_POLL_S=1 FAKE_STATE=$S
+export HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" PORT GUFO_PORT GUFO_POLL_S=1 FAKE_STATE=$S
 export ENGINE_DIR="$T/models"
 mkdir -p "$HOME" "$PI_CODING_AGENT_DIR" "$ENGINE_DIR/UD-Q4_K_XL" "$S" "$T/bin"
 for i in 1 2 3 4; do touch "$ENGINE_DIR/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-0000${i}-of-00004.gguf"; done

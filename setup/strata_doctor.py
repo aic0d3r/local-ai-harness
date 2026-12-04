@@ -5,7 +5,8 @@ Advice only states what the Strata issue tracker confirmed; where no workaround 
 import json, os, re, sys, urllib.error, urllib.request
 
 FEED = "https://github.com/Niko1221/Strata/releases/latest/download/install.sh"
-AGENT = os.environ.get("PI_CODING_AGENT_DIR") or os.path.join(os.environ.get("PI_HOME", os.path.expanduser("~/.pi")), "agent")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import AGENT
 LOGS = (os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "local-ai-harness", "strata.log"), os.path.join(os.environ.get("LOCALAPPDATA", ""), "Strata", "components", ".updates", "state.json"))
 
 RULES = [

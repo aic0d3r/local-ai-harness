@@ -13,7 +13,7 @@ START="$REPO/server/start-qwen36.sh"
 mkdir -p "$HOME/.cache"; LOG="$HOME/.cache/llamacpp-upgrade.log"  # per-user dir: a fixed /tmp name can be a planted symlink
 R=halo-box/strix-llama.cpp
 IMG=ghcr.io/$R
-export PORT=${PORT:-8080}  # the launcher's own knob; the waits too, so a test can shorten them
+PORT=${QWEN36_PORT:-8080}; export QWEN36_PORT=$PORT  # the launcher's own knob; the waits too, so a test can shorten them
 URL=http://127.0.0.1:$PORT
 POLL=${LLAMACPP_POLL_S:-15} WAIT=${LLAMACPP_WAIT_S:-900}
 unset QWEN36_IMAGE  # the launcher must run the pin (or the candidate we hand it), not a stray override

@@ -3,7 +3,8 @@ import { expect, mock, test } from "bun:test";
 
 // pi is not installed in the repo: stub it so the pure helpers can load
 mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => "/tmp" }));
-const { isDirectCommit, tidyMessage, CLOUD_NO_SIDECAR, SIDECAR_DOWN } = await import("../extensions/ling-tiny-commit.ts");
+const { default: commitExt, isDirectCommit, tidyMessage, CLOUD_NO_SIDECAR, SIDECAR_DOWN } = await import("../extensions/ling-tiny-commit.ts");
+const { profile } = await import("../extensions/harness-profile/index.ts");
 
 test("isDirectCommit", () => {
 	expect(isDirectCommit("git commit -m x")).toBe(true);
@@ -36,4 +37,20 @@ test("tidyMessage falls back to a word break when there is no sentence or clause
 test("tidyMessage cuts at a clause boundary, not mid-phrase", () => {
 	const m = tidyMessage("Add prefill speed to harness-status footer and drop the idle zero run text");
 	expect(m.split("\n")[0]).toBe("Add prefill speed to harness-status footer");
+});
+
+test("the commit tool gets pi's ctx as the 5th argument: a local session with the sidecar down starts it and reports SIDECAR_DOWN", async () => {
+	let tool: any;
+	const calls: string[] = [];
+	const pi: any = { on() {}, registerCommand() {}, registerTool: (t: any) => (tool = t),
+		exec: async (cmd: string, args: string[]) => (calls.push(cmd), { code: cmd === "systemctl" ? 1 : 0, stdout: "x", stderr: "" }) };
+	commitExt(pi);
+	const realFetch = globalThis.fetch;
+	globalThis.fetch = (() => Promise.reject(new Error("down"))) as any; // the sidecar health check
+	try {
+		const ctx = { model: { provider: profile().provider }, ui: { notify() {} } };
+		const out = await tool.execute("id", {}, new AbortController().signal, undefined, ctx);
+		expect(out.content[0].text).toBe(SIDECAR_DOWN);
+		expect(calls).toContain("systemctl");
+	} finally { globalThis.fetch = realFetch; }
 });

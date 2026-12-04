@@ -11,12 +11,13 @@ setup.sh calls the sections below, setup.ps1 calls `all`. Stdlib only. Never ins
 import filecmp, glob, hashlib, json, os, platform, shutil, subprocess, sys, tarfile, tempfile, urllib.request, zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # jsonio lives beside this file, wherever it is imported from
+import common
 import entries
 import jsonio
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # same rule as setup.sh, setup.ps1 and setup/harness.py: pi's own PI_CODING_AGENT_DIR, then the harness' PI_HOME sandbox variable, then ~/.pi/agent
-AGENT = os.environ.get("PI_CODING_AGENT_DIR") or os.path.join(os.environ.get("PI_HOME") or os.path.join(os.path.expanduser("~"), ".pi"), "agent")
+AGENT = common.AGENT
 PI_HOME = os.path.dirname(AGENT)  # the folder above it: the old templates/ dir
 EXT_DIR = os.path.join(AGENT, "extensions")
 NPU_EXTENSIONS = ("npu-retrieval.ts", "auto-guard.ts")  # need halogen on :8731
@@ -90,7 +91,7 @@ def extensions(no_halogen=False):
         if os.path.isfile(p):
             os.remove(p)
             print(f"  removed {old}.ts (measured no-op)")
-    for old, why in (("optional", "archive deleted from the repo"), ("plan-mode", "3 uses in 569 sessions")):
+    for old, why in (("optional", "archive deleted from the repo"),):  # not plan-mode: the harness never installed it, pi ships an example with that name
         p = os.path.join(EXT_DIR, old)
         if os.path.isdir(p):
             shutil.rmtree(p)
@@ -111,7 +112,7 @@ def provider(url, eng):
     """models.json + settings.json for a running engine; asks its /v1/models for id, context and input types."""
     path = os.path.join(AGENT, "models.json")
     m = read_json(path, {})
-    mid, ctx, inp = "qwen3.8-flash-next", 131072, ["text"]  # text-only guess when the server is down
+    ctx, inp = 131072, ["text"]  # when the answer names neither
     key = None
     if eng == "strata":  # Strata's Docker image serves only with its key: the same file the wizard reads
         from harness import strata_key
@@ -122,7 +123,8 @@ def provider(url, eng):
         mid, ctx = d["id"], d.get("meta", {}).get("n_ctx") or d.get("context_length", ctx)  # gufo reports context_length
         inp = d.get("architecture", {}).get("input_modalities", inp)
     except Exception:
-        print(f"  {eng} not answering - using defaults; re-run once it is up to pick up the real values")
+        # nothing is written: a guessed provider would stay, a re-run skips existing entries
+        return print(f"  {eng} not answering - provider not added; re-run once it is up")
     P = m.setdefault("providers", {})
     if eng in P:
         print(f"  {eng} provider exists - left untouched")
@@ -270,7 +272,7 @@ def packages():
     pi = pi_cmd()
     if not pi:
         return
-    have = " ".join(read_json(os.path.join(AGENT, "settings.json"), {}).get("packages", []))
+    have = " ".join(p if isinstance(p, str) else p.get("source", "") for p in read_json(os.path.join(AGENT, "settings.json"), {}).get("packages", []))  # pi allows {"source": ...} entries
     loose = [(label, spec) for key, spec, label in PACKAGES if spec not in have and key in have]  # older, unpinned: `pi update` would move them
     if loose:  # one warning, one paste: "; " chains commands in bash and every PowerShell
         warn(f"{', '.join(l for l, _ in loose)} {'is' if len(loose) == 1 else 'are'} not on the reviewed version; to pin, run:\n      "

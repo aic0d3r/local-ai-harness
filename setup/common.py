@@ -6,7 +6,7 @@ import jsonio
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-AGENT = os.environ.get("PI_CODING_AGENT_DIR") or os.path.join(os.environ.get("PI_HOME", os.path.expanduser("~/.pi")), "agent")
+AGENT = os.environ.get("PI_CODING_AGENT_DIR") or os.path.join(os.environ.get("PI_HOME") or os.path.expanduser("~/.pi"), "agent")
 
 
 PROFILES = json.load(open(os.path.join(REPO, "config", "profiles.json")))

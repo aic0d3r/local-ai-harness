@@ -24,11 +24,11 @@ def run(fn, *a):
 # extensions: engine-free install skips the NPU ones, drops stale files, re-run changes nothing
 os.makedirs(EXT, exist_ok=True)
 open(os.path.join(EXT, "npu-triage.ts"), "w").write("old")
-os.makedirs(os.path.join(EXT, "plan-mode"))
+os.makedirs(os.path.join(EXT, "plan-mode"))  # yours, or pi's example: never removed
 out = run(adopt.extensions, True)
 assert not os.path.exists(os.path.join(EXT, "npu-retrieval.ts")) and not os.path.exists(os.path.join(EXT, "auto-guard.ts")), out
 assert os.path.isfile(os.path.join(EXT, "taint-gate.ts")) and os.path.isfile(os.path.join(EXT, "subagent", "index.ts"))
-assert "removed npu-triage.ts" in out and "removed plan-mode/" in out, out
+assert "removed npu-triage.ts" in out and os.path.isdir(os.path.join(EXT, "plan-mode")), out
 assert open(os.path.join(AGENT, "harness-repo")).read().strip() == adopt.REPO
 assert "already current" in run(adopt.extensions, True)
 open(os.path.join(EXT, "subagent", "index.ts"), "a").write("// drift")  # a changed dir is replaced
@@ -59,9 +59,8 @@ assert json.load(open(os.path.join(AGENT, "settings.json")))["defaultModel"] == 
 prof = json.load(open(os.path.join(AGENT, "harness-profile.json")))
 assert prof["engine"] == "custom" and prof["url"] == url and prof["provider"] == "strata", prof
 os.remove(os.path.join(AGENT, "harness-profile.json"))
-run(adopt.provider, f"http://127.0.0.1:{adopt.entries.load_profiles()['engines']['strata']['port']}", "strata")  # nothing answers there here: the defaults are used
-assert json.load(open(os.path.join(AGENT, "harness-profile.json")))["engine"] == "strata"
-os.remove(os.path.join(AGENT, "harness-profile.json"))
+run(adopt.provider, f"http://127.0.0.1:{adopt.entries.load_profiles()['engines']['strata']['port']}", "strata")  # nothing answers there here: no profile is written
+assert not os.path.exists(os.path.join(AGENT, "harness-profile.json"))
 m["apiKey"] = "secret"
 json.dump({"providers": {"strata": m}}, open(os.path.join(AGENT, "models.json"), "w"))
 assert "left untouched" in run(adopt.provider, url, "strata")
@@ -75,6 +74,8 @@ run(adopt.provider, url, "strata")
 m = json.load(open(os.path.join(AGENT, "models.json")))["providers"]["strata"]
 assert m["apiKey"] == "k1" and m["models"][0]["id"] == "m1", m
 srv.shutdown()
+os.remove(os.path.join(AGENT, "models.json"))
+assert "provider not added" in run(adopt.provider, url, "gufo") and not os.path.exists(os.path.join(AGENT, "models.json"))  # engine down: nothing guessed
 open(os.path.join(AGENT, "models.json"), "w").write("{broken")  # a parse error must not be overwritten
 try:
     adopt.provider(url, "gufo"); assert False

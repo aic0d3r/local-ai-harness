@@ -18,7 +18,7 @@ jobs:
     if: startsWith(github.event.issue.title, '[bench]') && !github.event.issue.pull_request && (github.event_name == 'issues' || startsWith(github.event.comment.body, '/remove'))
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Validate and apply
         id: ingest
         run: |

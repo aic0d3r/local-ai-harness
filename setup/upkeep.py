@@ -361,7 +361,7 @@ def halogen_models_dir():
 
 def strata_data_dir():
     """start-strata.sh's data dir: its packs (packs/, built from gufo's shards) and, for a source install, its model folders."""
-    return os.environ.get("STRATA_DATA") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "local-ai-harness/strata-data")
+    return os.environ.get("STRATA_DATA") or common.STRATA_DATA
 
 
 def osmos_models_dir():
@@ -389,6 +389,8 @@ def weight_sets():
     ciru = lambda w: common.launcher_out("server/start-ciru.sh", "--print-model", CIRU_WEIGHTS=w)
     q36 = lambda fam, *a: common.launcher_out("server/start-qwen36.sh", *a, LLAMACPP_FAMILY=fam)
     stock = common.halogen_ckpt()
+    home = os.path.expanduser("~")
+    roots = {os.path.join(home, "models"), os.path.join(home, "LLMBench/models"), halogen_models_dir(), osmos_models_dir()}  # never a set: other models live there
     sets = [("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)", os.path.join(halogen_models_dir(), "halogen-qwen3.8-flash-next"), ("halogen",)),
             ("halogen", "Flash-Next abliterated .hgn", os.path.join(os.path.dirname(stock), "qwen38-flash-next-v2-abliterated.hgn") if stock else "", ("halogen",))]
     sets += [("gufo", f"Flash-Next stock {q}", _set_dir(gufo(GUFO_WEIGHTS="stock", GUFO_QUANT=q)), SHARED_Q4 if q == common.DEFAULT_QUANT else ("gufo",)) for q in GUFO_QUANTS]
@@ -396,10 +398,10 @@ def weight_sets():
              ("gufo", "27B (Q4, Q8, abliterated, draft, projector)", _set_dir(gufo(GUFO_FAMILY="qwen38-27b")), ("gufo",)),
              ("gufo", "Inkling 2 Mini", gufo(GUFO_FAMILY="inkling2-mini"), ("gufo",)),  # the launcher prints the folder here
              ("ciru", "Inkling 2 Mini stock", _set_dir(ciru("stock")), ("ciru",)), ("ciru", "Inkling 2 Mini abliterated", _set_dir(ciru("abliterated")), ("ciru",)),
-             ("kyojin", "GLM-5.3-Flash EXL3", _set_dir(common.launcher_out("server/start-kyojin.sh", "--print-model")), ("kyojin",)),
+             ("kyojin", "GLM-5.3-Flash EXL3", common.launcher_out("server/start-kyojin.sh", "--print-model"), ("kyojin",)),
              ("llamacpp", "Flash-Next abliterated LoRA", q36("flash-next", "--print-lora"), ("llamacpp",))]
     sets += [("llamacpp", f"{os.path.basename(d)} GGUF", d, ("llamacpp",)) for d in (_set_dir(q36(f, "--print-model")) for f in ("qwen36", "flint-q4", "ornith-q4"))
-             if d and not d.startswith(strata_data_dir())]  # a GGUF under Strata's data dir is Strata's
+             if d and not d.startswith(strata_data_dir()) and d not in roots]  # a GGUF under Strata's data dir is Strata's; a QWEN36_GGUF placed in a models root is yours, not a set
     sets += [("strata", f"pack {os.path.basename(d.rstrip('/'))}", d, ("strata",)) for d in glob.glob(os.path.join(glob.escape(strata_data_dir()), "Strata-data/packs/*")) if os.path.isdir(d)]
     sets += [("osmos", f"pack {os.path.basename(d)}", d, ("osmos",)) for d in glob.glob(os.path.join(glob.escape(osmos_models_dir()), "*")) if os.path.isfile(os.path.join(d, "osmos.json"))]
     sets += [("sidecar", "Ling-3.0-tiny GGUF", f, ("sidecar",)) for f in sidecar_ggufs()]

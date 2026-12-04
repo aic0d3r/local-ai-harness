@@ -111,7 +111,7 @@ if [ "$CTX" -gt 65536 ] && [ -n "$O9" ] && [ "$O9" -lt 1000 ]; then
     exit 1
   fi
 fi
-PORT=${PORT:-8080}
+PORT=${GUFO_PORT:-8080}  # not plain PORT: an exported PORT=3000 from web work would move gufo off the port the harness waits on
 RENDER_GID=$(getent group render | cut -d: -f3); VIDEO_GID=$(getent group video | cut -d: -f3)
 exec docker run --rm -i \
   --device /dev/kfd --device /dev/dri \

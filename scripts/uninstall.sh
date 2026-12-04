@@ -45,6 +45,7 @@ STATE=(harness-profile.json harness-tuned.json harness-extras.json harness-sidec
        prompt-lint-seen.json prompt-lint-ignore.json)
 for f in "${STATE[@]}"; do [ -f "$AG/$f" ] && TAR_ARGS+=(-C "$AGPARENT" "$AGREL/$f"); done
 [ -f "$AG/rag-index.py" ] && TAR_ARGS+=(-C "$AGPARENT" "$AGREL/rag-index.py") # own -C: tar applies earlier -C to later members
+[ -f "$AGPARENT/speak.json" ] && TAR_ARGS+=(-C "$AGPARENT" speak.json)  # setup leaves an existing one alone, so it may be yours; step 2 removes it
 tar czf "$BACKUP" "${TAR_ARGS[@]}" || { echo "backup failed - nothing was removed"; rm -f "$BACKUP"; exit 1; }
 PROFILE_JSON=$(cat "$AG/harness-profile.json" 2>/dev/null); export PROFILE_JSON
 echo "      $(du -h "$BACKUP" | cut -f1)"

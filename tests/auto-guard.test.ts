@@ -9,6 +9,7 @@ test("isOutsideContent: network tools and fetching bash are outside, local reads
 	expect(isOutsideContent("mcp__ddg__fetch_content", {})).toBe(true);
 	expect(isOutsideContent("webfetch", { url: "https://x" })).toBe(true);
 	expect(isOutsideContent("read_mcp_resource", {})).toBe(true);
+	expect(isOutsideContent("bash", { command: "gh issue view 42 --comments" })).toBe(true);
 	expect(isOutsideContent("bash", { command: "curl -s https://api.example/v1/x" })).toBe(true);
 	expect(isOutsideContent("bash", { command: "grep -rn foo src/" })).toBe(false);
 	expect(isOutsideContent("read", { path: "src/a.ts" })).toBe(false);

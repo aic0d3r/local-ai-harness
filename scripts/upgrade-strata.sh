@@ -23,6 +23,10 @@ if [ -n "$IMAGE" ]; then
   # what to roll back to: the image the running container was started on. After an earlier rollback that is the old digest while
   # the tag already points at the failed one; with nothing running, the tag as pulled locally
   CID=$(container_ids "$PORT" strata | head -1)
+  # no Strata container but something answers on the port (gufo shares :8080): the new image would fail to bind and that answer would pass the checks
+  if [ -z "$CID" ] && { [ -n "$(docker ps -q --filter "publish=$PORT" 2>/dev/null)" ] || curl -s -m 3 -o /dev/null "$URL/"; }; then
+    echo "FAIL: something else serves :$PORT - stop it first (./harness config, running)"; exit 1
+  fi
   OLD=$(docker image inspect -f '{{index .RepoDigests 0}}' "$([ -n "$CID" ] && docker inspect -f '{{.Config.Image}}' "$CID" || echo "$IMAGE")" 2>/dev/null)
   # every failed check lands here: stop the new image, pull and restart the OLD DIGEST (the launcher would recompute the
   # moving tag and run the new one again), and confirm it answers before this script exits

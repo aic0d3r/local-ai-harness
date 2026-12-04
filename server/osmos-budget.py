@@ -14,7 +14,8 @@ budget does not check it). Much more free (> MORE_ROOM): size again too, the ext
 Off with harness-osmos-budget = auto (./harness config). State: ~/.cache/local-ai-harness/osmos-budget.json."""
 import glob, hashlib, json, os, re, sys, time
 
-AGENT = os.environ.get("PI_CODING_AGENT_DIR") or os.path.join(os.environ.get("PI_HOME") or os.path.expanduser("~/.pi"), "agent")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "setup"))
+from common import AGENT
 MODE = os.path.join(AGENT, "harness-osmos-budget")  # remember (default) | auto
 SIDECAR = os.path.join(AGENT, "harness-sidecar")    # "0" = the ling-tiny sidecar is off (setup.sh's answer)
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "local-ai-harness")  # harness.py's LOGDIR

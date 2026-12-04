@@ -10,7 +10,8 @@ Installed-but-never-used MCP servers and skills are listed so dead weight is vis
 """
 import collections, glob, json, os, re, sys
 
-A = os.path.expanduser("~/.pi/agent")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "setup"))
+from common import AGENT as A
 BUILTIN = {"bash", "read", "write", "edit", "grep", "find", "ls"}
 argv = sys.argv[1:]
 allm = "--all" in argv
