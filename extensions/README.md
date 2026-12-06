@@ -91,6 +91,11 @@ Optional / situational:
   costing prefill. Only the newest 4 images go out; older or duplicate ones become a one-line
   re-read hint. Request-local: session files keep every image. No-op for the default text-only
   models, where pi never sends an image. `PI_MAX_HISTORY_IMAGES` (default 4, 0 disables). Resolution is capped separately by `scripts/set-image-limits.py` (run by `setup.sh`).
+- `media-read.ts` - native video and audio input without waiting for pi core support (`#3200`).
+  Registers `read_media` for `.mp4`/`.webm`/`.mov`/`.mkv`/`.avi` and `.wav`/`.mp3`/`.ogg`/`.flac`/`.m4a`/`.aac`,
+  blocks `read` from dumping binary for those extensions, and injects `video_url` / `input_audio` (OpenAI Chat Completions)
+  or `inlineData` (Gemini) via `before_provider_request`. Bytes stay in memory (not session JSONL), capped by
+  `PI_MAX_MEDIA_MB` (default 25) and `PI_MAX_HISTORY_MEDIA` (default 2).
 - `context-prune.ts`, `npu-triage.ts`, `ling-tiny-triage.ts` - deleted
   (last in commit `5bc375f` under `extensions/optional/`; 0.0k saved / 0 firings across all in-session A/Bs;
   setup.sh removes stale copies on upgrade). `triage` + `dedup_scan` still
