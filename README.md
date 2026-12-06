@@ -1,11 +1,12 @@
-# Local AI Harness: the fastest local LLM engine for your hardware, set up for coding
+# Local AI Harness: fastest local LLM engine for your hardware, tuned for coding
 
-One command detects your GPU, installs the fastest local LLM engine and best-fitting model, and tunes
-[pi](https://github.com/earendil-works/pi) to match. No API key required, and it asks before installing anything.
+One command detects your GPU, installs the fastest local LLM engine and best-fitting model for your memory, and tunes
+[pi](https://github.com/earendil-works/pi) to match. No API key is required, and setup asks before installing or
+downloading anything.
 
 Connects to NVIDIA, AMD, Intel Arc, Apple Silicon, Ollama, LM Studio, vLLM, and llama.cpp, with Strix Halo
-(Ryzen AI Max+ 395) on Linux as the verified fast path. Also drives Claude Code, Codex CLI, OpenCode, and Aider
-through a local bridge. Cloud models stay optional ([what reaches the internet](#what-reaches-the-internet)).
+(Ryzen AI Max+ 395) on Linux as the verified fast path. Through a local bridge, the same engine setup also drives
+Claude Code, Codex CLI, OpenCode, and Aider. Cloud models stay optional ([what reaches the internet](#what-reaches-the-internet)).
 
 <div align="center">
 
@@ -14,11 +15,12 @@ through a local bridge. Cloud models stay optional ([what reaches the internet](
 [![Cloud](https://img.shields.io/badge/cloud-optional-blueviolet)](docs/ENGINES.md#cloud-models-are-a-supported-hybrid)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+[Why this harness](#why-this-harness) •
 [Install](#install) •
 [Hardware & OS](#hardware-and-os-support) •
 [Daily use](#daily-use) •
-[Models](#models-and-engines) •
 [Other agents](#use-the-engine-with-another-agent) •
+[Models](#models-and-engines) •
 [Efficiency](#faster-more-accurate-fewer-tokens) •
 [Docs](#documentation)
 
@@ -29,28 +31,72 @@ through a local bridge. Cloud models stay optional ([what reaches the internet](
 > [!TIP]
 > ⭐ If you run local models, **[star this repo](https://github.com/aic0d3r/local-ai-harness)** to bookmark it for later and help other local-LLM users find it.
 
-## Install
+## Why this harness
 
-Requires [pi](https://pi.dev) (`curl -fsSL https://pi.dev/install.sh | sh`) and [uv](https://docs.astral.sh/uv) for
-search. For symbol-level code reads, install Serena too: `uv tool install -p 3.13 serena-agent`.
+Pointing a coding agent at a raw local server breaks quickly: context windows overflow, `maxTokens` trips server
+limits, greedy sampling loops on tool calls, and dynamic prompts bust the prefix cache on every turn. Local AI Harness
+solves the engine and agent layers together.
+
+### Tuned per engine and model
+
+Setup probes your hardware and live prefill/decode speeds, then configures pi for the exact backend running on your
+box. Context size, output limits, compaction reserve, thinking levels, sampling temperature, and vision caps adjust
+every time you switch models or engines, so sessions stay fast without manual config edits.
+
+### Built-in speed and token stack
+
+Every layer keeps unnecessary tokens off your main model ([measured A/B gains](#faster-more-accurate-fewer-tokens)):
+
+- `tool-trim`, static prompts, cache warming, and `/trim` cut cold prompt size by 43% and cold turns by 44%.
+- `semble` semantic search and `serena` symbol reads locate code in 17/18 top-3 hits and read single functions using 94% fewer tokens (~205 vs ~3,500).
+- An optional `ling-tiny` sidecar (~8 GiB VRAM, off by default below 24 GB) summarizes compaction in the background (54% less wait) and writes commit messages (62% fewer main-model tokens) without evicting the main prompt cache.
+- `rtk` output compression, `image-prune`, and screenshot resolution capping keep long sessions from choking prefill.
+
+### Safe switching, upgrades, and rollback
+
+Run `./harness use <engine>` or `./harness config` to swap among eleven local engines (CIRU, halogen, osmos, Strata,
+gufo, Kyojin, `strix-llama.cpp`, plus your existing Ollama, LM Studio, vLLM, or `llama.cpp` server) and optional cloud
+hybrid models. Engine upgrades self-test against a live prompt with automatic rollback on failure, flag decode/prefill
+slowdowns over 5%, and offer one-step manual rollback in `./harness config`. `./harness prune` clears old engine
+versions and unused weights.
+
+### Any coding agent, plus taint-gate safety
+
+Use pi directly, drive Claude Code, Codex CLI, OpenCode, or Aider over `./harness serve`, or connect from desktop and
+phone via [Paseo](https://github.com/getpaseo/paseo). After an agent reads outside web or MCP content, `taint-gate`
+requires explicit approval before risky shell or network actions, letting you run abliterated weights with a check on
+side effects.
+
+### How it compares to Ollama, LM Studio, llama-swap, and Harbor
+
+| Tool | What it does | What this harness adds |
+|---|---|---|
+| Ollama, LM Studio | Runs models inside its own engine | Installs Strix Halo-tuned engines (halogen, gufo, Strata, osmos, CIRU, Kyojin, strix-llama.cpp) while keeping Ollama and LM Studio available to switch to |
+| [llama-swap](https://github.com/mostlygeek/llama-swap) | Proxies and hot-swaps models across OpenAI/Anthropic-compatible servers (`llama.cpp`, `vLLM`, or custom commands) | Detects your GPU and installs Strix Halo-tuned engines; probes speed and sizes the coding agent per model and server, plus adds search, sidecar, and taint-gate extensions |
+| [Harbor](https://github.com/av/harbor) | Launches a Docker stack of 30+ backends (`harbor launch pi` passes URL and model IDs) | Adds Strata, gufo, osmos, and CIRU; tunes pi's context, output cap, compaction, thinking levels, and vision per engine; pins newer halogen (0.19.1 default pin, tested to 0.21.0 vs Harbor's 0.6.3 default from Nov 2026); self-tests upgrades with rollback |
+
+## Install
 
 ```sh
 git clone https://github.com/aic0d3r/local-ai-harness && cd local-ai-harness
-./harness setup             # detects hardware, asks for a model, installs and starts its engine
+./harness setup             # interactive wizard: detects hardware, installs/starts your chosen engine
 ./start.sh ~/my-project     # opens pi on your project
 ```
 
-Setup asks every question first and installs nothing until you confirm (menus use arrow keys; `Esc` goes back).
-If `pi` or Serena is missing, `./setup.sh` offers to install them (`[y/N]`, or `--install-tools` for unattended runs).
-Docker and the engines remain manual.
+Setup asks every question first and installs nothing until you confirm (menus use arrow keys; `Esc` goes back). Before
+running, have [uv](https://docs.astral.sh/uv) installed for code search and Serena, plus Docker if you choose a
+containerized engine (`halogen`, `gufo`, `Kyojin`, or `Strata`; setup never runs `sudo` to install Docker). If
+[pi](https://pi.dev) or Serena is missing, setup offers to install them (`[y/N]`, or `./setup.sh --install-tools`).
 
-On Linux, setup installs halogen, gufo, Strata, osmos, CIRU, Kyojin, and strix-llama.cpp automatically. If you use
-Ollama, vLLM, LM Studio, or llama.cpp, start that server first. Run `./setup.sh --doctor` to verify the full
-install with a live model ping. See [docs/SETUP.md](docs/SETUP.md) for all flags.
+On Linux, `./harness setup` installs and starts whichever engine you select (`halogen`, `gufo`, `Strata`, `osmos`,
+`CIRU`, `Kyojin`, or `strix-llama.cpp`). If you use Ollama, vLLM, LM Studio, or `llama.cpp`, start that server first.
+Use `./harness setup` for the interactive wizard and `./setup.sh` for scripted flags (`--doctor` for a live ping,
+`--voice` for speech-to-text and text-to-speech, `--no-sidecar`, or `--no-pi`). Full flag reference and crash
+recovery: [docs/SETUP.md](docs/SETUP.md).
 
 ### Windows (beta) and macOS
 
-On Windows PowerShell (tested on a Windows 11 VM against a stub engine, not yet on real hardware):
+On Windows PowerShell (tested on a Windows 11 VM against a stub engine, pending real hardware testing):
 
 ```powershell
 # 1. Install and start Strata: https://github.com/Niko1221/Strata
@@ -59,8 +105,8 @@ git clone https://github.com/aic0d3r/local-ai-harness; cd local-ai-harness
 powershell -ExecutionPolicy Bypass -File .\setup.ps1   # 3. offers Git, Python (winget), uv, and Serena
 ```
 
-`setup.ps1` connects pi to your running Strata server; it never installs or starts an engine ([docs/WINDOWS.md](docs/WINDOWS.md)).
-On macOS, run Strata natively and connect with `./setup.sh --strata <url>`.
+`setup.ps1` connects pi to your running Strata server; it leaves engine installation and startup to you
+([docs/WINDOWS.md](docs/WINDOWS.md)). On macOS, run Strata natively and connect with `./setup.sh --strata <url>`.
 
 ## Hardware and OS support
 
@@ -77,35 +123,29 @@ On macOS, run Strata natively and connect with `./setup.sh --strata <url>`.
 | Windows | Beta | `setup.ps1` wires pi to a running Strata; no `./harness` wizard or launchers |
 | macOS | Experimental | Connect to a running engine (`./setup.sh --strata <url>`); launchers are Linux only |
 
-Status notes: Strix Halo 64 GB is sized for 64 GB but has not run on physical hardware yet; NVIDIA/AMD desktop GPUs
-rely on [Strata community benchmarks](https://github.com/Niko1221/Strata/blob/main/docs/COMMUNITY_BENCHMARKS.md) rather
-than a full harness run; Windows was tested on a VM against a stub engine. Native launchers for Windows and macOS are
-open for pull requests ([CONTRIBUTING.md](CONTRIBUTING.md)).
-
-## Why not just Ollama, LM Studio, llama-swap, or Harbor?
-
-| Tool | What it does | What this harness adds |
-|---|---|---|
-| Ollama, LM Studio | Runs models inside its own engine | Installs Strix Halo-tuned engines (halogen, gufo, Strata, osmos, CIRU, Kyojin, strix-llama.cpp) while keeping Ollama and LM Studio available to switch to |
-| [llama-swap](https://github.com/mostlygeek/llama-swap) | Proxies and swaps models on any OpenAI-compatible server | Sizes the coding agent per model, not just the server |
-| [Harbor](https://github.com/av/harbor) | Launches a Docker stack of 30+ backends (`harbor launch pi` passes URL and model IDs) | Adds Strata, gufo, osmos, and CIRU; tunes pi's context, output cap, compaction, thinking levels, and vision per engine; pins newer halogen (0.19.1 vs Harbor's 0.6.3 default from Nov 2026); self-tests upgrades with rollback |
+Status notes: Strix Halo 64 GB is sized for 64 GB memory but has not run on physical hardware here; NVIDIA and AMD
+desktop GPUs rely on [Strata community benchmarks](https://github.com/Niko1221/Strata/blob/main/docs/COMMUNITY_BENCHMARKS.md)
+since we have not run the full harness on those cards ([why setup picks each engine for desktop GPUs](docs/ENGINES.md#strata-the-pick-for-nvidia-and-amd-desktop-gpus));
+Windows was tested on a VM against a stub engine. Native launchers for Windows and macOS are open for pull requests
+([CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## Daily use
 
 ```sh
 ./start.sh ~/my-project     # start the engine if down, open pi (-c resumes last session)
-./harness config            # menu: switch engine/model/weights, upgrade engine, sidecar, stop engine
-./harness update-check      # check for engine updates (upgrade via ./harness config with auto-rollback)
+./harness config            # menu: switch engine/model/weights, upgrade, rollback, sidecar, stop
+./harness use <engine>      # switch engines in one command and re-tune pi
+./harness serve             # run local bridge for Claude Code, Codex CLI, OpenCode, Aider
+./harness update-check      # check for engine updates (upgrade via ./harness config)
 ./harness status            # show active engine, model, and limits
 ./harness tune              # re-measure speed and re-size limits
 ./harness monitor           # live prefill and decode speed
+./harness prune             # remove older engine versions and unused weights
 ```
 
-Switch engines in one command with `./harness use <engine>`, or pick from eleven engines and cloud models in the menu.
-The agent re-tunes itself on every switch, engine upgrades test themselves and roll back on failure, and slowdowns
-over 5% get flagged. Need refusal-removed weights for security testing or blunt copy? Flip a menu switch for
-abliterated Flash-Next, Qwen3.8-27B, DeepSeek-V4.1-Flash, or Inkling 2 Mini (CIRU, osmos); `taint-gate` still asks
-before risky commands ([details](docs/ENGINES.md#abliterated-models)).
+For security testing or blunt copy, flip a switch in `./harness config` to load abliterated weights for Flash-Next,
+Qwen3.8-27B, DeepSeek-V4.1-Flash, or Inkling 2 Mini (CIRU, osmos); `taint-gate` still asks before risky commands
+([details](docs/ENGINES.md#abliterated-models)).
 
 For desktop and phone access, [Paseo](https://github.com/getpaseo/paseo) runs pi across desktop, iOS, Android, and web
 using the engine, models, and limits the harness configured. Opening the same session in Paseo and a terminal at once
@@ -117,76 +157,10 @@ Web search, a daily `git fetch` for harness updates (`HARNESS_NO_UPDATE_CHECK=1`
 checks, and downloads you confirm. Nothing else leaves your machine unless you enable a cloud hybrid model
 ([hybrid setup](docs/ENGINES.md#cloud-models-are-a-supported-hybrid)).
 
-## Models and engines
-
-On Strix Halo, setup asks which model you want and picks its fastest engine. Leaving halogen drops the NPU tools
-([what breaks off halogen](docs/ENGINES.md#what-breaks-on-another-engine)).
-
-Measured on Strix Halo 128 GB ([benchmarks](docs/BENCHMARKS.md#engines-on-strix-halo)):
-
-- Inkling 2 Mini (CIRU): **95.6 t/s**, 1M context
-- Flash-Next (halogen): **71.6 t/s**, 256k context, keeps NPU tools
-- DeepSeek-V4.1-Flash (osmos): **36.9 t/s**, 1M context, streamed from SSD (~520 GB free)
-- Hy4-Flash (osmos): **29.5 t/s** (506.9 t/s prefill at 2K), 1M context, streamed from SSD (157 GB)
-
-<!-- community-bench:start -->
-Community-reported, not verified here ([all results](docs/COMMUNITY-RESULTS.md); `./harness bench --share` adds yours):
-
-- Strix Halo, 128 GB unified: 96.6 t/s decode on code, gufo v0.40.0 · qwen4-q4 (n=1)
-<!-- community-bench:end -->
-
-**Inkling 2 Mini** is the default on most hardware. On Thinking Machines' published evaluations, it beats Qwen3.8-27B
-on all four coding benchmarks and three of four agentic tests, while trailing on Terminal-Bench v2.1 and both
-knowledge tests ([engine notes](docs/ENGINES.md#ciru-inkling-2-mini)).
-
-<details>
-<summary>Inkling 2 Mini vs Qwen3.8-27B, published scores (vendor numbers, not re-run here)</summary>
-
-| Category | Test | Inkling 2 Mini | Qwen3.8-27B | Winner |
-|---|---|---|---|---|
-| Coding | DeepSWE v1.1 | **48.2%** | 42.2% | Inkling |
-| | SWE-bench Pro v2 (Hard) | **77.9%** | 73.8% | Inkling |
-| | SWE-bench Multilingual | **73.7%** | 70.0% | Inkling |
-| | Vibe Code Bench v1.1 | **77.9%** | 64.9% | Inkling |
-| Agentic / search | BrowseComp (with compaction) | **79.0%** | 61.6% | Inkling |
-| | MCP Atlas (public) | **82.7%** | 77.3% | Inkling |
-| | JobBench | **49.6%** | 33.4% | Inkling |
-| | AutomationBench-AA | 41.8% | **48.2%** | Qwen |
-| Terminal | Terminal-Bench v2.1 | 71.6% | **73.0%** | Qwen |
-| | Terminal-Bench v4.0 | **5.6%** | **5.6%** | tie |
-| Knowledge | AA-Omniscience (score) | -8.6 | **-6.4** | Qwen |
-| | Non-hallucination rate | 63.4% | **71.4%** | Qwen |
-
-Source: [Thinking Machines model card](https://huggingface.co/thinkingmachines/Inkling-2-Mini) (2026-11-20, section 5
-"Evaluations"; Terminal-Bench v2.1 runs in pi). Independent checks: Vals AI measured Vibe Code Bench 77.92% and Vals
-Index 46.46%; Artificial Analysis scores it 20 on its Intelligence Index (even with Qwen3.8-27B); Plotly's data-analytics
-exam gave 36 of 43 in one run ([Vals](https://www.vals.ai/models/thinkingmachines_inkling-2-mini),
-[Artificial Analysis](https://artificialanalysis.ai/models/inkling-2-mini),
-[Plotly](https://plotly.com/blog/inkling-2-mini-plotly-data-analytics-bench)).
-
-</details>
-
-| Model | Engine & Strix Halo numbers | Abliterated |
-|---|---|---|
-| Inkling 2 Mini | CIRU: 95.6 t/s decode, 2,168 t/s prefill (measured); osmos 48.2 / 1,157; gufo ~47-59 (reported) | Yes (CIRU, osmos) |
-| Tess 4.5 26B-A3B (Inkling 2 Mini fine-tune) | CIRU: 96.6 t/s decode, 2,149 t/s prefill (measured) | No |
-| Inkling 2 Small | osmos: 256K ctx from SSD, ~30 t/s maintainer report (22.5 in osmos README) | No |
-| Qwen3.8 Flash-Next 125B | halogen: 71.6 t/s (measured); Strata decodes faster, gufo prefills faster; osmos 512K pack ~51.5 t/s (reported) | Yes |
-| Ornith-1.5-35B-A3B (Qwen3.6 coding tune) | strix-llama.cpp: ~59 t/s (reported) | No |
-| Qwen3.6-35B-A3B | strix-llama.cpp: 85.3 t/s (measured) | No |
-| Flint 40B A2.5B (Recursive coding agent) | strix-llama.cpp: ~53.6 t/s (reported) | No |
-| Qwen3.8-27B | gufo | Yes |
-| DeepSeek-V4.1-Flash (~768B) | osmos: 1M ctx from SSD, 36.9 t/s (measured) | Yes |
-| Hy4-Flash | osmos: 29.5 t/s decode, 506.9 t/s prefill at 2K, 1M ctx from SSD, text only (measured); Strata `SQ-64`/`SQ-96`/`SQ-128` for desktop GPUs, 128K, vision (reported) | No |
-| GLM-5.3-Flash (320B MoE, EXL3) | Kyojin (`ghcr.io/yamz-labs/kyojin-glm:1.9.3`), 128 GB: ~27.4-36.8 t/s decode, 633 t/s prefill (reported), 131K-512K ctx, vision | No |
-
-Why setup picks each engine for NVIDIA and AMD desktop GPUs:
-[ENGINES.md](docs/ENGINES.md#strata-the-pick-for-nvidia-and-amd-desktop-gpus).
-
 ## Use the engine with another agent
 
-The engine picker, upgrades, and rollbacks work without pi. Run `./harness setup` and choose no agent (or
-`./setup.sh --no-pi`), then start the bridge:
+On Linux and macOS, the engine picker, upgrades, and rollbacks work without pi. Run `./harness setup` and choose no
+agent (or `./setup.sh --no-pi`), then start the bridge:
 
 ```sh
 ./harness serve                          # start saved engine, print URL & budget, run bridge (Ctrl-C stops)
@@ -206,6 +180,38 @@ web search. Verified on osmos with Inkling 2 Mini: Claude Code 2.1.332 wrote and
 and Codex 0.172.0 ran shell commands and edited a file with `apply_patch` (12 s). Because `eval` sets `ANTHROPIC_*`
 only in the current shell, keep a dedicated shell for your local model and re-run `serve` after switching engines or
 models in `./harness config`.
+
+## Models and engines
+
+On Strix Halo, setup asks which model you want and picks its fastest engine. Leaving halogen drops the NPU tools
+([what breaks off halogen](docs/ENGINES.md#what-breaks-on-another-engine)).
+
+**Inkling 2 Mini** is the default on most hardware. On Thinking Machines' [published evaluations](https://huggingface.co/thinkingmachines/Inkling-2-Mini)
+(not re-run here), it beats Qwen3.8-27B on all four coding benchmarks and three of four agentic tests while trailing on
+Terminal-Bench v2.1 and knowledge tests; see [CIRU notes](docs/ENGINES.md#ciru-inkling-2-mini) for measured speeds and
+quantization details.
+
+<!-- community-bench:start -->
+Community-reported, not verified here ([all results](docs/COMMUNITY-RESULTS.md); `./harness bench --share` adds yours):
+
+- Strix Halo, 128 GB unified: 96.6 t/s decode on code, gufo v0.40.0 · qwen4-q4 (n=1)
+<!-- community-bench:end -->
+
+Measured and reported models on Strix Halo 128 GB ([all benchmarks](docs/BENCHMARKS.md#engines-on-strix-halo)):
+
+| Model | Engine & Strix Halo numbers | Abliterated |
+|---|---|---|
+| Inkling 2 Mini (default) | CIRU: **95.6 t/s** decode, 2,168 t/s prefill, 1M ctx (measured); osmos 48.2 / 1,157; gufo ~47-59 (reported) | Yes (CIRU, osmos) |
+| Qwen3.8 Flash-Next 125B (keeps NPU tools) | halogen (0.21.0): **71.6 t/s**, 256K ctx (measured); Strata decodes faster, gufo prefills faster; osmos 512K pack ~51.5 t/s (reported) | Yes |
+| DeepSeek-V4.1-Flash (~768B, SSD) | osmos: **36.9 t/s**, 1M ctx from SSD (~520 GB free) (measured) | Yes |
+| Hy4-Flash (SSD) | osmos: **29.5 t/s** decode, 506.9 t/s prefill at 2K, 1M ctx from SSD (157 GB), text only (measured); Strata `SQ-64`/`SQ-96`/`SQ-128` for desktop GPUs, 128K, vision (reported) | No |
+| Tess 4.5 26B-A3B (Inkling 2 Mini fine-tune) | CIRU: 96.6 t/s decode, 2,149 t/s prefill (measured) | No |
+| Qwen3.6-35B-A3B | strix-llama.cpp: 85.3 t/s (measured) | No |
+| Ornith-1.5-35B-A3B (Qwen3.6 coding tune) | strix-llama.cpp: ~59 t/s (reported) | No |
+| Flint 40B A2.5B (Recursive coding agent) | strix-llama.cpp: ~53.6 t/s (reported) | No |
+| Inkling 2 Small | osmos: 256K ctx from SSD, ~30 t/s maintainer report (22.5 in osmos README) | No |
+| GLM-5.3-Flash (320B MoE, EXL3) | Kyojin (`ghcr.io/yamz-labs/kyojin-glm:1.9.3`), 128 GB: ~27.4-36.8 t/s decode, 633 t/s prefill (reported), 131K-512K ctx, vision | No |
+| Qwen3.8-27B | gufo | Yes |
 
 ## Faster, more accurate, fewer tokens
 
