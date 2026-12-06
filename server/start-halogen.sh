@@ -47,9 +47,37 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = flint-
     -e HALOGEN_SERVE_MODEL=flint -e HALOGEN_MODEL_ID=halogen-flint \
     -v "$FW":/models/flint-int4 -p 127.0.0.1:8731:8731 "$FLINT_IMAGE"
 fi
+# Qwen4-35B-A3B (ht4 + vision) when it is the saved model: pinned 0.22.2 image, its own HF repo (peonist-ai/halogen-qwen4-35b-a3b-ht4).
+if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = qwen4-q4 ] && [ -z "${HALOGEN_CHECKPOINT:-}" ] &&
+   case "${1:-}" in ""|--print-image|--print-ckpt|--check|--install) true ;; *) false ;; esac; then
+  QWEN4_IMAGE=ghcr.io/peonist-ai/halogen-flash-server:0.22.2@sha256:7800397906fde801d5c7ff94ed39f5368250552754d6f8cf2bdafe50e62a3767
+  QW=${HALOGEN_QWEN4_DIR:-${HALOGEN_MODELS:-$(cat "$AGENT_DIR/harness-models-dir" 2>/dev/null || echo "$HOME/models")}/halogen-qwen4-35b-a3b-ht4}
+  VISION="${VISION:-1}"
+  case "${1:-}" in
+    --print-image) echo "$QWEN4_IMAGE"; exit 0 ;;
+    --print-ckpt) echo "$QW/qwen4-35b-a3b-ht4.hgn"; exit 0 ;;
+    --check)
+      for f in qwen4-35b-a3b-ht4.hgn qwen4-35b-a3b-ht4-ngram.hgn qwen4-35b-a3b-drafter-v1.hgn; do
+        [ -f "$QW/$f" ] || { echo "$QW/$f"; exit 1; }
+      done
+      [ "$VISION" = 1 ] && [ ! -f "$QW/qwen4-35b-a3b-vision.hgn" ] && { echo "$QW/qwen4-35b-a3b-vision.hgn"; exit 1; }
+      exit 0 ;;
+    --install)
+      HF=$(command -v hf || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null) || { echo "no hf downloader: install huggingface_hub" >&2; exit 1; }
+      exec "$HF" download peonist-ai/halogen-qwen4-35b-a3b-ht4 --local-dir "$QW" ;;
+  esac
+  [ -f "$QW/qwen4-35b-a3b-ht4.hgn" ] || { echo "Qwen4 weights are not in $QW - get them: $0 --install (~40 GB)" >&2; exit 1; }
+  RENDER_GID=$(getent group render | cut -d: -f3); VIDEO_GID=$(getent group video | cut -d: -f3)
+  QENV=(-e HALOGEN_CHECKPOINT=/models/qwen4-35b-a3b-ht4.hgn)
+  [ "$VISION" = 1 ] && [ -f "$QW/qwen4-35b-a3b-vision.hgn" ] && QENV+=(-e HALOGEN_VISION_TOWER=1)
+  exec docker run --rm -i --device /dev/kfd --device /dev/dri \
+    --group-add "${RENDER_GID:-44}" --group-add "${VIDEO_GID:-99}" \
+    --security-opt seccomp=unconfined --ipc=host --ulimit memlock=-1:-1 \
+    "${QENV[@]}" -v "$QW":/models:ro -p 127.0.0.1:8731:8731 "$QWEN4_IMAGE"
+fi
 # a flag this path has no answer for must not fall through to a start (the wizard runs them with output captured)
 case "${1:-}" in ""|--print-image|--print-stock|--print-ckpt) ;; *)
-  echo "start-halogen.sh: $1 only applies with Flint saved and no HALOGEN_CHECKPOINT" >&2; exit 2 ;; esac
+  echo "start-halogen.sh: $1 only applies with Flint or Qwen4 saved and no HALOGEN_CHECKPOINT" >&2; exit 2 ;; esac
 [ "${1:-}" = --print-image ] && { echo "$IMAGE"; exit 0; }
 
 # locate the stock v2 checkpoint (exclude ngram/vision/mtp/w4b sidecars); its folder also holds

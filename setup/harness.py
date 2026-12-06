@@ -383,8 +383,9 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
             return None
         plan["stop"] = holder
     if flint and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True).returncode:
+        hm = common.engine_model("halogen")
         free = common.free_gb(os.path.expanduser("~"))
-        if not yes(f"Download Flint's int4 weights for halogen's preview image? RecursiveSI's, ~{common.catalog()['flint-q4']['halogen_gb']} GB, {free} GB free, resumable"):
+        if not yes(f"Download {common.model_name(hm)} weights for halogen? ~{common.catalog()[hm]['halogen_gb']} GB, {free} GB free, resumable"):
             return None
         plan["halogen_flint"] = True
     if engine == "halogen" and not flint and not os.path.isfile(common.halogen_ckpt()):
@@ -1231,7 +1232,7 @@ def cmd_setup(a):
             ("g27", p.get("g27") and f"download {common.catalog()[p['g27']]['label'].split(' (')[0]} (~{p.get('g27_gb', common.catalog()[p['g27']]['download_gb'])} GB, {free}, resumable)"),
             ("osmos_pack", p.get("osmos_pack") and (lambda m: f"download osmos's {common.model_name(m)} pack (~{common.catalog()[m]['download_gb']} GB, {free})")(
                 p["osmos_pack"] if isinstance(p["osmos_pack"], str) else "inkling2-mini")),
-            ("halogen_flint", p.get("halogen_flint") and f"download Flint's int4 weights for halogen (~{common.catalog()['flint-q4']['halogen_gb']} GB, {free}, resumable)"),
+            ("halogen_flint", p.get("halogen_flint") and f"download {common.model_name(common.engine_model('halogen'))} weights for halogen (~{common.catalog()[common.engine_model('halogen')]['halogen_gb']} GB, {free}, resumable)"),
             ("gufo_model", p.get("gufo_model") and f"download {common.model_name(common.engine_model(eng))} for gufo (~{common.catalog()[common.engine_model(eng)]['download_gb']} GB, {free}, resumable)"),
             ("stock", p.get("stock") and f"download the stock {p['stock']} (~{common.quant_gb(p['stock'])} GB, {free}, resumable)"),
             ("install", p.get("install") == "strata" and (

@@ -18,7 +18,7 @@ CFG=$OSMOS_MODELS/$PACK/osmos.json
 # the wizard's saved answer (stock|abliterated); OSMOS_WEIGHTS overrides it. --print-weights only reports.
 WEIGHTS="${OSMOS_WEIGHTS:-$(cat "$AGENT_DIR/harness-weights" 2>/dev/null)}"
 WEIGHTS=${WEIGHTS:-stock}
-case "$PACK" in *inkling*|qwen38*|hy4*) WEIGHTS=stock ;; esac  # the weights answer is DeepSeek's (other packs ignore it)
+case "$PACK" in *inkling*|qwen38*|qwen4*|hy4*) WEIGHTS=stock ;; esac  # the weights answer is DeepSeek's (other packs ignore it)
 
 # the file the engine will load in place of the model's own tensors, or "stock"
 print_weights() {

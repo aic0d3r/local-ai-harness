@@ -382,7 +382,12 @@ q4_args = subprocess.run(["bash", lc], capture_output=True, text=True, env=q4_en
 assert f"-v {q4_dir}:/models:ro" in q4_args and "-m /models/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf --alias qwen4-q4 -c 262144" in q4_args, q4_args
 assert "-md /models/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf --spec-type draft-mtp --spec-draft-n-max 3" in q4_args, q4_args
 assert "-lm none -lzm on-direct -mm /models/mmproj-BF16.gguf --mmproj-offload" in q4_args, q4_args
-assert h.catalog_id("qwen4-q4") == "qwen4-q4" and [e["engine"] for e in h.PROFILES["routes"]["qwen4"]["engines"]] == ["gufo", "llamacpp"]
+assert h.catalog_id("qwen4-q4") == "qwen4-q4" and [e["engine"] for e in h.PROFILES["routes"]["qwen4"]["engines"]] == ["halogen", "gufo", "osmos", "strata", "llamacpp"]
+q4_cat = h.catalog()["qwen4-q4"]
+assert q4_cat["strata"] == ["qwen4-35b-a3b", "UD-Q4_K_XL"] and q4_cat["run"] == "run-qwen4-35b-a3b-ud-q4_k_xl.sh", q4_cat
+q4_hal = os.path.join(h.REPO, "server", "start-halogen.sh")
+assert ":0.22.2@" in subprocess.run(["bash", q4_hal, "--print-image"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4")).stdout
+assert subprocess.run(["bash", q4_hal, "--print-ckpt"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4")).stdout.strip().endswith("/qwen4-35b-a3b-ht4.hgn")
 shutil.rmtree(fn_dir)
 # Inkling 2 Mini runs on osmos: the saved model picks its inkling-2-mini pack, anything else DeepSeek's osmos-evo, OSMOS_PACK wins
 so = os.path.join(h.REPO, "server", "start-osmos.sh")
@@ -392,7 +397,7 @@ assert pack() == "osmos-evo"
 open(f"{ink_agent}/harness-model", "w").write("inkling2-mini\n")
 assert pack() == "inkling-2-mini" and pack(OSMOS_PACK="osmos-evo-1017") == "osmos-evo-1017"
 # the other packs the catalog names: Flash-Next fully in GPU memory, the small liberated Inkling
-for mid, want in (("flash-next-ud-iq3_xxs", "qwen38-ud-iq3_xxs"), ("inkling2-mini-liberated", "inkling-2-mini-liberated"), ("inkling2-mini-liberated-s", "inkling-2-mini-liberated-s"), ("inkling2-small", "osmos-evo-inkling"), ("qwen36-q4", "osmos-evo")):
+for mid, want in (("flash-next-ud-iq3_xxs", "qwen38-ud-iq3_xxs"), ("qwen4-q4", "qwen4-35b-a3b-q4"), ("inkling2-mini-liberated", "inkling-2-mini-liberated"), ("inkling2-mini-liberated-s", "inkling-2-mini-liberated-s"), ("inkling2-small", "osmos-evo-inkling"), ("qwen36-q4", "osmos-evo")):
     open(f"{ink_agent}/harness-model", "w").write(mid + "\n")
     assert pack() == want, (mid, pack())
 open(f"{ink_agent}/harness-model", "w").write("inkling2-mini\n")
@@ -777,7 +782,7 @@ def pick_q8(q, o, y, esc=None, notes=(), start=None):
 h.choose = pick_q8
 assert h.ask_model("strata") is True and h.model_pref() == "qwen36-q8", asked
 models = asked[0][1]
-assert len(models) == 5 and not any("UD-Q" in r for r in models), models  # Flash-Next, Qwen3.6, Ornith, Inkling, Hy4-Flash: one row each
+assert len(models) == 6 and not any("UD-Q" in r for r in models), models  # Flash-Next, Qwen4, Qwen3.6, Ornith, Inkling, Hy4-Flash: one row each
 assert "~24-39 GB" in next(r for r in models if r.startswith("Qwen3.6")), models
 assert [q for q, _ in asked] == ["Which model for strata?", "Which Qwen3.6-35B-A3B for strata?"] * 2, asked
 # a one-quant model (Ornith) skips the quant question
