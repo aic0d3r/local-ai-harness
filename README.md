@@ -1,12 +1,11 @@
 # Local AI Harness: fastest local LLM engine for your hardware, tuned for coding
 
-One command detects your GPU, installs the fastest local LLM engine and best-fitting model for your memory, and tunes
-[pi](https://github.com/earendil-works/pi) to match. No API key is required, and setup asks before installing or
-downloading anything.
+Engine updates break local setups, and swapping models forces you to retune your agent by hand. This local AI stack
+switches engines and models in one command while keeping [pi](https://github.com/earendil-works/pi) tuned. Upgrades
+test themselves and roll back on failure or slowdown.
 
-Connects to NVIDIA, AMD, Intel Arc, Apple Silicon, Ollama, LM Studio, vLLM, and llama.cpp, with Strix Halo
-(Ryzen AI Max+ 395) on Linux as the verified fast path. Through a local bridge, the same engine setup also drives
-Claude Code, Codex CLI, OpenCode, and Aider. Cloud models stay optional ([what reaches the internet](#what-reaches-the-internet)).
+It supports Linux Strix Halo, NVIDIA, AMD, Intel, and Apple hardware, plus a local bridge for Claude Code, Codex CLI,
+OpenCode, and Aider.
 
 <div align="center">
 
