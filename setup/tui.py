@@ -167,27 +167,91 @@ def choose(question, options, yes, esc=None, notes=(), headers=(), start=None):
 
 
 def pick_rows(question, rows, esc=None, notes=()):
-    """Tick any number of rows (./harness prune): gum choose --no-limit, else the numbered list with the numbers typed. -> the ticked
-    rows, in the order listed ([] when nothing was ticked: Enter deletes nothing), or esc. rows[0] is the 'everything' row when
-    the caller adds one; this helper does not know."""
+    """Tick any number of rows (./harness prune): interactive checkbox list when every row fits, else the numbered list with
+    the numbers typed. -> the ticked rows, in the order listed ([] when nothing was ticked: Enter deletes nothing), or esc.
+    rows[0] is the 'everything' row when the caller adds one; this helper does not know."""
+    if not rows:
+        return []
     if not sys.stdin.isatty():
         no_terminal(question, "none")
         return []
-    if shutil.which("gum") and fits(rows):
+    # gum 2.0.x broke Space in `gum choose --no-limit` (Bubble Tea v2 space key change), so draw the checkboxes ourselves
+    if sys.stdout.isatty() and fits(["   " + o for o in rows]):
         print(question_text(question, notes))
         print(paint("2", f"  \u2191\u2193 move \u00b7 space ticks \u00b7 Enter takes the ticked ones \u00b7 {esc_label(esc)}"))
-        h = min(len(rows), max(5, shutil.get_terminal_size().lines - 4))
-        r = subprocess.run([*GUM_CHOOSE, "--no-limit", f"--height={h}", *rows], stdout=subprocess.PIPE, text=True)
-        out = [l.strip() for l in r.stdout.splitlines() if l.strip()]  # Enter on nothing ticked prints a bare newline
-        if out:  # gum trims the lines it prints: map them back to the exact rows (labels can start with a space)
-            print("\n".join(paint(orange(), ">") + f" {l}" for l in out))
-            return [next((o for o in rows if o.strip() == l), l) for l in out]
-        if r.returncode == 1:  # Esc or q: back one level
-            return escape(esc)
-        if r.returncode == 130:  # Ctrl-C: quit everything
-            cancel()
-        print(paint("2", "  nothing ticked"))
-        return []
+        h = min(len(rows), max(5, shutil.get_terminal_size().lines - 6))
+        cur, top, ticked, drawn = 0, 0, set(), 0
+        old_tty, fd = None, None
+        try:
+            import termios, tty
+            fd = sys.stdin.fileno()
+            old_tty = termios.tcgetattr(fd)
+            tty.setcbreak(fd)
+        except Exception:
+            old_tty = None
+
+        def render():
+            nonlocal drawn, top
+            top = cur if cur < top else max(top, cur - h + 1)
+            lines = []
+            for i in range(top, top + h):
+                mark = paint(orange(), f"\u2713 {rows[i]}") if i in ticked else (
+                    paint(orange(), "\u2022 ") + rows[i] if i == cur else f"\u2022 {rows[i]}")
+                lines.append((paint(orange(), "> ") if i == cur else "  ") + mark)
+            if len(rows) > h:
+                lines.append(paint("2", f"  {top + 1}-{top + h} of {len(rows)}"))
+            sys.stdout.write((f"\x1b[{drawn}A" if drawn else "") + "".join(f"\r\x1b[K{l}\n" for l in lines))
+            sys.stdout.flush()
+            drawn = len(lines)
+
+        def clear():
+            nonlocal drawn
+            if drawn:
+                sys.stdout.write(f"\x1b[{drawn}A\r\x1b[J")
+                sys.stdout.flush()
+                drawn = 0
+
+        def read_keys():
+            if old_tty is None:
+                return key()
+            data = os.read(fd, 64)
+            if not data or b"\x04" in data or b"\x03" in data:
+                cancel()
+            return data.decode(errors="ignore")
+
+        sys.stdout.write("\x1b[?25l")
+        try:
+            render()
+            while True:
+                k = read_keys()
+                while k:
+                    if k.startswith("\x1b["):
+                        j = next((i + 1 for i in range(2, len(k)) if "@" <= k[i] <= "~"), len(k))
+                        tok, k = k[:j], k[j:]
+                    elif k.startswith("\x1bO") and len(k) >= 3:
+                        tok, k = k[:3], k[3:]
+                    else:
+                        tok, k = k[0], k[1:]
+                    if tok in ("\x1b[A", "\x1bOA", "k"):
+                        cur = max(0, cur - 1)
+                    elif tok in ("\x1b[B", "\x1bOB", "j"):
+                        cur = min(len(rows) - 1, cur + 1)
+                    elif tok in (" ", "x", "\t", "\x1b[32u"):
+                        ticked.symmetric_difference_update({cur})
+                    elif tok in ("\r", "\n"):
+                        clear()
+                        out = [r for i, r in enumerate(rows) if i in ticked]
+                        print("\n".join(paint(orange(), ">") + f" {r.strip()}" for r in out) if out else paint("2", "  nothing ticked"))
+                        return out
+                    elif tok in ("\x1b", "q"):
+                        clear()
+                        return escape(esc)
+                render()
+        finally:
+            if old_tty is not None:
+                termios.tcsetattr(fd, termios.TCSADRAIN, old_tty)
+            sys.stdout.write("\x1b[?25h")
+            sys.stdout.flush()
     print(question_text(question, notes))
     for i, o in enumerate(rows):
         print("\n".join(textwrap.wrap(f"{i}) {o}", term_width(), initial_indent="  ", subsequent_indent="     ")))

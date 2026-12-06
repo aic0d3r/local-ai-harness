@@ -248,3 +248,20 @@ for keys in [(b"\x1b\r",), (b"\x03",), (b"\x04",)]:
 r = subprocess.run(SH, stdin=subprocess.DEVNULL, capture_output=True, text=True)
 assert r.returncode == 1 and "aborted" in r.stderr, (r.returncode, r.stderr)
 print("ok: shell prompt: default, answers, cancel on Esc / Ctrl-C / Ctrl-D, aborts with no terminal")
+
+# pick_rows (./harness prune): space ticks/unticks, arrows/j/k move, Enter on nothing returns [], Esc backs out or cancels
+PY_PICK = ("import json, sys; sys.path.insert(0, sys.argv[1]); import tui\n"
+           "esc = tui.BACK if sys.argv[2] == 'back' else None\n"
+           "r = tui.pick_rows('Delete which?', json.loads(sys.argv[3]), esc=esc)\n"
+           "print('PICKED', 'BACK' if r is tui.BACK else json.dumps(r))")
+rows_json = '["everything (10 GB)", "gufo: set A (6 GB)", "osmos: set B (4 GB)"]'
+rc, out = pty_run([sys.executable, "-c", PY_PICK, os.path.join(ROOT, "setup"), "", rows_json], 80,
+                  keys=(b"\x1b[B", b" ", b"\x1b[B", b" ", b"\x1b[A", b" ", b"\r"))
+assert rc == 0 and 'PICKED ["osmos: set B (4 GB)"]' in out, (rc, out)
+rc, out = pty_run([sys.executable, "-c", PY_PICK, os.path.join(ROOT, "setup"), "", rows_json], 80, keys=(b"\r",))
+assert rc == 0 and "PICKED []" in out and "nothing ticked" in out, (rc, out)
+rc, out = pty_run([sys.executable, "-c", PY_PICK, os.path.join(ROOT, "setup"), "back", rows_json], 80, keys=(b"\x1b",))
+assert rc == 0 and "PICKED BACK" in out, (rc, out)
+rc, out = pty_run([sys.executable, "-c", PY_PICK, os.path.join(ROOT, "setup"), "", rows_json], 80, keys=(b"\x1b[B \x1b[B \r",))
+assert rc == 0 and 'PICKED ["gufo: set A (6 GB)", "osmos: set B (4 GB)"]' in out, (rc, out)
+print("ok: pick_rows ticks/unticks with space, handles empty Enter, Esc back, and batched keys")
