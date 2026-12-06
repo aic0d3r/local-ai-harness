@@ -5,7 +5,7 @@
 import { resolve } from "node:path";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { ev } from "./harness-profile/index.ts";
 // same event log as the other extensions; scripts/usage-stats.py counts it
 

@@ -50,8 +50,19 @@ def test_sync_text_rejects_missing_markers() -> None:
         raise AssertionError("Expected ValueError when markers are missing")
 
 
+def test_sync_text_handles_backslashes_literally() -> None:
+    facts = (ROOT / "docs/FACTS.md").read_text(encoding="utf-8")
+    benchmarks = (ROOT / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
+    engines = (ROOT / "docs/ENGINES.md").read_text(encoding="utf-8")
+    community = (ROOT / "docs/COMMUNITY-RESULTS.md").read_text(encoding="utf-8")
+    bs_comm = community.replace("| qwen4-q4 |", r"| qwen4\1\g<x> |")
+    updated = sync_facts.sync_text(facts, benchmarks, engines, bs_comm)
+    assert r"qwen4\1\g<x>" in updated
+
+
 if __name__ == "__main__":
     test_repo_facts_in_sync()
     test_sync_text_updates_stale_numbers_and_keeps_prose()
     test_sync_text_rejects_missing_markers()
+    test_sync_text_handles_backslashes_literally()
     print("ok")

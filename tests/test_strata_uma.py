@@ -34,4 +34,16 @@ assert uma.main() == 0 and open(p).read() == before  # idempotent
 os.remove(p + ".budget-mode")
 assert run(64.0) == budget  # a smaller pool (64 GB box): setup's budget mode stays
 assert run(0.0) == budget   # not a Strix Halo
+# a failed write leaves the original config in place instead of moving it away first
+json.dump(budget, open(p, "w"))
+orig_put = uma.jsonio.put
+uma.jsonio.put = lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
+try:
+    try:
+        uma.write({"changed": True}, p)
+        assert False
+    except OSError:
+        assert json.load(open(p)) == budget and json.load(open(p + ".budget-mode")) == budget
+finally:
+    uma.jsonio.put = orig_put
 print("ok")

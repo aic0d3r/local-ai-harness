@@ -73,7 +73,8 @@ if [ "${1:-}" = --install ]; then
   mkdir -p "$MDIR"
   echo "  downloading $HF_REPO (~100 GB, resumable) into $MDIR ..."
   hf_dl "$HF_REPO" --local-dir "$MDIR" || { echo "download failed/incomplete - re-run to resume" >&2; exit 1; }
-  hf_verify "$HF_REPO" main "$MDIR" --require config.json model.safetensors.index.json || exit 1
+  check_pack || { echo "download incomplete (missing shards) - re-run to resume" >&2; exit 1; }
+  hf_verify "$HF_REPO" main "$MDIR" || exit 1
   if ! docker image inspect "$KYOJIN_IMAGE" >/dev/null 2>&1; then
     echo "  pulling $KYOJIN_IMAGE (~3 GB) ..."
     docker pull "$KYOJIN_IMAGE" || exit 1

@@ -24,7 +24,10 @@ start anyway (idempotent), so a regenerated config is fixed again. Setup's file 
 
   scripts/strata-uma.py <strata-<model>.json> [--check]   (run with Strata's .venv python; exit 0 unless an error)
 """
-import glob, json, os, re, sys
+import glob, json, os, re, shutil, sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "setup"))
+import jsonio  # noqa: E402
 
 CTX_FROM, CTX_TO = 131072, 262144  # setup's recommendation -> the model's trained window
 RESIDENT_BESIDE_GIB = 16  # setup.py UNSLOTH_RESIDENT_BESIDE_GB: RAM left beside the experts
@@ -85,10 +88,8 @@ def grow_context(cfg):
 
 def write(cfg, path):
     if not os.path.exists(path + ".budget-mode"):
-        os.replace(path, path + ".budget-mode")  # setup's original, for going back
-    tmp = path + ".tmp"
-    json.dump(cfg, open(tmp, "w"), indent=1)
-    os.replace(tmp, path)
+        shutil.copy2(path, path + ".budget-mode")  # setup's original, for going back
+    jsonio.put(path, cfg, indent=1)
 
 
 def main():

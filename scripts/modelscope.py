@@ -75,7 +75,7 @@ def fetch(url, dst, size, show):
         except OSError as e:
             sys.stderr.write(f"\r\033[K  ! ModelScope: {e}; resuming\n")
             time.sleep(3)
-    return os.path.getsize(dst) == size
+    return os.path.exists(dst) and os.path.getsize(dst) == size
 
 
 def main(argv):
@@ -100,13 +100,13 @@ def main(argv):
     prog = load("hf-progress")
     parts = {p: partial(d, p, hf[p]["sha256"]) for p in todo}
     total = sum(hf[p]["size"] for p in todo)
-    start, seen, last = time.monotonic(), [], [0.0]
+    start, seen, last, finished = time.monotonic(), [], [0.0], [0]
 
     def show():  # the same line as hf-progress.py, every 2 s on a terminal
         now = time.monotonic()
         if now - last[0] < 2 or not sys.stderr.isatty():
             return
-        done = sum(os.path.getsize(f) for f in parts.values() if os.path.exists(f))
+        done = finished[0] + sum(os.path.getsize(f) for f in parts.values() if os.path.exists(f))
         seen.append((now, done))
         del seen[:-6]
         rate = (seen[-1][1] - seen[0][1]) / (seen[-1][0] - seen[0][0]) if len(seen) > 1 else 0
@@ -125,6 +125,7 @@ def main(argv):
         dst = os.path.join(d, p)
         os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
         os.replace(parts[p], dst)
+        finished[0] += hf[p]["size"]
         with open(os.path.join(os.path.dirname(parts[p]), os.path.basename(p) + ".metadata"), "w") as f:
             f.write(f"{commit}\n{hf[p]['sha256']}\n{time.time()}\n")  # hf's metadata: this commit and etag are done
     mins = (time.monotonic() - start) / 60

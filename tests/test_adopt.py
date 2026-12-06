@@ -1,5 +1,5 @@
 """python3 tests/test_adopt.py - setup/adopt.py against a temp HOME: copy sections, provider merge, rtk install (fake archives, no network)."""
-import hashlib, http.server, io, json, os, sys, tarfile, tempfile, threading, zipfile
+import hashlib, http.server, io, json, os, socket, sys, tarfile, tempfile, threading, zipfile
 
 HOME = tempfile.mkdtemp()
 os.environ.update(HOME=HOME, USERPROFILE=HOME, PI_HOME=os.path.join(HOME, ".pi"))
@@ -59,7 +59,10 @@ assert json.load(open(os.path.join(AGENT, "settings.json")))["defaultModel"] == 
 prof = json.load(open(os.path.join(AGENT, "harness-profile.json")))
 assert prof["engine"] == "custom" and prof["url"] == url and prof["provider"] == "strata", prof
 os.remove(os.path.join(AGENT, "harness-profile.json"))
-run(adopt.provider, f"http://127.0.0.1:{adopt.entries.load_profiles()['engines']['strata']['port']}", "strata")  # nothing answers there here: no profile is written
+with socket.socket() as _s:
+    _s.bind(("127.0.0.1", 0))
+    _unused = _s.getsockname()[1]
+run(adopt.provider, f"http://127.0.0.1:{_unused}", "strata")  # nothing answers there: no profile is written
 assert not os.path.exists(os.path.join(AGENT, "harness-profile.json"))
 m["apiKey"] = "secret"
 json.dump({"providers": {"strata": m}}, open(os.path.join(AGENT, "models.json"), "w"))

@@ -6,10 +6,9 @@
  * Usage in pi: /commit [optional extra instructions]
  */
 
-import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isMain, profile, sidecarOn, ev } from "./harness-profile/index.ts";
 
 const TINY_MODEL = "ling3.0-tiny";

@@ -20,7 +20,7 @@ def summarize(events, cwd, start, end, sid=None):
             by[e["c"]].append(e)
     out, fails = [], 0
     for c, es in sorted(by.items()):
-        ok = [e for e in es if e.get("ok")]
+        ok = [e for e in es if e.get("ok") is not False]
         bad = len(es) - len(ok)
         fails += bad
         ms = [e["ms"] for e in ok if "ms" in e]
@@ -33,7 +33,7 @@ def summarize(events, cwd, start, end, sid=None):
             if ps: parts.append(f"mean top-p {sum(ps)/len(ps):.2f}, {sum(p < 0.6 for p in ps)} unsure(<0.6)")
         if c == "dedup_scan": parts.append(f"{sum(e.get('pairs', 0) for e in ok)} dup pairs")
         if bad:
-            whys = sorted({e.get("why", "?") for e in es if not e.get("ok")})
+            whys = sorted({e.get("why", "?") for e in es if e.get("ok") is False})
             parts.append(f"FAILED {bad} ({'; '.join(whys)[:100]})")
         out.append("  ".join(p for p in parts if p))
     return out, fails
@@ -43,12 +43,14 @@ if __name__ == "__main__":
         ev = [{"t": "2026-01-01T00:00:05Z", "cwd": "/r", "c": "compaction", "ok": True, "ms": 3000, "tokIn": 40000, "tokOut": 1000},
               {"t": "2026-01-01T00:00:06Z", "cwd": "/r", "c": "compaction", "ok": False, "why": "HTTP 400"},
               {"t": "2026-01-01T00:00:07Z", "cwd": "/r", "c": "triage", "ok": True, "ms": 100, "p": 0.5},
+              {"t": "2026-01-01T00:00:07Z", "cwd": "/r", "c": "tool-trim", "saved": 4000},
               {"t": "2026-01-01T00:00:08Z", "cwd": "/other", "c": "triage", "ok": True, "ms": 100},
               {"t": "2026-01-02T00:00:00Z", "cwd": "/r", "c": "guard", "ok": True, "ms": 70}]
         out, fails = summarize(ev, "/r", "2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z")
-        assert fails == 1 and len(out) == 2, out
+        assert fails == 1 and len(out) == 3, out
         assert "~41,000 tok" in out[0] and "FAILED 1 (HTTP 400)" in out[0], out[0]
-        assert "1 unsure" in out[1], out[1]
+        assert out[1].startswith("tool-trim") and "FAILED" not in out[1], out[1]
+        assert "1 unsure" in out[2], out[2]
         # a second session in the same dir and window is left out once events carry session ids
         ev2 = [{**ev[0], "sid": "a"}, {**ev[0], "sid": "b"}, ev[0]]
         out, _ = summarize(ev2, "/r", "2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z", "a")

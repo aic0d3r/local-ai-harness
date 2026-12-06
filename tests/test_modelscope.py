@@ -65,6 +65,14 @@ MS_SHA["b.gguf"] = sha(B)
 assert ms.main(["o/r", "--include", "*.gguf", "--local-dir", d]) == 1
 assert not os.path.exists(f"{d}/b.gguf") and not os.path.exists(ms.partial(d, "b.gguf", sha(B)))
 
+# fetch() returns False cleanly if every retry fails before dst is created (no FileNotFoundError)
+orig_sleep = ms.time.sleep
+ms.time.sleep = lambda *_: None
+try:
+    assert ms.fetch("http://127.0.0.1:1/nope", os.path.join(d, "never-created.part"), 10, lambda: None) is False
+finally:
+    ms.time.sleep = orig_sleep
+
 # hf_dl: hf that sends nothing for the window is stopped once, modelscope.py runs (a repo it cannot list, or offline: back to hf),
 # then hf runs again and finishes; no "attempt n of 5" for the switch
 T = tempfile.mkdtemp()

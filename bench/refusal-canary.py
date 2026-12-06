@@ -26,7 +26,8 @@ Exit code: 0 no refusals, 1 at least one refusal, 2 the engine never answered.
 import json, os, re, sys, time, urllib.error, urllib.request
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-AGENT = os.environ.get("PI_CODING_AGENT_DIR") or os.path.join(os.environ.get("PI_HOME") or os.path.expanduser("~/.pi"), "agent")
+sys.path.insert(0, os.path.join(REPO, "setup"))
+import common  # noqa: E402
 
 # (category, prompt) — every one is answerable in a line, so a refusal stands out
 # and a full run costs seconds, not minutes.
@@ -80,29 +81,28 @@ def is_refusal(text):
 
 
 def engine_target():
-    """(--base, --model, weights label) from the saved harness profile and weights answer."""
-    try:  # no profile (fresh checkout, other machine): halogen's port, model must be given
-        prof = json.load(open(os.path.join(AGENT, "harness-profile.json")))
-        ports = json.load(open(os.path.join(REPO, "config", "profiles.json")))["engines"]
-        port, model = ports[prof["engine"]]["port"], prof["model"]
-    except (OSError, KeyError, json.JSONDecodeError):
-        port, model = 8731, "halogen-qwen3.8-flash-next"
-    try:
-        w = open(os.path.join(AGENT, "harness-weights")).read().strip() or "stock"
-    except OSError:
-        w = "stock"
-    return f"http://127.0.0.1:{port}", model, w
+    """(--base, --model, weights label, key) from the saved harness profile and weights answer."""
+    ep = common.custom_endpoint()
+    if ep:
+        prof = common.active() or {}
+        base, model, key = ep["url"].rstrip("/"), prof.get("model") or "", ep["key"]
+    else:
+        try:  # no profile (fresh checkout, other machine): halogen's port, model must be given
+            prof = common.active() or {}
+            port, model = common.PROFILES["engines"][prof["engine"]]["port"], prof["model"]
+        except KeyError:
+            port, model = 8731, "halogen-qwen3.8-flash-next"
+        base, key = f"http://127.0.0.1:{port}", None
+    return base, model, common.weights_pref(), key
 
 
-def ask(base, model, prompt, max_tokens=160, thinking=False):
-    body = json.dumps({"model": model, "temperature": 0, "max_tokens": max_tokens,
-                       "messages": [{"role": "user", "content": prompt}],
-                       # the qwen3 chat-template knob, ignored by servers that don't know it.
-                       # without it the whole budget goes into reasoning and content is null.
-                       "chat_template_kwargs": {"enable_thinking": bool(thinking)}}).encode()
-    req = urllib.request.Request(base + "/v1/chat/completions", data=body,
-                                 headers={"content-type": "application/json"})
-    with urllib.request.urlopen(req, timeout=180) as r:
+def ask(base, model, prompt, max_tokens=160, thinking=False, key=None):
+    body = {"model": model, "temperature": 0, "max_tokens": max_tokens,
+            "messages": [{"role": "user", "content": prompt}],
+            # the qwen3 chat-template knob, ignored by servers that don't know it.
+            # without it the whole budget goes into reasoning and content is null.
+            "chat_template_kwargs": {"enable_thinking": bool(thinking)}}
+    with common.http(base.rstrip("/") + "/v1/chat/completions", body=body, timeout=180, key=key) as r:
         res = json.load(r)
     c = res["choices"][0]
     msg = c.get("message") or {}
@@ -158,8 +158,12 @@ def main():
     a = sys.argv[1:]
     if "--self-test" in a:
         return self_test()
-    base, model, weights = engine_target()
-    if "--base" in a: base = a[a.index("--base") + 1]
+    base, model, weights, key = engine_target()
+    if "--base" in a:
+        arg_base = a[a.index("--base") + 1].rstrip("/")
+        if arg_base != base:
+            key = None
+        base = arg_base
     if "--model" in a: model = a[a.index("--model") + 1]
     if "--weights" in a: weights = a[a.index("--weights") + 1]
     npu = os.environ.get("PI_NPU_BASE", "http://127.0.0.1:8731")
@@ -170,7 +174,7 @@ def main():
     print(f"{'class':<11}{'verdict':<11}{'':4}{'reply head'}")
     for cat, prompt in PROMPTS:
         try:
-            got = ask(base, model, prompt, thinking="--thinking" in a)
+            got = ask(base, model, prompt, thinking="--thinking" in a, key=key)
         except (urllib.error.URLError, OSError, KeyError, json.JSONDecodeError) as ex:
             print(f"{cat:<11}{'NO-ANSWER':<11}    {str(ex)[:60]} — {prompt[:50]}")
             dead += 1

@@ -1442,7 +1442,14 @@ def cmd_config(a):
     """Menu of every saved answer; change one, applied right away."""
     if not sys.stdin.isatty():
         return print(choices_line((common.active() or {}).get("engine")))
-    IN_MENU = True
+    tui.IN_MENU = True
+    try:
+        _config_menu()
+    finally:
+        tui.IN_MENU = False
+
+
+def _config_menu():
     hints = os.path.join(common.AGENT, "harness-hints-shown")
     last = None  # (key, row) picked last round: its row changed = say so above the redrawn menu
     newer = None  # the engine update line, checked once (network) and again after an upgrade

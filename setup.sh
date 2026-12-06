@@ -247,11 +247,14 @@ if [ "$DOCTOR" = 1 ]; then
   else
     ok "weights: stock (refusals kept; ./harness config -> weights abliterated removes them)"
   fi
-  # a non-default model (gufo and Strata): the stock/abliterated answer above reaches Flash-Next and the 27B Q8 only
+  # a non-default model: ask setup/common.py whether the saved weights choice applies to this engine + model
   M=$(head -1 "$AGENT_DIR/harness-model" 2>/dev/null)
   if [ -n "$M" ] && [ "$M" != flash-next ] && python3 "$REPO/setup/harness.py" model-info "$M" engines 2>/dev/null | grep -qw "${ACT:-none}"; then
-    case $M in qwen38-27b-q8) note="the weights answer above applies to this model; ./harness config -> model" ;; *)
-      note="the weights answer above applies to Flash-Next and the 27B Q8 only; ./harness config -> model" ;; esac
+    if python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import common; sys.exit(0 if common.has_abl(sys.argv[2], sys.argv[3]) else 1)' "$REPO/setup" "$ACT" "$M" 2>/dev/null; then
+      note="the weights answer above applies to this model; ./harness config -> model"
+    else
+      note="the weights answer above does not apply to this model; ./harness config -> model"
+    fi
     ok "model: $M on $ACT ($note)"
   fi
   # what the active engine gives up: the NPU models exist only on halogen. Everything else is engine-independent.
@@ -275,7 +278,7 @@ if [ "$DOCTOR" = 1 ]; then
   # pentest vocabulary, medical copy, blunt tone) and report the refusal rate.
   if [ "$REFUSALS" = 1 ]; then
     echo "== refusal canary ($ACT; 19 one-line prompts) =="
-    if [ -z "${ACT:-}" ] || [[ "$RUNNING" != *" $ACT "* ]]; then
+    if [ -z "${ACT:-}" ] || { [ "$ACT" != custom ] && [[ "$RUNNING" != *" $ACT "* ]]; }; then
       fail "refusal canary skipped: $ACT is down"
     else
       python3 "$REPO/bench/refusal-canary.py"; RCC=$?

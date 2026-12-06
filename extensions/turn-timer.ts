@@ -5,6 +5,7 @@
 export default function turnTimer(pi: import("@earendil-works/pi-coding-agent").ExtensionAPI) {
 	let start: number | null = null;
 	let last: string | null = null;
+	let iv: ReturnType<typeof setInterval> | null = null;
 
 	const fmt = (s: number) => {
 		const m = Math.floor(s / 60);
@@ -13,15 +14,23 @@ export default function turnTimer(pi: import("@earendil-works/pi-coding-agent").
 	};
 
 	pi.on("session_start", async (_event, ctx) => {
+		if (iv) clearInterval(iv);
 		// unref: the 1s tick must not keep the process alive after the agent loop
 		// ends (pi -p hung indefinitely at exit without this)
-		const iv = setInterval(() => {
+		iv = setInterval(() => {
 			if (start !== null) {
 				last = fmt(Math.round((Date.now() - start) / 1000));
 				ctx.ui.setStatus("turn-timer", ctx.ui.theme.fg("muted", `\u23f1 ${last}`));
 			}
 		}, 1000);
 		(iv as any).unref?.();
+	});
+
+	pi.on("session_shutdown", async () => {
+		if (iv) {
+			clearInterval(iv);
+			iv = null;
+		}
 	});
 
 	pi.on("before_agent_start", async () => {

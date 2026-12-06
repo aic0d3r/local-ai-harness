@@ -7,8 +7,22 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
+const EVENTS_MAX_BYTES = 4 << 20;
 /** One JSON line per sidecar/NPU/guard event in <agent dir>/harness-events.jsonl (scripts/usage-stats.py, session-audit.sh read it). Never throws. */
-export const ev = (o: object) => { try { fs.appendFileSync(path.join(getAgentDir(), "harness-events.jsonl"), JSON.stringify({ t: new Date().toISOString(), cwd: process.cwd(), sid: (globalThis as any).__harnessSid, ...o }) + "\n"); } catch {} };
+export const ev = (o: object) => {
+	try {
+		const p = path.join(getAgentDir(), "harness-events.jsonl");
+		if ((fs.statSync(p, { throwIfNoEntry: false })?.size ?? 0) > EVENTS_MAX_BYTES) {
+			const raw = fs.readFileSync(p, "utf8");
+			const tail = raw.slice(-(EVENTS_MAX_BYTES >> 1));
+			const cut = tail.indexOf("\n");
+			const tmp = `${p}.${process.pid}.tmp`;
+			fs.writeFileSync(tmp, cut >= 0 ? tail.slice(cut + 1) : tail);
+			fs.renameSync(tmp, p);
+		}
+		fs.appendFileSync(p, JSON.stringify({ t: new Date().toISOString(), cwd: process.cwd(), sid: (globalThis as any).__harnessSid, ...o }) + "\n");
+	} catch {}
+};
 
 export interface Profile { engine: string; provider: string; model: string; sidecarUrl: string; npu: boolean; npuUrl: string }
 const LEGACY: Profile = { engine: "halogen", provider: "halogen", model: "halogen-qwen3.8-flash-next", sidecarUrl: "http://127.0.0.1:8090", npu: true, npuUrl: "http://127.0.0.1:8731" };

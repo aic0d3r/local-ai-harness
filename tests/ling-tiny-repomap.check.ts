@@ -22,6 +22,7 @@ const setupHandler = (lsOutput: () => string) => {
 		registerCommand: () => {},
 		exec: async (cmd: string, args: string[]) => {
 			if (cmd === "git" && args[0] === "ls-files") return { code: 0, stdout: lsOutput() };
+			if (cmd === "head") throw new Error("must not spawn head subprocess");
 			return { code: 0, stdout: "" };
 		},
 	} as any);
@@ -31,19 +32,28 @@ const setupHandler = (lsOutput: () => string) => {
 test("resumed session keeps cached repo_map even when new files changed git ls-files", async () => {
 	const repo = path.join(fakeHome, "proj-a");
 	fs.mkdirSync(repo, { recursive: true });
+	fs.writeFileSync(path.join(repo, "a.ts"), "export const answer = 42;\n");
 	const origCwd = process.cwd();
 	process.chdir(repo);
 	try {
 		let files = "a.ts\n";
+		let seenPrompt = "";
 		const before1 = setupHandler(() => files);
 		const opts1: any = { sections: {} };
 		await before1({ systemPromptOptions: opts1 }, {
 			model: { provider: "halogen" },
 			sessionManager: { getBranch: () => [] },
-			modelRegistry: { find: () => ({ id: "ling3.0-tiny" }), complete: async () => ({ content: [{ type: "text", text: "cached map body" }], usage: {} }) },
+			modelRegistry: {
+				find: () => ({ id: "ling3.0-tiny" }),
+				complete: async (_m: any, req: any) => {
+					seenPrompt = req.messages[0].content[0].text;
+					return { content: [{ type: "text", text: "cached map body" }], usage: {} };
+				},
+			},
 			ui: { notify: () => {} },
 		});
 		expect(opts1.sections.repo_map).toContain("cached map body");
+		expect(seenPrompt).toContain("export const answer = 42;");
 
 		// Simulate committing a new file and resuming via `pi -c`
 		files = "a.ts\nb.ts\n";
@@ -57,11 +67,12 @@ test("resumed session keeps cached repo_map even when new files changed git ls-f
 		});
 		expect(opts2.sections.repo_map).toContain("cached map body");
 
-		// Original repomap.sum must keep the old hash rather than claiming the stale map covers b.ts
+		// Original repomap.sum must keep the old hash rather than claiming the stale map covers b.ts, and cache lives under getAgentDir()
 		const oldHash = crypto.createHash("sha1").update("a.ts\n").digest("hex");
-		const cacheDirs = fs.readdirSync(path.join(fakeHome, ".pi", "repomaps"));
+		expect(fs.existsSync(path.join(fakeHome, ".pi", "repomaps"))).toBe(false);
+		const cacheDirs = fs.readdirSync(path.join(agentDir, "repomaps"));
 		expect(cacheDirs.length).toBe(1);
-		expect(fs.readFileSync(path.join(fakeHome, ".pi", "repomaps", cacheDirs[0], "repomap.sum"), "utf8").trim()).toBe(oldHash);
+		expect(fs.readFileSync(path.join(agentDir, "repomaps", cacheDirs[0], "repomap.sum"), "utf8").trim()).toBe(oldHash);
 	} finally {
 		process.chdir(origCwd);
 	}

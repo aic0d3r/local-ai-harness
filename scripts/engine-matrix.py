@@ -46,8 +46,8 @@ def runnable(engine, w):
 def one(engine, w, min_tps):
     """Start engine on weights w, run the checks. -> result dict."""
     running = {x["engine"]: x for x in h.detect()["engines"]}
-    for e in h.BIG:  # one big engine at a time, including a restart of the same one onto other weights
-        if e in running and not h.stop_engine(e, running):
+    for e in h.heap_holder(running):  # one big engine at a time, including a restart of the same one onto other weights
+        if not h.stop_engine(e, running):
             return {"note": f"could not stop {e}"}
     if engine in ENV:
         os.environ[ENV[engine]] = w
@@ -60,7 +60,8 @@ def one(engine, w, min_tps):
     res = {"load_s": int(time.time() - t0)}
     port = h.PROFILES["engines"][engine]["port"]
     url, model = f"http://127.0.0.1:{port}", h.served_models(port, engine)[0]
-    a = subprocess.run([sys.executable, os.path.join(REPO, "scripts/engine-acceptance.py"), url, str(min_tps)], capture_output=True, text=True)
+    env = dict(os.environ, STRATA_KEY=h.strata_key()) if engine == "strata" and h.strata_key() else None
+    a = subprocess.run([sys.executable, os.path.join(REPO, "scripts/engine-acceptance.py"), url, str(min_tps)], capture_output=True, text=True, env=env)
     m = re.search(r"= ([\d.]+) t/s", a.stdout)
     res["accept"] = ("pass" if a.returncode == 0 else "FAIL") + (f" {m.group(1)} t/s" if m else "")
     c = subprocess.run([sys.executable, os.path.join(REPO, "bench/refusal-canary.py"), "--base", url, "--model", model, "--weights", w], capture_output=True, text=True)
@@ -79,7 +80,7 @@ def main():
         print(f"  {e:9} {w:12} {'runnable' if not why else 'skip: ' + why}")
     if "--dry-run" in sys.argv:
         return 0
-    start = [x["engine"] for x in h.detect()["engines"] if x["engine"] in h.BIG]
+    start = h.heap_holder([x["engine"] for x in h.detect()["engines"]])
     rows, failed = [], False
     for e, w, why in plan:
         if why:
@@ -92,9 +93,9 @@ def main():
         print(f"   {r}", flush=True)
     if start and "--no-restore" not in sys.argv:
         print(f"\nrestoring {start[0]} on the saved weights ({h.weights_pref()})", flush=True)
-        for x in h.detect()["engines"]:
-            if x["engine"] in h.BIG:
-                h.stop_engine(x["engine"], {x["engine"]: x})
+        running = {x["engine"]: x for x in h.detect()["engines"]}
+        for e in h.heap_holder(running):
+            h.stop_engine(e, running)
         h.start_engine(start[0], {}, {"stop": None, "download": False, "weights": None}, wait_s=1500)
     print(f"\n| engine | weights | load | acceptance (decode) | refusals |\n|---|---|---|---|---|")
     for e, w, r in rows:

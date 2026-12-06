@@ -29,7 +29,7 @@ def _replace_block(text: str, tag: str, body: str) -> str:
     pattern = re.compile(re.escape(start) + r".*?" + re.escape(end), re.DOTALL)
     if not pattern.search(text):
         raise ValueError(f"Missing {start} / {end} markers in {FACTS}")
-    return pattern.sub(f"{start}\n{body}\n{end}", text, count=1)
+    return pattern.sub(lambda _: f"{start}\n{body}\n{end}", text, count=1)
 
 
 def _extract_inkling_table(benchmarks: str, engines: str) -> str:

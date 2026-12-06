@@ -9,7 +9,6 @@
  */
 
 import * as crypto from "node:crypto";
-import * as os from "node:os";
 import * as nodePath from "node:path";
 import { uuidv7 } from "@earendil-works/pi-ai";
 import * as fs from "node:fs";
@@ -21,12 +20,12 @@ const TINY_MODEL = "ling3.0-tiny";
 // one JSON line per sidecar/NPU call; summarized by scripts/session-audit.sh --harness
 const MAX_FILES = 400;
 const HEAD_CHARS = 1500;
-// cache lives in ~/.pi/repomaps/<cwd-key>, not in the repo: writing .pi/ into
+// cache lives under <agent dir>/repomaps/<cwd-key>, not in the repo: writing .pi/ into
 // every mapped project showed up as untracked noise in git status and checkpoints
 const mapDir = () => {
 	const clean = process.cwd().replace(/[^A-Za-z0-9]+/g, "-");
 	const key = clean.length > 64 ? `${clean.slice(0, 51)}-${crypto.createHash("sha1").update(process.cwd()).digest("hex").slice(0, 12)}` : clean;
-	return nodePath.join(os.homedir(), ".pi", "repomaps", key);
+	return nodePath.join(getAgentDir(), "repomaps", key);
 };
 
 // shared map builder: git inventory -> tiny summary
@@ -46,9 +45,18 @@ async function buildRepoMap(pi: ExtensionAPI, ctx: any): Promise<string | null> 
 	const selected = [...key, ...sample];
 
 	let inventory = `FILE LIST (${files.length} tracked files, showing ${selected.length} key/sample):\n` + selected.join("\n");
+	const buf = Buffer.alloc(HEAD_CHARS);
 	for (const f of selected.slice(0, 8)) {
-		const { stdout: head } = await pi.exec("head", ["-c", String(HEAD_CHARS), "--", f]);
-		if (head.trim()) inventory += `\n\n=== HEAD of ${f} ===\n${head}`;
+		try {
+			const fd = fs.openSync(f, "r");
+			try {
+				const n = fs.readSync(fd, buf, 0, HEAD_CHARS, 0);
+				const head = buf.subarray(0, n).toString("utf8");
+				if (head.trim()) inventory += `\n\n=== HEAD of ${f} ===\n${head}`;
+			} finally {
+				fs.closeSync(fd);
+			}
+		} catch {}
 	}
 
 	const summaryMessages = [

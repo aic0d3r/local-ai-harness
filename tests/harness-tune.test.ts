@@ -67,4 +67,13 @@ test("set: every key is known, values are bounded, an unknown key is refused", a
 	expect(t.said.at(-1)).toContain("unknown key 'nosuch'. keys: compactAt, maxTokens, temperature, ubatch");
 	await t.run("maxTokens", "2048");
 	expect(entry().maxTokens).toBe(2048);
+	// non-halogen engines can raise maxTokens past halogen's 8192 cap
+	await t.run("maxTokens", "16384");
+	expect(entry().maxTokens).toBe(16384);
+	// switching engines in harness-profile.json takes effect live without reloading the extension
+	install("halogen", 262144);
+	await t.run("maxTokens", "16384");
+	expect(t.said.at(-1)).toContain("must be between 1024 and 8192");
+	await t.run("maxTokens", "4096");
+	expect(entry().maxTokens).toBe(4096);
 });

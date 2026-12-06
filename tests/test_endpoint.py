@@ -1,6 +1,6 @@
 """python3 tests/test_endpoint.py - ./harness endpoint: any OpenAI-compatible server, with a key, on another host or port.
 A mock server that enforces a bearer key stands in for it; nothing is installed (install_extensions is stubbed)."""
-import http.server, json, os, sys, tempfile, threading, types
+import http.server, json, os, subprocess, sys, tempfile, threading, types
 
 AGENT = tempfile.mkdtemp()
 os.environ["PI_CODING_AGENT_DIR"] = AGENT
@@ -29,8 +29,12 @@ class Srv(http.server.BaseHTTPRequestHandler):
         self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         if not self.authed():
+            return
+        if not req.get("stream"):
+            b = json.dumps({"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]}).encode()
+            self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
             return
         self.send_response(200); self.end_headers()
         for c in ('{"choices":[{"delta":{"content":"OK"}}]}', "[DONE]"):
@@ -87,8 +91,10 @@ h.jput(os.path.join(AGENT, "settings.json"), {**s, "compaction": {"enabled": Fal
 h.cmd_endpoint(ns(url=URL, name="gw", key=KEY))
 assert rj("settings.json")["compaction"] == {"enabled": False, "reserveTokens": 12345}, rj("settings.json")["compaction"]
 
-# verify / status / report / tune / up for it
+# verify / status / report / tune / up / refusal-canary for it
 assert h.live_reply("custom", "gw-model", timeout=5)[0] is True
+rc_ref = subprocess.run([sys.executable, os.path.join(h.REPO, "bench", "refusal-canary.py")], capture_output=True, text=True)
+assert rc_ref.returncode == 0 and f"engine {URL} | model gw-model" in rc_ref.stdout, (rc_ref.returncode, rc_ref.stdout, rc_ref.stderr)
 import io, contextlib
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf):

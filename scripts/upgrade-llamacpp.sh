@@ -76,6 +76,7 @@ wait_up(){
   [ -t 1 ] && printf '\r\033[K'; up
 }
 rollback(){
+  trap - INT TERM HUP
   echo "FAIL: $1 - rolling back to $CUR"
   stop_it
   if [ "$WAS_UP" = 1 ]; then
@@ -88,6 +89,7 @@ rollback(){
 }
 
 echo "[2/4] restarting on $TAG (loading the model can take minutes)"
+trap 'echo; rollback interrupted' INT TERM HUP
 stop_it
 rm -f "$LOG"
 QWEN36_IMAGE="$NEW" setsid nohup bash "$START" > "$LOG" 2>&1 < /dev/null &

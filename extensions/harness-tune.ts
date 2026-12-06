@@ -21,8 +21,6 @@ const AGENT_DIR = getAgentDir();
 const SETTINGS = path.join(AGENT_DIR, "settings.json");
 const MODELS = path.join(AGENT_DIR, "models.json");
 const UBATCH_FILE = path.join(AGENT_DIR, "harness-ubatch");
-const MAIN_PROVIDER = profile().provider;
-const MAIN_MODEL = profile().model;
 
 // canonical post-setup values = what setup.sh provisions (keep in sync with setup/harness.py reserve_for):
 // maxTokens 8192 because halogen hard-rejects bigger requests past ~32.7k ctx (halogen's cap only: another engine's model
@@ -37,11 +35,14 @@ const writeJson = (p: string, v: any) => {
 	fs.writeFileSync(tmp, JSON.stringify(v, null, 2) + "\n", { mode: fs.existsSync(p) ? fs.statSync(p).mode & 0o777 : 0o600 });
 	fs.renameSync(tmp, p);
 };
+const mainEntry = (m: any) => {
+	const p = profile();
+	return m?.providers?.[p.provider]?.models?.find((x: any) => x?.id === p.model);
+};
 // the launcher syncs contextWindow on every start (262k normally, 65k on the
 // allocator fallback); computing compactAt from the hardcoded 262k on a 65k
 // day produced a reserve larger than the context - compaction never fired
-const ctxWindow = (): number =>
-	readJson(MODELS)?.providers?.[MAIN_PROVIDER]?.models?.find((x: any) => x?.id === MAIN_MODEL)?.contextWindow || 262144;
+const ctxWindow = (): number => mainEntry(readJson(MODELS))?.contextWindow || 262144;
 // a quarter of the window, at most 60k: the reserve setup.sh and ./start.sh set, so reset compacts a 1M osmos at ~989k
 // (halogen's 202 moved it to ~202k, 5x earlier than the installer's own setting)
 const reserveOf = (ctx: number) => Math.min(60000, Math.round(ctx / 4));
@@ -51,7 +52,7 @@ const isHalogen = () => profile().engine === "halogen";
 function current(): Record<string, number> {
 	const s = readJson(SETTINGS);
 	const m = readJson(MODELS);
-	const entry = m?.providers?.[MAIN_PROVIDER]?.models?.find((x: any) => x?.id === MAIN_MODEL) || {};
+	const entry = mainEntry(m) || {};
 	let ubatch = DEFAULTS.ubatch;
 	if (fs.existsSync(UBATCH_FILE)) {
 		const v = Number(fs.readFileSync(UBATCH_FILE, "utf8").trim());
@@ -65,7 +66,7 @@ function current(): Record<string, number> {
 	};
 }
 
-const bounds = (): Record<string, [number, number]> => ({ compactAt: [10, Math.round((ctxWindow() - 10240) / 1000)], maxTokens: [1024, 8192], temperature: [0, 2], ubatch: [128, 8192] });
+const bounds = (): Record<string, [number, number]> => ({ compactAt: [10, Math.round((ctxWindow() - 10240) / 1000)], maxTokens: [1024, isHalogen() ? 8192 : ctxWindow()], temperature: [0, 2], ubatch: [128, 8192] });
 
 export default function (pi: ExtensionAPI) {
 	pi.registerCommand("tune", {
@@ -122,8 +123,8 @@ export default function (pi: ExtensionAPI) {
 			writeJson(SETTINGS, s);
 		} else if (key === "maxTokens" || key === "temperature") {
 			const m = readJson(MODELS);
-			const entry = m?.providers?.[MAIN_PROVIDER]?.models?.find((x: any) => x?.id === MAIN_MODEL);
-			if (!entry) throw new Error(`${MAIN_MODEL} not found in models.json`);
+			const entry = mainEntry(m);
+			if (!entry) throw new Error(`${profile().model} not found in models.json`);
 			if (key === "maxTokens") entry.maxTokens = Math.round(num);
 			else {
 				entry.samplingParams = Object.assign({}, entry.samplingParams, { temperature: num });

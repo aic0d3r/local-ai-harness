@@ -19,10 +19,9 @@
  * a web search costs nothing. Matters most with abliterated weights, which will not argue back.
  * Off switch: TAINT_GATE_DISABLED=1.
  */
-import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isOutsideContent, subagentSawOutside, ev } from "./harness-profile/index.ts";
 
 
