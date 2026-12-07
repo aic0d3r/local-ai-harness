@@ -380,7 +380,8 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
             return None
     holder = [e for e in heap_holder(running) or [] if e != engine]
     if holder:
-        if not yes(f"Stop {', '.join(map(common.ename, holder))}? only one engine stays loaded, {common.ename(engine)} needs the GPU memory; the ling-tiny sidecar stops too"):
+        sc_note = "; the ling-tiny sidecar stops too" if _hw.sidecar_up() else ""
+        if not yes(f"Stop {', '.join(map(common.ename, holder))}? only one engine stays loaded, {common.ename(engine)} needs the GPU memory{sc_note}"):
             return None
         plan["stop"] = holder
     if flint and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True).returncode:
@@ -924,8 +925,8 @@ def cmd_up(_):
 def choices_items(eng=None):
     """Every saved answer as its own item. An engine that serves one model only (osmos: DeepSeek-V4.1-Flash) names it, so the
     saved preference for the Qwen engines is not shown as what osmos runs."""
-    ink = eng == "ciru" or eng == "osmos" and _hw.osmos_own()
-    model = common.model_name(common.engine_model(eng)) if ink else common.PROFILES["engines"].get(eng or "", {}).get("model_label") or common.model_pref()
+    ink = eng == "ciru" or eng == "osmos" and _hw.osmos_own() or eng == "halogen" and common.engine_model(eng) != common.DEFAULT_MODEL
+    model = common.engine_model_label(eng, common.engine_model(eng)) if ink else common.PROFILES["engines"].get(eng or "", {}).get("model_label") or common.model_pref()
     # the weights answer means nothing to a model without an abliterated build (Qwen3.6, Inkling off CIRU)
     weights = [] if ink and not common.has_abl(eng, common.engine_model(eng)) or eng in ("halogen", "gufo", "strata", "llamacpp") and common.engine_model(eng) not in common.ABLITERATED else [f"weights {common.weights_pref()}"]
     return [f"model {model}", *weights, f"sidecar {'on' if common.sidecar_on(eng) else 'off'}",
@@ -1274,7 +1275,7 @@ def cmd_setup(a):
             ("pi", ("skip pi wiring (engine + sidecar only)" if common.no_pi() else "update pi extensions, providers, skills")
              + (f"; pin {', '.join(l for l, _ in loose)} to the reviewed versions" if pins else "")),
             ("upgrade", osmos_upgrade_first and f"upgrade {upgrade}"),
-            ("stop", stops and f"stop {', '.join(map(common.ename, stops))} and the ling-tiny sidecar"),
+            ("stop", stops and f"stop {', '.join(map(common.ename, stops))}" + (" and the ling-tiny sidecar" if _hw.sidecar_up() else "")),
             ("download", p.get("download") and f"download halogen (~124 GB, {common.free_gb(os.environ.get('HALOGEN_MODELS') or os.path.expanduser('~/models'))} GB free, resumable{reuse_suffix('halogen', common.DEFAULT_MODEL)})"),
             ("ciru_install", p.get("ciru_install") and f"install CIRU and {common.engine_model_label('ciru', cm)} ({ciru_sz}, {free}, resumable{reuse_suffix('ciru', cm)})"),
             ("kyojin_install", p.get("kyojin_install") and f"download GLM-5.3-Flash EXL3 (~100 GB) and pull Kyojin's container (~11 GB, {free}, resumable)"),
@@ -1547,7 +1548,7 @@ def _config_menu():
         groups = {"what runs": [
             # gufo, Strata, strix-llama.cpp: the model row below names the model
             ("engine", "engine", (f"{common.ename(eng)} {upkeep.installed_version(eng)}".rstrip() if multi else upkeep.versioned_title(eng, p["model"])) if eng else "-", ""),
-            *([("model", "model", common.model_name(_hw.menu_model(eng)), "")] if multi else []),
+            *([("model", "model", common.engine_model_label(eng, _hw.menu_model(eng)), "")] if multi else []),
             # vllm, ollama, lmstudio, a custom endpoint: their weights are not ours; a model without an abliterated build has one
             *([("weights", "weights", common.weights_pref(), "every engine, next start")] if (not eng or eng in common.WEIGHTS_ASK) and not no_abl else []),
             ("running", "running", _hw.mem_line(live, tiny, ports=False), "")],

@@ -374,12 +374,15 @@ def fmt_elapsed(secs):
 
 
 _SUB_STEP = re.compile(r"^\s*\[\d+/\d+\]\s+")
+_PROGRESS_LINE = re.compile(r"^\s*\[(Hugging Face|ModelScope)\]")
 
 
 def format_sub_prefix(text, indent="  "):
     """Indent a child line under a numbered [n/N] setup step and turn nested [k/m] counters into dim bullets."""
     if _SUB_STEP.match(text):
         return indent + paint("2", "·") + " " + _SUB_STEP.sub("", text, count=1)
+    if _PROGRESS_LINE.match(text):
+        return indent + text.lstrip()
     return indent + text
 
 

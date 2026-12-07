@@ -75,8 +75,10 @@ case "${1:-}" in
     . "$(dirname "$0")/../scripts/lib-hf.sh"
     if [ -n "$LOOM" ]; then
       if [ ! -x "$LOOM_VENV/bin/loom-serve" ]; then
-        uv venv --python 3.12 "$LOOM_VENV"
-        uv pip install --python "$LOOM_VENV/bin/python" "hrx-loom[hf]==$LOOM_VERSION" huggingface_hub
+        echo "installing hrx-loom $LOOM_VERSION venv..."
+        uv venv -q --python 3.12 "$LOOM_VENV"
+        uv pip install -q --python "$LOOM_VENV/bin/python" "hrx-loom[hf]==$LOOM_VERSION" huggingface_hub
+        echo "✓ hrx-loom $LOOM_VERSION venv"
       fi
       HF_BIN=$(command -v hf || echo "$LOOM_VENV/bin/hf")
       hf_dl "$HF_REPO" --revision "$HF_REV" --local-dir "$MODEL" && hf_verify "$HF_REPO" "$HF_REV" "$MODEL"
@@ -85,10 +87,12 @@ case "${1:-}" in
     [ -d "$SRC/.git" ] || git clone -q "$REPO" "$SRC"
     git -C "$SRC" fetch -q --tags origin && git -C "$SRC" switch -q --detach "$TAG"
     if [ ! -x "$VENV/bin/python" ]; then  # CIRU's INSTALL.md, step 1 (pinned ROCm 10 wheels from vLLM's index)
-      uv venv --python 3.12 "$VENV"
-      uv pip install --python "$VENV/bin/python" --extra-index-url https://wheels.vllm.ai/rocm/0.34.0/rocm100/ \
+      echo "installing CIRU vLLM venv..."
+      uv venv -q --python 3.12 "$VENV"
+      uv pip install -q --python "$VENV/bin/python" --extra-index-url https://wheels.vllm.ai/rocm/0.34.0/rocm100/ \
         'vllm==0.34.0+rocm100' 'huggingface-hub==2.4.0' 'safetensors==0.8.0'
-      uv pip install --python "$VENV/bin/python" --target "$DEPS" --no-deps 'huggingface-hub==1.31.0' 'safetensors==0.8.0'
+      uv pip install -q --python "$VENV/bin/python" --target "$DEPS" --no-deps 'huggingface-hub==1.31.0' 'safetensors==0.8.0'
+      echo "✓ CIRU vLLM venv"
     fi
     HF_BIN=$(command -v hf || echo "$VENV/bin/hf")
     hf_dl "$HF_REPO" --revision "$HF_REV" --local-dir "$MODEL" && hf_verify "$HF_REPO" "$HF_REV" "$MODEL"

@@ -2129,6 +2129,8 @@ finally:
 assert h.tui.fmt_elapsed(4.2) == "4s" and h.tui.fmt_elapsed(83) == "1m 23s"
 assert h.tui.format_sub_prefix("[1/2] checking out v0.25.2") == "  · checking out v0.25.2"
 assert h.tui.format_sub_prefix("  fetch qwen4") == "    fetch qwen4"
+assert h.tui.format_sub_prefix("  [Hugging Face] 3% · 1.5 / 45.5 GB") == "  [Hugging Face] 3% · 1.5 / 45.5 GB"
+assert h.tui.format_sub_prefix("  [ModelScope] 10%") == "  [ModelScope] 10%"
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf):
     st = h.tui.StepTracker([("a", "first step"), ("b", "second step")])
@@ -2137,4 +2139,27 @@ with contextlib.redirect_stdout(buf):
     st.fail()
 out_steps = buf.getvalue()
 assert "[1/2] first step" in out_steps and "✓ done (" in out_steps and "[2/2] second step" in out_steps and "✗ failed (" in out_steps, out_steps
+# choices_items uses per-engine pack labels (CIRU Fast102, halogen ht4), not the shared UD-Q4_K_XL label
+had_m = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
+try:
+    open(h.MODEL_FILE, "w").write("qwen4-q4\n")
+    assert "model Qwen4-35B-A3B, CiruHalo-Fast102" in h.choices_items("ciru"), h.choices_items("ciru")
+    assert "model Qwen4-35B-A3B, ht4" in h.choices_items("halogen"), h.choices_items("halogen")
+finally:
+    if had_m is None:
+        os.path.exists(h.MODEL_FILE) and os.remove(h.MODEL_FILE)
+    else:
+        open(h.MODEL_FILE, "w").write(had_m)
+# stop prompt only mentions the ling-tiny sidecar when it is actually running
+prompts_seen = []
+saved_sc = (h._hw.sidecar_up, h.tui.ask_yn)
+try:
+    h.tui.ask_yn = lambda q, d=False, notes=(): prompts_seen.append(q) or False
+    h._hw.sidecar_up = lambda: False
+    h.plan_start("ciru", {"osmos": {"engine": "osmos", "port": 18752, "models": ["m"]}})
+    h._hw.sidecar_up = lambda: True
+    h.plan_start("ciru", {"osmos": {"engine": "osmos", "port": 18752, "models": ["m"]}})
+finally:
+    h._hw.sidecar_up, h.tui.ask_yn = saved_sc
+assert len(prompts_seen) == 2 and "ling-tiny" not in prompts_seen[0] and "ling-tiny" in prompts_seen[1], prompts_seen
 print("ok: per-engine pack metadata, weight-reuse note, and StepTracker progress")
