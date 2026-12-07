@@ -78,6 +78,30 @@ def bench_text(tokens, seed):
 
 
 def power_profile():
+    """GPU/APU power limit in watts when readable without root (NVIDIA, desktop amdgpu, ASUS firmware), else Linux ACPI profile."""
+    if shutil.which("nvidia-smi"):
+        w = common.run_out("nvidia-smi", "--query-gpu=power.limit", "--format=csv,noheader,nounits").splitlines()
+        try:
+            if w and float(w[0]) > 0:
+                return f"{round(float(w[0]))}W"
+        except ValueError:
+            pass
+    import glob
+    for name_path in sorted(glob.glob("/sys/class/hwmon/hwmon*/name")):
+        try:
+            if open(name_path).read().strip() == "amdgpu":
+                uw = int(open(os.path.join(os.path.dirname(name_path), "power1_cap")).read().strip())
+                if uw > 0:
+                    return f"{round(uw / 1e6)}W"
+        except (OSError, ValueError):
+            pass
+    for p in ("/sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/current_value",):
+        try:
+            w = int(open(p).read().strip())
+            if w > 0:
+                return f"{w}W"
+        except (OSError, ValueError):
+            pass
     try:
         return open("/sys/firmware/acpi/platform_profile").read().strip()
     except OSError:

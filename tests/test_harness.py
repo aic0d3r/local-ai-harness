@@ -1794,7 +1794,7 @@ assert ingest(3, {**pay, "status": "maybe"})[0] == 3 and ingest(4, {**pay, "gpu"
 slow = {**pay, "decode": 50, "runs": {**pay["runs"], "decode": [50, 50, 50]}}
 assert ingest(5, pay, "bob")[0] == 0 and ingest(6, slow, "carol")[0] == 0 and ingest(7, {**pay, "status": "partial"}, "dan")[0] == 0
 res, rd = open(f"{wd}/docs/COMMUNITY-RESULTS.md").read(), open(f"{wd}/README.md").read()
-assert "| RTX 4090 | 24 GB VRAM | Ollama 0.12 | qwen-Q4_K_M | Q4_K_M | 100 | 70 | 3000.5 | 80 | 3 | 1 |" in res, res  # partial left out
+assert "| RTX 4090 | 24 GB VRAM | Ollama 0.12 | qwen-Q4_K_M | Q4_K_M | 100 | 70 | 3000.5 | 80 | ? | 3 | 1 |" in res, res  # partial left out
 assert res.count("outlier") == 1 and "@carol | [#6]" in res and "| partial |" in res
 assert "- RTX 4090, 24 GB VRAM: 100.0 t/s decode on code, Ollama 0.12 · qwen-Q4_K_M (n=3)" in rd and "old" not in rd and rd.endswith("b\n")
 assert ingest(6, slow, "carol", {"body": "/remove", "user": {"login": "mallory"}, "author_association": "NONE"})[0] == 3
@@ -1803,7 +1803,7 @@ assert ingest(6, slow, "carol", {"body": "/remove", "user": {"login": "carol"}})
 fast = {**pay, "decode": 90, "runs": {**pay["runs"], "decode": [86, 90, 94]}}
 assert ingest(8, fast)[0] == 0  # alice again (her first was #1)
 res = open(f"{wd}/docs/COMMUNITY-RESULTS.md").read()
-assert "| 95.0 | 70.0 | 3000.5 | 80.0 | 2 |" in res and "[#1]" not in res and "[#8]" in res, res  # alice 90 (not 100) + bob 100
+assert "| 95.0 | 70.0 | 3000.5 | 80.0 | ? | 2 |" in res and "[#1]" not in res and "[#8]" in res, res  # alice 90 (not 100) + bob 100
 assert ingest(8, fast, "alice", {"body": "/remove", "user": {"login": "alice"}})[0] == 0
 assert "[#1]" in open(f"{wd}/docs/COMMUNITY-RESULTS.md").read()  # her earlier run is back
 assert "@carol" not in open(f"{wd}/docs/COMMUNITY-RESULTS.md").read() and len(open(f"{wd}/data/community-bench.jsonl").readlines()) == 3

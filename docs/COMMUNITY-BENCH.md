@@ -52,7 +52,7 @@ sent (Ollama cuts prompts to its context setting; raise it with `OLLAMA_CONTEXT_
 ## What the row contains
 
 GPU name and memory, CPU name, RAM rounded to the usual size, OS with the kernel or NVIDIA driver major version, power
-profile (Linux), engine and version as the server reports them, model id (a file path keeps only the file name), the
+limit in watts (when readable without root, else the Linux ACPI power profile), engine and version as the server reports them, model id (a file path keeps only the file name), the
 quant as the server reports it (llama.cpp-style `/props`, a vLLM model's `config.json`, Ollama, LM Studio; else from
 the model id; for osmos and halogen, whose files name none, the pack or checkpoint instead), stock or abliterated weights (on engines the harness starts; abliterated builds share the stock model id, so the matrix
 lists them as their own model), context window, depth, the speeds with each decode run, and the harness commit. No
@@ -88,7 +88,7 @@ medians. Every report names its reporter and links its issue. Nobody verifies th
 
 | GPU | Memory | CPU | RAM | OS | Engine | Model | Window | Depth | Prefill t/s | Decode t/s @depth | Decode t/s | Power | Protocol | Date |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Strix Halo | 128 GB unified | AMD RYZEN AI MAX+ 395 w/ Radeon 8060S | 128 GB | Linux 7.4 | osmos | osmos-inkling-2-mini | 1048576 | 20.9k | 1182.3 | 45.8 | 48.4 | custom | share-v1 | 2026-11-30 |
+| Strix Halo | 128 GB unified | AMD RYZEN AI MAX+ 395 w/ Radeon 8060S | 128 GB | Linux 7.4 | osmos | osmos-inkling-2-mini | 1048576 | 20.9k | 1182.3 | 45.8 | 48.4 | 70W | share-v1 | 2026-11-30 |
 
 This run predates the prose column and the fixed decode prompts. The filler text comes out longer than 16k tokens
 in this model's tokenizer, which is why its depth reads 20.9k.

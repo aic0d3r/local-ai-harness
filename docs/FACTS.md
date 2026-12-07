@@ -41,17 +41,17 @@ Decode = output t/s. Short prompts read faster than long context; both are liste
 ## Community results ([COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md), `share-v1`)
 
 <!-- facts-community:start -->
-| GPU | Engine | Model | decode, code / @depth | prefill | n |
-|---|---|---|---|---|---|
-| Strix Halo (128 GB unified) | halogen v0.21.0 | halogen-qwen4-35b-a3b | 124.2 / 110.4 t/s | 3071.8 t/s | 1 |
-| Strix Halo (128 GB unified) | gufo v0.40.0 | qwen4-q4 | 96.6 / 91.6 t/s | 2567.4 t/s | 1 |
-| Strix Halo (128 GB unified) | CIRU v1.7.0 | ciru-inkling-2-mini | 88.7 / 70.8 t/s | 2019.8 t/s | 1 |
-| Strix Halo (128 GB unified) | halogen v0.21.0 | halogen-qwen3.8-flash-next | 82.0 / 71.1 t/s | 1779.1 t/s | 1 |
-| Strix Halo (128 GB unified) | strix-llama.cpp b13672 | qwen4-q4 | 58.4 / 49.1 t/s | 1863.6 t/s | 1 |
-| Strix Halo (128 GB unified) | osmos v0.22.1 | osmos-inkling-2-mini | 52.4 / 49.6 t/s | 1237.3 t/s | 1 |
-| Strix Halo (128 GB unified) | osmos v0.21.2 | osmos-inkling-2-mini | 52.0 / 44.5 t/s | 1263.4 t/s | 1 |
-| Strix Halo (128 GB unified) | gufo v0.38.1 | inkling-2-mini | 50.1 / 41.5 t/s | 1928.8 t/s | 1 |
-| Strix Halo (128 GB unified) | strata v0.2.24 | inkling-2-mini-sq-20 | 30.5 / 26.0 t/s | 1313.6 t/s | 1 |
+| GPU | Engine | Model | decode, code / @depth | prefill | power | n |
+|---|---|---|---|---|---|---|
+| Strix Halo (128 GB unified) | halogen v0.21.0 | halogen-qwen4-35b-a3b | 124.2 / 110.4 t/s | 3071.8 t/s | 70W | 1 |
+| Strix Halo (128 GB unified) | gufo v0.40.0 | qwen4-q4 | 96.6 / 91.6 t/s | 2567.4 t/s | 70W | 1 |
+| Strix Halo (128 GB unified) | CIRU v1.7.0 | ciru-inkling-2-mini | 88.7 / 70.8 t/s | 2019.8 t/s | 70W | 1 |
+| Strix Halo (128 GB unified) | halogen v0.21.0 | halogen-qwen3.8-flash-next | 82.0 / 71.1 t/s | 1779.1 t/s | 70W | 1 |
+| Strix Halo (128 GB unified) | strix-llama.cpp b13672 | qwen4-q4 | 58.4 / 49.1 t/s | 1863.6 t/s | 70W | 1 |
+| Strix Halo (128 GB unified) | osmos v0.22.1 | osmos-inkling-2-mini | 52.4 / 49.6 t/s | 1237.3 t/s | 70W | 1 |
+| Strix Halo (128 GB unified) | osmos v0.21.2 | osmos-inkling-2-mini | 52.0 / 44.5 t/s | 1263.4 t/s | 70W | 1 |
+| Strix Halo (128 GB unified) | gufo v0.38.1 | inkling-2-mini | 50.1 / 41.5 t/s | 1928.8 t/s | 70W | 1 |
+| Strix Halo (128 GB unified) | strata v0.2.24 | inkling-2-mini-sq-20 | 30.5 / 26.0 t/s | 1313.6 t/s | 70W | 1 |
 <!-- facts-community:end -->
 
 ## Not measured / caveats

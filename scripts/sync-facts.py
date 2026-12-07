@@ -127,7 +127,7 @@ def _extract_other_models(benchmarks: str, engines: str) -> str:
 
 def _extract_community(community: str) -> str:
     m = re.search(
-        r"\| GPU \| Memory \| Engine \| Model \| Quant \| Decode code \| Decode prose \| Prefill \| Decode @depth \| n \| Flagged \|\n"
+        r"\| GPU \| Memory \| Engine \| Model \| Quant \| Decode code \| Decode prose \| Prefill \| Decode @depth \| Power \| n \| Flagged \|\n"
         r"\|[-|]+\|\n"
         r"((?:\|[^\n]*\n?)*)",
         community,
@@ -136,16 +136,16 @@ def _extract_community(community: str) -> str:
         raise ValueError("Could not find Medians table in docs/COMMUNITY-RESULTS.md")
 
     rows = [
-        "| GPU | Engine | Model | decode, code / @depth | prefill | n |",
-        "|---|---|---|---|---|---|",
+        "| GPU | Engine | Model | decode, code / @depth | prefill | power | n |",
+        "|---|---|---|---|---|---|---|",
     ]
     for line in m.group(1).strip().splitlines():
         cols = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cols) < 10:
+        if len(cols) < 11:
             continue
-        gpu, mem, eng, model, _quant, dec_code, _dec_prose, prefill, dec_depth, n = cols[:10]
+        gpu, mem, eng, model, _quant, dec_code, _dec_prose, prefill, dec_depth, power, n = cols[:11]
         hw = f"{gpu} ({mem})" if mem else gpu
-        rows.append(f"| {hw} | {eng} | {model} | {dec_code} / {dec_depth} t/s | {prefill} t/s | {n} |")
+        rows.append(f"| {hw} | {eng} | {model} | {dec_code} / {dec_depth} t/s | {prefill} t/s | {power} | {n} |")
     if len(rows) == 2:
         return "No complete community runs yet."
     return "\n".join(rows)
