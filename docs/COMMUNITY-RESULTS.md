@@ -31,5 +31,6 @@ Each machine's latest run; earlier re-posts stay in `data/community-bench.jsonl`
 | Strix Halo | strata v0.2.24 | inkling-2-mini-sq-20 | 30.5 | 30.6 | 1313.6 | complete | engine | @aic0d3r | [#10](https://github.com/aic0d3r/local-ai-harness/issues/10) | 2026-12-03 |  |
 | Strix Halo | osmos v0.21.2 | osmos-inkling-2-mini | 52.0 | 38.8 | 1263.4 | complete | engine | @aic0d3r | [#6](https://github.com/aic0d3r/local-ai-harness/issues/6) | 2026-12-01 |  |
 | Strix Halo | osmos v0.22.1 | osmos-inkling-2-mini | 52.4 | 39.2 | 1237.3 | complete | engine | @aic0d3r | [#12](https://github.com/aic0d3r/local-ai-harness/issues/12) | 2026-12-03 |  |
+| Strix Halo | strata v0.2.28 | qwen4-35b-a3b-ud-q4_k_xl | 46.4 | 43.3 | 454.0 | partial | engine | @aic0d3r | [#17](https://github.com/aic0d3r/local-ai-harness/issues/17) | 2026-12-07 |  |
 | Strix Halo | gufo v0.40.0 | qwen4-q4 | 96.6 | 84.9 | 2567.4 | complete | engine | @aic0d3r | [#14](https://github.com/aic0d3r/local-ai-harness/issues/14) | 2026-12-04 |  |
 | Strix Halo | strix-llama.cpp b13672 | qwen4-q4 | 58.4 | 51.3 | 1863.6 | complete | engine | @aic0d3r | [#15](https://github.com/aic0d3r/local-ai-harness/issues/15) | 2026-12-04 |  |
