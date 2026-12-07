@@ -141,10 +141,10 @@ def ciru_fit(cap):
 
 
 def serves_other(engine, running):
-    """gufo is up on another model than the saved answer (its served names are ours: qwen3.8-27b-q8 -> qwen38-27b-q8).
-    Only gufo: Strata's served ids are not ours to map."""
+    """gufo or halogen is up on another model than the saved answer (their served names map back via catalog_id).
+    Not Strata: its served ids are not ours to map."""
     served = running.get(engine, {}).get("models") or []
-    return engine == "gufo" and bool(served) and common.catalog_id(served[0]) != common.engine_model(engine)
+    return engine in ("gufo", "halogen") and bool(served) and common.catalog_id(served[0]) != common.engine_model(engine)
 
 
 def best_engine(route, hw):
@@ -712,7 +712,8 @@ def engine_title(eng, mod):
     """`engine · model` for people: an engine that serves one model names it (osmos: DeepSeek-V4.1-Flash (osmos-evo)), the rest name
     the model they run. The raw id stays what the server and pi use."""
     cfg = common.PROFILES["engines"].get(eng, {})
-    entry = common.catalog().get(mod or "") or (common.catalog()[common.catalog_id(mod)] if eng in ("gufo", "strata", "osmos", "ciru") and mod else {})  # gufo serves qwen3.8-27b-q8 for qwen38-27b-q8
-    pack = eng in ("osmos", "ciru") and eng in entry.get("engines", ())  # osmos-inkling-2-mini: a pack named in the catalog; else its DeepSeek model_label
+    cid = common.catalog_id(mod) if mod else ""
+    entry = common.catalog().get(mod or "") or (common.catalog()[cid] if eng in ("halogen", "gufo", "strata", "osmos", "ciru") and mod else {})  # gufo serves qwen3.8-27b-q8 for qwen38-27b-q8
+    pack = (eng in ("osmos", "ciru") or (eng == "halogen" and cid != common.DEFAULT_MODEL)) and eng in entry.get("engines", ())  # non-default catalog models override engine model_label
     name = (pack and entry["label"].split(" (")[0]) or cfg.get("model_label") or (entry.get("label") or mod or "").split(" (")[0]  # catalog labels carry a parenthesis of notes
     return f"{common.ename(eng)} · {name or 'no model'}"

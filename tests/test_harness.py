@@ -382,12 +382,20 @@ q4_args = subprocess.run(["bash", lc], capture_output=True, text=True, env=q4_en
 assert f"-v {q4_dir}:/models:ro" in q4_args and "-m /models/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf --alias qwen4-q4 -c 262144" in q4_args, q4_args
 assert "-md /models/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf --spec-type draft-mtp --spec-draft-n-max 3" in q4_args, q4_args
 assert "-lm none -lzm on-direct -mm /models/mmproj-BF16.gguf --mmproj-offload" in q4_args, q4_args
-assert h.catalog_id("qwen4-q4") == "qwen4-q4" and [e["engine"] for e in h.PROFILES["routes"]["qwen4"]["engines"]] == ["halogen", "gufo", "osmos", "strata", "llamacpp"]
+assert h.catalog_id("qwen4-q4") == "qwen4-q4" and h.catalog_id("halogen-qwen4-35b-a3b") == "qwen4-q4" and [e["engine"] for e in h.PROFILES["routes"]["qwen4"]["engines"]] == ["halogen", "gufo", "osmos", "strata", "llamacpp"]
+assert h.engine_title("halogen", "halogen-qwen4-35b-a3b") == "halogen · Qwen4-35B-A3B, UD-Q4_K_XL"
+assert h.engine_title("halogen", "halogen-flint") == "halogen · Flint 40B A2.5B, Q4_K_M"
 q4_cat = h.catalog()["qwen4-q4"]
 assert q4_cat["strata"] == ["qwen4-35b-a3b", "UD-Q4_K_XL"] and q4_cat["run"] == "run-qwen4-35b-a3b-ud-q4_k_xl.sh", q4_cat
 q4_hal = os.path.join(h.REPO, "server", "start-halogen.sh")
 assert ":0.22.2@" in subprocess.run(["bash", q4_hal, "--print-image"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4")).stdout
 assert subprocess.run(["bash", q4_hal, "--print-ckpt"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4")).stdout.strip().endswith("/qwen4-35b-a3b-ht4.hgn")
+assert subprocess.run(["bash", q4_hal], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4", HALOGEN_IMAGE_TAG="0.23.0")).returncode == 1
+_q4m = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
+open(h.MODEL_FILE, "w").write("qwen4-q4\n")
+assert h.engine_have("halogen") == "0.22.2" and h.engine_update("halogen") == ""
+assert h.serves_other("halogen", {"halogen": {"models": ["halogen-qwen3.8-flash-next"]}}) and not h.serves_other("halogen", {"halogen": {"models": ["halogen-qwen4-35b-a3b"]}})
+os.remove(h.MODEL_FILE) if _q4m is None else open(h.MODEL_FILE, "w").write(_q4m)
 shutil.rmtree(fn_dir)
 # Inkling 2 Mini runs on osmos: the saved model picks its inkling-2-mini pack, anything else DeepSeek's osmos-evo, OSMOS_PACK wins
 so = os.path.join(h.REPO, "server", "start-osmos.sh")

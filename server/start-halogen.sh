@@ -75,6 +75,8 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = qwen4-
       hf_dl "$QWEN4_REPO" --local-dir "$QW"
       exit $? ;;
   esac
+  # upgrade-halogen.sh tries a new Flash-Next tag through HALOGEN_IMAGE_TAG: that check means nothing on Qwen4's pinned image
+  [ -n "${HALOGEN_IMAGE_TAG:-}" ] && { echo "halogen serves Qwen4's pinned image: upgrade halogen with Flash-Next as the saved model" >&2; exit 1; }
   [ -f "$QW/qwen4-35b-a3b-ht4.hgn" ] || { echo "Qwen4 weights are not in $QW - get them: $0 --install (~40 GB)" >&2; exit 1; }
   RENDER_GID=$(getent group render | cut -d: -f3); VIDEO_GID=$(getent group video | cut -d: -f3)
   QENV=(-e HALOGEN_CHECKPOINT=/models/qwen4-35b-a3b-ht4.hgn)

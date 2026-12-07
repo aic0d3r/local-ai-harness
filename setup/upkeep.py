@@ -80,6 +80,11 @@ def engine_have(engine):
     u = common.PROFILES["engines"].get(engine, {}).get("update")  # .get: a custom endpoint has no profile entry
     if not u:
         return ""
+    # Flint / Qwen4 on halogen run their own launcher-pinned image, not Flash-Next's HALOGEN_IMAGE_TAG pin
+    if engine == "halogen" and common.engine_model(engine) != common.DEFAULT_MODEL and not os.environ.get("HALOGEN_CHECKPOINT"):
+        img = common.launcher_out(common.PROFILES["engines"]["halogen"]["script"], "--print-image", HALOGEN_FAMILY=common.engine_model(engine))
+        ref = img.split("@", 1)[0]
+        return ref.rsplit(":", 1)[1] if ":" in ref else ""
     # "A | B": the first source that tells (Strata: its Docker image, else its source checkout)
     return next((v for v in (_have(engine, s.split()) for s in u["have"].split(" | ")) if v), "")
 
@@ -133,6 +138,9 @@ def engine_update(engine):
     get how to update instead of the notes); '' when current, unknown or offline. Never installs."""
     u = common.PROFILES["engines"].get(engine, {}).get("update")
     if not u:
+        return ""
+    # upgrade-halogen.sh only upgrades Flash-Next (NPU + HALOGEN_IMAGE_TAG); Flint / Qwen4 run their own pinned image
+    if engine == "halogen" and common.engine_model(engine) != common.DEFAULT_MODEL and not os.environ.get("HALOGEN_CHECKPOINT"):
         return ""
     notes = ""
     try:

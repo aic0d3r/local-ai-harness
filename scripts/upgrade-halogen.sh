@@ -21,8 +21,15 @@ DEF_DIGEST=$(grep -oE '^DEFAULT_DIGEST=sha256:[0-9a-f]+' "$START" | cut -d= -f2)
 CUR=$(pin_value HALOGEN_IMAGE_TAG "$DEF_TAG")
 IMG=ghcr.io/peonist-ai/halogen-flash-server
 
-# Flint (saved model) runs its own preview image and refuses HALOGEN_IMAGE_TAG: the new start and the rollback would both fail after stopping it
-case "$(bash "$START" --print-image)" in *flint-preview*) echo "FAIL: Flint is the saved model - switch to Flash-Next first"; exit 1 ;; esac
+# Flint / Qwen4 (saved model) run their own pinned GPU-only images and refuse HALOGEN_IMAGE_TAG:
+# the NPU refresh, NPU probes, decode check and rollback all belong to Flash-Next
+AGENT_DIR=${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}
+HAL_MODEL="${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}"
+if [ -z "${HALOGEN_CHECKPOINT:-}" ]; then
+  case "$HAL_MODEL" in
+    flint-q4|qwen4-q4) echo "FAIL: $HAL_MODEL is the saved model (runs its own pinned image) - switch to Flash-Next first"; exit 1 ;;
+  esac
+fi
 
 echo "[1/6] pulling $IMG:$TAG (pinned: $CUR)"
 docker pull "$IMG:$TAG" >/dev/null 2>&1 || { echo "FAIL: pull $IMG:$TAG"; exit 1; }
