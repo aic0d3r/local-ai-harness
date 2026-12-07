@@ -193,7 +193,7 @@ quantization details.
 <!-- community-bench:start -->
 Community-reported, not verified here ([all results](docs/COMMUNITY-RESULTS.md); `./harness bench --share` adds yours):
 
-- Strix Halo, 128 GB unified: 96.6 t/s decode on code, gufo v0.40.0 · qwen4-q4 (n=1)
+- Strix Halo, 128 GB unified: 124.2 t/s decode on code, halogen v0.21.0 · halogen-qwen4-35b-a3b (n=1)
 <!-- community-bench:end -->
 
 Measured and reported models on Strix Halo 128 GB ([all benchmarks](docs/BENCHMARKS.md#engines-on-strix-halo)):
