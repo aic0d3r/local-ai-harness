@@ -245,6 +245,12 @@ def sidecar_pref():
         return ""
 
 
+def sidecar_on(eng=None):
+    """Effective sidecar state: saved '1'/'0', else off on halogen (fast enough without it) and on elsewhere."""
+    p = sidecar_pref()
+    return p != "0" if p else (eng or saved_engine()) != "halogen"
+
+
 def no_pi():
     """True when the user opted out of pi wiring (file setup.sh reads: 'none'; absent = pi)."""
     try:

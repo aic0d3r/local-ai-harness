@@ -77,14 +77,21 @@ PI_HOME="$(dirname "$AGENT_DIR")"
 EXT_DIR="$AGENT_DIR/extensions"
 MODELS_JSON="$AGENT_DIR/models.json"
 TINY_PORT=8090; HAL_PORT=8731
-# ling-tiny sidecar is a saved choice (1/0), asked by the wizard; absent = on (old installs keep working)
+# ling-tiny sidecar is a saved choice (1/0), asked by the wizard; absent = off on halogen (fast enough without it), on elsewhere
 SC_PREF="$AGENT_DIR/harness-sidecar"
 [ -n "$SIDECAR_SET" ] && { mkdir -p "$(dirname "$SC_PREF")"; echo "$SIDECAR_SET" > "$SC_PREF"; }
 # which agent gets wired: pi (default, also when absent) or none (engine only); the wizard asks, --pi/--no-pi set it
 AGENT_PREF="$AGENT_DIR/harness-agent"
 [ -n "$AGENT_SET" ] && { mkdir -p "$(dirname "$AGENT_PREF")"; echo "$AGENT_SET" > "$AGENT_PREF"; }
 NO_PI=0; [ "$(cat "$AGENT_PREF" 2>/dev/null)" = none ] && NO_PI=1
-SIDECAR_ON=1; [ "$(cat "$SC_PREF" 2>/dev/null)" = 0 ] && SIDECAR_ON=0
+SC_VAL=$(cat "$SC_PREF" 2>/dev/null)
+if [ -n "$SC_VAL" ]; then
+  SIDECAR_ON=$([ "$SC_VAL" = 0 ] && echo 0 || echo 1)
+else
+  SC_ENG="${HARNESS_ENGINE:-${SAVED_ENG:-}}"
+  [ -z "$SC_ENG" ] && [ -f "$AGENT_DIR/harness-profile.json" ] && SC_ENG=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("engine",""))' "$AGENT_DIR/harness-profile.json" 2>/dev/null)
+  if [ "$SC_ENG" = halogen ] || { [ -z "$SC_ENG" ] && [ "$NO_HALOGEN" = 0 ]; }; then SIDECAR_ON=0; else SIDECAR_ON=1; fi
+fi
 # sidecar batch size shared with /tune and start-ling-tiny.sh; without this the
 # unit and first-boot spawn ran llama.cpp's 512 default, 8x below the measured 4096
 UB_TINY=$(tr -dc '0-9' 2>/dev/null < "$AGENT_DIR/harness-ubatch"); UB_TINY=${UB_TINY:-4096}
@@ -182,7 +189,7 @@ if [ "$DOCTOR" = 1 ]; then
   # upstream CLI drift: a warning only, the doctor's exit code stays about this install
   while read -r L T; do if [ "$L" = warn ]; then warn "$T"; else ok "$T"; fi; done < <(python3 "$REPO/setup/versions.py" check "$AGENT_DIR/mcp.json" 2>/dev/null)
   fi
-  if [ "$SIDECAR_ON" = 0 ]; then ok "sidecar off (opted out; ./setup.sh --sidecar turns it on)"
+  if [ "$SIDECAR_ON" = 0 ]; then ok "sidecar off (./setup.sh --sidecar turns it on)"
   elif tiny_up;                     then ok "sidecar up (:8090)"
   elif [ -f "$HOME/.config/systemd/user/ling-tiny.service" ]; then ok "sidecar idle (starts on first use)"
   else fail "sidecar not installed - run ./setup.sh"; fi

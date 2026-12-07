@@ -444,7 +444,7 @@ def weight_plan(engs, live=None):
              "kyojin": lambda: [common.launcher_out("server/start-kyojin.sh", "--print-model")],
              "llamacpp": lambda: [common.launcher_out("server/start-qwen36.sh", "--print-model"), common.launcher_out("server/start-qwen36.sh", "--print-lora")],
              "osmos": lambda: [os.path.join(osmos_models_dir(), common.launcher_out("server/start-osmos.sh", "--print-pack"))]}
-    used = [p for e in live for p in loads.get(e, lambda: [])()] + (sidecar_ggufs() if common.sidecar_pref() != "0" or _hw.sidecar_up() else [])
+    used = [p for e in live for p in loads.get(e, lambda: [])()] + (sidecar_ggufs() if common.sidecar_on() or _hw.sidecar_up() else [])
     out = [(e, l, p, r) for e, l, p, r in weight_sets() if e in engs and not any(u == p or u.startswith(p + "/") for u in used if u)]
     return [(e, l, p, int((common.tool("du", "-sb", p).stdout.split() or [0])[0]), r) for e, l, p, r in out
             if not any(p != q and p.startswith(q + "/") for _, _, q, _ in out)]  # a file inside a folder that goes too is counted with it

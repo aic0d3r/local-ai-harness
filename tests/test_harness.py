@@ -1452,14 +1452,18 @@ img = {"a1": "ghcr.io/peonist-ai/halogen-flash-server:0.19.1@sha256:x", "b2": "n
 h.subprocess.run = lambda c, **k: types.SimpleNamespace(returncode=0, stdout="a1\nb2\n" if c[1] == "ps" else img[c[-1]] + "\n")
 assert h.engine_containers("halogen") == ["a1"] and h.engine_containers("gufo") == [] and h.engine_containers("llamacpp") == ["a1", "b2"]
 h.subprocess.run = real_run
-# sidecar default follows the card: off under 24 GB of GPU memory, on above it or when the probe failed; --yes on a small card saves "off"
+# sidecar default follows the engine and card: off on halogen or under 24 GB of GPU memory, on elsewhere; --yes saves "off"
 real_cap = h.capacity
 for gb, want in ((12, False), (23.9, False), (24, True), (125.5, True), (0, True)):
     h.capacity = lambda gb=gb: {"fast_gb": gb, "vram_gb": gb, "gpu_name": "", "disk_free_gb": 1}
     assert h.sidecar_default() is want, gb
+    assert h.sidecar_default("halogen") is False, gb
 real_agent, h.AGENT = h.AGENT, tempfile.mkdtemp()
+assert h.sidecar_on("halogen") is False and h.sidecar_on("gufo") is True
+h.set_sidecar(True)
+assert h.sidecar_on("halogen") is True
 h.set_sidecar(False)
-assert h.sidecar_pref() == "0"
+assert h.sidecar_pref() == "0" and h.sidecar_on("halogen") is False and h.sidecar_on("gufo") is False
 h.AGENT = real_agent
 h.capacity = real_cap
 # a server that will not report its window: keep what models.json holds, else ask, else say the guess

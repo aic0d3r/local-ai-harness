@@ -30,9 +30,13 @@ const LEGACY: Profile = { engine: "halogen", provider: "halogen", model: "haloge
 export const profile = (): Profile => {
 	try { return { ...LEGACY, ...JSON.parse(fs.readFileSync(path.join(getAgentDir(), "harness-profile.json"), "utf8")) }; } catch { return LEGACY; }
 };
-/** false when the user opted out of the ling-tiny sidecar: its extensions then do nothing */
+/** false when the user opted out of the ling-tiny sidecar, or on halogen by default: its extensions then do nothing */
 export const sidecarOn = (): boolean => {
-	try { return fs.readFileSync(path.join(getAgentDir(), "harness-sidecar"), "utf8").trim() !== "0"; } catch { return true; } // saved by setup.sh / the wizard; absent = on
+	try {
+		const v = fs.readFileSync(path.join(getAgentDir(), "harness-sidecar"), "utf8").trim();
+		if (v) return v !== "0";
+	} catch {}
+	return profile().engine !== "halogen"; // saved by setup.sh / the wizard; absent = off on halogen, on elsewhere
 };
 /** Saved weights answer (setup.sh / `./harness config` -> weights): "stock" | "abliterated"; absent = stock.
  *  The uncensored build removes the model's instinct to push back, which is what the

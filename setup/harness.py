@@ -736,8 +736,10 @@ def pick_target(d, yes, want=None, esc=None, engine_first=False):
 SIDECAR_MIN_GB = 24  # the sidecar holds ~8 GiB of GPU memory: below this it competes with the main model for the card
 
 
-def sidecar_default():
-    """Default answer for the sidecar: on where the GPU has room (Strix Halo, big cards, or a failed probe), off on small cards."""
+def sidecar_default(eng=None):
+    """Default answer for the sidecar: off on halogen (already fast enough) and small cards, on elsewhere."""
+    if eng == "halogen":
+        return False
     fast = _hw.capacity()["fast_gb"]
     return not 0 < fast < SIDECAR_MIN_GB
 
@@ -747,17 +749,18 @@ def set_sidecar(on):
     open(os.path.join(common.AGENT, "harness-sidecar"), "w").write("1\n" if on else "0\n")
 
 
-def ask_sidecar(reconfigure=False):
-    """Ask once whether to run the ling-tiny sidecar (default: the GPU size); setup.sh reads the saved answer. Later runs show
+def ask_sidecar(reconfigure=False, eng=None):
+    """Ask once whether to run the ling-tiny sidecar (default: off on halogen and small cards); setup.sh reads the saved answer. Later runs show
     it in the summary and ./harness config changes it; --reconfigure asks again, pre-filled with the saved answer."""
     if not sys.stdin.isatty() or common.sidecar_pref() and not reconfigure:
         return
     dl = "" if glob.glob(os.path.expanduser("~/.models/ling3.0-tiny/*.gguf")) + glob.glob(os.path.join(common.REPO, "models/ling3.0-tiny/*.gguf")) else ", first run downloads 4.5 GB"
     saved = common.sidecar_pref()
-    default, fast = (saved == "1") if saved else sidecar_default(), _hw.capacity()["fast_gb"]
-    room = f"; your GPU has {fast:g} GB, so the default is No" if not default and not saved else ""
+    default, fast = (saved == "1") if saved else sidecar_default(eng), _hw.capacity()["fast_gb"]
+    why = ("; halogen is already fast enough, so the default is No" if eng == "halogen"
+           else f"; your GPU has {fast:g} GB, so the default is No") if not default and not saved else ""
     set_sidecar(tui.ask_yn(f"Run the ling-tiny sidecar? ~2x faster commits and compaction, holds ~8 GiB GPU memory{dl}", default,
-                       [f"No = the main model writes them{room}"]))
+                       [f"No = the main model writes them{why}"]))
 
 
 def ask_agent(reconfigure):
@@ -895,7 +898,7 @@ def choices_items(eng=None):
     model = common.model_name(common.engine_model(eng)) if ink else common.PROFILES["engines"].get(eng or "", {}).get("model_label") or common.model_pref()
     # the weights answer means nothing to a model without an abliterated build (Qwen3.6, Inkling off CIRU)
     weights = [] if ink and not common.has_abl(eng, common.engine_model(eng)) or eng in ("halogen", "gufo", "strata", "llamacpp") and common.engine_model(eng) not in common.ABLITERATED else [f"weights {common.weights_pref()}"]
-    return [f"model {model}", *weights, f"sidecar {'off' if common.sidecar_pref() == '0' else 'on'}",
+    return [f"model {model}", *weights, f"sidecar {'on' if common.sidecar_on(eng) else 'off'}",
             f"voice {'on' if common.jget(common.EXTRAS, {}).get('voice') else 'off'}", f"update check {'on' if common.update_pref() == '1' else 'off'}", f"bench sharing {'off' if benchmarks.share_pref() == '0' else 'ask'}"]
 
 
@@ -1196,8 +1199,8 @@ def cmd_setup(a):
     eng, plan = pick_engine(d, a.yes, on_pick=None if a.yes else lambda e: up.clear() or up.append(upkeep.update_offer(e)) or up[0], ask=False)  # the last engine picked: Esc back to another one replaces the answer
     upgrade = up[0] if up else ""  # 'Strata v0.2.22 → v0.2.23' when chosen
     if not a.yes:
-        ask_sidecar(a.reconfigure)
-    if not common.sidecar_pref() and not sidecar_default():  # not asked (--yes, no terminal) on a small card: do not reserve 8 GiB of it unasked
+        ask_sidecar(a.reconfigure, eng)
+    if not common.sidecar_pref() and not sidecar_default(eng):  # not asked (--yes, no terminal) on halogen or a small card: do not reserve 8 GiB unasked
         set_sidecar(False)
     voice = not a.yes and ask_once("voice", "Set up voice? local STT/TTS via Lemonade", a.reconfigure)
     pins, loose = [], []  # pi packages off the reviewed version: pinned in the first step if you say yes, else not warned about again
@@ -1332,8 +1335,8 @@ def cmd_status(_):
     print(f"engine {upkeep.versioned_title(p['engine'], p['model'])} :{port} {'UP' if up else 'DOWN'}  npu {p['npu']}")
     print("speed:", _hw.speed_text(p["engine"], p["model"]) or "not measured yet (./harness tune)")
     print(f"memory: {_hw.mem_line({e['engine']: e['port'] for e in _hw.running_engines()}, _hw.sidecar_up())})")
-    if common.sidecar_pref() == "0":
-        return print("sidecar: off (opted out; ./harness config turns it on)")
+    if not common.sidecar_on(p["engine"]):
+        return print("sidecar: off (./harness config turns it on)")
     try:
         common.http(p["sidecarUrl"] + "/health")
         print("sidecar: UP")
@@ -1457,9 +1460,9 @@ def _config_menu():
     while True:
         p = common.active() or {}
         upd = common.update_pref()
-        sc = common.sidecar_pref() != "0"
-        voice = bool(common.jget(common.EXTRAS, {}).get("voice"))
         eng = p.get("engine")
+        sc = common.sidecar_on(eng)
+        voice = bool(common.jget(common.EXTRAS, {}).get("voice"))
         multi = bool(eng) and sum(eng in v["engines"] for v in common.catalog().values()) > 1  # loads the model answer: a model row
         own = eng and not multi and eng != common.CUSTOM  # serves its own model: the model answer is not its
         notes = []

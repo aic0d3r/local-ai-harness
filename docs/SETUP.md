@@ -38,7 +38,7 @@ The full walkthrough of `./setup.sh`, the `./harness` commands and `./start.sh`.
    [BENCHMARKS.md](BENCHMARKS.md#engines-on-strix-halo), which use the `halogen-cmp.py` battery and 2k-119k depth prompts.
 5. **Extras, remembered between runs** (`./harness config` changes one; `./harness setup --reconfigure` asks all
    again):
-   - whether to run the **ling-tiny sidecar**, asked on the first wizard run and shown in the summary after that (default yes where the GPU has 24 GB or more, no on smaller cards; it holds ~8 GiB of GPU memory, and "no" means the main
+   - whether to run the **ling-tiny sidecar**, asked on the first wizard run and shown in the summary after that (default no on halogen and on cards under 24 GB, yes elsewhere; it holds ~8 GiB of GPU memory, and "no" means the main
      model writes commits and summaries, with compaction blocking on it; non-interactive: `./setup.sh --no-sidecar` /
      `--sidecar`);
    - the engine update check (any engine with a known release source: halogen, gufo, Strata, osmos, CIRU, Kyojin, strix-llama.cpp,
