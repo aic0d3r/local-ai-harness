@@ -9,6 +9,7 @@ Complete runs only, one line per hardware, engine, model and quant, one run per 
 | GPU | Memory | Engine | Model | Quant | Decode code | Decode prose | Prefill | Decode @depth | n | Flagged |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Strix Halo | 128 GB unified | halogen v0.21.0 | halogen-qwen4-35b-a3b | halogen qwen4-35b-a3b-ht4.hgn | 124.2 | 101.4 | 3071.8 | 110.4 | 1 |  |
+| Strix Halo | 128 GB unified | CIRU v1.7.0 | Qwen4-35B-A3B-CiruHalo-Fast102 | ? | 114.5 | 99.8 | 3111.4 | 108.6 | 1 |  |
 | Strix Halo | 128 GB unified | gufo v0.40.0 | qwen4-q4 | UD-Q4_K_XL | 96.6 | 84.9 | 2567.4 | 91.6 | 1 |  |
 | Strix Halo | 128 GB unified | CIRU v1.7.0 | ciru-inkling-2-mini | NVFP4 | 88.7 | 63.9 | 2019.8 | 70.8 | 1 |  |
 | Strix Halo | 128 GB unified | halogen v0.21.0 | halogen-qwen3.8-flash-next | halogen qwen38-flash-next-v2.hgn | 82.0 | 64.0 | 1779.1 | 71.1 | 1 |  |
@@ -25,6 +26,7 @@ Each machine's latest run; earlier re-posts stay in `data/community-bench.jsonl`
 
 | GPU | Engine | Model | Decode code | Decode prose | Prefill | Status | Timing | Reporter | Issue | Date |  |
 |---|---|---|---|---|---|---|---|---|---|---|---|
+| Strix Halo | CIRU v1.7.0 | Qwen4-35B-A3B-CiruHalo-Fast102 | 114.5 | 99.8 | 3111.4 | complete | client | @aic0d3r | [#19](https://github.com/aic0d3r/local-ai-harness/issues/19) | 2026-12-07 |  |
 | Strix Halo | CIRU v1.7.0 | ciru-inkling-2-mini | 88.7 | 63.9 | 2019.8 | complete | client | @aic0d3r | [#13](https://github.com/aic0d3r/local-ai-harness/issues/13) | 2026-12-03 |  |
 | Strix Halo | halogen v0.21.0 | halogen-qwen3.8-flash-next | 82.0 | 64.0 | 1779.1 | complete | engine | @aic0d3r | [#8](https://github.com/aic0d3r/local-ai-harness/issues/8) | 2026-12-02 |  |
 | Strix Halo | halogen v0.21.0 | halogen-qwen4-35b-a3b | 124.2 | 101.4 | 3071.8 | complete | engine | @aic0d3r | [#16](https://github.com/aic0d3r/local-ai-harness/issues/16) | 2026-12-07 |  |
