@@ -461,6 +461,13 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
             if not yes(f"Download {common.model_name(m)} for gufo? " + desc.format(gb=common.catalog()[m]["download_gb"], free=free)):
                 return None
             plan["gufo_model"] = True
+    if engine == "osmos" and common.catalog().get(m, {}).get("osmos_min"):  # Qwen4: packs newer libosmos releases added
+        have, need = upkeep.engine_have("osmos"), common.catalog()[m]["osmos_min"]
+        if (upkeep._ver(have) or ("v", ())) < upkeep._ver(need):
+            new = upgrade.rpartition("→")[2].strip()
+            if (upkeep._ver(new) or ("v", ())) < upkeep._ver(need):
+                print(f"osmos {have or '?'} cannot load {common.model_name(m)}: it needs osmos {need} or newer. Upgrade first: scripts/upgrade-osmos.sh")
+                return None
     if engine == "osmos" and _hw.osmos_own() and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True).returncode:
         free = common.free_gb(os.path.expanduser("~"))
         if not yes(f"Download osmos's {common.model_name(m)} pack ({common.catalog()[m]['osmos']})? ~{common.catalog()[m]['download_gb']} GB, {free} GB free, "
@@ -825,11 +832,12 @@ def rollback_engine(eng):
         return
     if pick == opt_keep:
         return upkeep.forget_rollback(eng, pins)
-    # a gufo too old for the saved model (Qwen4, Inkling) would be stopped here and then refuse to start: refuse first
+    # a gufo or osmos too old for the saved model (Qwen4, Inkling) would be stopped/rebuilt here and then refuse to start: refuse first
     m = common.engine_model(eng)
-    need, (_, old, dflt) = common.catalog().get(m, {}).get("gufo_min"), pins.get("GUFO_VERSION", (None, None, None))
-    if eng == "gufo" and need and (old or dflt) and (upkeep._ver(old or dflt) or ("v", ())) < upkeep._ver(need):
-        return print(f"! gufo {lp} cannot load {common.model_name(m)} (it needs {need}): pick another model first (./harness config), then roll back")
+    for e, key, pin in (("gufo", "gufo_min", "GUFO_VERSION"), ("osmos", "osmos_min", "OSMOS_TAG")):
+        need, (_, old, dflt) = common.catalog().get(m, {}).get(key), pins.get(pin, (None, None, None))
+        if eng == e and need and (old or dflt) and (upkeep._ver(old or dflt) or ("v", ())) < upkeep._ver(need):
+            return print(f"! {common.ename(eng)} {lp} cannot load {common.model_name(m)} (it needs {need}): pick another model first (./harness config), then roll back")
     if eng == "osmos":  # a source build: upgrade-osmos.sh checks out, rebuilds, checks, and goes back to now if that fails
         if subprocess.run(["bash", upkeep.upgrader(eng), prev]).returncode:
             return print(f"! the rollback to {lp} failed; osmos stays on {ln}")
@@ -1217,6 +1225,8 @@ def cmd_setup(a):
         for n, (k, s) in enumerate(steps, 1):
             if k == key:
                 print("\n" + tui.paint("1", textwrap.fill(s, tui.term_width(), initial_indent=f"[{n}/{len(steps)}] ", subsequent_indent="      ")))
+    # osmos pack installs read the local libosmos checkout's packs.json: build the upgrade first when fetching a pack
+    osmos_upgrade_first = bool(upgrade and eng == "osmos" and plan and plan.get("osmos_pack"))
     if not a.yes and sys.stdin.isatty():
         # shortcut: this reads speeds() by model and weights while finish() checks the exact tune key (gufo quant included), so a
         # quant change can probe without being listed; pass that key here if it confuses anyone
@@ -1228,6 +1238,7 @@ def cmd_setup(a):
         steps += [(k, s) for k, s in (  # prepare_start's order
             ("pi", ("skip pi wiring (engine + sidecar only)" if common.no_pi() else "update pi extensions, providers, skills")
              + (f"; pin {', '.join(l for l, _ in loose)} to the reviewed versions" if pins else "")),
+            ("upgrade", osmos_upgrade_first and f"upgrade {upgrade}"),
             ("stop", stops and f"stop {', '.join(map(common.ename, stops))} and the ling-tiny sidecar"),
             ("download", p.get("download") and f"download halogen (~124 GB, {common.free_gb(os.environ.get('HALOGEN_MODELS') or os.path.expanduser('~/models'))} GB free, resumable)"),
             ("ciru_install", p.get("ciru_install") and f"install CIRU and Inkling 2 Mini (~43 GB with its venv, {free}, resumable)"),
@@ -1243,7 +1254,7 @@ def cmd_setup(a):
             ("install", p.get("install") == "strata" and (
                 f"install Strata with {common.catalog()[ms]['label']} (" + ("reuses weights on disk)" if _hw.has_weights("strata", ms) else f"its setup downloads ~{common.catalog()[ms]['download_gb']} GB, resumable)") if ms != common.DEFAULT_MODEL else
                 f"install Strata for the {common.weights_pref()} weights (" + ("orca-uncensored in place" if common.weights_pref() == "abliterated" else "shared stock UD-Q4_K_XL in place") + ")")),
-            ("upgrade", upgrade and f"upgrade {upgrade}"),
+            ("upgrade", upgrade and not osmos_upgrade_first and f"upgrade {upgrade}"),
             ("start", (f"restart {common.ename(eng)} on {common.model_name(common.engine_model(eng))}" if eng in plan["stop"] else f"start {common.ename(eng)}")
              if plan else f"use the running {common.ename(eng)}"),
             ("tune", not (a.no_tune or tuned) and "measure speed (<2 min)")) if s]
@@ -1280,11 +1291,18 @@ def cmd_setup(a):
     added = [] if common.no_pi() else serena_languages()
     if added:
         print(f"serena: enabled language servers {added} in .serena/project.yml (restart serena to load them)")
+    if osmos_upgrade_first:  # build the new checkout before prepare_start runs osmos_install.py (and before stopping other engines)
+        say("upgrade") if steps else print(f"\n== upgrading {common.ename(eng)} ==")
+        if not upkeep.run_upgrade(eng, indent="  " if steps else "", args=("--build-only",)):
+            need = common.catalog().get(common.engine_model("osmos"), {}).get("osmos_min")
+            if need and (upkeep._ver(upkeep.engine_have("osmos")) or ("v", ())) < upkeep._ver(need):
+                sys.exit(f"\n! osmos upgrade failed and {common.model_name(common.engine_model('osmos'))} needs osmos {need}+; nothing was stopped or started.")
+            print("! upgrade failed; continuing on the pinned version")
     stopped = plan and plan.get("stop")
     if plan and not prepare_start(plan, {x["engine"]: x for x in d["engines"]}, say):
         sys.exit(f"\n! a step before starting {common.ename(eng)} failed (output above); nothing was started." + (f" {', '.join(map(common.ename, stopped))} was stopped for it: ./start.sh brings the saved engine back." if stopped else "")
                  + " Re-run ./setup.sh to resume: downloads continue where they stopped.")
-    if upgrade:  # a gufo upgrade needs halogen already stopped; the upgraders start/restart the server themselves
+    if upgrade and not osmos_upgrade_first:  # a gufo upgrade needs halogen already stopped; the upgraders start/restart the server themselves
         say("upgrade") if steps else print(f"\n== upgrading {common.ename(eng)} ==")
         if pull and pull.poll() is None:
             print("  still pulling the image, waiting …", flush=True)

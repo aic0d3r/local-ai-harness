@@ -102,4 +102,9 @@ check "the old server was never stopped, nor the checkout moved" 'curl -sf local
 touch "$P/m-00003-of-00003.gguf"; rm "$P/patch.gguf"; touch "$P/patch.gguf"
 check "--check passes once every file is there" 'bash "$REPO/server/start-osmos.sh" --check'
 
+echo "== --build-only builds a new tag without the pack on disk and does not start osmos"
+rm -f "$P/osmos.json"
+OUT=$(run --build-only v0.1.0); RC=$?
+check "exit 0, built v0.1.0, server not running" '[ "$RC" = 0 ] && echo "$OUT" | grep -q "^OK: osmos v0.2.0 → v0.1.0, built" && [ "$(ver)" = "osmos 0.1.0" ] && ! curl -sf localhost:$PORT/health >/dev/null'
+
 echo; [ "$fails" = 0 ] && echo "all checks passed" || { echo "$fails check(s) failed"; echo "--- last output:"; echo "$OUT" | tail -15; exit 1; }

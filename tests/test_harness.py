@@ -1070,6 +1070,12 @@ for mid, need in (("qwen4-q4", "0.40.0"), ("inkling2-mini", "0.37.0")):
     assert plan["gufo_model"] and plan["gufo_image"] == img and envs == [("--check", img)], (plan, envs)
     said = []  # setup's numbered headers: one per part that runs, just before it runs
     assert h.prepare_start(dict(plan, stock="UD-Q4_K_XL"), {}, said.append) and envs[-2] == ("--install", img) and said == ["gufo_model", "stock"], (envs, said)
+# same for osmos: Qwen4 needs osmos 0.25.0+ (refused unless the accepted upgrade reaches it)
+open(h.MODEL_FILE, "w").write("qwen4-q4\n")
+h.upkeep.engine_have = lambda e: "v0.22.3"
+h.subprocess.run = lambda a, **k: types.SimpleNamespace(returncode=1)
+assert h.plan_start("osmos", {}) is None and h.plan_start("osmos", {}, upgrade="osmos v0.22.3 → v0.24.0") is None
+assert h.plan_start("osmos", {}, upgrade="osmos v0.22.3 → v0.25.2")["osmos_pack"] == "qwen4-q4"
 h.upkeep.engine_have = real_have
 h.subprocess.run = real_run
 for n, f in saved.items(): setattr(h, n, f)
@@ -1871,6 +1877,35 @@ h.subprocess.run, h.capacity, h.detect, h.harness_update_offer, h.ask_sidecar, h
     real_sr, real_cap, real_det, real_up, real_sc, real_ag, real_once, real_pick, real_yn, real_tty)
 os.remove(h.MODEL_FILE) if saved_pm is None else open(h.MODEL_FILE, "w").write(saved_pm)
 assert "87 GB" in setup_buf.getvalue() and "Inkling 2 Mini" not in setup_buf.getvalue(), setup_buf.getvalue()
+
+# 3b. cmd_setup with osmos upgrade + osmos_pack runs --build-only upgrade before prepare_start (pack download)
+order = []
+saved_pm2 = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
+open(h.MODEL_FILE, "w").write("qwen4-q4\n")
+r2 = {k: getattr(h, k) for k in ("detect", "capacity", "harness_update_offer", "ask_sidecar", "ask_agent", "ask_once",
+                                 "pick_engine", "install_extensions", "serena_languages", "prepare_start", "bring_up", "finish", "ask_yn")}
+r2_up = (h.upkeep.update_offer, h.upkeep.run_upgrade, h.sys.stdin)
+h.detect = lambda: {"hardware": {"ram_gb": 128, "gpu": "amd", "npu": False}, "engines": [], "docker": True, "pi": True}
+h.capacity = lambda: {"fast_gb": 120, "vram_gb": 4, "gpu_name": "Strix Halo", "disk_free_gb": 500}
+h.harness_update_offer = lambda: None; h.ask_sidecar = lambda *a: None; h.ask_agent = lambda r=False: None; h.ask_once = lambda *a: False
+h.upkeep.update_offer = lambda e: "osmos v0.22.3 → v0.25.2"
+h.pick_engine = lambda d, y, on_pick=None, **k: (on_pick and on_pick("osmos"), ("osmos", {"stop": [], "download": False, "weights": None, "osmos_pack": "qwen4-q4"}))[1]
+h.install_extensions = lambda *a, **k: True; h.serena_languages = lambda: []
+h.upkeep.run_upgrade = lambda e, indent="", args=(): order.append(("upgrade", e, args)) or True
+h.prepare_start = lambda p, r, s=None: order.append(("prepare", p.get("osmos_pack"))) or True
+h.bring_up = lambda d, e, p, y: order.append(("start", e)) or (e, "qwen4-q4")
+h.finish = lambda *a, **k: order.append(("finish",))
+h.ask_yn = lambda *a, **k: True; h.sys.stdin = types.SimpleNamespace(isatty=lambda: True)
+buf2 = io.StringIO()
+try:
+    with contextlib.redirect_stdout(buf2):
+        h.cmd_setup(types.SimpleNamespace(yes=False, no_tune=True, reconfigure=False, verbose=False))
+finally:
+    for k, v in r2.items(): setattr(h, k, v)
+    h.upkeep.update_offer, h.upkeep.run_upgrade, h.sys.stdin = r2_up
+    os.remove(h.MODEL_FILE) if saved_pm2 is None else open(h.MODEL_FILE, "w").write(saved_pm2)
+assert order == [("upgrade", "osmos", ("--build-only",)), ("prepare", "qwen4-q4"), ("start", "osmos"), ("finish",)], order
+assert buf2.getvalue().index("upgrade osmos") < buf2.getvalue().index("download osmos's"), buf2.getvalue()
 
 # 4. cmd_config toggling sidecar off calls stop_sidecar()
 sc_calls = []

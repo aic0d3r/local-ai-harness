@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # upgrade-osmos.sh - update libosmos (the osmos engine, used for DeepSeek-V4.1-Flash): check out a release, rebuild,
 # restart osmos on it, run the acceptance battery, and roll back to the previous commit if anything fails.
-#   scripts/upgrade-osmos.sh [tag]      (default: the latest release; starts osmos on it whether or not it was running)
+#   scripts/upgrade-osmos.sh [--build-only] [tag]      (default: the latest release; starts osmos on it unless --build-only)
 # The pack on disk (~141 GB) is never touched: a release only changes the engine, and its installer's layout changes are
 # opt-in (--ctx), so an existing pack's osmos.json stays valid. Your own uncommitted edits to tracked files stay in place:
 # they are merged onto the release (stash, checkout, pop); if the release changes the same lines the upgrade ends
@@ -20,6 +20,8 @@ git -C "$DIR" fetch -q --tags origin || { echo "FAIL: could not reach the libosm
 OLD=$(git -C "$DIR" rev-parse HEAD)
 CUR=$(git -C "$DIR" describe --tags 2>/dev/null || echo "${OLD:0:9}")
 BRANCH=$(git -C "$DIR" symbolic-ref --short -q HEAD || true)
+BUILD_ONLY=0
+[ "${1:-}" = --build-only ] && { BUILD_ONLY=1; shift; }
 TAG="${1:-}"
 if [ -z "$TAG" ]; then  # the latest release, else the highest vX.Y.Z tag
   TAG=$(curl -sf -m 15 https://api.github.com/repos/mrsirg97-rgb/libosmos/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])' 2>/dev/null)
@@ -35,7 +37,7 @@ if [ -n "$BRANCH" ] && ! git -C "$DIR" describe --tags --exact-match "$OLD" >/de
   echo "FAIL: $DIR ($BRANCH) has commits that $TAG does not contain - update it by hand"; exit 1
 fi
 # a pack with a file gone (a cleaned HF cache, say) fails on every engine, the rollback's too: refuse before stopping it
-if ! MISSING=$(bash "$START" --check); then
+if [ "$BUILD_ONLY" = 0 ] && ! MISSING=$(bash "$START" --check); then
   echo "FAIL: the pack is missing files, so no version would start - nothing stopped:"; echo "$MISSING" | sed 's/^/      /'
   echo "      run server/start-osmos.sh once (its installer fetches them again), then re-run this"; exit 1
 fi
@@ -80,30 +82,35 @@ rollback(){
   echo "FAIL: $1 - rolling back to $CUR"
   stop
   move "$OLD" >/dev/null 2>&1 && build "$LOG.rollback" || echo "      could not rebuild $CUR (log: $LOG.rollback)"
-  start "$LOG.rollback-server"; local pid=$!
-  echo "      restarting on $CUR (log: $LOG.rollback-server)"
-  # wait for it: whoever sees this script exit (the wizard) must not start a second server on the same port
-  wait_up "$pid" && echo "      $CUR is serving again" || echo "      $CUR did not come back (see $LOG.rollback-server)"
+  if [ "$BUILD_ONLY" = 0 ]; then
+    start "$LOG.rollback-server"; local pid=$!
+    echo "      restarting on $CUR (log: $LOG.rollback-server)"
+    # wait for it: whoever sees this script exit (the wizard) must not start a second server on the same port
+    wait_up "$pid" && echo "      $CUR is serving again" || echo "      $CUR did not come back (see $LOG.rollback-server)"
+  fi
   exit 1
 }
 
-echo "[1/5] checking out $TAG in $DIR (running: $CUR)"
+TOTAL=5; [ "$BUILD_ONLY" = 1 ] && TOTAL=2
+echo "[1/$TOTAL] checking out $TAG in $DIR (running: $CUR)"
 # before anything is stopped: a conflict with your local edits ends the upgrade with the old server still up
 move "$TAG" || { echo "FAIL: $TAG changes the same lines as your local edits (kept, still on $CUR) - commit or stash them, then re-run"; exit 1; }
 trap 'echo; rollback interrupted' INT TERM HUP  # Ctrl-C or a closed terminal from here on: back to $CUR, not a half-built $TAG
-echo "[2/5] stopping osmos, building $TAG (log: $LOG)"
+echo "[2/$TOTAL] stopping osmos, building $TAG (log: $LOG)"
 stop
 build "$LOG" || { tail -5 "$LOG"; rollback "build failed (log: $LOG)"; }
 GOT=$("$DIR/bin/osmos-api" --version 2>/dev/null)
 case "$GOT" in *"${TAG#v}"*) ;; *) rollback "built binary says '${GOT:-nothing}', wanted ${TAG#v}" ;; esac
-echo "[3/5] starting on $TAG (loading ~91 GiB takes a few minutes)"
-start "$LOG.server"; SPID=$!
-wait_up "$SPID" || { tail -5 "$LOG.server"; rollback "not answering after 20 min (log: $LOG.server)"; }
-echo "      serving $GOT"
-echo "[4/5] answer + decode check (the first request fills the expert cache: slow, so it is not timed)"
-python3 "$REPO/scripts/engine-acceptance.py" "$URL" 10 || rollback "acceptance"
-echo "[5/5] done"
+if [ "$BUILD_ONLY" = 0 ]; then
+  echo "[3/5] starting on $TAG (loading ~91 GiB takes a few minutes)"
+  start "$LOG.server"; SPID=$!
+  wait_up "$SPID" || { tail -5 "$LOG.server"; rollback "not answering after 20 min (log: $LOG.server)"; }
+  echo "      serving $GOT"
+  echo "[4/5] answer + decode check (the first request fills the expert cache: slow, so it is not timed)"
+  python3 "$REPO/scripts/engine-acceptance.py" "$URL" 10 || rollback "acceptance"
+  echo "[5/5] done"
+fi
 # the tag it replaced is the ./harness config rollback (only an exact tag: this script checks out tags)
 . "$REPO/scripts/lib-pins.sh"
 pin_set OSMOS_TAG "" "$TAG" "$(git -C "$DIR" describe --tags --exact-match "$OLD" 2>/dev/null)" || echo "      WARN: could not write $PINS"
-echo "OK: osmos $CUR → $TAG, running (previous commit kept as rollback point: git -C $DIR checkout $OLD)"
+echo "OK: osmos $CUR → $TAG, $([ "$BUILD_ONLY" = 1 ] && echo built || echo running) (previous commit kept as rollback point: git -C $DIR checkout $OLD)"
