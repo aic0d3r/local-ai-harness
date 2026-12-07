@@ -1291,7 +1291,7 @@ def cmd_setup(a):
         elif pull:
             tail = [l for l in open(log, errors="replace").read().splitlines() if l.strip()][-3:]
             print(f"  {tui.paint('33', '!')} the background pull failed; the upgrade pulls again" + "".join(f"\n    {l}" for l in tail))
-        if not upkeep.run_upgrade(eng):
+        if not upkeep.run_upgrade(eng, indent="  " if steps else ""):
             print("! upgrade failed; continuing on the pinned version")
         d["engines"] = _hw.detect()["engines"]
         if plan and _hw.served_models(common.PROFILES["engines"][eng]["port"], eng):

@@ -1860,7 +1860,7 @@ real_cap, real_hw, real_det, real_up = h.capacity, h.hardware, h.detect, h.harne
 real_pick, real_sc, real_ag, real_once, real_yn, real_tty = h.pick_engine, h.ask_sidecar, h.ask_agent, h.ask_once, h.ask_yn, h.sys.stdin
 h.detect = lambda: {"hardware": {"ram_gb": 128, "gpu": "amd", "npu": False}, "engines": [], "docker": True, "pi": True}
 h.capacity = lambda: {"fast_gb": 120, "vram_gb": 4, "gpu_name": "Strix Halo", "disk_free_gb": 500}
-h.harness_update_offer = lambda: None; h.ask_sidecar = lambda r=False: None; h.ask_agent = lambda r=False: None; h.ask_once = lambda *a: False
+h.harness_update_offer = lambda: None; h.ask_sidecar = lambda *a: None; h.ask_agent = lambda r=False: None; h.ask_once = lambda *a: False
 h.pick_engine = lambda *a, **k: ("osmos", {"stop": [], "download": False, "weights": None, "osmos_pack": "flash-next-ud-iq3_xxs"})
 h.sys.stdin = types.SimpleNamespace(isatty=lambda: True)
 h.ask_yn = lambda q, *a, **k: False

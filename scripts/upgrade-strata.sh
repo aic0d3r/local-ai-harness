@@ -6,8 +6,9 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PORT=${STRATA_PORT:-8080}  # the launcher's own knob (server/start-strata.sh); the waits too, so the test can shorten them
 URL=http://127.0.0.1:$PORT
-POLL=${STRATA_POLL_S:-15} WAIT=${STRATA_WAIT_S:-1200}
+POLL=${STRATA_POLL_S:-3} WAIT=${STRATA_WAIT_S:-1200}
 mkdir -p "$HOME/.cache"; LOG="$HOME/.cache/strata-upgrade.log"  # per-user dir: a fixed /tmp name can be a planted symlink
+DLOG="${LOG/#$HOME/\~}"; P="${HARNESS_INDENT:-}"
 
 # Strata in Docker: pull the newest tag of the same image, restart it the same way, roll back to the old digest on failure
 # the moving tag, not a rollback pin on top of it (that pin is what the upgrade moves off)
@@ -19,7 +20,23 @@ if [ -n "$IMAGE" ]; then
   up(){ curl -sf -m 3 "${AUTH[@]}" "$URL/v1/models" >/dev/null 2>&1; }
   . "$REPO/scripts/lib-docker.sh"  # by port AND image name: gufo shares :8080 and is not ours to stop
   stop_it(){ local ids; ids=$(container_ids "$PORT" strata); [ -z "$ids" ] || docker stop -t 30 $ids >/dev/null 2>&1; }
-  start_it(){ STRATA_IMAGE="$IMAGE" setsid nohup bash "$REPO/server/start-strata.sh" > "$1" 2>&1 < /dev/null & }
+  start_it(){ STRATA_IMAGE="$IMAGE" setsid nohup bash "$REPO/server/start-strata.sh" > "$1" 2>&1 < /dev/null & SPID=$!; }
+  wait_strata(){
+    local log=$1 pid=${2:-} t last line cols
+    cols=${COLUMNS:-$(tput cols 2>/dev/null || echo 100)}
+    for ((t = 0; t < WAIT; t += POLL)); do
+      sleep "$POLL"
+      up && { [ -t 1 ] && printf '\r\033[K'; return 0; }
+      [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && break
+      if [ -t 1 ]; then
+        last=$(tr '\r' '\n' < "$log" 2>/dev/null | awk 'NF{s=$0} END{gsub(/^[ \t]+|[ \t]+$/, "", s); print s}')
+        line="${P}      waiting for Strata ... $((t + POLL))s${last:+ | $last}"
+        printf '\r\033[K%s' "${line:0:$((cols - 1))}"
+      fi
+    done
+    [ -t 1 ] && printf '\r\033[K'
+    return 1
+  }
   # what to roll back to: the image the running container was started on. After an earlier rollback that is the old digest while
   # the tag already points at the failed one; with nothing running, the tag as pulled locally
   CID=$(container_ids "$PORT" strata | head -1)
@@ -39,38 +56,38 @@ if [ -n "$IMAGE" ]; then
     # the pull moved the tag onto the failed image: pin the old digest so the next start runs it too
     pin_set STRATA_IMAGE "$IMAGE" "$OLD" "$(_pin_get PREV_STRATA_IMAGE)" || echo "      WARN: could not write $PINS - the next start runs the failed image"
     STRATA_IMAGE="$OLD" setsid nohup bash "$REPO/server/start-strata.sh" > "$LOG.rollback" 2>&1 < /dev/null &
-    for ((t = 0; t < WAIT; t += POLL)); do sleep "$POLL"; up && { echo "      ${OLD##*@} is serving again (log: $LOG.rollback)"; exit 1; }; done
-    echo "      ${OLD##*@} did not come back (see $LOG.rollback)"; exit 1
+    local rpid=$!
+    wait_strata "$LOG.rollback" "$rpid" && { echo "${P}      ${OLD##*@} is serving again (log: $DLOG.rollback)"; exit 1; }
+    echo "${P}      ${OLD##*@} did not come back (see $DLOG.rollback)"; exit 1
   }
   # a shard gone fails the new image and the old one alike: refuse before stopping anything
   if ! MISS=$(bash "$REPO/server/start-strata.sh" --check); then
-    echo "FAIL: the model is missing files, so no image would load it - nothing stopped:"; echo "$MISS" | sed 's/^/      /'; exit 1
+    echo "${P}FAIL: the model is missing files, so no image would load it - nothing stopped:"; echo "$MISS" | sed "s/^/${P}      /"; exit 1
   fi
   ver(){ docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$1" 2>/dev/null | sed 's/^<no value>$//'; }
   OLDV=$(ver "$OLD")
-  echo "[1/3] pulling the newest $IMAGE (log: $LOG.pull)"
-  docker pull "$IMAGE" > "$LOG.pull" 2>&1 || { tail -3 "$LOG.pull"; echo "FAIL: docker pull failed (offline, or the tag moved) - nothing changed"; exit 1; }
+  echo "${P}[1/3] pulling the newest $IMAGE (log: $DLOG.pull)"
+  docker pull "$IMAGE" > "$LOG.pull" 2>&1 || { tail -3 "$LOG.pull"; echo "${P}FAIL: docker pull failed (offline, or the tag moved) - nothing changed"; exit 1; }
   NEWD=$(docker image inspect -f '{{index .RepoDigests 0}}' "$IMAGE" 2>/dev/null)
   # the running container is already on what the tag holds: a restart would change nothing
-  [ -n "$CID" ] && [ "$NEWD" = "$OLD" ] && { echo "OK: Strata ${OLDV:+v$OLDV }is already the newest image - nothing restarted"; exit 0; }
-  echo "[2/3] restarting it (server/start-strata.sh)"
+  [ -n "$CID" ] && [ "$NEWD" = "$OLD" ] && { echo "${P}OK: Strata ${OLDV:+v$OLDV }is already the newest image - nothing restarted"; exit 0; }
+  echo "${P}[2/3] $([ -n "$CID" ] && echo restarting || echo starting) Strata (log: $DLOG.server)"
   trap 'echo; rollback interrupted' INT TERM HUP  # Ctrl-C or a closed terminal from here on: back on the old digest
   stop_it
   start_it "$LOG.server"
-  for ((t = 0; t < WAIT; t += POLL)); do sleep "$POLL"; up && break; done
-  if ! up; then
+  if ! wait_strata "$LOG.server" "$SPID"; then
     tail -5 "$LOG.server"
-    rollback "not answering after ${WAIT}s (log: $LOG.server)"
+    rollback "not answering after ${WAIT}s (log: $DLOG.server)"
   fi
-  echo "[3/3] answer + decode check"
+  echo "${P}[3/3] answer + decode check"
   # the image serves only with its key: without it the battery is a 401, and every upgrade "failed" and rolled back
-  STRATA_KEY="$KEY" python3 "$REPO/scripts/engine-acceptance.py" "$URL" 15 || rollback "acceptance failed (log: $LOG.server)"
+  STRATA_KEY="$KEY" python3 "$REPO/scripts/engine-acceptance.py" "$URL" 15 || rollback "acceptance failed (log: $DLOG.server)"
   # float on the tag again (drops a rollback pin); the digest that ran before is the ./harness config rollback
-  pin_set STRATA_IMAGE "$IMAGE" "$IMAGE" "$([ "$OLD" != "$NEWD" ] && echo "$OLD")" || echo "      WARN: could not write $PINS"
+  pin_set STRATA_IMAGE "$IMAGE" "$IMAGE" "$([ "$OLD" != "$NEWD" ] && echo "$OLD")" || echo "${P}      WARN: could not write $PINS"
   # keep only the new image and the rollback: older ones go
-  python3 "$REPO/setup/harness.py" prune strata --yes --images-only || echo "      WARN: could not prune old versions (./harness prune)"
+  python3 "$REPO/setup/harness.py" prune strata --yes --images-only || echo "${P}      WARN: could not prune old versions (./harness prune)"
   NEWV=$(ver "$IMAGE")
-  echo "OK: Strata ${OLDV:+v$OLDV → }${NEWV:+v$NEWV }updated and answering ($IMAGE)"
+  echo "${P}OK: Strata ${OLDV:+v$OLDV → }${NEWV:+v$NEWV }updated and answering ($IMAGE)"
   exit 0
 fi
 

@@ -190,9 +190,10 @@ def remember_update(engine, line):
     return line
 
 
-def run_upgrade(eng):
+def run_upgrade(eng, indent=""):
     """Run eng's upgrader. -> True on success, which also drops the saved update line (it names what is now installed)."""
-    if subprocess.run(["bash", upgrader(eng)]).returncode:
+    env = {**os.environ, "HARNESS_INDENT": indent} if indent else None
+    if subprocess.run(["bash", upgrader(eng)], env=env).returncode:
         return False
     if os.path.exists(common.ENGINE_UPDATE):
         os.remove(common.ENGINE_UPDATE)
