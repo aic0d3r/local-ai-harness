@@ -159,7 +159,8 @@ def catalog_id(served):
     when nothing matches."""
     norm = lambda s: re.sub(r"[^a-z0-9]", "", (s or "").lower())  # noqa: E731
     # an id the catalog names exactly: osmos's osmos-<pack> (osmos-inkling-2-mini-liberated-s is not stock Inkling)
-    exact = next((k for k, v in catalog().items() if served and served in (v.get("served"), v.get("osmos") and "osmos-" + v["osmos"])), None)
+    exact = next((k for k, v in catalog().items() if served and served in (
+        *(v["served"] if isinstance(v.get("served"), list) else (v.get("served"),)), v.get("osmos") and "osmos-" + v["osmos"])), None)
     if exact:
         return exact
     s = norm(served)

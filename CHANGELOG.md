@@ -3,6 +3,11 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## Unreleased
+
+### Added
+- Qwen4-35B-A3B on CIRU via `hrx-loom 0.3.0` (`loom-serve` on `:18753`, separate `~/.venvs/ciru-loom` venv so Qwen4 skips the 20 GB vLLM venv). Supports both `ciruai/Qwen4-35B-A3B-CiruHalo-Fast102` (`qwen4-q4`, ~46 GB, reported 97.3 t/s decode / 3,725 t/s 16K prefill) and `ciruai/Qwen4-35B-A3B-CiruHaloUltra` (`qwen4-ultra`, ~62 GB, Q8_0, reported 77.7 t/s decode / 94.5% BF16 top-1 agreement), ranked second in the Qwen4 route after halogen on 128 GB Strix Halo boxes (reported, not measured here). Defaults to `--pool_backing=fixed` (`CIRU_LOOM_POOL=elastic` with `CIRU_LOOM_MEM_BYTES` overrides).
+
 ## 2.9.0 - 2026-12-04
 
 Qwen4-35B-A3B on gufo and strix-llama.cpp (Halobox v1.2.0), plus automatic ModelScope fallback when Hugging Face stalls. Downloads show one progress line and stop on Ctrl-C, while Strata weight switches, gufo rollbacks, and NPU upgrades handle failures without losing state.

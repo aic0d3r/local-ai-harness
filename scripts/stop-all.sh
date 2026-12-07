@@ -33,9 +33,9 @@ if pkill -f 'bin/osmos-(api|serve)'; then
   for _ in $(seq 1 15); do pgrep -f 'bin/osmos-(api|serve)' >/dev/null || break; sleep 2; done
   out+="osmos stopped. "
 fi
-# CIRU: a plain vLLM process (its served name tells it apart from a vLLM of your own)
-if pkill -f 'served-model-name ciru-'; then  # Inkling 2 Mini and Tess both
-  for _ in $(seq 1 15); do pgrep -f 'served-model-name ciru-' >/dev/null || break; sleep 2; done
+# CIRU: a plain vLLM process (Inkling/Tess) or hrx-loom loom-serve on :18753 (Qwen4)
+if pkill -f "served-model-name ciru-|loom-serve .*--listen=127\\.0\\.0\\.1:${CIRU_PORT:-18753}"; then
+  for _ in $(seq 1 15); do pgrep -f "served-model-name ciru-|loom-serve .*--listen=127\\.0\\.0\\.1:${CIRU_PORT:-18753}" >/dev/null || break; sleep 2; done
   out+="CIRU stopped. "
 fi
 [ -z "$out" ] && out="no engine was running. "

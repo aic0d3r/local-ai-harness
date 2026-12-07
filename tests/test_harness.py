@@ -382,7 +382,11 @@ q4_args = subprocess.run(["bash", lc], capture_output=True, text=True, env=q4_en
 assert f"-v {q4_dir}:/models:ro" in q4_args and "-m /models/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf --alias qwen4-q4 -c 262144" in q4_args, q4_args
 assert "-md /models/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf --spec-type draft-mtp --spec-draft-n-max 3" in q4_args, q4_args
 assert "-lm none -lzm on-direct -mm /models/mmproj-BF16.gguf --mmproj-offload" in q4_args, q4_args
-assert h.catalog_id("qwen4-q4") == "qwen4-q4" and h.catalog_id("halogen-qwen4-35b-a3b") == "qwen4-q4" and [e["engine"] for e in h.PROFILES["routes"]["qwen4"]["engines"]] == ["halogen", "gufo", "osmos", "strata", "llamacpp"]
+assert h.catalog_id("qwen4-q4") == "qwen4-q4" and h.catalog_id("halogen-qwen4-35b-a3b") == "qwen4-q4" and [e["engine"] for e in h.PROFILES["routes"]["qwen4"]["engines"]] == ["halogen", "ciru", "gufo", "osmos", "strata", "llamacpp"]
+assert h.catalog_id("Qwen4-35B-A3B-CiruHalo-Fast102") == "qwen4-q4" and h.catalog_id("Qwen4-35B-A3B-CiruHaloUltra") == "qwen4-ultra"
+assert h.engine_title("ciru", "Qwen4-35B-A3B-CiruHaloUltra") == "CIRU · Qwen4-35B-A3B, CiruHaloUltra Q8_0"
+assert h.entries.model_profile("Qwen4-35B-A3B-CiruHalo-Fast102", h.PROFILES)["compat"] == {"thinkingFormat": "openai"}
+assert h.entries.model_profile("Qwen4-35B-A3B-CiruHaloUltra", h.PROFILES)["reasoning"] is True
 assert h.engine_title("halogen", "halogen-qwen4-35b-a3b") == "halogen · Qwen4-35B-A3B, UD-Q4_K_XL"
 assert h.engine_title("halogen", "halogen-flint") == "halogen · Flint 40B A2.5B, Q4_K_M"
 q4_cat = h.catalog()["qwen4-q4"]
@@ -438,16 +442,44 @@ assert h.entries.model_profile("osmos-inkling-2-mini", h.PROFILES)["reasoning"] 
 # engine with a weights answer (SC117's attention edit patched into its folder); Strata and osmos keep none for Inkling
 assert h.engine_model("ciru") == "inkling2-mini" and h.engine_title("ciru", "ciru-inkling-2-mini") == "CIRU · Inkling 2 Mini"
 assert "Inkling 2 Mini" in h.choices_line("ciru") and "weights" in h.choices_line("ciru")
-# CIRU's other builds: chosen by the saved answer, no weights answer (Tess and Ornith have no abliterated build)
-for mid in ("tess-4.5",):
+# CIRU's other builds: chosen by the saved answer, no weights answer (Tess and Qwen4 have no abliterated build)
+for mid in ("tess-4.5", "qwen4-q4", "qwen4-ultra"):
     open(h.MODEL_FILE, "w").write(mid + "\n")
     assert h.engine_model("ciru") == mid and "weights" not in h.choices_line("ciru") and not h.has_abl("ciru", mid), mid
 open(h.MODEL_FILE, "w").write("qwen36-q4\n")
 assert h.engine_model("ciru") == "inkling2-mini"  # a model CIRU cannot load: its own Inkling, not Flash-Next
 cl = os.path.join(h.REPO, "server", "start-ciru.sh")
 cm = tempfile.mkdtemp()
-ce = lambda fam: dict(os.environ, CIRU_FAMILY=fam, CIRU_MODELS=cm, PI_CODING_AGENT_DIR=cm)  # noqa: E731
+ce = lambda fam, **kw: dict(os.environ, CIRU_FAMILY=fam, CIRU_MODELS=cm, PI_CODING_AGENT_DIR=cm, **kw)  # noqa: E731
 assert subprocess.run(["bash", cl, "--print-model"], capture_output=True, text=True, env=ce("tess-4.5")).stdout.strip() == f"{cm}/Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151/model-00001-of-00001.safetensors"
+# CIRU Loom Qwen4 builds (Fast102 and Ultra): own venv, --print-model, --check, fixed/elastic launch flags
+lvenv = os.path.join(cm, "loom-venv")
+os.makedirs(os.path.join(lvenv, "bin"))
+with open(os.path.join(lvenv, "bin", "loom-serve"), "w") as _f:
+    _f.write("#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$*\"\n")
+os.chmod(os.path.join(lvenv, "bin", "loom-serve"), 0o755)
+for fam, pkg in (("qwen4-q4", "Qwen4-35B-A3B-CiruHalo-Fast102"), ("qwen4-ultra", "Qwen4-35B-A3B-CiruHaloUltra")):
+    assert subprocess.run(["bash", cl, "--print-model"], capture_output=True, text=True, env=ce(fam)).stdout.strip() == f"{cm}/{pkg}/model.json"
+    assert subprocess.run(["bash", cl, "--check"], capture_output=True, text=True, env=ce(fam, CIRU_LOOM_VENV=lvenv)).returncode == 1
+    pdir = os.path.join(cm, pkg, "parameter")
+    os.makedirs(pdir, exist_ok=True)
+    open(os.path.join(cm, pkg, "model.json"), "w").write("{}")
+    for fn in (f"{pkg}.gguf", "mtp-Qwen4-35B-A3B-Q8_0.gguf", "mmproj-Qwen4-35B-A3B-BF16.gguf"):
+        open(os.path.join(pdir, fn), "wb").write(b"x")
+    assert subprocess.run(["bash", cl, "--check"], capture_output=True, text=True, env=ce(fam, CIRU_LOOM_VENV=lvenv)).returncode == 0
+    out = subprocess.run(["bash", cl], capture_output=True, text=True, env=ce(fam, CIRU_LOOM_VENV=lvenv)).stdout.splitlines()
+    assert out[0] == f"{cm}/{pkg}" and "--model=./model.json" in out[1] and "--pool_backing=fixed" in out[1] and "--listen=127.0.0.1:18753" in out[1], out
+out_el = subprocess.run(["bash", cl], capture_output=True, text=True,
+                        env=ce("qwen4-q4", CIRU_LOOM_VENV=lvenv, CIRU_LOOM_POOL="elastic", CIRU_LOOM_MEM_BYTES="98000000000")).stdout
+assert "--pool_backing=elastic" in out_el and "--memory_bytes=98000000000" in out_el, out_el
+_old_cm = os.environ.get("CIRU_MODELS")
+os.environ["CIRU_MODELS"] = cm
+assert h.has_weights("ciru", "qwen4-q4") and h.has_weights("ciru", "qwen4-ultra")
+if _old_cm is None:
+    os.environ.pop("CIRU_MODELS", None)
+else:
+    os.environ["CIRU_MODELS"] = _old_cm
+shutil.rmtree(cm)
 assert h.has_abl("ciru", "inkling2-mini") and not h.has_abl("strata", "inkling2-mini") and not h.has_abl("osmos", "inkling2-mini")
 assert h.hw_key("ciru", "ciru-inkling-2-mini", "stock") != h.hw_key("ciru", "ciru-inkling-2-mini", "abliterated")  # tune keeps them apart
 assert "SC117" in h.weights_labels("ciru")["abliterated"]

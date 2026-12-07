@@ -489,9 +489,14 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
     if engine == "ciru" and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True,
                                            env=dict(os.environ, CIRU_WEIGHTS="stock")).returncode:  # the abliterated folder is asked below
         free = common.free_gb(os.path.expanduser("~"))
-        what = f"its vLLM ROCm runtime (a Python venv, ~20 GB) and {common.model_name(m)} with the DFlash 2 drafter (~23 GB)"
-        if not yes(f"Install CIRU for {common.model_name(m)}? {what}, {free} GB free, no sudo; CIRU's installer checks every checksum"):
-            return None
+        if m in ("qwen4-q4", "qwen4-ultra"):
+            what = f"its hrx-loom 0.3.0 venv and {common.engine_model_label('ciru', m)} (~{common.engine_download_gb('ciru', m)} GB, weights + MTP-3 draft + vision)"
+            if not yes(f"Install CIRU for {common.engine_model_label('ciru', m)}? {what}, {free} GB free, no sudo, resumable"):
+                return None
+        else:
+            what = f"its vLLM ROCm runtime (a Python venv, ~20 GB) and {common.model_name(m)} with the DFlash 2 drafter (~23 GB)"
+            if not yes(f"Install CIRU for {common.model_name(m)}? {what}, {free} GB free, no sudo; CIRU's installer checks every checksum"):
+                return None
         plan["ciru_install"] = True
     if engine == "kyojin" and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True).returncode:
         if subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check-space"]).returncode:  # before the question, like halogen's
@@ -1264,13 +1269,14 @@ def cmd_setup(a):
         hm = common.engine_model("halogen")
         gm = common.engine_model(eng)
         cm = common.engine_model("ciru")
+        ciru_sz = f"~{common.engine_download_gb('ciru', cm)} GB with hrx-loom" if cm in ("qwen4-q4", "qwen4-ultra") else "~43 GB with its venv"
         steps += [(k, s) for k, s in (  # prepare_start's order
             ("pi", ("skip pi wiring (engine + sidecar only)" if common.no_pi() else "update pi extensions, providers, skills")
              + (f"; pin {', '.join(l for l, _ in loose)} to the reviewed versions" if pins else "")),
             ("upgrade", osmos_upgrade_first and f"upgrade {upgrade}"),
             ("stop", stops and f"stop {', '.join(map(common.ename, stops))} and the ling-tiny sidecar"),
             ("download", p.get("download") and f"download halogen (~124 GB, {common.free_gb(os.environ.get('HALOGEN_MODELS') or os.path.expanduser('~/models'))} GB free, resumable{reuse_suffix('halogen', common.DEFAULT_MODEL)})"),
-            ("ciru_install", p.get("ciru_install") and f"install CIRU and {common.engine_model_label('ciru', cm)} (~43 GB with its venv, {free}, resumable{reuse_suffix('ciru', cm)})"),
+            ("ciru_install", p.get("ciru_install") and f"install CIRU and {common.engine_model_label('ciru', cm)} ({ciru_sz}, {free}, resumable{reuse_suffix('ciru', cm)})"),
             ("kyojin_install", p.get("kyojin_install") and f"download GLM-5.3-Flash EXL3 (~100 GB) and pull Kyojin's container (~11 GB, {free}, resumable)"),
             ("weights", p.get("weights") and f"download the abliterated {common.ename(eng)} weights (~{p.get('weights_gb')} GB, {free}, resumable"
              + ("; gated: accept its terms on Hugging Face and run `hf auth login` first)" if eng == "strata" else ")")),

@@ -397,7 +397,7 @@ def weight_sets():
     it first. Never a checkpoint you placed yourself: halogen's folder counts only where download-halogen.sh puts it (the abliterated .hgn
     beside your own stock file does: our script wrote it)."""
     gufo = lambda **env: common.launcher_out("server/start-gufo-flashnext.sh", "--print-model", **env)
-    ciru = lambda w: common.launcher_out("server/start-ciru.sh", "--print-model", CIRU_WEIGHTS=w)
+    ciru = lambda **env: common.launcher_out("server/start-ciru.sh", "--print-model", **env)
     # no QWEN36_GGUF/QWEN36_DIR from your shell: a GGUF you pointed at (~/Downloads/x.gguf) would make its folder a "set" to delete
     q36 = lambda fam, *a: common.launcher_out("server/start-qwen36.sh", *a, LLAMACPP_FAMILY=fam, QWEN36_GGUF="", QWEN36_DIR="")
     stock = common.halogen_ckpt()
@@ -409,7 +409,10 @@ def weight_sets():
     sets += [("gufo", "Flash-Next abliterated", _set_dir(gufo(GUFO_WEIGHTS="abliterated")), ("gufo", "strata")),  # Strata's abliterated pack = gufo's abliterated shards
              ("gufo", "27B (Q4, Q8, abliterated, draft, projector)", _set_dir(gufo(GUFO_FAMILY="qwen38-27b")), ("gufo",)),
              ("gufo", "Inkling 2 Mini", gufo(GUFO_FAMILY="inkling2-mini"), ("gufo",)),  # the launcher prints the folder here
-             ("ciru", "Inkling 2 Mini stock", _set_dir(ciru("stock")), ("ciru",)), ("ciru", "Inkling 2 Mini abliterated", _set_dir(ciru("abliterated")), ("ciru",)),
+             ("ciru", "Inkling 2 Mini stock", _set_dir(ciru(CIRU_FAMILY="inkling2-mini", CIRU_WEIGHTS="stock")), ("ciru",)),
+             ("ciru", "Inkling 2 Mini abliterated", _set_dir(ciru(CIRU_FAMILY="inkling2-mini", CIRU_WEIGHTS="abliterated")), ("ciru",)),
+             ("ciru", "Qwen4-35B-A3B CiruHalo-Fast102", _set_dir(ciru(CIRU_FAMILY="qwen4-q4")), ("ciru",)),
+             ("ciru", "Qwen4-35B-A3B CiruHaloUltra", _set_dir(ciru(CIRU_FAMILY="qwen4-ultra")), ("ciru",)),
              ("kyojin", "GLM-5.3-Flash EXL3", common.launcher_out("server/start-kyojin.sh", "--print-model"), ("kyojin",)),
              ("llamacpp", "Flash-Next abliterated LoRA", q36("flash-next", "--print-lora"), ("llamacpp",))]
     sets += [("llamacpp", f"{os.path.basename(d)} GGUF", d, ("llamacpp", "strata") if f in ("qwen36", "ornith-q4") else ("llamacpp",))

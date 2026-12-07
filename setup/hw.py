@@ -223,6 +223,10 @@ def has_weights(engine, model):
         fam = cat[model]["strata"][0]
         sroot = os.path.join(os.environ.get("STRATA_DATA") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(home, ".cache"), "local-ai-harness", "strata-data"), "Strata-data", "models")
         return bool(glob.glob(os.path.join(sroot, f"{fam}*", "*.done")))
+    if engine == "ciru" and model in ("qwen4-q4", "qwen4-ultra"):
+        croot = os.environ.get("CIRU_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))
+        pkg = "Qwen4-35B-A3B-CiruHaloUltra" if model == "qwen4-ultra" else "Qwen4-35B-A3B-CiruHalo-Fast102"
+        return os.path.isfile(os.path.join(croot, pkg, "parameter", f"{pkg}.gguf"))
     if engine == "osmos":
         pack = cat.get(model, {}).get("osmos") or ("osmos-evo" if model == "deepseek" else "")
         return bool(pack and any(os.path.isfile(os.path.join(d, pack, "osmos.json")) for d in (os.path.join(home, "LLMBench", "models"), os.path.join(home, "models"))))
@@ -293,10 +297,11 @@ def ask_variant(model, engine, esc=None):
     """A route's model has quants the engine loads as their own catalog ids (qwen38-27b, qwen38-27b-q8): ask which, the saved
     one first, and save it. One variant: keep a saved quant of the same family (flash-next-iq3_s) or save the route's model."""
     cat, cur = common.catalog(), common.model_pref()
-    ids = [m for m in cat if (m == model or m.startswith(model + "-")) and engine in cat[m]["engines"]]
+    fam = model.rsplit("-", 1)[0] if model.endswith("-q4") else model
+    ids = [m for m in cat if (m == model or m.startswith(fam + "-")) and engine in cat[m]["engines"]]
     if len(ids) > 1:
         ids.sort(key=lambda m: m != cur)
-        pick, note = model_rows(ids, engine, cur, lambda m: common.model_name(m).partition(", ")[2] or common.model_name(m))  # the quant: the family is in the question
+        pick, note = model_rows(ids, engine, cur, lambda m: common.engine_model_label(engine, m).partition(", ")[2] or common.engine_model_label(engine, m))  # the quant: the family is in the question
         choice = tui.choose(f"Which {routes_label(model)} for {common.ename(engine)}?", list(pick), False, esc, note)
         if choice is tui.BACK:
             return tui.BACK
@@ -317,7 +322,7 @@ def model_rows(ids, engine, cur, name=None, groups=None):
     groups: {id: its quants}, a row per model: download and RAM span the quants, 'current' if any of them is."""
     cat, name, groups = common.catalog(), name or common.model_name, groups or {}
     dl = lambda m: (common.PROFILES["recommend"]["halogen_download_gb"] if m == common.DEFAULT_MODEL else cat[m].get("halogen_gb")) if engine == "halogen" else \
-        cat[m].get("download_gb") or (common.quant_gb(common.DEFAULT_QUANT) if m == common.DEFAULT_MODEL else None)  # noqa: E731
+        common.engine_download_gb(engine, m) or (common.quant_gb(common.DEFAULT_QUANT) if m == common.DEFAULT_MODEL else None)  # noqa: E731
     ram = lambda m: (cat[m].get("ram_gb") or (common.PROFILES["recommend"]["strata_min_gb"] if m == common.DEFAULT_MODEL else None)) if engine == "strata" else None  # noqa: E731
 
     def span(f, m, unit):
