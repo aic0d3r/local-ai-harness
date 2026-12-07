@@ -126,12 +126,7 @@ def _extract_other_models(benchmarks: str, engines: str) -> str:
 
 
 def _extract_community(community: str) -> str:
-    m = re.search(
-        r"\| GPU \| Memory \| Engine \| Model \| Quant \| Decode code \| Decode prose \| Prefill \| Decode @depth \| Power \| n \| Flagged \|\n"
-        r"\|[-|]+\|\n"
-        r"((?:\|[^\n]*\n?)*)",
-        community,
-    )
+    m = re.search(r"## Medians\n(.*?)(?=\n## |\Z)", community, re.S)
     if not m:
         raise ValueError("Could not find Medians table in docs/COMMUNITY-RESULTS.md")
 
@@ -139,15 +134,24 @@ def _extract_community(community: str) -> str:
         "| GPU | Engine | Model | decode, code / @depth | prefill | power | n |",
         "|---|---|---|---|---|---|---|",
     ]
-    for line in m.group(1).strip().splitlines():
-        cols = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cols) < 11:
-            continue
-        gpu, mem, eng, model, _quant, dec_code, _dec_prose, prefill, dec_depth, power, n = cols[:11]
+    for sec in re.finditer(
+        r"### ([^\n]+)\n+\| Engine \| Model \| Quant \| Code t/s \| Prose t/s \| Prefill t/s \| @depth t/s \| Power \| n \|\n"
+        r"\|[-:|]+\|\n"
+        r"((?:\|[^\n]*\n?)*)",
+        m.group(1),
+    ):
+        gpu, _, mem = sec.group(1).strip().partition(" — ")
         hw = f"{gpu} ({mem})" if mem else gpu
-        rows.append(f"| {hw} | {eng} | {model} | {dec_code} / {dec_depth} t/s | {prefill} t/s | {power} | {n} |")
+        for line in sec.group(2).strip().splitlines():
+            cols = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cols) < 9:
+                continue
+            eng, model, _quant, dec_code, _dec_prose, prefill, dec_depth, power, n = cols[:9]
+            rows.append(f"| {hw} | {eng} | {model} | {dec_code} / {dec_depth} t/s | {prefill} t/s | {power} | {n.split()[0]} |")
     if len(rows) == 2:
-        return "No complete community runs yet."
+        if "_No complete runs yet._" in m.group(1):
+            return "No complete community runs yet."
+        raise ValueError("Could not find Medians table in docs/COMMUNITY-RESULTS.md")
     return "\n".join(rows)
 
 
