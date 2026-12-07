@@ -203,7 +203,8 @@ def engine_menu(running, esc=None):
     mod = {e: common.short_model(common.catalog_id(would(e))) if "27B" in common.model_name(common.catalog_id(would(e))) else
            _hw.engine_title(e, would(e)).split(" · ", 1)[1].split(" (")[0].split(", ")[0] for e in shown}
     mod = {e: n if len(n) <= 24 else n[:23] + "…" for e, n in mod.items()}  # a served id can be ~40 columns: gum cuts a row at the window edge
-    tag = {e: ", ".join(t for t, on in (("current", e == cur), ("running", e in running), ("recommended", e == rec)) if on) for e in shown}
+    tag = {e: ", ".join(t for t, on in (("current", e == cur), ("running", e in running), ("recommended", e == rec),
+                                        ("on disk", e not in running and e != cur and _hw.has_weights(e, common.catalog_id(would(e))))) if on) for e in shown}
     cols = [{e: common.ename(e) for e in shown}, vers, mod, speed, tag]
     w = [max(map(len, c.values())) for c in cols]
     labels = {"  ".join(f"{c[e]:<{w[i]}}" for i, c in enumerate(cols) if w[i]).rstrip(): e for e in shown}
@@ -404,7 +405,8 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
     if engine == "strata" and not strata_installed() and own:
         free = common.free_gb(os.path.expanduser("~"))
         e = common.catalog()[m]
-        if not yes(f"Install Strata for {common.model_name(m)}? not installed yet; it downloads ~{e['download_gb']} GB, {free} GB free, resumable",
+        dl_msg = "reuses weights on disk" if _hw.has_weights("strata", m) else f"it downloads ~{e['download_gb']} GB, {free} GB free, resumable"
+        if not yes(f"Install Strata for {common.model_name(m)}? not installed yet; {dl_msg}",
                    False, [f"the install {strata_how()}"]):
             return None
         plan["install"] = "strata"
@@ -1239,7 +1241,7 @@ def cmd_setup(a):
             ("gufo_model", p.get("gufo_model") and f"download {common.model_name(common.engine_model(eng))} for gufo (~{common.catalog()[common.engine_model(eng)]['download_gb']} GB, {free}, resumable)"),
             ("stock", p.get("stock") and f"download the stock {p['stock']} (~{common.quant_gb(p['stock'])} GB, {free}, resumable)"),
             ("install", p.get("install") == "strata" and (
-                f"install Strata with {common.catalog()[ms]['label']} (its setup downloads ~{common.catalog()[ms]['download_gb']} GB, resumable)" if ms != common.DEFAULT_MODEL else
+                f"install Strata with {common.catalog()[ms]['label']} (" + ("reuses weights on disk)" if _hw.has_weights("strata", ms) else f"its setup downloads ~{common.catalog()[ms]['download_gb']} GB, resumable)") if ms != common.DEFAULT_MODEL else
                 f"install Strata for the {common.weights_pref()} weights (" + ("orca-uncensored in place" if common.weights_pref() == "abliterated" else "shared stock UD-Q4_K_XL in place") + ")")),
             ("upgrade", upgrade and f"upgrade {upgrade}"),
             ("start", (f"restart {common.ename(eng)} on {common.model_name(common.engine_model(eng))}" if eng in plan["stop"] else f"start {common.ename(eng)}")

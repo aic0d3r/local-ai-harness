@@ -828,8 +828,8 @@ h.choose = lambda q, o, y, esc=None, notes=(): asked_q.append(q) or (h.BACK if q
 assert h.ask_route() == ("gufo", "qwen38-27b-q8") and [q.split("?")[0] for q in asked_q] == ["Which model do you want to run", "Which Qwen3.8-27B for gufo"] * 2, asked_q
 # gum cuts a label at the window edge and a too-wide one drops the menu to numbers: rows fit 80 columns, detail goes in notes
 # (the first row's "recommended" tag is dropped by ask_route when it does not fit)
-assert routes_seen[0].endswith("  recommended") and not any(o.endswith("recommended") for o in routes_seen[1:5])
-bare = [re.sub(r"\s+(current|recommended|current, recommended)$", "", o) for o in routes_seen]  # both tags move to the note when a row does not fit
+assert re.search(r"  recommended(, on disk)?$", routes_seen[0]) and not any("recommended" in o for o in routes_seen[1:5])
+bare = [re.sub(r"\s+(current|recommended|on disk)(, (current|recommended|on disk))*$", "", o) for o in routes_seen]  # tags move to the note when a row does not fit
 assert all(len(o) + 2 <= 80 for o in bare), [o for o in bare if len(o) + 2 > 80]
 # model menus: one row per model in aligned columns, this engine's tag only, 80 columns whichever row is current
 # (in an 80-column window the current tag moves to a note, as the route menu's recommended one does)
@@ -1992,3 +1992,39 @@ try:
 finally:
     h.subprocess.run, h.tui.ask_yn, h.common.free_gb, h.common.engine_model = real_run, real_yn, real_free, real_eng_mod
 print("ok: regression checks for download/setup/config/strata-source/usage-stats/hy4/kyojin fixes")
+
+# shared compatible GGUF detection across harness dirs, Strata data dir, and HF cache snapshots
+sw = tempfile.mkdtemp()
+sw_env = {**os.environ, "HOME": sw, "XDG_CACHE_HOME": f"{sw}/.cache", "HF_HUB_CACHE": f"{sw}/hf-hub", "STRATA_DATA": f"{sw}/strata-data"}
+# 1. partial shard 1 only in Strata dir is NOT treated as complete weights; complete shards in LLMBench ARE found
+os.makedirs(f"{sw}/strata-data/Strata-data/models/qwen4-35b-a3b")
+open(f"{sw}/strata-data/Strata-data/models/qwen4-35b-a3b/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf", "w").close()
+saved_env = {k: os.environ.get(k) for k in ("HOME", "XDG_CACHE_HOME", "HF_HUB_CACHE", "STRATA_DATA")}
+os.environ.update({k: sw_env[k] for k in saved_env})
+try:
+    assert h._hw.find_shared_gguf("qwen4-q4") == "" and not h._hw.has_weights("strata", "qwen4-q4")
+    # complete shards in HF cache snapshot: detected across strata, gufo, llamacpp
+    snap = f"{sw}/hf-hub/models--unsloth--Qwen4-35B-A3B-GGUF/snapshots/abc123/UD-Q4_K_XL"
+    os.makedirs(snap)
+    for i in (1, 2):
+        open(f"{snap}/Qwen4-35B-A3B-UD-Q4_K_XL-0000{i}-of-00002.gguf", "w").close()
+    assert h._hw.find_shared_gguf("qwen4-q4").startswith(snap)
+    assert all(h._hw.has_weights(e, "qwen4-q4") for e in ("strata", "gufo", "llamacpp"))
+    q4_row = next(r for r in h.model_rows(["qwen4-q4"], "strata", "")[0])
+    assert "on disk" in q4_row and "~40 GB" not in q4_row, q4_row
+finally:
+    for k, v in saved_env.items():
+        if v is None: os.environ.pop(k, None)
+        else: os.environ[k] = v
+# 2. start-qwen36.sh prefers complete shards over a partial dir and finds HF cache snapshots
+r_hf = subprocess.run(["bash", f"{repo}/server/start-qwen36.sh", "--print-model"], capture_output=True, text=True,
+                      env={**sw_env, "LLAMACPP_FAMILY": "qwen4-q4"}).stdout.strip()
+assert r_hf == f"{snap}/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf", r_hf
+# 3. start-strata.sh mounts the HF repo root with MODEL_PATH=/models/snapshots/... so relative blobs/ symlinks resolve
+fake_bin = f"{sw}/bin"; os.makedirs(fake_bin)
+open(f"{fake_bin}/docker", "w").write('#!/bin/sh\n[ "$1" = run ] && echo "DOCKER_RUN $*"\nexit 0\n')
+os.chmod(f"{fake_bin}/docker", 0o755)
+r_st = subprocess.run(["bash", f"{repo}/server/start-strata.sh"], capture_output=True, text=True,
+                      env={**sw_env, "PATH": f"{fake_bin}:{os.environ['PATH']}", "STRATA_DIR": "", "STRATA_SOURCE": "0", "STRATA_IMAGE": "ghcr.io/niko1221/strata:test", "STRATA_MODEL": "qwen4-q4"})
+assert "reusing existing weights:" in r_st.stdout and "-e MODEL_PATH=/models/snapshots/abc123/UD-Q4_K_XL" in r_st.stdout and f"-v {sw}/hf-hub/models--unsloth--Qwen4-35B-A3B-GGUF:/models:ro" in r_st.stdout, r_st.stdout + r_st.stderr
+print("ok: shared compatible GGUF detection and Strata MODEL_PATH reuse")

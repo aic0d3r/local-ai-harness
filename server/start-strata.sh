@@ -147,10 +147,33 @@ case "$IMAGE" in
     --group-add "${VIDEO_GID:-$(stat -c %g /dev/dri/card0 2>/dev/null || echo 44)}"
     --security-opt seccomp=unconfined --ipc=host) ;;
 esac
-if [ "$OWN" = 1 ]; then  # a catalog model Strata downloads itself (qwen36-q4 etc.)
+if [ "$OWN" = 1 ]; then  # a catalog model Strata can download itself; reuse compatible GGUFs already on disk first
   read -r FAM SIZE <<< "$(python3 "$HERE/../setup/harness.py" model-info "$MODEL" strata)" || exit 1
   [ -n "${SIZE:-}" ] || { echo "Strata has no image model for $MODEL: set it up with its own setup.sh" >&2; exit 1; }
   ARGS+=(-e "FAMILY=$FAM" -e "MODEL=$SIZE")
+  case "$MODEL" in
+    qwen4-q4|qwen36-q4|ornith-q4)
+      LOCAL_GGUF=$(LLAMACPP_FAMILY="$MODEL" bash "$HERE/start-qwen36.sh" --print-model 2>/dev/null)
+      OK_GGUF=0
+      if [ -n "$LOCAL_GGUF" ] && [ -f "$LOCAL_GGUF" ] && [[ "$LOCAL_GGUF" != "$DATA/Strata-data/models/"* ]]; then
+        OK_GGUF=1
+        if [[ "$LOCAL_GGUF" =~ -00001-of-0*([0-9]+)\.gguf$ ]]; then
+          for ((i = 2; i <= BASH_REMATCH[1]; i++)); do
+            [ -f "${LOCAL_GGUF/-00001-of-/-$(printf %05d "$i")-of-}" ] || { OK_GGUF=0; break; }
+          done
+        fi
+      fi
+      if [ "$OK_GGUF" = 1 ]; then
+        if [[ "$LOCAL_GGUF" == */models--*/snapshots/* ]]; then
+          # mount the HF repo root so relative ../../blobs/ symlinks resolve inside the container
+          MROOT=${LOCAL_GGUF%%/snapshots/*}; MDIR=$(dirname "$LOCAL_GGUF")
+          ARGS+=(-e "MODEL_PATH=/models/${MDIR#"$MROOT"/}" -v "$MROOT":/models:ro)
+        else
+          ARGS+=(-e MODEL_PATH=/models -v "$(dirname "$LOCAL_GGUF")":/models:ro)
+        fi
+        echo "  reusing existing weights: $(dirname "$LOCAL_GGUF")"
+      fi ;;
+  esac
 else  # Flash-Next from the GGUF folder gufo already has, read-only; the pack is built in $DATA
   SHARD1=$(shard1); MISS=$(missing_shards | tr '\n' ' ')
   if [ -n "$MISS" ]; then

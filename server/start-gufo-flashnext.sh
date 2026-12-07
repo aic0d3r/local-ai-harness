@@ -26,9 +26,21 @@ if [ "$FAMILY" = qwen38-27b ] || [ "$FAMILY" = qwen38-27b-q8 ]; then
   NAME=qwen3.8-27b; [ "$Q" = Q8 ] && NAME=qwen3.8-27b-q8; SPEC=(--speculative dflash2 --dflash-model "/models/$DRAFT")
 elif [ "$FAMILY" = qwen4-q4 ] || [ "$FAMILY" = qwen4 ]; then
   # Qwen4-35B-A3B (gufo 0.40.0+): Unsloth UD-Q4_K_XL (2 shards) + built-in blk.40 MTP head (82.1 t/s reported; or
-  # GUFO_QWEN4_MTP_SIDECAR=1 for MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf, 75.9 t/s) + mmproj-BF16.gguf. Shares MDIR with strix-llama.cpp.
+  # GUFO_QWEN4_MTP_SIDECAR=1 for MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf, 75.9 t/s) + mmproj-BF16.gguf. Shares MDIR with strix-llama.cpp and Strata.
   MDIR="${GUFO_QWEN4_DIR:-$([ -d "$HOME/LLMBench/models/qwen4-35b-a3b" ] && echo "$HOME/LLMBench/models/qwen4-35b-a3b" || echo "$(dirname "$ENGINE_DIR")/qwen4-35b-a3b")}"
   MODEL_REL=UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
+  if [ -z "${GUFO_QWEN4_DIR:-}" ] && [ ! -f "$MDIR/$MODEL_REL" ] && [ ! -f "$MDIR/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf" ]; then
+    FOUND=$(LLAMACPP_FAMILY=qwen4-q4 bash "$(cd "$(dirname "$0")" && pwd)/start-qwen36.sh" --print-model 2>/dev/null)
+    if [ -n "$FOUND" ] && [ -f "$FOUND" ]; then
+      if [[ "$FOUND" == */models--*/snapshots/* ]]; then
+        MDIR=${FOUND%%/snapshots/*}; MODEL_REL=${FOUND#"$MDIR"/}
+      elif [ "$(basename "$(dirname "$FOUND")")" = UD-Q4_K_XL ]; then
+        MDIR=$(dirname "$(dirname "$FOUND")"); MODEL_REL="UD-Q4_K_XL/$(basename "$FOUND")"
+      else
+        MDIR=$(dirname "$FOUND"); MODEL_REL=$(basename "$FOUND")
+      fi
+    fi
+  fi
   [ -f "$MDIR/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf" ] && [ ! -f "$MDIR/$MODEL_REL" ] && MODEL_REL=Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
   [ "${1:-}" = --print-model ] && { echo "$MDIR/$MODEL_REL"; exit 0; }
   NAME=qwen4-q4; QWEN4=1; SPEC=()

@@ -155,6 +155,79 @@ def best_engine(route, hw):
 
 ENGINE_MENU = object()  # ask_route's last row: the user wants the engine menu instead
 
+# Shared GGUF models readable in place by multiple engines (strata, gufo, llamacpp):
+# model_id -> (mdir, subdir, filename, strata_dirs, hf_repo)
+SHARED_GGUFS = {
+    "qwen4-q4": ("qwen4-35b-a3b", "UD-Q4_K_XL", "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf", ("qwen4-35b-a3b",), "unsloth/Qwen4-35B-A3B-GGUF"),
+    "qwen36-q4": ("qwen36-35b-a3b", "", "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf", ("qwen36-UD-Q4_K_XL", "qwen36"), "unsloth/Qwen3.6-35B-A3B-GGUF"),
+    "ornith-q4": ("ornith-1.5-35b-a3b", "", "Ornith-1.5-35B-Q4_K_M.gguf", ("ornith-1.5-35b-a3b-Q4_K_M", "ornith"), "ornith-ai/Ornith-1.5-35B-A3B-GGUF"),
+    "flint-q4": ("flint-40b-a2.5b", "", "Flint-Q4_K_M.gguf", (), "ggml-org/Flint-GGUF"),
+}
+
+
+def _all_shards(path):
+    if not path or not os.path.isfile(path):
+        return False
+    m = re.search(r"-00001-of-0*(\d+)\.gguf$", path)
+    return not m or all(os.path.isfile(path.replace("-00001-of-", f"-{i:05d}-of-")) for i in range(2, int(m.group(1)) + 1))
+
+
+def find_shared_gguf(model):
+    """Find a complete compatible GGUF on disk across harness dirs, Strata's data dir, and HF cache snapshots."""
+    spec = SHARED_GGUFS.get(model)
+    if not spec:
+        return ""
+    mdir, sub, fname, sdirs, hf_repo = spec
+    home = os.path.expanduser("~")
+    sroot = os.path.join(os.environ.get("STRATA_DATA") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(home, ".cache"), "local-ai-harness", "strata-data"), "Strata-data", "models")
+    hub = os.environ.get("HF_HUB_CACHE") or os.path.join(os.environ.get("HF_HOME") or os.path.join(home, ".cache", "huggingface"), "hub")
+    dirs = [os.path.join(home, "LLMBench", "models", mdir), os.path.join(home, "models", mdir),
+            *(os.path.join(sroot, sd) for sd in sdirs),
+            *(glob.glob(os.path.join(hub, f"models--{hf_repo.replace('/', '--')}", "snapshots", "*")) if hf_repo else ())]
+    for d in dirs:
+        for cand in ([os.path.join(d, sub, fname)] if sub else []) + [os.path.join(d, fname)]:
+            if _all_shards(cand):
+                return cand
+    return ""
+
+
+def has_weights(engine, model):
+    """True when compatible weights for (engine, model) are already on disk (fast filesystem check, no subprocesses)."""
+    if not model:
+        return False
+    cat = common.catalog()
+    if model in SHARED_GGUFS and engine in ("strata", "gufo", "llamacpp") and engine in cat.get(model, {}).get("engines", ()):
+        return bool(find_shared_gguf(model))
+    home = os.path.expanduser("~")
+    hroot = os.environ.get("HALOGEN_MODELS") or os.path.join(home, "models")
+    if model == common.DEFAULT_MODEL:
+        if engine == "halogen":
+            return os.path.isfile(common.halogen_ckpt())
+        if engine in ("gufo", "strata", "llamacpp"):
+            base = os.path.join(home, "LLMBench", "models", "qwen38-flash-next")
+            if not os.path.isdir(base):
+                base = os.path.join(home, "models", "qwen38-flash-next")
+            q = common.saved_quant(engine) if engine == "gufo" else common.DEFAULT_QUANT
+            rel = "orca-uncensored/Qwen3.8-Flash-Next-Uncensored-Gufo-00001-of-00005.gguf" if (engine != "llamacpp" and common.weights_pref() == "abliterated") else \
+                f"{q}/Qwen3.8-Flash-Next-{q}-00001-of-0000{6 if q == 'UD-Q5_K_XL' else 4}.gguf"
+            return _all_shards(os.path.join(base, rel))
+    if engine == "halogen" and model == "qwen4-q4":
+        return os.path.isfile(os.path.join(os.environ.get("HALOGEN_QWEN4_DIR") or os.path.join(hroot, "halogen-qwen4-35b-a3b-ht4"), "qwen4-35b-a3b-ht4.hgn"))
+    if engine == "halogen" and model == "flint-q4":
+        return os.path.isfile(os.path.join(os.environ.get("HALOGEN_FLINT_DIR") or os.path.join(hroot, "halogen-flint"), "flint-40b-a2.5b-int4.hgn"))
+    if engine == "gufo" and model in ("qwen38-27b", "qwen38-27b-q8"):
+        q = "Q8" if model.endswith("-q8") else "Q4"
+        fn = f"{'Huihui-' if common.weights_pref() == 'abliterated' else ''}Qwen3.8-27B{'-abliterated' if common.weights_pref() == 'abliterated' else ''}-UD-{q}_K_XL.gguf"
+        return any(os.path.isfile(os.path.join(d, fn)) for d in (os.path.join(home, "LLMBench", "models", "qwen38-27b"), os.path.join(home, "models", "qwen38-27b")))
+    if engine == "strata" and cat.get(model, {}).get("strata"):
+        fam = cat[model]["strata"][0]
+        sroot = os.path.join(os.environ.get("STRATA_DATA") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(home, ".cache"), "local-ai-harness", "strata-data"), "Strata-data", "models")
+        return bool(glob.glob(os.path.join(sroot, f"{fam}*", "*.done")))
+    if engine == "osmos":
+        pack = cat.get(model, {}).get("osmos") or ("osmos-evo" if model == "deepseek" else "")
+        return bool(pack and any(os.path.isfile(os.path.join(d, pack, "osmos.json")) for d in (os.path.join(home, "LLMBench", "models"), os.path.join(home, "models"))))
+    return False
+
 
 def ask_route(esc=None):
     """Strix Halo: ask which MODEL to run and pick its best engine (profiles.json \"routes\"). Saves the model answer.
@@ -179,7 +252,8 @@ def ask_route(esc=None):
     is_cur = lambda k, b: b["engine"] == cur and runs(k)  # noqa: E731
     # routes are in preference order: the first row is the recommendation
     build = lambda rec: {(f"{routes[k]['label'].split(' (')[0]:<{w[0]}}  {routes[k].get('short', ''):<{w[1]}}  {common.ename(b['engine']):<{w[2]}}  {s:<{w[3]}}  "  # noqa: E731
-                          + ", ".join(t for t, on in (("current", rec and is_cur(k, b)), ("recommended", rec and i == 0)) if on)).rstrip(): (k, b)
+                          + ", ".join(t for t, on in (("current", rec and is_cur(k, b)), ("recommended", rec and i == 0),
+                                                      ("on disk", rec and not is_cur(k, b) and has_weights(b["engine"], b.get("model", routes[k]["model"])))) if on)).rstrip(): (k, b)
                          for i, (k, b, s) in enumerate(rows)}
     labels, first = build(True), ""
     if not tui.fits([*labels]):  # an 80-column window: the tags move to the detail line
@@ -237,7 +311,10 @@ def model_rows(ids, engine, cur, name=None, groups=None):
     def span(f, m, unit):
         v = sorted({f(x) for x in groups.get(m, [m])} - {None})
         return f"~{v[0]}" + f"-{v[-1]}" * (len(v) > 1) + unit if v else ""
-    rows = [[name(m), span(dl, m, " GB"), span(ram, m, "GB RAM"), cat[m].get("tags", {}).get(engine, ""), model_speed(engine, m),
+    def dl_cell(m):
+        ms = groups.get(m, [m])
+        return "on disk" if ms and all(has_weights(engine, x) for x in ms) else span(dl, m, " GB")
+    rows = [[name(m), dl_cell(m), span(ram, m, "GB RAM"), cat[m].get("tags", {}).get(engine, ""), model_speed(engine, m),
              "current" * (cur in groups.get(m, [m]))] for m in ids]
     w = [max(len(r[i]) for r in rows) for i in range(6)]
     pub = any(r[4].startswith("~") for r in rows)

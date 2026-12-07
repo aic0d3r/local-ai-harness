@@ -40,27 +40,47 @@ ROCM_IMAGE=ghcr.io/halo-box/strix-llama.cpp@sha256:e5a9396b14e2662a393e77be038af
 [ "${LLAMACPP_BACKEND:-vulkan}" = rocm ] && IMAGE=${QWEN36_IMAGE:-$(pin_value LLAMACPP_ROCM_IMAGE "$ROCM_IMAGE")} \
   || IMAGE=${QWEN36_IMAGE:-$(pin_value LLAMACPP_VULKAN_IMAGE "$VULKAN_IMAGE")}
 
+all_shards() {
+  local f=$1 n i
+  [ -f "$f" ] || return 1
+  if [[ "$f" =~ -00001-of-0*([0-9]+)\.gguf$ ]]; then
+    n=${BASH_REMATCH[1]}
+    for ((i = 2; i <= n; i++)); do
+      [ -f "${f/-00001-of-/-$(printf %05d "$i")-of-}" ] || return 1
+    done
+  fi
+  return 0
+}
 find_gguf() {
   [ -n "${QWEN36_GGUF:-}" ] && { echo "$QWEN36_GGUF"; return; }
-  local d
-  # the Strata folder is its run tag: <family tag><size>, qwen36-UD-Q4_K_XL (Strata's setup.py run_tag)
-  for d in "${QWEN36_DIR:-}" "$HOME/LLMBench/models/$MDIR" "$HOME/models/$MDIR" \
-           ${SDIR:+"$XDG/local-ai-harness/strata-data/Strata-data/models/$SDIR"}; do
-    [ -n "$d" ] && [ -n "${GGUF_SUBDIR:-}" ] && [ -f "$d/$GGUF_SUBDIR/$GGUF_NAME" ] && { echo "$d/$GGUF_SUBDIR/$GGUF_NAME"; return; }
-    [ -n "$d" ] && [ -f "$d/$GGUF_NAME" ] && { echo "$d/$GGUF_NAME"; return; }
+  local d dirs=("${QWEN36_DIR:-}" "$HOME/LLMBench/models/$MDIR" "$HOME/models/$MDIR")
+  local sd="$XDG/local-ai-harness/strata-data/Strata-data/models"
+  local hub="${HF_HUB_CACHE:-${HF_HOME:-$HOME/.cache/huggingface}/hub}"
+  [ -n "${SDIR:-}" ] && for d in $SDIR; do dirs+=("$sd/$d"); done
+  if [ -n "${HF_REPO:-}" ]; then
+    for d in "$hub/models--${HF_REPO/\//--}"/snapshots/*; do [ -d "$d" ] && dirs+=("$d"); done
+  fi
+  local first=
+  for d in "${dirs[@]}"; do
+    for cand in ${GGUF_SUBDIR:+"$d/$GGUF_SUBDIR/$GGUF_NAME"} "$d/$GGUF_NAME"; do
+      [ -n "$d" ] && [ -f "$cand" ] || continue
+      all_shards "$cand" && { echo "$cand"; return; }
+      [ -z "$first" ] && first=$cand
+    done
   done
+  [ -n "$first" ] && echo "$first"
 }
 AGENT_DIR=${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}
 FAMILY=${LLAMACPP_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}  # no saved answer: Qwen3.6, this script's own model
 GGUF_SUBDIR=
 if [ "$FAMILY" = qwen4-q4 ] || [ "$FAMILY" = qwen4 ]; then
-  GGUF_NAME=Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf GGUF_SUBDIR=UD-Q4_K_XL MDIR=qwen4-35b-a3b SDIR= DEF_NAME=qwen4-q4 HF_REPO=unsloth/Qwen4-35B-A3B-GGUF HF_REV=85a51187d937d87d799be9a10fa30732ee31432c
+  GGUF_NAME=Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf GGUF_SUBDIR=UD-Q4_K_XL MDIR=qwen4-35b-a3b SDIR=qwen4-35b-a3b DEF_NAME=qwen4-q4 HF_REPO=unsloth/Qwen4-35B-A3B-GGUF HF_REV=85a51187d937d87d799be9a10fa30732ee31432c
 elif [ "$FAMILY" = ornith-q4 ]; then
-  GGUF_NAME=Ornith-1.5-35B-Q4_K_M.gguf MDIR=ornith-1.5-35b-a3b SDIR=ornith-1.5-35b-a3b-Q4_K_M DEF_NAME=ornith-q4 HF_REPO=ornith-ai/Ornith-1.5-35B-A3B-GGUF HF_REV=12393612fd4f730ff5aadc23e9b8f9648aa49ceb
+  GGUF_NAME=Ornith-1.5-35B-Q4_K_M.gguf MDIR=ornith-1.5-35b-a3b SDIR="ornith-1.5-35b-a3b-Q4_K_M ornith" DEF_NAME=ornith-q4 HF_REPO=ornith-ai/Ornith-1.5-35B-A3B-GGUF HF_REV=12393612fd4f730ff5aadc23e9b8f9648aa49ceb
 elif [ "$FAMILY" = flint-q4 ]; then
   GGUF_NAME=Flint-Q4_K_M.gguf MDIR=flint-40b-a2.5b SDIR= DEF_NAME=flint-q4 HF_REPO=ggml-org/Flint-GGUF HF_REV=b6763353f6f47bb4ae94f9f57d2d36906d2e4543 NO_MTP=1
 else
-  GGUF_NAME=Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf MDIR=qwen36-35b-a3b SDIR=qwen36-UD-Q4_K_XL DEF_NAME=qwen36-q4 HF_REPO=
+  GGUF_NAME=Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf MDIR=qwen36-35b-a3b SDIR="qwen36-UD-Q4_K_XL qwen36" DEF_NAME=qwen36-q4 HF_REPO=unsloth/Qwen3.6-35B-A3B-GGUF
 fi
 GGUF_NAME=${QWEN36_ALT_MODEL:-$GGUF_NAME}
 EXTRA=()
@@ -94,7 +114,10 @@ else
   GGUF=$(find_gguf); MOUNT=$(dirname "$GGUF"); NAME=${QWEN36_NAME:-$DEF_NAME}
   SPEC_ARGS=(--spec-type draft-mtp --spec-draft-n-max "$SPEC")
   [ -n "${NO_MTP:-}" ] && SPEC_ARGS=()
-  if [ -n "$GGUF" ] && [ -n "$GGUF_SUBDIR" ] && [ "$(basename "$MOUNT")" = "$GGUF_SUBDIR" ]; then
+  if [ -n "$GGUF" ] && [[ "$GGUF" == */models--*/snapshots/* ]]; then
+    # mount the HF repo root so relative ../../blobs/ symlinks resolve inside the container
+    MOUNT=${GGUF%%/snapshots/*}; GGUF_NAME=${GGUF#"$MOUNT"/}
+  elif [ -n "$GGUF" ] && [ -n "$GGUF_SUBDIR" ] && [ "$(basename "$MOUNT")" = "$GGUF_SUBDIR" ]; then
     MOUNT=$(dirname "$MOUNT"); GGUF_NAME="$GGUF_SUBDIR/$(basename "$GGUF")"
   elif [ -n "$GGUF" ]; then
     GGUF_NAME=$(basename "$GGUF")
@@ -129,18 +152,20 @@ if [ "$FAMILY" = qwen4-q4 ] || [ "$FAMILY" = qwen4 ]; then
   SPEC_ARGS=()
   if [ "${QWEN4_MTP:-1}" = 1 ]; then
     MTP=""
-    for p in "$MOUNT/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf" "$MOUNT/mtp-Qwen4-35B-A3B-Q8_0.gguf" "$(dirname "$GGUF")/mtp-Qwen4-35B-A3B-Q8_0.gguf"; do
+    local_root=$(dirname "$GGUF"); [ "$(basename "$local_root")" = "$GGUF_SUBDIR" ] && local_root=$(dirname "$local_root")
+    for p in "$local_root/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf" "$local_root/mtp-Qwen4-35B-A3B-Q8_0.gguf" "$(dirname "$GGUF")/mtp-Qwen4-35B-A3B-Q8_0.gguf"; do
       [ -f "$p" ] && { MTP=$p; break; }
     done
-    [ -n "$MTP" ] || { echo "Qwen4 MTP head missing beside $MOUNT (MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf; QWEN4_MTP=0 disables):" >&2; qwen4_dl_hint; exit 1; }
+    [ -n "$MTP" ] || { echo "Qwen4 MTP head missing beside $local_root (MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf; QWEN4_MTP=0 disables):" >&2; qwen4_dl_hint; exit 1; }
     SPEC_ARGS=(-md "/models/${MTP#"$MOUNT"/}" --spec-type draft-mtp --spec-draft-n-max "${QWEN36_SPEC:-3}")
   fi
   if [ "${QWEN4_MMPROJ:-1}" = 1 ]; then
     MMPROJ=""
-    for p in "$MOUNT/mmproj-BF16.gguf" "$(dirname "$GGUF")/mmproj-BF16.gguf"; do
+    local_root=$(dirname "$GGUF"); [ "$(basename "$local_root")" = "$GGUF_SUBDIR" ] && local_root=$(dirname "$local_root")
+    for p in "$local_root/mmproj-BF16.gguf" "$(dirname "$GGUF")/mmproj-BF16.gguf"; do
       [ -f "$p" ] && { MMPROJ=$p; break; }
     done
-    [ -n "$MMPROJ" ] || { echo "Qwen4 vision projector missing beside $MOUNT (mmproj-BF16.gguf; QWEN4_MMPROJ=0 disables):" >&2; qwen4_dl_hint; exit 1; }
+    [ -n "$MMPROJ" ] || { echo "Qwen4 vision projector missing beside $local_root (mmproj-BF16.gguf; QWEN4_MMPROJ=0 disables):" >&2; qwen4_dl_hint; exit 1; }
     EXTRA+=(-mm "/models/${MMPROJ#"$MOUNT"/}" --mmproj-offload)
   fi
 fi
