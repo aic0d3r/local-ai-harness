@@ -1,8 +1,15 @@
 // run: bun test tests/   (imports the exported pure helpers; needs pi's node_modules resolvable)
 import { expect, mock, test } from "bun:test";
 
-// pi is not installed in the repo: stub it so the pure helpers can load
-mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => "/tmp" }));
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+// pi is not installed in the repo: stub it so the pure helpers can load. Its own agent dir with the sidecar on:
+// without a profile the default is halogen, where the sidecar is off and the commit tool never registers
+const AGENT = fs.mkdtempSync(path.join(os.tmpdir(), "commit-guard-"));
+fs.writeFileSync(path.join(AGENT, "harness-sidecar"), "1\n");
+mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => AGENT }));
 const { default: commitExt, isDirectCommit, tidyMessage, CLOUD_NO_SIDECAR, SIDECAR_DOWN } = await import("../extensions/ling-tiny-commit.ts");
 const { profile } = await import("../extensions/harness-profile/index.ts");
 

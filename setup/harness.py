@@ -198,16 +198,17 @@ def engine_menu(running, esc=None):
     vers = {e: upkeep.installed_version(e) for e in shown}
     # the model each would run: what it serves, else what the saved answer means for it
     would = lambda e: (running.get(e, {}).get("models") or [None])[0] or common.engine_model(e)  # noqa: E731
-    speed = {e: _hw.decode_text(e, would(e)) for e in shown}
+    speed = {e: _hw.tg(_hw.decode_text(e, would(e))) for e in shown}
+    pp = {e: _hw.prefill_text(e, would(e)) for e in shown}
     # the family only (the quant is in the model menu), except the 27B, whose Q4/Q8 differ a lot
     mod = {e: common.short_model(common.catalog_id(would(e))) if "27B" in common.model_name(common.catalog_id(would(e))) else
            _hw.engine_title(e, would(e)).split(" · ", 1)[1].split(" (")[0].split(", ")[0] for e in shown}
     mod = {e: n if len(n) <= 24 else n[:23] + "…" for e, n in mod.items()}  # a served id can be ~40 columns: gum cuts a row at the window edge
     tag = {e: ", ".join(t for t, on in (("current", e == cur), ("running", e in running), ("recommended", e == rec),
                                         ("on disk", e not in running and e != cur and _hw.has_weights(e, common.catalog_id(would(e))))) if on) for e in shown}
-    cols = [{e: common.ename(e) for e in shown}, vers, mod, speed, tag]
+    cols = [{e: common.ename(e) for e in shown}, vers, mod, speed, pp, tag]
     w = [max(map(len, c.values())) for c in cols]
-    labels = {"  ".join(f"{c[e]:<{w[i]}}" for i, c in enumerate(cols) if w[i]).rstrip(): e for e in shown}
+    labels = {"  ".join(f"{c[e]:{'>' if i in (3, 4) else '<'}{w[i]}}" for i, c in enumerate(cols) if w[i]).rstrip(): e for e in shown}
     other = f"Another server on this box ({', '.join(map(common.ename, others))})"
     keep = [common.ename(e) for e in order if common.PROFILES["engines"][e].get("loses") == "nothing"]
     lost = sorted({common.PROFILES["engines"][e].get("loses") for e in order} - {"nothing", None})
@@ -215,7 +216,7 @@ def engine_menu(running, esc=None):
     notes = ["; ".join(([f"only {', '.join(keep)} keep{'s' if len(keep) == 1 else ''} the {', '.join(lost)}"] if keep and lost else [])
                        + ([f"starting another stops {', '.join(map(common.ename, holder))}"] if holder else []))]
     if any(speed.values()):
-        notes.append("model = what each would run; t/s measured here, blank = not yet")
+        notes.append("model = what each would run; tg/pp = decode/prefill t/s measured here, blank = not yet")
     while True:
         choice = tui.choose("Which engine?", [*labels] + ([other] if others else []), False, esc, [n for n in notes if n])
         if choice is tui.BACK or choice in labels:

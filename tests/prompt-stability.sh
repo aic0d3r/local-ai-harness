@@ -19,7 +19,7 @@ cd "$T/proj"; git init -q; echo hi >a.txt
 python3 -c "import base64,sys; sys.stdout.buffer.write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='))" >dot.png
 git add .; git -c user.email=t@t -c user.name=t commit -qm init
 # a cached repo map for this file set, so ling-tiny-repomap injects its section without a sidecar
-MD=$HOME/.pi/repomaps/$(pwd | sed 's/[^A-Za-z0-9]\+/-/g' | cut -c1-64); mkdir -p "$MD"
+MD=$A/repomaps/$(pwd | sed 's/[^A-Za-z0-9]\+/-/g' | cut -c1-64); mkdir -p "$MD"
 echo "- a.txt: greeting" >"$MD/repomap.md"; git ls-files | sha1sum | cut -d' ' -f1 >"$MD/repomap.sum"
 STUB_LOG=$T/req.jsonl python3 "$REPO/tests/windows-vm/stub-engine.py" 127.0.0.1 $PORT >/dev/null 2>&1 & STUB=$!
 for _ in $(seq 50); do curl -sf "http://127.0.0.1:$PORT/v1/models" >/dev/null && break; sleep 0.1; done

@@ -10,6 +10,15 @@
 - Abliterated Qwen4-35B-A3B from `./harness config` -> weights on halogen (Quat3rnion's ht4, text only), gufo and strix-llama.cpp (SC117's UD-Q4_K_XL; shard 2 is hard-linked from the stock copy, so the download is 24.7 GB). `scripts/download-abliterated.sh` fetches them beside the stock files. CIRU, osmos and Strata stay stock.
 - Qwen4-35B-A3B on CIRU via `hrx-loom 0.3.0` (`loom-serve` on `:18753`, separate `~/.venvs/ciru-loom` venv so Qwen4 skips the 20 GB vLLM venv). Supports both `ciruai/Qwen4-35B-A3B-CiruHalo-Fast102` (`qwen4-q4`, ~46 GB, reported 97.3 t/s decode / 3,725 t/s 16K prefill) and `ciruai/Qwen4-35B-A3B-CiruHaloUltra` (`qwen4-ultra`, ~62 GB, Q8_0, reported 77.7 t/s decode / 94.5% BF16 top-1 agreement), ranked second in the Qwen4 route after halogen on 128 GB Strix Halo boxes (reported, not measured here). Defaults to `--pool_backing=fixed` (`CIRU_LOOM_POOL=elastic` with `CIRU_LOOM_MEM_BYTES` overrides).
 
+### Changed
+- The model menu in `./setup.sh` opens with Qwen4-35B-A3B, one row for each engine that can run it on this box, fastest first. Inkling 2 Mini follows, then every other model sorted by t/s. Flash-Next on halogen keeps the recommended tag (Inkling 2 Mini under 128 GB), so the tag no longer marks the top row.
+- A model row uses the engine that `./harness tune` measured fastest on this box. Until something is measured, the route order in `profiles.json` decides.
+- The model and engine menus show prefill next to decode (`114.5 tg  3.1k pp`). Both come from this box's `./harness tune` result; the model menu falls back to the route's published figure, marked `~`. The model menu drops its details column (`35B MoE, vision`) to make room, along with the `short` field in `profiles.json` it came from. Measured prefill depth varies by result (bench-v1 at 8K, share-v1 at 16K).
+
+### Fixed
+- With Qwen4 picked, the engine menu showed CIRU at `v1.7.0`, the Inkling runtime's tag. It now shows `hrx-loom v0.3.0`, the runtime that serves Qwen4, and the update check compares against hrx-loom on PyPI. `CIRU_LOOM_VERSION=<new> server/start-ciru.sh --install` reinstalls into the existing venv.
+- The model menu claimed "halogen runs it faster (110.5 t/s)" while CIRU measured 114.5 t/s. That note now appears only when the other engine's figure is higher.
+
 ## 2.9.0 - 2026-12-04
 
 Qwen4-35B-A3B on gufo and strix-llama.cpp (Halobox v1.2.0), plus automatic ModelScope fallback when Hugging Face stalls. Downloads show one progress line and stop on Ctrl-C, while Strata weight switches, gufo rollbacks, and NPU upgrades handle failures without losing state.

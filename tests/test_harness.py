@@ -821,6 +821,17 @@ assert osm["model"] == "flash-next-ud-iq3_xxs" and h.model_speed("osmos", "flash
 assert h.best_engine(R["qwen38-27b"], npu)["engine"] == "gufo" and h.best_engine(R["deepseek"], plain)["engine"] == "osmos"
 assert [e["engine"] for e in R["inkling2"]["engines"]] == ["ciru", "osmos", "strata", "gufo"] and h.best_engine(R["inkling2"], plain)["engine"] == "ciru"  # measured here: CIRU 95.6 t/s, osmos 45-47, Strata 36.4
 assert all(e["engine"] in h.PROFILES["engines"] for r in R.values() if isinstance(r, dict) for e in r.get("engines", []))
+# measured here beats route order: CIRU's 114.5 t/s outranks halogen's 110.5, an unmeasured engine never wins over a measured one
+saved_m, h.measured = h.measured, lambda e, m: {"ciru": ("stock", {"decode_tps": 114.5}), "halogen": ("stock", {"decode_tps": 110.5})}.get(e)
+assert h.best_engine(R["qwen4"], npu)["engine"] == "ciru" and h.best_engine(R["flash-next"], plain)["engine"] == "gufo"
+h.measured = saved_m
+assert h.speed_num("~27.4-36.8 t/s") == 27.4 and h.speed_num("") == 0
+# prefill: the first figure of a why, k-rounded; none named -> blank
+assert [h.published_pp(w) for w in ("65 t/s decode, ~1,500 t/s prefill", "1,811 / 1,667 / 1,486 t/s prefill at 4K", "2,117 t/s pp512", "863 t/s prefill", "~59 t/s decode")] == ["~1.5k pp", "~1.8k pp", "~2.1k pp", "~863 pp", ""]
+# CIRU's Qwen4 runs on hrx-loom: its version, not the Inkling runtime's tag
+saved_m, h.engine_model = h.engine_model, lambda e, *a: "qwen4-q4"
+assert re.fullmatch(r"hrx-loom v\d+\.\d+\.\d+", h.installed_version("ciru")), h.installed_version("ciru")
+h.engine_model = saved_m
 # measured here first, then reported: an unmeasured number never outranks a measured one (routes _doc)
 for k, r in R.items():
     if isinstance(r, dict):
@@ -879,9 +890,21 @@ h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if "Inkling" in
 assert h.ask_route() == ("ciru", "inkling2-mini") and h.osmos_own()  # CIRU first; osmos would serve the same answer
 h.choose = lambda q, o, y, esc=None, notes=(): o[-1]
 assert h.ask_route() is h.ENGINE_MENU
-# under 128 GB the Inkling row comes first: it is the recommendation there
+# Qwen4 first, a row per engine this box runs it on, fastest first; then Inkling 2 Mini; Flash-Next keeps the recommended tag
+order = []
+h.choose = lambda q, o, y, esc=None, notes=(): order.extend(o) or h.BACK
+h.ask_route(h.BACK)
+q4 = [o for o in order if o.startswith("Qwen4")]
+sp = [h.speed_num((re.search(r"~?[\d.]+(?:-[\d.]+)? tg", o) or re.match("", "")).group()) for o in q4]
+assert order[:len(q4)] == q4 and sorted(o.split()[1] for o in q4) == sorted(h.ename(e["engine"]) for e in h.runnable(R["qwen4"], plain)) and sp == sorted(sp, reverse=True), order
+assert order[len(q4)].startswith("Inkling 2 Mini") and [o for o in order if o.endswith("recommended") or "recommended," in o][0].startswith("Qwen3.8-Flash-Next"), order
+assert "halogen" not in " ".join(q4)  # halogen needs the NPU
+# under 128 GB the Inkling row is the recommendation
 h.hardware = lambda: {"npu": False, "ram_gb": 64}
-h.choose = lambda q, o, y, esc=None, notes=(): o[0]
+order.clear()
+h.ask_route(h.BACK)
+assert [o for o in order if "recommended" in o][0].startswith("Inkling 2 Mini") and not any("CIRU" in o for o in order if o.startswith("Qwen4")), order  # CIRU's Qwen4 needs 110 GB
+h.choose = lambda q, o, y, esc=None, notes=(): next(o for o in o if "recommended" in o)
 assert h.ask_route() == ("ciru", "inkling2-mini")
 h.hardware = lambda: plain
 # Esc in the quant menu returns to the model menu, not out of it
@@ -890,7 +913,7 @@ h.choose = lambda q, o, y, esc=None, notes=(): asked_q.append(q) or (h.BACK if q
 assert h.ask_route() == ("gufo", "qwen38-27b-q8") and [q.split("?")[0] for q in asked_q] == ["Which model do you want to run", "Which Qwen3.8-27B for gufo"] * 2, asked_q
 # gum cuts a label at the window edge and a too-wide one drops the menu to numbers: rows fit 80 columns, detail goes in notes
 # (the first row's "recommended" tag is dropped by ask_route when it does not fit)
-assert re.search(r"  recommended(, on disk)?$", routes_seen[0]) and not any("recommended" in o for o in routes_seen[1:5])
+assert sum(bool(re.search(r"  recommended(, on disk)?$", o)) for o in routes_seen[:routes_seen.index("Pick an engine instead")]) == 1
 bare = [re.sub(r"\s+(current|recommended|on disk)(, (current|recommended|on disk))*$", "", o) for o in routes_seen]  # tags move to the note when a row does not fit
 assert all(len(o) + 2 <= 80 for o in bare), [o for o in bare if len(o) + 2 > 80]
 # model menus: one row per model in aligned columns, this engine's tag only, 80 columns whichever row is current
@@ -906,15 +929,17 @@ h.fits = real_fits
 ink = lambda e: next(r for r in h.model_rows(["inkling2-mini"], e, "")[0])  # noqa: E731
 assert "text, 128K" in ink("strata") and "RAM" in ink("strata") and "vision" in ink("osmos") and "RAM" not in ink("osmos")
 assert h.quant_of("qwen38-27b-q8") == "UD-Q8_K_XL" and h.quant_of("nope") == ""
-h.fits = lambda o: all(len(x) + 2 <= 80 for x in o)  # an 80-column window
+h.fits = lambda o: all(len(x) + 2 <= 80 for x in o)  # an 80-column window: the rows fit with their tags
 h.choose = lambda q, o, y, esc=None, notes=(): routes_seen.append((q, o, notes)) or h.BACK
-assert h.ask_route(h.BACK) is h.BACK and "first = recommended" in routes_seen[-1][2][0] and "recommended" not in routes_seen[-1][1][0]
+assert h.ask_route(h.BACK) is h.BACK and any(o.endswith("recommended") for o in routes_seen[-1][1]), routes_seen[-1]
+h.fits = lambda o: all(len(x) + 2 <= 60 for x in o)  # a narrower one: the tags move to the note
+assert h.ask_route(h.BACK) is h.BACK and "recommended = Qwen3.8-Flash-Next" in routes_seen[-1][2][0] and not any("recommended" in o for o in routes_seen[-1][1])
 # the model you run stays on your engine (Inkling on Strata, though CIRU is first for it), tagged current, the faster one named
 saved_active, h.active, h.MODEL_FILE_SAVED = h.active, (lambda: {"engine": "strata"}), open(h.MODEL_FILE).read()
 open(h.MODEL_FILE, "w").write("inkling2-mini\n")
 h.ask_route(h.BACK)
 ink = next(o for o in routes_seen[-1][1] if o.startswith("Inkling"))
-assert "strata" in ink and "current = Inkling 2 Mini" in routes_seen[-1][2][0] and any("stays on strata" in n and "CIRU" in n for n in routes_seen[-1][2]), routes_seen[-1]  # 80 columns: the tag is in the note
+assert "strata" in ink and "current = Inkling 2 Mini" in routes_seen[-1][2][0] and any("stays on strata" in n and "CIRU" in n for n in routes_seen[-1][2]), routes_seen[-1]  # narrow window: the tag is in the note
 # the text rule: the question is one line, at most 2 notes under it
 assert all(len(q) <= 78 and len(n) <= 2 for q, _, n in routes_seen[-2:]), routes_seen[-2:]
 h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if x.startswith("Inkling"))

@@ -74,9 +74,10 @@ case "${1:-}" in
     set -e
     . "$(dirname "$0")/../scripts/lib-hf.sh"
     if [ -n "$LOOM" ]; then
-      if [ ! -x "$LOOM_VENV/bin/loom-serve" ]; then
+      # a new CIRU_LOOM_VERSION reinstalls into the same venv (the update check's hint)
+      if [ ! -x "$LOOM_VENV/bin/loom-serve" ] || ! ls -d "$LOOM_VENV"/lib/python*/site-packages/hrx_loom-"$LOOM_VERSION".dist-info >/dev/null 2>&1; then
         echo "installing hrx-loom $LOOM_VERSION venv..."
-        uv venv -q --python 3.12 "$LOOM_VENV"
+        [ -x "$LOOM_VENV/bin/python" ] || uv venv -q --python 3.12 "$LOOM_VENV"
         uv pip install -q --python "$LOOM_VENV/bin/python" "hrx-loom[hf]==$LOOM_VERSION" huggingface_hub
         echo "✓ hrx-loom $LOOM_VERSION venv"
       fi

@@ -67,9 +67,9 @@
     "lmstudio": { "port": 1234,  "probe": "/v1/models",  "provider": "lmstudio","npu": false, "managed": false, "loses": "NPU tools (guard, triage, dedup)" }
   },
   "routes": {
-    "_doc": "Strix Halo only: which engine runs which model best, first usable one wins (the wizard asks the model first). Order: engines measured here first, then reported ones, so an unmeasured number never outranks a measured one (tests/test_harness.py checks it); a ./harness tune run here moves one up. No engine whose first start takes more than ~15 minutes after the download (the wizard waits that long): CIRU's Ornith 1.5 runtime was dropped for 3-5 hours of Triton autotuning on its first start (measured here 2026-11-30). needs=npu: an NPU and halogen_min_ram_gb of RAM; min_ram_gb: at least that much RAM. model = catalog id the launchers read (null: the engine has one model); an engine's own model = the catalog id it runs for this route instead (osmos: its Flash-Next pack). why = the numbers behind the order; 'measured' = on this box (docs/ENGINES.md), 'reported' = someone else's run, not yet reproduced here.",
+    "_doc": "Strix Halo only: which engine runs which model best (the wizard asks the model first): the fastest one ./harness tune measured on this box wins, else the first usable one. Order: engines measured here first, then reported ones, so an unmeasured number never outranks a measured one (tests/test_harness.py checks it). The qwen4 route lists every usable engine as its own row (hw.EVERY_ENGINE). No engine whose first start takes more than ~15 minutes after the download (the wizard waits that long): CIRU's Ornith 1.5 runtime was dropped for 3-5 hours of Triton autotuning on its first start (measured here 2026-11-30). needs=npu: an NPU and halogen_min_ram_gb of RAM; min_ram_gb: at least that much RAM. model = catalog id the launchers read (null: the engine has one model); an engine's own model = the catalog id it runs for this route instead (osmos: its Flash-Next pack). why = the numbers behind the order; 'measured' = on this box (docs/ENGINES.md), 'reported' = someone else's run, not yet reproduced here.",
     "flash-next": {
-      "label": "Qwen3.8-Flash-Next (125B MoE, 262k context)", "short": "125B MoE, 262k",
+      "label": "Qwen3.8-Flash-Next (125B MoE, 262k context)",
       "model": "flash-next",
       "engines": [
         {"engine": "halogen", "needs": "npu", "why": "65 t/s decode, ~1,500 t/s prefill, keeps the NPU guard/triage/dedup tools (measured)"},
@@ -79,7 +79,7 @@
       ]
     },
     "qwen4": {
-      "label": "Qwen4-35B-A3B (35B MoE, 3B active, vision)", "short": "35B MoE, vision",
+      "label": "Qwen4-35B-A3B (35B MoE, 3B active, vision)",
       "model": "qwen4-q4",
       "engines": [
         {"engine": "halogen", "needs": "npu", "reported": true, "why": "~134 t/s sampled decode (161 greedy) with draft head, ~3,400 t/s prefill at 8K / 3,300 at 32K, vision (halogen 0.22.2, Strix Halo 128 GB; reported, not measured here)"},
@@ -91,7 +91,7 @@
       ]
     },
     "ornith": {
-    "label": "Ornith-1.5-35B-A3B (35B MoE, 3B active, Qwen3.6 tuned for coding)", "short": "35B MoE, coding",
+    "label": "Ornith-1.5-35B-A3B (35B MoE, 3B active, Qwen3.6 tuned for coding)",
     "model": "ornith-q4",
     "engines": [
       {"engine": "llamacpp", "why": "~59 t/s decode at 8K depth on a Strix Halo, llama-bench without a draft (kingy.ai, 2026-11-12; reported, not measured here); Qwen3.6's architecture and MTP head (in the publisher's GGUF), so the same launcher and draft as Qwen3.6"},
@@ -99,7 +99,7 @@
     ]
   },
     "qwen36": {
-    "label": "Qwen3.6-35B-A3B (35B MoE, 3B active)", "short": "35B MoE, 3B active",
+    "label": "Qwen3.6-35B-A3B (35B MoE, 3B active)",
     "model": "qwen36-q4",
     "engines": [
       {"engine": "llamacpp", "why": "85.3 t/s decode and 2,048 t/s prefill with the model's MTP head (measured here, 131072 ctx); one docker image, nothing to build"},
@@ -107,7 +107,7 @@
     ]
   },
     "flint": {
-      "label": "Flint 40B A2.5B (40B MoE, 2.5B active, built for coding agents)", "short": "40B MoE, coding",
+      "label": "Flint 40B A2.5B (40B MoE, 2.5B active, built for coding agents)",
       "model": "flint-q4",
       "engines": [
         {"engine": "llamacpp", "why": "~53.6 t/s decode on real jobs, ggml-org's Q4_K_M on upstream llama.cpp b12458 (kingy.ai, Nov 14-24 2026; reported, not measured here); no draft model"},
@@ -115,7 +115,7 @@
       ]
     },
   "inkling2": {
-      "label": "Inkling 2 Mini (26B looped MoE, vision)", "short": "26B MoE, vision",
+      "label": "Inkling 2 Mini (26B looped MoE, vision)",
       "model": "inkling2-mini",
       "engines": [
         {"engine": "ciru", "why": "95.6 t/s decode, 2,168 t/s prefill at 8K (64.8 / 1,904 at 32K), 1M context, vision: CIRU v1.7.0 with DFlash 2 (bench-v1, measured here 2026-11-28; osmos v0.19.0 46.8 / 1,107, v0.18.2 45.0 / 1,067, same day)"},
@@ -125,35 +125,35 @@
       ]
     },
   "tess": {
-      "label": "Tess 4.5 26B-A3B (an Inkling 2 Mini fine-tune, vision)", "short": "26B MoE, vision",
+      "label": "Tess 4.5 26B-A3B (an Inkling 2 Mini fine-tune, vision)",
       "model": "tess-4.5",
       "engines": [
         {"engine": "ciru", "why": "96.6 t/s decode on code (61.8 prose), 2,149 t/s prefill at 8K (decode 70.6 / prefill 1,877 at 32K), 1M context, vision and tool calls checked: CIRU's v1.6.0 runtime bundled with the weights, DFlash 2 (bench-v1, measured here 2026-11-30; CIRU's README: 52.9 at T=1.0)"}
       ]
     },
   "inkling2-small": {
-      "label": "Inkling 2 Small (384 experts a layer, streams from the SSD)", "short": "MoE, 256K, SSD",
+      "label": "Inkling 2 Small (384 experts a layer, streams from the SSD)",
       "model": "inkling2-small",
       "engines": [
         {"engine": "osmos", "min_ram_gb": 110, "why": "~30 t/s decode, ~400 t/s prefill, 256K context: osmos's osmos-evo-inkling pack, ~84 GB resident beside SSD-streamed experts (the maintainer's report, 2026-11-30, not a ./harness tune run; osmos 0.21.0 README: 22.5 t/s drafted, 370 prefill)"}
       ]
     },
   "qwen38-27b": {
-      "label": "Qwen3.8-27B (dense, vision)", "short": "dense, vision",
+      "label": "Qwen3.8-27B (dense, vision)",
       "model": "qwen38-27b",
       "engines": [
         {"engine": "gufo", "why": "40 t/s decode on code, ~460 t/s prefill at 8K on UD-Q4_K_XL with its DFlash2 draft (measured); Q8 31 t/s / 380"}
       ]
     },
     "deepseek": {
-      "label": "DeepSeek-V4.1-Flash (1M context, streams from the SSD)", "short": "1M ctx, SSD",
+      "label": "DeepSeek-V4.1-Flash (1M context, streams from the SSD)",
       "model": "deepseek",
       "engines": [
         {"engine": "osmos", "why": "36-42 t/s decode, 430-490 t/s prefill, 1M context (measured at 70 W, osmos-evo)"}
       ]
     },
     "hy4-flash": {
-      "label": "Hy4-Flash (1M ctx on osmos, or desktop GPU via Strata)", "short": "1M SSD / Strata",
+      "label": "Hy4-Flash (1M ctx on osmos, or desktop GPU via Strata)",
       "model": "hy4-flash",
       "engines": [
         {"engine": "osmos", "min_ram_gb": 110, "why": "29.5 t/s decode, 506.9 t/s prefill at 2K, 1M context (measured here, osmos hy4-flash)"},
@@ -161,7 +161,7 @@
       ]
     },
     "glm53-flash": {
-      "label": "GLM-5.3-Flash (EXL3, 320B MoE on 128 GB Strix Halo)", "short": "131K-512K, EXL3",
+      "label": "GLM-5.3-Flash (EXL3, 320B MoE on 128 GB Strix Halo)",
       "model": "glm-5.3-flash",
       "engines": [
         {"engine": "kyojin", "min_ram_gb": 110, "reported": true, "why": "~27.4-36.8 t/s decode, 567-633 t/s prefill, 131K-512K ctx, vision (reported)"}

@@ -85,6 +85,8 @@ def engine_have(engine):
         img = common.launcher_out(common.PROFILES["engines"]["halogen"]["script"], "--print-image", HALOGEN_FAMILY=common.engine_model(engine))
         ref = img.split("@", 1)[0]
         return ref.rsplit(":", 1)[1] if ":" in ref else ""
+    if loom(engine):
+        return f"hrx-loom {loom_have()}"
     # "A | B": the first source that tells (Strata: its Docker image, else its source checkout)
     return next((v for v in (_have(engine, s.split()) for s in u["have"].split(" | ")) if v), "")
 
@@ -104,11 +106,26 @@ def _have(engine, spec):
     return json.load(common.http(f"http://127.0.0.1:{common.PROFILES['engines'][engine]['port']}{kind}"))[rest[0]]  # what the running server reports
 
 
+def loom(engine):
+    """CIRU runs Qwen4 on hrx-loom, not on its own (Inkling) runtime: the version and update check follow loom."""
+    return engine == "ciru" and common.engine_model(engine).startswith("qwen4")
+
+
+def loom_have():
+    """hrx-loom in start-ciru.sh's venv, else the version the launcher installs."""
+    venv = os.environ.get("CIRU_LOOM_VENV") or os.path.expanduser("~/.venvs/ciru-loom")
+    got = glob.glob(os.path.join(venv, "lib", "python*", "site-packages", "hrx_loom-*.dist-info"))
+    if got:
+        return os.path.basename(got[0])[len("hrx_loom-"):-len(".dist-info")]
+    return os.environ.get("CIRU_LOOM_VERSION") or re.search(r"CIRU_LOOM_VERSION:-([0-9.]+)", open(os.path.join(common.REPO, "server", "start-ciru.sh")).read()).group(1)
+
+
 def installed_version(engine):
-    """engine_have for a menu row: 'v0.11.3', or '' when it has none, cannot be told, or the engine is down and only
-    its server reports it (llama-server, vLLM, Ollama)."""
+    """engine_have for a menu row: 'v0.11.3' ('hrx-loom v0.3.0' for CIRU's Qwen4), or '' when it has none, cannot be
+    told, or the engine is down and only its server reports it (llama-server, vLLM, Ollama)."""
     try:
-        return vtag(engine_have(engine))
+        have = engine_have(engine)
+        return "hrx-loom " * have.startswith("hrx-loom ") + vtag(have)
     except Exception:
         return ""
 
@@ -145,6 +162,11 @@ def engine_update(engine):
     notes = ""
     try:
         have = engine_have(engine)
+        if loom(engine):  # PyPI's newest hrx-loom against the venv's
+            have, new = loom_have(), json.load(common.http("https://pypi.org/pypi/hrx-loom/json"))["info"]["version"]
+            a, b = _ver(have), _ver(new)
+            return remember_update(engine, f"CIRU hrx-loom {vtag(have)} → {vtag(new)} · CIRU_LOOM_VERSION={new} server/start-ciru.sh --install, "
+                                           "then restart CIRU; keep CIRU_LOOM_VERSION set" if a and b and b[1] > a[1] else "")
         src, repo = u["latest"].split(":", 1)
         # a Docker install updates by image, published after the GitHub release: ask the registry what the moving tag holds
         img = u.get("image") and subprocess.run(["bash", os.path.join(common.REPO, u["image"]), "--print-image"], capture_output=True,

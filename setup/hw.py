@@ -147,13 +147,27 @@ def serves_other(engine, running):
     return engine in ("gufo", "halogen") and bool(served) and common.catalog_id(served[0]) != common.engine_model(engine)
 
 
-def best_engine(route, hw):
-    """First engine of a profiles.json route this box can run: -> {engine, why, ...} or None."""
+def runnable(route, hw):
+    """The engines of a profiles.json route this box can run, in route order."""
     ok = lambda e: (e.get("needs") != "npu" or (hw["npu"] and mem_gb(hw) >= common.PROFILES["recommend"]["halogen_min_ram_gb"])) and mem_gb(hw) >= e.get("min_ram_gb", 0)
-    return next((e for e in route["engines"] if ok(e)), None)
+    return [e for e in route["engines"] if ok(e)]
+
+
+def best_engine(route, hw):
+    """The engine of a route this box runs fastest by ./harness tune results, else its first usable one: -> {engine, why, ...} or None."""
+    es = runnable(route, hw)
+    fast = [(float(m[1]["decode_tps"]), e) for e in es for m in [measured(e["engine"], e.get("model", route.get("model")))] if m]
+    return max(fast, key=lambda x: x[0])[1] if fast else next(iter(es), None)
+
+
+def speed_num(s):
+    """'114.5 t/s', '~59 t/s', '~27.4-36.8 t/s' -> its first number; '' -> 0 (sorts last)."""
+    m = re.search(r"\d+(?:\.\d+)?", s or "")
+    return float(m.group()) if m else 0.0
 
 
 ENGINE_MENU = object()  # ask_route's last row: the user wants the engine menu instead
+EVERY_ENGINE = "qwen4"  # the route ask_route lists once per engine, at the top of the model menu
 
 # Shared GGUF models readable in place by multiple engines (strata, gufo, llamacpp):
 # model_id -> (mdir, subdir, filename, strata_dirs, hf_repo)
@@ -252,32 +266,34 @@ def ask_route(esc=None):
     if not sys.stdin.isatty() or "Strix Halo" not in capacity().get("gpu_name", ""):
         return None
     hw, routes = hardware(), {k: v for k, v in common.PROFILES["routes"].items() if not k.startswith("_")}
-    if mem_gb(hw) < common.PROFILES["recommend"]["halogen_min_ram_gb"]:  # under 128 GB: Inkling 2 Mini is the recommendation (recommend())
-        routes = {k: routes[k] for k in sorted(routes, key=lambda k: k != "inkling2")}
-        # shortcut: the Inkling row still offers CIRU when ciru_fit() says no (a small GTT pool); add the fit to best_engine if that happens
+    # the recommendation: Flash-Next (the first route, halogen's NPU tools); under 128 GB Inkling 2 Mini (recommend())
+    rec_k = "inkling2" if mem_gb(hw) < common.PROFILES["recommend"]["halogen_min_ram_gb"] else next(iter(routes))
+    # shortcut: the Inkling row still offers CIRU when ciru_fit() says no (a small GTT pool); add the fit to best_engine if that happens
     other = "Pick an engine instead"
     cur = (common.active() or {}).get("engine")
     runs = lambda k: cur and menu_model(cur).startswith(routes[k]["model"] or "")  # noqa: E731
     stay = {}  # route -> (your engine's entry, the fastest one): the model you run stays on your engine
     for k, r in routes.items():
         mine, best = next((e for e in r["engines"] if e["engine"] == cur), None), best_engine(r, hw)
-        if runs(k) and mine and best and mine is not best:
+        if k != EVERY_ENGINE and runs(k) and mine and best and mine is not best:
             stay[k] = (mine, best)
-    rows = [(k, b, route_speed(b, r["model"])) for k, r in routes.items() for b in [stay[k][0] if k in stay else best_engine(r, hw)] if b]
-    w = [max(len(c) for c in col) for col in zip(*[(routes[k]["label"].split(" (")[0], routes[k].get("short", ""), common.ename(b["engine"]), s) for k, b, s in rows])]
+    # Qwen4: a row per engine it runs on here; every other model: one row, on your engine or its fastest
+    rows = [(k, b, route_speed(b, r["model"]), route_prefill(b, r["model"])) for k, r in routes.items()
+            for b in (runnable(r, hw) if k == EVERY_ENGINE else [stay[k][0] if k in stay else best_engine(r, hw)]) if b]
+    rows.sort(key=lambda x: (x[0] != EVERY_ENGINE, x[0] != "inkling2", -speed_num(x[2])))  # Qwen4, Inkling 2 Mini, then the rest; fastest first
+    w = [max(len(c) for c in col) for col in zip(*[(routes[k]["label"].split(" (")[0], common.ename(b["engine"]), tg(s), p) for k, b, s, p in rows])]
     is_cur = lambda k, b: b["engine"] == cur and runs(k)  # noqa: E731
-    # routes are in preference order: the first row is the recommendation
-    build = lambda rec: {(f"{routes[k]['label'].split(' (')[0]:<{w[0]}}  {routes[k].get('short', ''):<{w[1]}}  {common.ename(b['engine']):<{w[2]}}  {s:<{w[3]}}  "  # noqa: E731
-                          + ", ".join(t for t, on in (("current", rec and is_cur(k, b)), ("recommended", rec and i == 0),
+    build = lambda rec: {(f"{routes[k]['label'].split(' (')[0]:<{w[0]}}  {common.ename(b['engine']):<{w[1]}}  {tg(s):>{w[2]}}  {p:>{w[3]}}  "  # noqa: E731
+                          + ", ".join(t for t, on in (("current", rec and is_cur(k, b)), ("recommended", rec and k == rec_k),
                                                       ("on disk", rec and not is_cur(k, b) and has_weights(b["engine"], b.get("model", routes[k]["model"])))) if on)).rstrip(): (k, b)
-                         for i, (k, b, s) in enumerate(rows)}
+                         for k, b, s, p in rows}
     labels, first = build(True), ""
     if not tui.fits([*labels]):  # an 80-column window: the tags move to the detail line
-        now = next((routes[k]["label"].split(" (")[0] for k, b, _ in rows if is_cur(k, b)), None)
-        labels, first = build(False), "first = recommended; " + (f"current = {now}; " if now else "")
-    notes = [f"{first}each on its fastest engine; t/s: {common.weights_pref()} weights" + (", ~ = published" if any(s.startswith("~") for *_, s in rows) else "")]
+        now = next((routes[k]["label"].split(" (")[0] for k, b, *_ in rows if is_cur(k, b)), None)
+        labels, first = build(False), f"recommended = {routes[rec_k]['label'].split(' (')[0]}; " + (f"current = {now}; " if now else "")
+    notes = [f"{first}fastest first; tg/pp = decode/prefill t/s, {common.weights_pref()} weights" + (", ~ = published" if any(x.startswith("~") for r in rows for x in r[2:]) else "")]
     notes += [f"{routes[k]['label'].split(' (')[0]} stays on {common.ename(cur)}, your engine; {common.ename(b['engine'])} runs it faster ({route_speed(b, routes[k]['model'])})"
-              for k, (_, b) in stay.items()]
+              for k, (m, b) in stay.items() if speed_num(route_speed(b, routes[k]["model"])) > speed_num(route_speed(m, routes[k]["model"]))]
     while True:
         pick = tui.choose("Which model do you want to run?", [*labels, other], False, esc, notes)
         if pick is tui.BACK:
@@ -349,12 +365,41 @@ def routes_label(model):
     return next((r["label"].split(" (")[0] for k, r in common.PROFILES["routes"].items() if not k.startswith("_") and r.get("model") == model), model)
 
 
+def route_model(b, model):
+    """The catalog id a model menu row's speeds are for: the engine's own build, the saved variant (27B Q8) over the route's first one."""
+    model = b.get("model", model)
+    return common.model_pref() if model and common.model_pref().startswith(model) else model
+
+
 def route_speed(b, model):
     """Decode speed for a model menu row: this box's ./harness tune result for the saved variant and weights, else the published one with ~."""
-    model = b.get("model", model)
-    if model and common.model_pref().startswith(model):  # the saved variant (27B Q8), not the route's first one
-        model = common.model_pref()
-    return decode_text(b["engine"], model) or published(b["why"])
+    return decode_text(b["engine"], route_model(b, model)) or published(b["why"])
+
+
+def route_prefill(b, model):
+    """Prefill for a model menu row, as route_speed: '3.1k pp' measured here, else '~3.4k pp' from the route's why."""
+    return prefill_text(b["engine"], route_model(b, model)) or published_pp(b["why"])
+
+
+def tg(s):
+    """A menu's decode cell: '114.5 t/s' -> '114.5 tg', beside the pp column."""
+    return s.replace(" t/s", " tg")
+
+
+def kilo(n):
+    return f"{n / 1000:.1f}k" if n >= 1000 else f"{n:.0f}"
+
+
+def prefill_text(engine, model):
+    """'3.1k pp' from the newest ./harness tune result (its depth varies: bench-v1 8K, share-v1 16K), '' when unmeasured."""
+    m = measured(engine, model)
+    return f"{kilo(float(m[1]['prefill_tps']))} pp" if m and m[1].get("prefill_tps") else ""
+
+
+def published_pp(why):
+    """'~3.4k pp' from a route's why ('~3,400 t/s prefill at 8K', '1,811 / 1,667 t/s prefill', '2,117 t/s pp512'), '' when it names none."""
+    m = re.search(r"([\d,]+)(?: / [\d,]+)* t/s (?:prefill|pp)", why or "")
+    return f"~{kilo(int(m.group(1).replace(',', '')))} pp" if m else ""
 
 
 def published(why):
