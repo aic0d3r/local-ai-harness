@@ -58,9 +58,13 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = qwen4-
   QWEN4_IMAGE=ghcr.io/peonist-ai/halogen-flash-server:0.22.2@sha256:7800397906fde801d5c7ff94ed39f5368250552754d6f8cf2bdafe50e62a3767
   QW=${HALOGEN_QWEN4_DIR:-${HALOGEN_MODELS:-$(cat "$AGENT_DIR/harness-models-dir" 2>/dev/null || echo "$HOME/models")}/halogen-qwen4-35b-a3b-ht4}
   VISION="${VISION:-1}"
+  # abliterated (the saved weights answer; HALOGEN_WEIGHTS overrides): Quat3rnion's ht4 + its n-gram table and drafter beside
+  # the stock files (scripts/download-abliterated.sh halogen), stock tokenizer. Text only: the pack has no vision tower.
+  # --check and --install stay on the stock files: they come first either way.
+  QABL=; [ "${HALOGEN_WEIGHTS:-$(cat "$AGENT_DIR/harness-weights" 2>/dev/null)}" = abliterated ] && QABL=1
   case "${1:-}" in
     --print-image) echo "$QWEN4_IMAGE"; exit 0 ;;
-    --print-ckpt) echo "$QW/qwen4-35b-a3b-ht4.hgn"; exit 0 ;;
+    --print-ckpt) echo "$QW/qwen4-35b-a3b-ht4${QABL:+-abliterated}.hgn"; exit 0 ;;
     --check)
       for f in qwen4-35b-a3b-ht4.hgn qwen4-35b-a3b-ht4-ngram.hgn qwen4-35b-a3b-drafter-v1.hgn; do
         [ -f "$QW/$f" ] || { echo "$QW/$f"; exit 1; }
@@ -80,6 +84,16 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = qwen4-
   [ -f "$QW/qwen4-35b-a3b-ht4.hgn" ] || { echo "Qwen4 weights are not in $QW - get them: $0 --install (~40 GB)" >&2; exit 1; }
   RENDER_GID=$(getent group render | cut -d: -f3); VIDEO_GID=$(getent group video | cut -d: -f3)
   QENV=(-e HALOGEN_CHECKPOINT=/models/qwen4-35b-a3b-ht4.hgn)
+  if [ -n "$QABL" ]; then
+    for f in qwen4-35b-a3b-ht4-abliterated.hgn qwen4-35b-a3b-iq4nl-ngram.hgn qwen4-35b-a3b-abliterated-drafter-v1.hgn; do
+      [ -f "$QW/$f" ] || { echo "abliterated Qwen4 file missing: $QW/$f - get it: scripts/download-abliterated.sh halogen   (or run stock: HALOGEN_WEIGHTS=stock $0)" >&2; exit 1; }
+    done
+    # served under the stock id, so pi's halogen provider works unchanged
+    QENV=(-e HALOGEN_CHECKPOINT=/models/qwen4-35b-a3b-ht4-abliterated.hgn -e HALOGEN_NGRAM_TABLE=/models/qwen4-35b-a3b-iq4nl-ngram.hgn
+          -e HALOGEN_CK_OVERLAY=/models/qwen4-35b-a3b-abliterated-drafter-v1.hgn -e HALOGEN_TOKENIZER=/models/tokenizer
+          -e HALOGEN_MODEL_ID=halogen-qwen4-35b-a3b)
+    VISION=0
+  fi
   [ "$VISION" = 1 ] && [ -f "$QW/qwen4-35b-a3b-vision.hgn" ] && QENV+=(-e HALOGEN_VISION_TOWER=1)
   exec docker run --rm -i --device /dev/kfd --device /dev/dri \
     --group-add "${RENDER_GID:-44}" --group-add "${VIDEO_GID:-99}" \

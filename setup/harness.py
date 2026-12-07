@@ -266,11 +266,13 @@ def weights_download_gb(engine):
     """GB scripts/download-abliterated.sh still has to fetch: 0 when complete; gufo also needs the stock MTP head."""
     if engine == "osmos":  # libosmos's installer (run by start-osmos.sh) reuses its own cache or fetches the 0.6 GB patch itself
         return 0
-    f = common.weights_file(engine)
+    f, more = common.weights_file(engine), common.ABL_MORE.get(common.engine_model(engine), {})
     sm = re.search(r"-00001-of-0*(\d+)\.gguf$", f)
     shards = [f.replace("-00001-of-", f"-{i:05d}-of-") for i in range(1, int(sm.group(1)) + 1)] if sm else [f]
     if not all(os.path.isfile(s) for s in shards):
-        return common.WEIGHTS_ENGINES[engine][1]
+        return more.get(engine) or common.WEIGHTS_ENGINES[engine][1]
+    if more:  # Qwen4: the MTP head is the stock one
+        return 0
     mtp = os.path.join(os.path.dirname(os.path.dirname(f)), "mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf")
     return 5 if engine == "gufo" and not os.path.isfile(mtp) else 0
 
@@ -280,10 +282,13 @@ def ask_weights(engine, back=False):
     Not asked for a model without an abliterated build (Qwen3.6, Strata's packs, Inkling off CIRU): the model menu switches to one."""
     m = common.engine_model(engine)
     if engine not in common.WEIGHTS_ASK or not sys.stdin.isatty() or engine == "osmos" and _hw.osmos_own() or \
-            engine in ("halogen", "gufo", "strata", "llamacpp") and m not in common.ABLITERATED or engine == "ciru" and not common.has_abl(engine, m):
+            engine in ("halogen", "gufo", "strata", "llamacpp") and not common.has_abl(engine, m) or engine == "ciru" and not common.has_abl(engine, m):
         return False
     cur = common.weights_pref()
-    labels = {"stock": f"stock {common.quant_of(m)} (Unsloth)", "abliterated": f"abliterated {common.quant_of(m)} (huihui-ai; refusals removed)"} \
+    q4h = m in common.ABL_MORE and engine == "halogen"  # Qwen4 on halogen: Peonist's ht4, abliterated = Quat3rnion's (text only)
+    labels = {"stock": "stock ht4 (Peonist)" if q4h else f"stock {common.quant_of(m)} (Unsloth)",
+              "abliterated": "abliterated ht4 (Quat3rnion; refusals removed, no vision)" if q4h else
+              f"abliterated {common.quant_of(m)} ({'SC117' if m in common.ABL_MORE else 'huihui-ai'}; refusals removed)"} \
         if m != common.DEFAULT_MODEL and engine != "ciru" else common.weights_labels(engine)
     opts = sorted(labels, key=lambda k: k != cur)
     measured = _hw.speeds(engine, m)  # this model only: another model's speed is not what these weights give
@@ -507,7 +512,7 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
                       f"{free} GB free, resumable"):
             return None
         plan["kyojin_install"] = True
-    gb = weights_download_gb(engine) if engine in common.WEIGHTS_ENGINES and (not own or engine == "ciru" and common.has_abl(engine, m)) and common.weights_pref() != "stock" else 0
+    gb = weights_download_gb(engine) if engine in common.WEIGHTS_ENGINES and (not own or (engine == "ciru" or m in common.ABL_MORE) and common.has_abl(engine, m)) and common.weights_pref() != "stock" else 0
     if gb:
         free = common.free_gb(os.path.expanduser("~"))
         if not yes(f"Download the {common.weights_pref()} {common.ename(engine)} weights? not on this box yet{' (or their MTP head)' * (engine == 'gufo')}; "
@@ -928,7 +933,7 @@ def choices_items(eng=None):
     ink = eng == "ciru" or eng == "osmos" and _hw.osmos_own() or eng == "halogen" and common.engine_model(eng) != common.DEFAULT_MODEL
     model = common.engine_model_label(eng, common.engine_model(eng)) if ink else common.PROFILES["engines"].get(eng or "", {}).get("model_label") or common.model_pref()
     # the weights answer means nothing to a model without an abliterated build (Qwen3.6, Inkling off CIRU)
-    weights = [] if ink and not common.has_abl(eng, common.engine_model(eng)) or eng in ("halogen", "gufo", "strata", "llamacpp") and common.engine_model(eng) not in common.ABLITERATED else [f"weights {common.weights_pref()}"]
+    weights = [] if ink and not common.has_abl(eng, common.engine_model(eng)) or eng in ("halogen", "gufo", "strata", "llamacpp") and not common.has_abl(eng, common.engine_model(eng)) else [f"weights {common.weights_pref()}"]
     return [f"model {model}", *weights, f"sidecar {'on' if common.sidecar_on(eng) else 'off'}",
             f"voice {'on' if common.jget(common.EXTRAS, {}).get('voice') else 'off'}", f"update check {'on' if common.update_pref() == '1' else 'off'}", f"bench sharing {'off' if benchmarks.share_pref() == '0' else 'ask'}"]
 
@@ -1535,7 +1540,7 @@ def _config_menu():
             notes.append("! osmos runs the other weights until its next start")
         elif own:
             notes.append(f"{common.ename(eng)} runs {_hw.engine_title(eng, p.get('model')).split(' · ', 1)[1]} only; other engines offer other models")
-        no_abl = eng in ("halogen", "gufo", "strata", "llamacpp") and common.engine_model(eng) not in common.ABLITERATED or eng == "osmos" and _hw.osmos_own() \
+        no_abl = eng in ("halogen", "gufo", "strata", "llamacpp") and not common.has_abl(eng, common.engine_model(eng)) or eng == "osmos" and _hw.osmos_own() \
             or eng == "ciru" and not common.has_abl(eng, common.engine_model(eng))
         live = {e["engine"]: e["port"] for e in _hw.running_engines()}
         ours = [e for e in live if common.PROFILES["engines"][e].get("script")]  # vllm, ollama, lmstudio, your own llama-server: not ours to stop

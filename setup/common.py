@@ -81,6 +81,9 @@ DEFAULT_MODEL = "flash-next"
 
 
 ABLITERATED = (DEFAULT_MODEL, "qwen38-27b", "qwen38-27b-q8")  # models with an abliterated build the launchers load (27B: huihui-ai's)
+# models whose abliterated build only some engines load: {model: {engine: GB scripts/download-abliterated.sh fetches}}
+# Qwen4: Quat3rnion's ht4 on halogen (text only), SC117's UD-Q4_K_XL shard 1 on gufo and llama.cpp (shard 2 linked from stock)
+ABL_MORE = {"qwen4-q4": {"halogen": 30, "gufo": 25, "llamacpp": 25}}
 
 
 QUANT_FILE = os.path.join(AGENT, "harness-quant")  # stock quant gufo loads; server/start-gufo-flashnext.sh reads it
@@ -199,7 +202,7 @@ WEIGHTS_LABELS = {"stock": "stock Qwen3.8-Flash-Next (default)",
 
 def has_abl(engine, m):
     """engine loads an abliterated build of catalog model m: the Qwen rows on the engines that ask, Inkling on CIRU only."""
-    return engine == "ciru" and m == "inkling2-mini" or engine in WEIGHTS_ASK and m in ABLITERATED
+    return engine == "ciru" and m == "inkling2-mini" or engine in WEIGHTS_ASK and m in ABLITERATED or engine in ABL_MORE.get(m, {})
 
 
 def weights_pref():
@@ -211,8 +214,9 @@ def weights_pref():
 
 def weights_file(engine):
     """The main weights file the engine's launcher will load with the saved answer (it may not exist yet)."""
-    c = PROFILES["engines"][engine]
-    return subprocess.run(["bash", os.path.join(REPO, c["script"]), WEIGHTS_ENGINES[engine][0]], capture_output=True, text=True).stdout.strip()
+    c, m = PROFILES["engines"][engine], engine_model(engine)
+    env = dict(os.environ, HALOGEN_FAMILY=m, GUFO_FAMILY=m, LLAMACPP_FAMILY=m) if m in ABL_MORE else None  # --print-model alone answers for Flash-Next
+    return subprocess.run(["bash", os.path.join(REPO, c["script"]), WEIGHTS_ENGINES[engine][0]], capture_output=True, text=True, env=env).stdout.strip()
 
 
 def weights_labels(engine):

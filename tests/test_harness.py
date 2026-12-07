@@ -382,6 +382,22 @@ q4_args = subprocess.run(["bash", lc], capture_output=True, text=True, env=q4_en
 assert f"-v {q4_dir}:/models:ro" in q4_args and "-m /models/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf --alias qwen4-q4 -c 262144" in q4_args, q4_args
 assert "-md /models/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf --spec-type draft-mtp --spec-draft-n-max 3" in q4_args, q4_args
 assert "-lm none -lzm on-direct -mm /models/mmproj-BF16.gguf --mmproj-offload" in q4_args, q4_args
+# abliterated Qwen4: SC117's shards beside the stock ones on llama.cpp and gufo; --print-model and --check stay stock
+q4a_env = dict(q4_env, LLAMACPP_WEIGHTS="abliterated")
+q4a = f"{q4_dir}/UD-Q4_K_XL/Qwen4-35B-A3B-abliterated-UD-Q4_K_XL-00001-of-00002.gguf"
+assert subprocess.run(["bash", lc, "--print-lora"], capture_output=True, text=True, env=q4a_env).stdout.strip() == q4a
+assert "abliterated Qwen4 missing" in subprocess.run(["bash", lc], capture_output=True, text=True, env=q4a_env).stderr
+assert subprocess.run(["bash", lc, "--check"], capture_output=True, text=True, env=q4a_env).returncode == 0
+open(q4a, "w").close()
+assert "shard 2 of 2 missing" in subprocess.run(["bash", lc], capture_output=True, text=True, env=q4a_env).stderr
+open(q4a.replace("-00001-of-", "-00002-of-"), "w").close()
+q4a_args = subprocess.run(["bash", lc], capture_output=True, text=True, env=q4a_env).stdout
+assert "-m /models/UD-Q4_K_XL/Qwen4-35B-A3B-abliterated-UD-Q4_K_XL-00001-of-00002.gguf --alias qwen4-q4" in q4a_args and "-mm /models/mmproj-BF16.gguf" in q4a_args, q4a_args
+assert subprocess.run(["bash", lc, "--print-model"], capture_output=True, text=True, env=q4a_env).stdout.strip().endswith("/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf")
+q4g = os.path.join(h.REPO, "server", "start-gufo-flashnext.sh")
+assert subprocess.run(["bash", q4g, "--print-model"], capture_output=True, text=True, env=dict(q4_env, GUFO_FAMILY="qwen4-q4", GUFO_WEIGHTS="abliterated")).stdout.strip() == q4a
+assert h.has_abl("gufo", "qwen4-q4") and h.has_abl("llamacpp", "qwen4-q4") and h.has_abl("halogen", "qwen4-q4")
+assert not h.has_abl("strata", "qwen4-q4") and not h.has_abl("osmos", "qwen4-q4") and not h.has_abl("ciru", "qwen4-q4")
 assert h.catalog_id("qwen4-q4") == "qwen4-q4" and h.catalog_id("halogen-qwen4-35b-a3b") == "qwen4-q4" and [e["engine"] for e in h.PROFILES["routes"]["qwen4"]["engines"]] == ["halogen", "ciru", "gufo", "osmos", "strata", "llamacpp"]
 assert h.catalog_id("Qwen4-35B-A3B-CiruHalo-Fast102") == "qwen4-q4" and h.catalog_id("Qwen4-35B-A3B-CiruHaloUltra") == "qwen4-ultra"
 assert h.engine_title("ciru", "Qwen4-35B-A3B-CiruHaloUltra") == "CIRU · Qwen4-35B-A3B, CiruHaloUltra Q8_0"
@@ -393,7 +409,8 @@ q4_cat = h.catalog()["qwen4-q4"]
 assert q4_cat["strata"] == ["qwen4-35b-a3b", "UD-Q4_K_XL"] and q4_cat["run"] == "run-qwen4-35b-a3b-ud-q4_k_xl.sh", q4_cat
 q4_hal = os.path.join(h.REPO, "server", "start-halogen.sh")
 assert ":0.22.2@" in subprocess.run(["bash", q4_hal, "--print-image"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4")).stdout
-assert subprocess.run(["bash", q4_hal, "--print-ckpt"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4")).stdout.strip().endswith("/qwen4-35b-a3b-ht4.hgn")
+assert subprocess.run(["bash", q4_hal, "--print-ckpt"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4", HALOGEN_WEIGHTS="stock")).stdout.strip().endswith("/qwen4-35b-a3b-ht4.hgn")
+assert subprocess.run(["bash", q4_hal, "--print-ckpt"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4", HALOGEN_WEIGHTS="abliterated")).stdout.strip().endswith("/qwen4-35b-a3b-ht4-abliterated.hgn")
 assert subprocess.run(["bash", q4_hal], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4", HALOGEN_IMAGE_TAG="0.23.0")).returncode == 1
 _q4m = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
 open(h.MODEL_FILE, "w").write("qwen4-q4\n")

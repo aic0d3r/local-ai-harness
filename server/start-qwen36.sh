@@ -20,7 +20,7 @@
 #   QWEN36_PORT (default 8080), QWEN36_ALT_MODEL (serve another GGUF file name, for the 27B/Flash-Next llama.cpp route)
 #   --print-model   the GGUF it serves (empty when none is on disk)
 #   --print-image   the image it runs
-#   --print-lora    the abliteration LoRA path (Flash-Next only; may not exist yet)
+#   --print-lora    the abliteration LoRA path (Flash-Next), the abliterated shard 1 (Qwen4); may not exist yet
 #   --check         exit 0 when every model file it would serve is on disk
 # Qwen3.8-Flash-Next instead when the wizard's saved model is flash-next (harness-model; LLAMACPP_FAMILY overrides): the
 # stock Unsloth UD-Q4_K_XL that gufo and Strata share (scripts/download-stock.sh), and with the saved weights answer
@@ -121,6 +121,17 @@ else
     MOUNT=$(dirname "$MOUNT"); GGUF_NAME="$GGUF_SUBDIR/$(basename "$GGUF")"
   elif [ -n "$GGUF" ]; then
     GGUF_NAME=$(basename "$GGUF")
+  fi
+  if [ "$FAMILY" = qwen4-q4 ] || [ "$FAMILY" = qwen4 ]; then
+    # abliterated (the saved weights answer; LLAMACPP_WEIGHTS overrides): SC117's UD-Q4_K_XL beside the stock shards
+    # (scripts/download-abliterated.sh llamacpp), same MTP sidecar and projector. --print-lora names it; --print-model and
+    # --check stay on the stock file, which Strata and gufo look for too
+    ABL=${GGUF:+${GGUF/Qwen4-35B-A3B-UD-/Qwen4-35B-A3B-abliterated-UD-}}
+    [ "${1:-}" = --print-lora ] && { echo "$ABL"; exit 0; }
+    if [ -z "${1:-}" ] && [ -n "$GGUF" ] && [ "${LLAMACPP_WEIGHTS:-$(cat "$AGENT_DIR/harness-weights" 2>/dev/null)}" = abliterated ]; then
+      [ -f "$ABL" ] || { echo "abliterated Qwen4 missing: $ABL - get it: scripts/download-abliterated.sh llamacpp   (or run stock: LLAMACPP_WEIGHTS=stock $0)" >&2; exit 1; }
+      GGUF=$ABL; GGUF_NAME=${GGUF#"$MOUNT"/}
+    fi
   fi
   [ "${1:-}" = --print-lora ] && exit 0
 fi

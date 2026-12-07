@@ -42,6 +42,14 @@ elif [ "$FAMILY" = qwen4-q4 ] || [ "$FAMILY" = qwen4 ]; then
     fi
   fi
   [ -f "$MDIR/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf" ] && [ ! -f "$MDIR/$MODEL_REL" ] && MODEL_REL=Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
+  # abliterated (the saved weights answer; GUFO_WEIGHTS overrides): SC117's UD-Q4_K_XL beside the stock shards, same layout, MTP head
+  # and projector (scripts/download-abliterated.sh gufo). --check and --install stay on the stock files: they come first either way.
+  Q4_HINT="GUFO_FAMILY=qwen4-q4 $0 --install"
+  if [ "${GUFO_WEIGHTS:-$(cat "${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}/harness-weights" 2>/dev/null)}" = abliterated ] &&
+     [ "${1:-}" != --check ] && [ "${1:-}" != --install ]; then
+    MODEL_REL=${MODEL_REL/Qwen4-35B-A3B-UD-/Qwen4-35B-A3B-abliterated-UD-}
+    Q4_HINT="scripts/download-abliterated.sh gufo   (or run stock: GUFO_WEIGHTS=stock $0)"
+  fi
   [ "${1:-}" = --print-model ] && { echo "$MDIR/$MODEL_REL"; exit 0; }
   NAME=qwen4-q4; QWEN4=1; SPEC=()
 elif [ "$FAMILY" = inkling2-mini ]; then
@@ -131,7 +139,7 @@ elif [ "${QWEN4:-}" = 1 ]; then
   fi
   SHARD2=${MODEL_REL/-00001-of-/-00002-of-}
   for f in "$MODEL_REL" "$SHARD2"; do
-    [ -f "$MDIR/$f" ] || { echo "gufo Qwen4 target missing: $MDIR/$f - get it: GUFO_FAMILY=qwen4-q4 $0 --install" >&2; exit 1; }
+    [ -f "$MDIR/$f" ] || { echo "gufo Qwen4 target missing: $MDIR/$f - get it: $Q4_HINT" >&2; exit 1; }
   done
   SPEC=(--speculative mtp)
   if [ "${GUFO_QWEN4_MTP_SIDECAR:-0}" = 1 ]; then

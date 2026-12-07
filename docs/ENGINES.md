@@ -404,8 +404,9 @@ The launcher leaves pictures off (`VISION` unset), and Strata served 128K where 
 Not offered, though upstream has them: Strata's Coder IQ1_M, Swift 1.5, Unsloth UD-IQ4_XS/Q5/Q6/Q8, Gyro and NVFP4
 packs of Flash-Next. gufo qualifies Flash-Next on UD-Q4_K_XL only: the smaller quants `./harness recommend` can pick
 for gufo are untested.
-The stock/abliterated answer applies to `flash-next`, both 27B quants, Inkling 2 Mini on CIRU and DeepSeek-V4.1-Flash on osmos; the rest (Strata's packs,
-Qwen4, Qwen3.6, Inkling and Hy4-Flash on osmos, GLM-5.3-Flash on Kyojin) have no weights toggle, and the weights menu says so; osmos's liberated Inkling packs are separate models.
+The stock/abliterated answer applies to `flash-next`, both 27B quants, `qwen4-q4` on halogen, gufo and strix-llama.cpp, Inkling 2 Mini on CIRU and
+DeepSeek-V4.1-Flash on osmos; the rest (Strata's packs, Qwen4 on CIRU, osmos and Strata, Qwen3.6, Inkling and Hy4-Flash on osmos, GLM-5.3-Flash on Kyojin)
+have no weights toggle, and the weights menu says so; osmos's liberated Inkling packs are separate models.
 
 **What setup recommends.** Flash-Next needs a 128 GB Strix Halo (halogen, or gufo without the NPU) or 128 GB+ of VRAM;
 below that it recommends Inkling 2 Mini. A smaller Strix Halo gets CIRU with its KV pool sized to the memory left (1M
@@ -465,6 +466,21 @@ Refusal-removed builds. Flash-Next: all derived from `orcarouter/Qwen3.8-Flash-N
 `8336e613`), so the engines behave alike. Qwen3.8 27B (gufo): `huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF`
 `Huihui-Qwen3.8-27B-abliterated-UD-{Q4,Q8}_K_XL.gguf` @ `c4b90228`, fetched by `scripts/download-qwen38-27b.sh` next to the
 stock files; it keeps Unsloth's vision projector and z-lab's DFlash2 draft (abliteration changes only the language weights).
+
+**Qwen4-35B-A3B: halogen, gufo and strix-llama.cpp (not run here yet).** `scripts/download-abliterated.sh <engine>` with
+`qwen4-q4` saved puts the files beside the stock ones, which come first.
+- halogen: [Quat3rnion/Qwen4-35B-A3B-abliterated-Halogen](https://huggingface.co/Quat3rnion/Qwen4-35B-A3B-abliterated-Halogen)
+  @ `05507ded` (HT4 checkpoint, its IQ4_NL n-gram table and drafter, ~30 GB), built with halogen's own encoder from
+  `Quat3rnion/Qwen4-35B-A3B-BF16-abliterated`. Its card reports 87.2% top-1 agreement with the edited BF16 and no refusal
+  numbers. The pack has no vision tower, so the launcher turns vision off on these weights.
+- gufo and strix-llama.cpp: [SC117/Qwen4-35B-A3B-abliterated-UD-GGUF](https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-UD-GGUF)
+  @ `adc42b50`, UD-Q4_K_XL. SC117 edited 78 residual-stream writers in layers 8-33 and requantized them to Unsloth's types;
+  the other 834 tensors match Unsloth's. Shard 2 has the same sha256 as Unsloth's, so the script hard-links the stock one and
+  fetches only shard 1 (24.7 GB). Shard 1 carries Qwen's 2026-12-07 MTP head; strix-llama.cpp keeps the stock MTP sidecar.
+  Vision stays on (same projector). The card reports 0 hard refusals at thinking high and 2 of 100 at thinking off on UD-Q4_K_M.
+  SC117's 69 MB LoRA is skipped: its card measures 70% slower prefill and 80% slower decode with it on MoE.
+- Not wired: CIRU and osmos (no abliterated build in their formats), Strata (its setup checks Unsloth's sha256 before it
+  builds a pack). Run `bench/refusal-canary.py` after the first start.
 
 **llama.cpp: abliterated as a 2.3 MB LoRA, no second model.** With `flash-next` as the saved model, `server/start-qwen36.sh`
 serves the stock Unsloth UD-Q4_K_XL that gufo and Strata share, and the abliterated answer adds

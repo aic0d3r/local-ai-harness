@@ -2,11 +2,58 @@
 # Fetch the abliterated weights the launchers use when the saved weights choice is "abliterated"
 # (docs/ENGINES.md#abliterated-models). Resumable; asks first unless --yes; exits 1 on abort/failure.
 #   scripts/download-abliterated.sh halogen|gufo|llamacpp|ciru [--yes]
+# With Qwen4-35B-A3B as the saved model: halogen, gufo and llamacpp fetch its abliterated builds instead (block below).
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 . "$REPO/scripts/lib-hf.sh"
 . "$REPO/scripts/lib-prompt.sh"
 ENG=${1:-}
+hf_bin() {
+  HF_BIN="$(command -v hf || command -v huggingface-cli || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null || true)"
+  [ -n "$HF_BIN" ] && return 0
+  echo "  no hf cli found - bootstrapping a venv (~40 MB) ..."
+  python3 -m venv "$HOME/.hf-venv" 2>/dev/null && "$HOME/.hf-venv/bin/pip" install -q -U huggingface_hub 2>/dev/null \
+    && HF_BIN="$HOME/.hf-venv/bin/hf" || { echo "  could not bootstrap the hf downloader - install huggingface_hub and re-run" >&2; return 1; }
+}
+# Qwen4-35B-A3B saved (harness-model; ABL_MODEL overrides): its own abliterated builds, beside the stock files the launchers use
+MODEL=${ABL_MODEL:-$(cat "${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}/harness-model" 2>/dev/null)}
+if [ "$MODEL" = qwen4-q4 ] || [ "$MODEL" = qwen4 ]; then
+  case "$ENG" in
+    halogen)
+      WANT=$(HALOGEN_FAMILY=qwen4-q4 HALOGEN_WEIGHTS=abliterated bash "$REPO/server/start-halogen.sh" --print-ckpt)
+      DIR=$(dirname "$WANT"); STOCK=$DIR/qwen4-35b-a3b-ht4.hgn; GB=30
+      # pinned (third-party repo: a later push must not change what runs); QWEN4_ABL_REV overrides
+      R=(Quat3rnion/Qwen4-35B-A3B-abliterated-Halogen "${QWEN4_ABL_REV:-05507ded576c5ae3312aea88148f1d913879ea9c}")
+      FILES=(qwen4-35b-a3b-ht4-abliterated.hgn qwen4-35b-a3b-iq4nl-ngram.hgn qwen4-35b-a3b-abliterated-drafter-v1.hgn) ;;
+    gufo|llamacpp)
+      if [ "$ENG" = gufo ]; then WANT=$(GUFO_FAMILY=qwen4-q4 GUFO_WEIGHTS=abliterated bash "$REPO/server/start-gufo-flashnext.sh" --print-model)
+      else WANT=$(LLAMACPP_FAMILY=qwen4-q4 bash "$REPO/server/start-qwen36.sh" --print-lora); fi
+      # shortcut: only hf's own UD-Q4_K_XL/ layout; a flat stock folder has to be moved into one first
+      [ "$(basename "$(dirname "$WANT")")" = UD-Q4_K_XL ] || { echo "  the stock Qwen4 shards come first, in a UD-Q4_K_XL/ folder (found: ${WANT:-none})" >&2; exit 1; }
+      DIR=$(dirname "$(dirname "$WANT")"); A2=${WANT/-00001-of-/-00002-of-}; STOCK=${A2/-abliterated-UD-/-UD-}; GB=25
+      R=(SC117/Qwen4-35B-A3B-abliterated-UD-GGUF "${QWEN4_ABL_REV:-adc42b50ad912f36717a5c8836bd1922a18caac7}")
+      FILES=("UD-Q4_K_XL/$(basename "$WANT")" "UD-Q4_K_XL/$(basename "$A2")")
+      # SC117's shard 2 (the n-gram table) is Unsloth's byte for byte (same sha256): link the stock one, not 11.5 GB again
+      [ -e "$A2" ] || [ ! -f "$STOCK" ] || ln "$STOCK" "$A2" 2>/dev/null || GB=37 ;;
+    *) echo "  no abliterated Qwen4 build for $ENG (wired: halogen, gufo, llamacpp)" >&2; exit 1 ;;
+  esac
+  [ -f "$STOCK" ] || { echo "  the stock Qwen4 files come first ($STOCK is missing): start $ENG once on the stock weights" >&2; exit 1; }
+  TODO=(); for f in "${FILES[@]}"; do [ -f "$DIR/$f" ] || TODO+=("$f"); done
+  if [ "${#TODO[@]}" = 0 ]; then
+    OUT=$(hf_verify "${R[0]}" "${R[1]}" "$DIR" --require "${FILES[@]}" 2>&1) && { echo "  already there: $WANT (verified)"; exit 0; }
+    echo "  $WANT is there but does not match the repo - delete the file named and re-run:" >&2; echo "$OUT" | sed 's/^/  /' >&2; exit 1
+  fi
+  AVAIL=$(free_gb "$DIR")
+  echo "  required download: ~$GB GB into $DIR${AVAIL:+ (free: ${AVAIL} GB)}"
+  [ "${AVAIL:-999}" -lt $((GB + 5)) ] && { echo "  only ${AVAIL} GB free - free up at least $((GB + 5)) GB first" >&2; exit 1; }
+  if [ "${2:-}" != --yes ]; then prompt_yn "download now?" n || { echo "  aborted" >&2; exit 1; }; fi
+  hf_bin || exit 1
+  echo "  downloading (resumable - re-run if interrupted) ..."
+  hf_dl "${R[0]}" "${TODO[@]}" --revision "${R[1]}" --local-dir "$DIR" || { echo "  download failed/incomplete - re-run to resume" >&2; exit 1; }
+  hf_verify "${R[0]}" "${R[1]}" "$DIR" --require "${FILES[@]}" \
+    || { echo "  a downloaded file does not match the repo - delete the file(s) named above and re-run" >&2; exit 1; }
+  echo "  download complete"; exit 0
+fi
 case "$ENG" in
   halogen)
     STOCK=$(bash "$REPO/server/start-halogen.sh" --print-stock)
@@ -76,12 +123,7 @@ DONE=(); [ "$ENG" = gufo ] && [ "$have_shards" = 0 ] && for s in "${SHARDS[@]}";
 DONE_GB=0; [ "${#DONE[@]}" -gt 0 ] && DONE_GB=$(du -cBG "${DONE[@]}" 2>/dev/null | tail -1 | cut -f1 | tr -dc 0-9)
 NEED=$((GB + 5 - ${HAVE_GB:-0} - ${DONE_GB:-0}))
 [ "${AVAIL:-999}" -lt "$NEED" ] && { echo "  only ${AVAIL} GB free - free up at least $NEED GB first" >&2; exit 1; }
-HF_BIN="$(command -v hf || command -v huggingface-cli || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null || true)"
-if [ -z "$HF_BIN" ]; then
-  echo "  no hf cli found - bootstrapping a venv (~40 MB) ..."
-  python3 -m venv "$HOME/.hf-venv" 2>/dev/null && "$HOME/.hf-venv/bin/pip" install -q -U huggingface_hub 2>/dev/null \
-    && HF_BIN="$HOME/.hf-venv/bin/hf" || { echo "  could not bootstrap the hf downloader - install huggingface_hub and re-run" >&2; exit 1; }
-fi
+hf_bin || exit 1
 echo "  downloading (resumable - re-run if interrupted) ..."
 if ! hf_dl "${ARGS[@]}" --local-dir "$DIR"; then
   [ "$ENG" = gufo ] && echo "  the gufo repo is gated: accept its terms on huggingface.co/brainnxdomain/Qwen3.8-Flash-Next-Uncensored-Gufo-GGUF, then: $HF_BIN auth login" >&2
