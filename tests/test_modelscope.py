@@ -55,11 +55,16 @@ d = tempfile.mkdtemp()
 part = ms.partial(d, "sub/a.gguf", sha(A))
 os.makedirs(os.path.dirname(part))
 open(part, "wb").write(A[:1 << 20])  # 1 MiB already fetched by hf
-assert ms.main(["o/r", "sub/a.gguf", "b.gguf", "--local-dir", d]) == 0  # b.gguf: ModelScope's hash differs, left to hf
+assert ms.main(["o/r", "sub/a.gguf", "b.gguf", "--local-dir", d]) == 3  # b.gguf: ModelScope's hash differs -> partial (3), left to hf
 assert open(f"{d}/sub/a.gguf", "rb").read() == A and not os.path.exists(part) and ranges == [1 << 20], ranges
 assert open(os.path.join(os.path.dirname(part), "a.gguf.metadata")).read().split("\n")[:2] == [COMMIT, sha(A)]
 assert not os.path.exists(f"{d}/b.gguf")
+assert ms.main(["o/r", "sub/a.gguf", "--local-dir", d]) == 0  # all requested files already on disk -> complete (0)
 assert ms.main(["o/r", "sub/a.gguf", "b.gguf", "--local-dir", d]) == 2  # a.gguf is done, b.gguf not there: nothing to fetch
+# When every requested file matches on ModelScope, exit 0 (complete, so hf_dl skips re-running hf)
+d2 = tempfile.mkdtemp()
+assert ms.main(["o/r", "sub/a.gguf", "--local-dir", d2]) == 0
+assert open(f"{d2}/sub/a.gguf", "rb").read() == A
 # ModelScope's list claims the right hash but its bytes are wrong: deleted, never moved into place
 MS_SHA["b.gguf"] = sha(B)
 assert ms.main(["o/r", "--include", "*.gguf", "--local-dir", d]) == 1
@@ -74,15 +79,29 @@ finally:
     ms.time.sleep = orig_sleep
 
 # hf_dl: hf that sends nothing for the window is stopped once, modelscope.py runs (a repo it cannot list, or offline: back to hf),
-# then hf runs again and finishes; no "attempt n of 5" for the switch
+# then hf runs again and finishes; no "attempt n of 5" for the switch; and HF_PREFER_MS=1 carries to the second hf_dl in the same shell
 T = tempfile.mkdtemp()
 fake = os.path.join(T, "hf")
 open(fake, "w").write(f"#!/bin/sh\ncase \"$*\" in *--dry-run*) exit 0 ;; esac\n"
                       f"[ -f {T}/ran ] && exit 0\ntouch {T}/ran; exec sleep 60\n")
 os.chmod(fake, 0o755)
 env = dict(os.environ, HF_BIN=fake, HF_STALL_S="4")
-r = subprocess.run(["bash", "-c", f'. "{REPO}/scripts/lib-hf.sh"; hf_dl nobody/none-such f.gguf --local-dir "{T}/dl"'], env=env,
-                   capture_output=True, text=True, timeout=60)
+r = subprocess.run(["bash", "-c",
+                    f'. "{REPO}/scripts/lib-hf.sh"; '
+                    f'hf_dl nobody/none-such f.gguf --local-dir "{T}/dl" && '
+                    f'hf_dl nobody/none-such f2.gguf --local-dir "{T}/dl"'],
+                   env=env, capture_output=True, text=True, timeout=60)
 assert r.returncode == 0 and "trying ModelScope" in r.stderr and "back to Hugging Face" in r.stderr and "attempt" not in r.stderr, r
+assert "trying ModelScope first" in r.stderr, r.stderr
+
+# hf_dl: non-zero exit from hf switches to ModelScope immediately without waiting for HF_STALL_S
+fake_err = os.path.join(T, "hf_err")
+open(fake_err, "w").write(f"#!/bin/sh\ncase \"$*\" in *--dry-run*) exit 0 ;; esac\n"
+                          f"[ -f {T}/err_ran ] && exit 0\ntouch {T}/err_ran; exit 1\n")
+os.chmod(fake_err, 0o755)
+env_err = dict(os.environ, HF_BIN=fake_err, HF_STALL_S="60")
+r2 = subprocess.run(["bash", "-c", f'. "{REPO}/scripts/lib-hf.sh"; hf_dl nobody/none-such f.gguf --local-dir "{T}/dl2"'],
+                    env=env_err, capture_output=True, text=True, timeout=20)
+assert r2.returncode == 0 and "Hugging Face failed (exit 1)" in r2.stderr and "trying ModelScope" in r2.stderr, r2
 srv.shutdown()
 print("ok")

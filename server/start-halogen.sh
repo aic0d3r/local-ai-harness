@@ -15,7 +15,8 @@ DEFAULT_TAG=0.19.1
 # tags can be re-pushed; the digest is the real pin. HALOGEN_IMAGE_DIGEST= (empty) runs the bare tag
 # (upgrade-halogen.sh does that to test a new tag, then stores the new pin in harness-pins, not in this file)
 DEFAULT_DIGEST=sha256:7ab5c3dfd77acb2387603f1807069cac3494e678f413c0670745ba2df74c0f0e
-. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../scripts/lib-pins.sh"
+SCRIPT_DIR=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+. "$SCRIPT_DIR/../scripts/lib-pins.sh"
 IMAGE_TAG="${HALOGEN_IMAGE_TAG:-$(pin_value HALOGEN_IMAGE_TAG "$DEFAULT_TAG")}"
 IMAGE_DIGEST="${HALOGEN_IMAGE_DIGEST-$(pin_value HALOGEN_IMAGE_DIGEST "$DEFAULT_DIGEST")}"
 IMAGE="ghcr.io/peonist-ai/halogen-flash-server:${IMAGE_TAG}${IMAGE_DIGEST:+@$IMAGE_DIGEST}"
@@ -34,8 +35,12 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = flint-
     --print-image) echo "$FLINT_IMAGE"; exit 0 ;;
     --print-ckpt) echo "$FW"; exit 0 ;;
     --check) for i in 0 1 2 3 4; do [ -f "$FW/model-0000$i.safetensors" ] || { echo "$FW/model-0000$i.safetensors"; exit 1; }; done; exit 0 ;;
-    --install) HF=$(command -v hf || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null) || { echo "no hf downloader: install huggingface_hub" >&2; exit 1; }
-               exec "$HF" download RecursiveSI/flint-int4 --revision "$FLINT_REV" --local-dir "$FW" ;;
+    --install) HF_BIN=$(command -v hf || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null) || { echo "no hf downloader: install huggingface_hub" >&2; exit 1; }
+               export HF_BIN
+               . "$SCRIPT_DIR/../scripts/lib-hf.sh"
+               FLINT_REPO=RecursiveSI/flint-int4
+               hf_dl "$FLINT_REPO" --revision "$FLINT_REV" --local-dir "$FW"
+               exit $? ;;
   esac
   # upgrade-halogen.sh tries a new Flash-Next tag through HALOGEN_IMAGE_TAG: that check means nothing on Flint's image
   [ -n "${HALOGEN_IMAGE_TAG:-}" ] && { echo "halogen serves Flint's preview image: upgrade halogen with Flash-Next as the saved model" >&2; exit 1; }
@@ -63,8 +68,12 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = qwen4-
       [ "$VISION" = 1 ] && [ ! -f "$QW/qwen4-35b-a3b-vision.hgn" ] && { echo "$QW/qwen4-35b-a3b-vision.hgn"; exit 1; }
       exit 0 ;;
     --install)
-      HF=$(command -v hf || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null) || { echo "no hf downloader: install huggingface_hub" >&2; exit 1; }
-      exec "$HF" download peonist-ai/halogen-qwen4-35b-a3b-ht4 --local-dir "$QW" ;;
+      HF_BIN=$(command -v hf || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null) || { echo "no hf downloader: install huggingface_hub" >&2; exit 1; }
+      export HF_BIN
+      . "$SCRIPT_DIR/../scripts/lib-hf.sh"
+      QWEN4_REPO=peonist-ai/halogen-qwen4-35b-a3b-ht4
+      hf_dl "$QWEN4_REPO" --local-dir "$QW"
+      exit $? ;;
   esac
   [ -f "$QW/qwen4-35b-a3b-ht4.hgn" ] || { echo "Qwen4 weights are not in $QW - get them: $0 --install (~40 GB)" >&2; exit 1; }
   RENDER_GID=$(getent group render | cut -d: -f3); VIDEO_GID=$(getent group video | cut -d: -f3)

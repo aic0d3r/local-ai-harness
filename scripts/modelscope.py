@@ -6,7 +6,8 @@ from ModelScope's copy of the repo (www.modelscope.ai), for when Hugging Face's 
 Only files whose SHA-256 on ModelScope equals the one Hugging Face lists at the pinned revision are fetched; ModelScope is
 trusted for bytes, never for hashes. They go into hf's own partial file (either side resumes the other's bytes), are hashed
 again, and are moved into place with hf's metadata, so hf counts them as done and fetches only what ModelScope lacks.
-Exit 0: every file ModelScope has is in place; 2: ModelScope has none of them; 1: a download or hash failure. Stdlib only."""
+Exit 0: every requested file is in place; 3: ModelScope fetched some files, hf must fetch the rest;
+2: ModelScope has none of the needed files; 1: a download or hash failure. Stdlib only."""
 import base64, fnmatch, hashlib, importlib.util, json, os, sys, time, urllib.parse, urllib.request
 
 MS = "https://www.modelscope.ai"
@@ -69,13 +70,34 @@ def fetch(url, dst, size, show):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "local-ai-harness", "Range": f"bytes={have}-"})
             with urllib.request.urlopen(req, timeout=30) as r, open(dst, "ab" if r.status == 206 else "wb") as f:
-                while chunk := r.read(1 << 23):
+                while chunk := r.read(1 << 20):
                     f.write(chunk)
                     show()
         except OSError as e:
-            sys.stderr.write(f"\r\033[K  ! ModelScope: {e}; resuming\n")
+            sys.stderr.write(f"\r\033[K  ! [ModelScope] {e}; resuming\n")
+            sys.stderr.flush()
             time.sleep(3)
     return os.path.exists(dst) and os.path.getsize(dst) == size
+
+
+def hash_file(path, size, name, tag):
+    """SHA-256 with live percentage on a terminal so multi-GB shards never look frozen."""
+    h, done, last, tty = hashlib.sha256(), 0, 0.0, sys.stderr.isatty()
+    if tty:
+        sys.stderr.write(f"\r\033[K  {tag} verifying {name} (0%) ...")
+        sys.stderr.flush()
+    else:
+        sys.stderr.write(f"  {tag} verifying {name} ...\n")
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 23):
+            h.update(chunk)
+            done += len(chunk)
+            now = time.monotonic()
+            if tty and size > 0 and now - last >= 0.5:
+                sys.stderr.write(f"\r\033[K  {tag} verifying {name} ({min(100, done * 100 // size)}%) ...")
+                sys.stderr.flush()
+                last = now
+    return h.hexdigest()
 
 
 def main(argv):
@@ -83,44 +105,66 @@ def main(argv):
     if not (repo and d):
         print(__doc__, file=sys.stderr)
         return 1
+    tty = sys.stderr.isatty()
+    if tty:
+        sys.stderr.write("\r\033[K  [ModelScope] checking mirror file list ...")
+        sys.stderr.flush()
     vh = load("verify-hf")
     try:
         hf = vh.listing(repo, rev, HF)
         commit = get(f"{HF}/api/models/{repo}/revision/{urllib.parse.quote(rev, safe='')}")["sha"]
         ms = {f["Path"]: f for f in (get(f"{MS}/api/v1/models/{repo}/repo/files?Revision=master&Recursive=true").get("Data") or {}).get("Files") or []}
     except (OSError, ValueError, KeyError) as e:
-        print(f"  ModelScope: could not compare file lists ({e}); staying on Hugging Face", file=sys.stderr)
+        sys.stderr.write(f"\r\033[K  [ModelScope] could not compare file lists ({e}); using Hugging Face\n")
         return 2
     # shortcut: one page of ModelScope's file list (all 84 files of the biggest repo here); page it if a repo outgrows that
-    todo = [p for p in wanted(sorted(hf), files, inc, exc)
-            if hf[p]["sha256"] and (ms.get(p) or {}).get("Sha256") == hf[p]["sha256"]
-            and not (os.path.isfile(os.path.join(d, p)) and os.path.getsize(os.path.join(d, p)) == hf[p]["size"])]
+    want = wanted(sorted(hf), files, inc, exc)
+    need = [p for p in want if not (os.path.isfile(os.path.join(d, p)) and os.path.getsize(os.path.join(d, p)) == hf[p]["size"])]
+    if not need:
+        if tty:
+            sys.stderr.write("\r\033[K")
+            sys.stderr.flush()
+        return 0
+    todo = [p for p in need if hf[p]["sha256"] and (ms.get(p) or {}).get("Sha256") == hf[p]["sha256"]]
+    missing = [p for p in need if p not in set(todo)]
     if not todo:
+        if tty:
+            sys.stderr.write("\r\033[K")
+            sys.stderr.flush()
         return 2
     prog = load("hf-progress")
     parts = {p: partial(d, p, hf[p]["sha256"]) for p in todo}
     total = sum(hf[p]["size"] for p in todo)
-    start, seen, last, finished = time.monotonic(), [], [0.0], [0]
+    start, seen, last, finished, cur, cur_name, eta_rate = time.monotonic(), [], [0.0], [0], [1], [""], [0.0]
 
-    def show():  # the same line as hf-progress.py, every 2 s on a terminal
+    def show(force=False):  # the same line as hf-progress.py, 30 s rolling window on a terminal
         now = time.monotonic()
-        if now - last[0] < 2 or not sys.stderr.isatty():
+        if not tty or (not force and now - last[0] < 2):
             return
         done = finished[0] + sum(os.path.getsize(f) for f in parts.values() if os.path.exists(f))
         seen.append((now, done))
-        del seen[:-6]
-        rate = (seen[-1][1] - seen[0][1]) / (seen[-1][0] - seen[0][0]) if len(seen) > 1 else 0
-        sys.stderr.write(f"\r{prog.line(done, total, rate)}\033[K")
+        while len(seen) > 2 and now - seen[0][0] > 30:
+            seen.pop(0)
+        rate = max(0.0, (seen[-1][1] - seen[0][1]) / (seen[-1][0] - seen[0][0])) if seen[-1][0] - seen[0][0] >= 2 else 0.0
+        if rate > 0:
+            eta_rate[0] = rate if eta_rate[0] <= 0 else 0.7 * eta_rate[0] + 0.3 * rate
+        files_s = f"{cur[0]}/{len(todo)}" if len(todo) > 1 else None
+        text = prog.line(done, total, rate, source="ModelScope", files=files_s,
+                         elapsed=now - start, current=cur_name[0], eta_rate=eta_rate[0] or rate)
+        sys.stderr.write(f"\r{prog.fit(text)}\033[K")
+        sys.stderr.flush()
         last[0] = now
-    for p in todo:
+    for idx, p in enumerate(todo, 1):
+        cur[0], cur_name[0] = idx, os.path.basename(p)
+        show(force=True)
         url = f"{MS}/models/{repo}/resolve/master/{urllib.parse.quote(p)}"
         if not fetch(url, parts[p], hf[p]["size"], show):
-            sys.stderr.write(f"\r\033[K  ! ModelScope: {p} did not complete; hf resumes it\n")
+            sys.stderr.write(f"\r\033[K  ! [ModelScope] {p} did not complete; hf resumes it\n")
             return 1
-        sys.stderr.write(f"\r\033[K  checking {os.path.basename(p)} against Hugging Face's SHA-256 ...\n")
-        if vh.sha256(parts[p], hf[p]["size"]) != hf[p]["sha256"]:
+        tag = f"[ModelScope {idx}/{len(todo)}]" if len(todo) > 1 else "[ModelScope]"
+        if hash_file(parts[p], hf[p]["size"], os.path.basename(p), tag) != hf[p]["sha256"]:
             os.remove(parts[p])  # bad bytes: hf starts this file over
-            sys.stderr.write(f"  ! {p}: ModelScope's bytes do not match Hugging Face's SHA-256; deleted, hf fetches it again\n")
+            sys.stderr.write(f"\r\033[K  ! {p}: ModelScope's bytes do not match Hugging Face's SHA-256; deleted, hf fetches it again\n")
             return 1
         dst = os.path.join(d, p)
         os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
@@ -128,8 +172,10 @@ def main(argv):
         finished[0] += hf[p]["size"]
         with open(os.path.join(os.path.dirname(parts[p]), os.path.basename(p) + ".metadata"), "w") as f:
             f.write(f"{commit}\n{hf[p]['sha256']}\n{time.time()}\n")  # hf's metadata: this commit and etag are done
-    mins = (time.monotonic() - start) / 60
-    sys.stderr.write(f"  \u2713 {total / 1e9:.1f} GB from ModelScope in {mins:.0f} min, SHA-256 checked against Hugging Face\n")
+    sys.stderr.write(f"\r\033[K  \u2713 {total / 1e9:.1f} GB from ModelScope in {prog.dur(time.monotonic() - start)} (SHA-256 verified against Hugging Face)\n")
+    if missing:
+        sys.stderr.write(f"  [ModelScope] fetched {len(todo)}/{len(need)} file(s); resuming remaining {len(missing)} on Hugging Face\n")
+        return 3
     return 0
 
 
