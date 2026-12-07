@@ -64,6 +64,7 @@ case "$1" in
        if [ ! -f "$S/c.g1" ]; then sleep 100000 & echo $! > "$S/pid.g1"; echo "ghcr.io/gufo-org/toolboxes/gufo-runtime:1|$!" > "$S/c.g1"; fi
        grep -qx "${d##*@}" "$S/dead" 2>/dev/null && exec sleep 100000
        grep -qx "${d##*@}" "$S/slow" 2>/dev/null && export FAKE_SLOW=1
+       if [ -f "$S/dl" ]; then echo "    Downloading the model files: 7.5 of 37.1 GB"; sleep 1.5; fi
        exec python3 "$T/fake_strata.py" "$PORT" ;;
   *) exit 0 ;;
 esac
@@ -117,6 +118,24 @@ runp
 check "upgrade to eeee succeeds" '[ "$RC" = 0 ] && [ "$(serving_digest)" = "ghcr.io/niko1221/strata@sha256:eeee" ] && up'
 check "the failed upgrades left the rollback alone; eeee's is bbbb" 'grep -qx "PREV_STRATA_IMAGE=ghcr.io/niko1221/strata@sha256:bbbb" "$PINS" && [ "$(grep -c ^PREV_ "$PINS")" = 1 ]'
 check "the gufo container was never stopped in any scenario" '! grep -q "^stop g1" "$S/log" && gufo_alive'
+
+echo "== Strata down under a TTY with HARNESS_INDENT: says starting and surfaces download progress"
+docker stop c1 >/dev/null 2>&1; docker stop g1 >/dev/null 2>&1; sleep 0.5
+echo "sha256:ff00" > "$S/tagref:latest-test"; touch "$S/dl"
+OUT_PTY=$(HARNESS_INDENT="  " python3 -c 'import os, pty, select, subprocess, sys
+m, s = pty.openpty()
+p = subprocess.Popen(["bash", sys.argv[1]], stdin=s, stdout=s, stderr=s, close_fds=True)
+os.close(s); buf = bytearray()
+while True:
+    if not select.select([m], [], [], 10)[0]: break
+    try: chunk = os.read(m, 4096)
+    except OSError: break
+    if not chunk: break
+    buf.extend(chunk)
+os.close(m); p.wait(); sys.stdout.buffer.write(buf); sys.exit(p.returncode)' "$REPO/scripts/upgrade-strata.sh"); RC_PTY=$?
+rm -f "$S/dl"; OUTS+=("$OUT_PTY")
+check "exits 0, indents steps, says starting Strata (not restarting)" '[ "$RC_PTY" = 0 ] && printf "%s" "$OUT_PTY" | grep -q "  \[2/3\] starting Strata (log: ~/.cache/strata-upgrade.log.server)"'
+check "shows live download progress from the server log on a TTY" 'printf "%s" "$OUT_PTY" | grep -q "waiting for Strata .*Downloading the model files: 7.5 of 37.1 GB"'
 
 echo "== Strata down, gufo answering on its port: refused before anything is pulled or stopped"
 docker stop c1 >/dev/null 2>&1; sleep 0.5
