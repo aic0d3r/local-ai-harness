@@ -1073,9 +1073,19 @@ for mid, need in (("qwen4-q4", "0.40.0"), ("inkling2-mini", "0.37.0")):
 # same for osmos: Qwen4 needs osmos 0.25.0+ (refused unless the accepted upgrade reaches it)
 open(h.MODEL_FILE, "w").write("qwen4-q4\n")
 h.upkeep.engine_have = lambda e: "v0.22.3"
-h.subprocess.run = lambda a, **k: types.SimpleNamespace(returncode=1)
+h.subprocess.run = lambda a, **k: types.SimpleNamespace(returncode=1, stdout="")
 assert h.plan_start("osmos", {}) is None and h.plan_start("osmos", {}, upgrade="osmos v0.22.3 → v0.24.0") is None
 assert h.plan_start("osmos", {}, upgrade="osmos v0.22.3 → v0.25.2")["osmos_pack"] == "qwen4-q4"
+# same for Strata: Qwen4 needs 0.2.26+ (fresh install with have="" allowed; old install refused unless upgrade reaches it, and sets strata_update)
+h.upkeep.engine_have = lambda e: ""
+assert h.plan_start("strata", {})["install"] == "strata"
+h.upkeep.engine_have = lambda e: "v0.2.22"
+assert h.plan_start("strata", {}) is None and h.plan_start("strata", {}, upgrade="Strata v0.2.22 → v0.2.25") is None
+splan = h.plan_start("strata", {}, upgrade="Strata v0.2.22 → v0.2.26")
+assert splan["install"] == "strata" and splan["strata_update"] is True, splan
+s_envs = []
+h.subprocess.run = lambda a, **k: s_envs.append((a[-2], (k.get("env") or {}).get("STRATA_UPDATE"))) or types.SimpleNamespace(returncode=0)
+assert h.prepare_start(dict(splan), {}) and s_envs == [(os.path.join(h.REPO, "scripts", "install-strata.sh"), "1")], s_envs
 h.upkeep.engine_have = real_have
 h.subprocess.run = real_run
 for n, f in saved.items(): setattr(h, n, f)

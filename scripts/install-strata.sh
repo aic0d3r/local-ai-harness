@@ -68,6 +68,10 @@ if [ ! -f "$DIR/setup.sh" ]; then
   git clone https://github.com/Niko1221/Strata.git "$DIR" || { echo "  git clone failed" >&2; exit 1; }
 fi
 cd "$DIR" || exit 1
+if [ "${STRATA_UPDATE:-0}" = 1 ] && [ -f "$DIR/update.sh" ]; then
+  echo "  updating Strata in $DIR before installing $MODEL_ID"
+  sh ./update.sh --yes < /dev/null || { echo "  Strata update.sh failed - resolve it in $DIR and re-run" >&2; exit 1; }
+fi
 # Strata only knows the Dynamic 3.1 UD-Q4_K_XL shards from 0.2.11; an older checkout fails deep inside its setup
 TAG=$(git describe --tags 2>/dev/null | sed 's/^v//; s/-.*//')
 if [ -n "$TAG" ] && [ "$(printf '%s\n0.2.11\n' "$TAG" | sort -V | head -1)" != 0.2.11 ]; then

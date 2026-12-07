@@ -402,6 +402,13 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
         plan["download"] = True
     m = common.engine_model(engine)
     own = m != common.DEFAULT_MODEL  # another model than Flash-Next: the stock/abliterated answer and its downloads do not apply
+    if engine == "strata" and common.catalog().get(m, {}).get("strata_min"):  # Qwen4 / Inkling: models newer Strata releases added
+        have, need = upkeep.engine_have("strata"), common.catalog()[m]["strata_min"]
+        if have and (upkeep._ver(have) or ("v", ())) < upkeep._ver(need):  # empty = not installed yet (fresh install fetches latest)
+            new = upgrade.rpartition("→")[2].strip()
+            if (upkeep._ver(new) or ("v", ())) < upkeep._ver(need):
+                print(f"Strata {have} cannot load {common.model_name(m)}: it needs Strata {need} or newer. Upgrade first: scripts/upgrade-strata.sh")
+                return None
     if engine == "strata" and not strata_installed() and own:
         free = common.free_gb(os.path.expanduser("~"))
         e = common.catalog()[m]
@@ -410,6 +417,8 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
                    False, [f"the install {strata_how()}"]):
             return None
         plan["install"] = "strata"
+        if upgrade:  # an existing source checkout needs ./update.sh before setup.sh --family knows a newer model
+            plan["strata_update"] = True
     elif engine == "strata" and not strata_installed():
         free = common.free_gb(os.path.expanduser("~"))
         what = "uses gufo's orca-uncensored shards in place" if common.weights_pref() == "abliterated" else "uses the stock UD-Q4_K_XL that gufo shares in place"
@@ -466,7 +475,7 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
         if (upkeep._ver(have) or ("v", ())) < upkeep._ver(need):
             new = upgrade.rpartition("→")[2].strip()
             if (upkeep._ver(new) or ("v", ())) < upkeep._ver(need):
-                print(f"osmos {have or '?'} cannot load {common.model_name(m)}: it needs osmos {need} or newer. Upgrade first: scripts/upgrade-osmos.sh")
+                print(f"osmos {have or '?'} cannot load {common.model_name(m)}: it needs osmos {need} or newer. Upgrade first: scripts/upgrade-osmos.sh --build-only")
                 return None
     if engine == "osmos" and _hw.osmos_own() and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True).returncode:
         free = common.free_gb(os.path.expanduser("~"))
@@ -539,8 +548,9 @@ def prepare_start(plan, running, say=lambda key: None):
     sq = plan.pop("stock", False)
     if sq and failed("stock", ["bash", os.path.join(common.REPO, "scripts", "download-stock.sh"), "--yes"], env=dict(os.environ, GUFO_QUANT=sq)):
         return False  # same for stock: Strata installs on top of the shared UD-Q4_K_XL
-    inst = plan.pop("install", None)
-    return not (inst and failed("install", ["bash", os.path.join(common.REPO, "scripts", f"install-{inst}.sh"), "--yes"]))
+    inst, sup = plan.pop("install", None), plan.pop("strata_update", False)
+    return not (inst and failed("install", ["bash", os.path.join(common.REPO, "scripts", f"install-{inst}.sh"), "--yes"],
+                                **({"env": dict(os.environ, STRATA_UPDATE="1")} if sup else {})))
 
 
 def start_engine(engine, running, plan=None, wait_s=900):
@@ -832,11 +842,12 @@ def rollback_engine(eng):
         return
     if pick == opt_keep:
         return upkeep.forget_rollback(eng, pins)
-    # a gufo or osmos too old for the saved model (Qwen4, Inkling) would be stopped/rebuilt here and then refuse to start: refuse first
+    # a gufo, osmos or Strata too old for the saved model (Qwen4, Inkling) would be stopped/rebuilt here and then refuse to start: refuse first
     m = common.engine_model(eng)
-    for e, key, pin in (("gufo", "gufo_min", "GUFO_VERSION"), ("osmos", "osmos_min", "OSMOS_TAG")):
+    for e, key, pin in (("gufo", "gufo_min", "GUFO_VERSION"), ("osmos", "osmos_min", "OSMOS_TAG"), ("strata", "strata_min", "STRATA_IMAGE")):
         need, (_, old, dflt) = common.catalog().get(m, {}).get(key), pins.get(pin, (None, None, None))
-        if eng == e and need and (old or dflt) and (upkeep._ver(old or dflt) or ("v", ())) < upkeep._ver(need):
+        ver = upkeep.pin_label(old) if e == "strata" and old else (old or dflt)
+        if eng == e and need and ver and (upkeep._ver(ver) or ("v", ())) < upkeep._ver(need):
             return print(f"! {common.ename(eng)} {lp} cannot load {common.model_name(m)} (it needs {need}): pick another model first (./harness config), then roll back")
     if eng == "osmos":  # a source build: upgrade-osmos.sh checks out, rebuilds, checks, and goes back to now if that fails
         if subprocess.run(["bash", upkeep.upgrader(eng), prev]).returncode:
@@ -1227,6 +1238,8 @@ def cmd_setup(a):
                 print("\n" + tui.paint("1", textwrap.fill(s, tui.term_width(), initial_indent=f"[{n}/{len(steps)}] ", subsequent_indent="      ")))
     # osmos pack installs read the local libosmos checkout's packs.json: build the upgrade first when fetching a pack
     osmos_upgrade_first = bool(upgrade and eng == "osmos" and plan and plan.get("osmos_pack"))
+    # source Strata with a pending upgrade updates inside install-strata.sh (STRATA_UPDATE=1) before setup.sh --family runs
+    strata_upgrade_in_install = bool(upgrade and eng == "strata" and plan and plan.get("strata_update"))
     if not a.yes and sys.stdin.isatty():
         # shortcut: this reads speeds() by model and weights while finish() checks the exact tune key (gufo quant included), so a
         # quant change can probe without being listed; pass that key here if it confuses anyone
@@ -1254,7 +1267,7 @@ def cmd_setup(a):
             ("install", p.get("install") == "strata" and (
                 f"install Strata with {common.catalog()[ms]['label']} (" + ("reuses weights on disk)" if _hw.has_weights("strata", ms) else f"its setup downloads ~{common.catalog()[ms]['download_gb']} GB, resumable)") if ms != common.DEFAULT_MODEL else
                 f"install Strata for the {common.weights_pref()} weights (" + ("orca-uncensored in place" if common.weights_pref() == "abliterated" else "shared stock UD-Q4_K_XL in place") + ")")),
-            ("upgrade", upgrade and not osmos_upgrade_first and f"upgrade {upgrade}"),
+            ("upgrade", upgrade and not (osmos_upgrade_first or strata_upgrade_in_install) and f"upgrade {upgrade}"),
             ("start", (f"restart {common.ename(eng)} on {common.model_name(common.engine_model(eng))}" if eng in plan["stop"] else f"start {common.ename(eng)}")
              if plan else f"use the running {common.ename(eng)}"),
             ("tune", not (a.no_tune or tuned) and "measure speed (<2 min)")) if s]
@@ -1302,7 +1315,7 @@ def cmd_setup(a):
     if plan and not prepare_start(plan, {x["engine"]: x for x in d["engines"]}, say):
         sys.exit(f"\n! a step before starting {common.ename(eng)} failed (output above); nothing was started." + (f" {', '.join(map(common.ename, stopped))} was stopped for it: ./start.sh brings the saved engine back." if stopped else "")
                  + " Re-run ./setup.sh to resume: downloads continue where they stopped.")
-    if upgrade and not osmos_upgrade_first:  # a gufo upgrade needs halogen already stopped; the upgraders start/restart the server themselves
+    if upgrade and not (osmos_upgrade_first or strata_upgrade_in_install):  # a gufo upgrade needs halogen already stopped; the upgraders start/restart the server themselves
         say("upgrade") if steps else print(f"\n== upgrading {common.ename(eng)} ==")
         if pull and pull.poll() is None:
             print("  still pulling the image, waiting …", flush=True)
