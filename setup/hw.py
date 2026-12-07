@@ -229,6 +229,18 @@ def has_weights(engine, model):
     return False
 
 
+def other_weights_note(engine, model):
+    """When another engine already has weights for `model` on disk that `engine` cannot reuse, return a short note explaining why."""
+    if not model or has_weights(engine, model):
+        return ""
+    others = [e for e in common.catalog().get(model, {}).get("engines", ()) if e != engine and has_weights(e, model)]
+    if not others:
+        return ""
+    if model in SHARED_GGUFS and engine not in ("strata", "gufo", "llamacpp") and find_shared_gguf(model):
+        return f"separate from {common.quant_of(model) or 'GGUF'} on disk"
+    return f"separate from {common.ename(others[0])}'s copy on disk"
+
+
 def ask_route(esc=None):
     """Strix Halo: ask which MODEL to run and pick its best engine (profiles.json \"routes\"). Saves the model answer.
     -> (engine, model), None when the box is not a Strix Halo / there is no terminal, ENGINE_MENU when the user wants

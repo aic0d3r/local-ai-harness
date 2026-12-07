@@ -386,7 +386,8 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
     if flint and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True).returncode:
         hm = common.engine_model("halogen")
         free = common.free_gb(os.path.expanduser("~"))
-        if not yes(f"Download {common.model_name(hm)} weights for halogen? ~{common.catalog()[hm]['halogen_gb']} GB, {free} GB free, resumable"):
+        note = _hw.other_weights_note("halogen", hm)
+        if not yes(f"Download {common.engine_model_label('halogen', hm)} weights for halogen? ~{common.engine_download_gb('halogen', hm)} GB, {free} GB free, resumable" + (f" ({note})" if note else "")):
             return None
         plan["halogen_flint"] = True
     if engine == "halogen" and not flint and not os.path.isfile(common.halogen_ckpt()):
@@ -465,9 +466,10 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
         genv = dict(os.environ, GUFO_IMAGE=plan["gufo_image"]) if plan.get("gufo_image") else None
         if subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True, env=genv).returncode:
             free = common.free_gb(os.path.expanduser("~"))
+            note = _hw.other_weights_note("gufo", m)
             desc = "Unsloth's UD-Q4_K_XL + MTP + vision projector, ~{gb} GB, {free} GB free, resumable" if m == "qwen4-q4" \
                 else "Unsloth's UD-Q4_K_XL + its DSpark drafter, ~{gb} GB, {free} GB free, fetched and checked by `gufo model install`"
-            if not yes(f"Download {common.model_name(m)} for gufo? " + desc.format(gb=common.catalog()[m]["download_gb"], free=free)):
+            if not yes(f"Download {common.engine_model_label('gufo', m)} for gufo? " + desc.format(gb=common.engine_download_gb("gufo", m), free=free) + (f" ({note})" if note else "")):
                 return None
             plan["gufo_model"] = True
     if engine == "osmos" and common.catalog().get(m, {}).get("osmos_min"):  # Qwen4: packs newer libosmos releases added
@@ -475,12 +477,13 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
         if (upkeep._ver(have) or ("v", ())) < upkeep._ver(need):
             new = upgrade.rpartition("→")[2].strip()
             if (upkeep._ver(new) or ("v", ())) < upkeep._ver(need):
-                print(f"osmos {have or '?'} cannot load {common.model_name(m)}: it needs osmos {need} or newer. Upgrade first: scripts/upgrade-osmos.sh --build-only")
+                print(f"osmos {have or '?'} cannot load {common.engine_model_label('osmos', m)}: it needs osmos {need} or newer. Upgrade first: scripts/upgrade-osmos.sh --build-only")
                 return None
     if engine == "osmos" and _hw.osmos_own() and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True).returncode:
         free = common.free_gb(os.path.expanduser("~"))
-        if not yes(f"Download osmos's {common.model_name(m)} pack ({common.catalog()[m]['osmos']})? ~{common.catalog()[m]['download_gb']} GB, {free} GB free, "
-                      "fetched and checked by libosmos's installer"):
+        note = _hw.other_weights_note("osmos", m)
+        if not yes(f"Download osmos's {common.engine_model_label('osmos', m)} pack ({common.catalog()[m]['osmos']})? ~{common.engine_download_gb('osmos', m)} GB, {free} GB free"
+                      + (f" ({note})" if note else "") + ", fetched and checked by libosmos's installer"):
             return None
         plan["osmos_pack"] = m
     if engine == "ciru" and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True,
@@ -517,10 +520,11 @@ def prepare_start(plan, running, say=lambda key: None):
     say(plan key) runs before each part that is in the plan (setup's numbered step headers)."""
     stop, dl, wd = plan["stop"], plan["download"], plan.get("weights")
     plan["stop"], plan["download"], plan["weights"] = [], False, None
+    exec_cmd = getattr(getattr(say, "__self__", None), "run", None) or (lambda cmd, **kw: subprocess.run(cmd, **kw).returncode)
 
     def failed(key, cmd, **kw):  # its step header, then the command: -> True when it failed
         say(key)
-        return subprocess.run(cmd, **kw).returncode != 0
+        return exec_cmd(cmd, **kw) != 0
     if stop:
         say("stop")
     if any(not stop_engine(e, running) for e in stop or []):
@@ -1134,6 +1138,8 @@ def finish(eng, mod, no_tune, launch=False, share=False):
                 print(f"  ! decode varied by {sp} t/s between runs (more than the text alone moves it): if other apps were busy, close them and re-run ./harness tune")
             if m:
                 benchmarks.share_post(eng, mod, m)
+        if _step_tracker:
+            _step_tracker.done()
     if common.no_pi():
         e = common.PROFILES["engines"][eng]
         passed = verified(eng)
@@ -1193,6 +1199,9 @@ def restore_answers(snap):
             open(p, "w").write(txt)
 
 
+_step_tracker = None
+
+
 def cmd_setup(a):
     global UNDO
     UNDO = snapshot_answers() if not a.yes and sys.stdin.isatty() else None
@@ -1230,12 +1239,10 @@ def cmd_setup(a):
         if loose and tui.ask_yn(f"Pin {', '.join(l for l, _ in loose)} to the reviewed versions? they run in every pi session; "
                                 "`pi update` would move them unreviewed"):
             pins = [s for _, s in loose]
+    global _step_tracker
     steps = []  # (plan key, text) in the order they run: the "about to" list, then a numbered header as each one starts
-
-    def say(key):
-        for n, (k, s) in enumerate(steps, 1):
-            if k == key:
-                print("\n" + tui.paint("1", textwrap.fill(s, tui.term_width(), initial_indent=f"[{n}/{len(steps)}] ", subsequent_indent="      ")))
+    tracker = _step_tracker = tui.StepTracker(steps)
+    say = tracker.say
     # osmos pack installs read the local libosmos checkout's packs.json: build the upgrade first when fetching a pack
     osmos_upgrade_first = bool(upgrade and eng == "osmos" and plan and plan.get("osmos_pack"))
     # source Strata with a pending upgrade updates inside install-strata.sh (STRATA_UPDATE=1) before setup.sh --family runs
@@ -1248,27 +1255,35 @@ def cmd_setup(a):
         stops = [e for e in plan["stop"] if e != eng] if plan else []  # eng itself in there = a restart onto the new answer
         p = plan or {}
         ms = common.engine_model("strata")
+
+        def reuse_suffix(e, m):
+            note = _hw.other_weights_note(e, m)
+            return f"; {note}" if note else ""
+
+        om = p["osmos_pack"] if isinstance(p.get("osmos_pack"), str) else "inkling2-mini"
+        hm = common.engine_model("halogen")
+        gm = common.engine_model(eng)
+        cm = common.engine_model("ciru")
         steps += [(k, s) for k, s in (  # prepare_start's order
             ("pi", ("skip pi wiring (engine + sidecar only)" if common.no_pi() else "update pi extensions, providers, skills")
              + (f"; pin {', '.join(l for l, _ in loose)} to the reviewed versions" if pins else "")),
             ("upgrade", osmos_upgrade_first and f"upgrade {upgrade}"),
             ("stop", stops and f"stop {', '.join(map(common.ename, stops))} and the ling-tiny sidecar"),
-            ("download", p.get("download") and f"download halogen (~124 GB, {common.free_gb(os.environ.get('HALOGEN_MODELS') or os.path.expanduser('~/models'))} GB free, resumable)"),
-            ("ciru_install", p.get("ciru_install") and f"install CIRU and Inkling 2 Mini (~43 GB with its venv, {free}, resumable)"),
+            ("download", p.get("download") and f"download halogen (~124 GB, {common.free_gb(os.environ.get('HALOGEN_MODELS') or os.path.expanduser('~/models'))} GB free, resumable{reuse_suffix('halogen', common.DEFAULT_MODEL)})"),
+            ("ciru_install", p.get("ciru_install") and f"install CIRU and {common.engine_model_label('ciru', cm)} (~43 GB with its venv, {free}, resumable{reuse_suffix('ciru', cm)})"),
             ("kyojin_install", p.get("kyojin_install") and f"download GLM-5.3-Flash EXL3 (~100 GB) and pull Kyojin's container (~11 GB, {free}, resumable)"),
             ("weights", p.get("weights") and f"download the abliterated {common.ename(eng)} weights (~{p.get('weights_gb')} GB, {free}, resumable"
              + ("; gated: accept its terms on Hugging Face and run `hf auth login` first)" if eng == "strata" else ")")),
             ("g27", p.get("g27") and f"download {common.catalog()[p['g27']]['label'].split(' (')[0]} (~{p.get('g27_gb', common.catalog()[p['g27']]['download_gb'])} GB, {free}, resumable)"),
-            ("osmos_pack", p.get("osmos_pack") and (lambda m: f"download osmos's {common.model_name(m)} pack (~{common.catalog()[m]['download_gb']} GB, {free})")(
-                p["osmos_pack"] if isinstance(p["osmos_pack"], str) else "inkling2-mini")),
-            ("halogen_flint", p.get("halogen_flint") and f"download {common.model_name(common.engine_model('halogen'))} weights for halogen (~{common.catalog()[common.engine_model('halogen')]['halogen_gb']} GB, {free}, resumable)"),
-            ("gufo_model", p.get("gufo_model") and f"download {common.model_name(common.engine_model(eng))} for gufo (~{common.catalog()[common.engine_model(eng)]['download_gb']} GB, {free}, resumable)"),
+            ("osmos_pack", p.get("osmos_pack") and f"download osmos's {common.engine_model_label('osmos', om)} pack (~{common.engine_download_gb('osmos', om)} GB, {free}{reuse_suffix('osmos', om)})"),
+            ("halogen_flint", p.get("halogen_flint") and f"download {common.engine_model_label('halogen', hm)} weights for halogen (~{common.engine_download_gb('halogen', hm)} GB, {free}, resumable{reuse_suffix('halogen', hm)})"),
+            ("gufo_model", p.get("gufo_model") and f"download {common.engine_model_label('gufo', gm)} for gufo (~{common.engine_download_gb('gufo', gm)} GB, {free}, resumable{reuse_suffix('gufo', gm)})"),
             ("stock", p.get("stock") and f"download the stock {p['stock']} (~{common.quant_gb(p['stock'])} GB, {free}, resumable)"),
             ("install", p.get("install") == "strata" and (
-                f"install Strata with {common.catalog()[ms]['label']} (" + ("reuses weights on disk)" if _hw.has_weights("strata", ms) else f"its setup downloads ~{common.catalog()[ms]['download_gb']} GB, resumable)") if ms != common.DEFAULT_MODEL else
+                f"install Strata with {common.catalog()[ms]['label']} (" + ("reuses weights on disk)" if _hw.has_weights("strata", ms) else f"its setup downloads ~{common.engine_download_gb('strata', ms)} GB, resumable{reuse_suffix('strata', ms)})") if ms != common.DEFAULT_MODEL else
                 f"install Strata for the {common.weights_pref()} weights (" + ("orca-uncensored in place" if common.weights_pref() == "abliterated" else "shared stock UD-Q4_K_XL in place") + ")")),
             ("upgrade", upgrade and not (osmos_upgrade_first or strata_upgrade_in_install) and f"upgrade {upgrade}"),
-            ("start", (f"restart {common.ename(eng)} on {common.model_name(common.engine_model(eng))}" if eng in plan["stop"] else f"start {common.ename(eng)}")
+            ("start", (f"restart {common.ename(eng)} on {common.engine_model_label(eng, common.engine_model(eng))}" if eng in plan["stop"] else f"start {common.ename(eng)}")
              if plan else f"use the running {common.ename(eng)}"),
             ("tune", not (a.no_tune or tuned) and "measure speed (<2 min)")) if s]
         items = choices_items(eng)
@@ -1309,10 +1324,12 @@ def cmd_setup(a):
         if not upkeep.run_upgrade(eng, indent="  " if steps else "", args=("--build-only",)):
             need = common.catalog().get(common.engine_model("osmos"), {}).get("osmos_min")
             if need and (upkeep._ver(upkeep.engine_have("osmos")) or ("v", ())) < upkeep._ver(need):
-                sys.exit(f"\n! osmos upgrade failed and {common.model_name(common.engine_model('osmos'))} needs osmos {need}+; nothing was stopped or started.")
+                tracker.fail()
+                sys.exit(f"\n! osmos upgrade failed and {common.engine_model_label('osmos', common.engine_model('osmos'))} needs osmos {need}+; nothing was stopped or started.")
             print("! upgrade failed; continuing on the pinned version")
     stopped = plan and plan.get("stop")
     if plan and not prepare_start(plan, {x["engine"]: x for x in d["engines"]}, say):
+        tracker.fail()
         sys.exit(f"\n! a step before starting {common.ename(eng)} failed (output above); nothing was started." + (f" {', '.join(map(common.ename, stopped))} was stopped for it: ./start.sh brings the saved engine back." if stopped else "")
                  + " Re-run ./setup.sh to resume: downloads continue where they stopped.")
     if upgrade and not (osmos_upgrade_first or strata_upgrade_in_install):  # a gufo upgrade needs halogen already stopped; the upgraders start/restart the server themselves
@@ -1337,9 +1354,14 @@ def cmd_setup(a):
     eng, mod = bring_up(d, eng, plan, a.yes)
     saved = common.jget(os.path.join(common.AGENT, "harness-tuned.json"), {}).get(_hw.hw_key(eng, mod), {}).get("decode_tps")
     no_tune = a.no_tune or (bool(saved) and not upgrade)
-    if not no_tune:
+    if no_tune:
+        tracker.done()
+    else:
         say("tune")
-    finish(eng, mod, no_tune, launch=not a.yes)
+    try:
+        finish(eng, mod, no_tune, launch=not a.yes)
+    finally:
+        _step_tracker = None
 
 
 def cmd_use(a):

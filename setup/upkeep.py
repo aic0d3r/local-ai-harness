@@ -192,8 +192,10 @@ def remember_update(engine, line):
 
 def run_upgrade(eng, indent="", args=()):
     """Run eng's upgrader. -> True on success, which also drops the saved update line (it names what is now installed)."""
-    env = {**os.environ, "HARNESS_INDENT": indent} if indent else None
-    if subprocess.run(["bash", upgrader(eng), *args], env=env).returncode:
+    # On a TTY, run_indented shifts every child line itself; only pass HARNESS_INDENT for non-TTY fallback.
+    env = {**os.environ, "HARNESS_INDENT": indent} if indent and not sys.stdout.isatty() else None
+    rc = tui.run_indented(["bash", upgrader(eng), *args], env=env, indent=indent) if indent else subprocess.run(["bash", upgrader(eng), *args], env=env).returncode
+    if rc:
         return False
     if os.path.exists(common.ENGINE_UPDATE):
         os.remove(common.ENGINE_UPDATE)

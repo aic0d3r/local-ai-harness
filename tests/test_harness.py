@@ -2073,3 +2073,36 @@ r_st = subprocess.run(["bash", f"{repo}/server/start-strata.sh"], capture_output
                       env={**sw_env, "PATH": f"{fake_bin}:{os.environ['PATH']}", "STRATA_DIR": "", "STRATA_SOURCE": "0", "STRATA_IMAGE": "ghcr.io/niko1221/strata:test", "STRATA_MODEL": "qwen4-q4"})
 assert "reusing existing weights:" in r_st.stdout and "-e MODEL_PATH=/models/snapshots/abc123/UD-Q4_K_XL" in r_st.stdout and f"-v {sw}/hf-hub/models--unsloth--Qwen4-35B-A3B-GGUF:/models:ro" in r_st.stdout, r_st.stdout + r_st.stderr
 print("ok: shared compatible GGUF detection and Strata MODEL_PATH reuse")
+
+# ---------- per-engine pack label/size, weight-reuse note, and setup step progress ----------
+assert h.common.engine_model_label("osmos", "qwen4-q4") == "Qwen4-35B-A3B, UD-Q4_K_M + BF16 Engram"
+assert h.common.engine_download_gb("osmos", "qwen4-q4") == 65
+assert h.common.engine_model_label("gufo", "qwen4-q4") == "Qwen4-35B-A3B, UD-Q4_K_XL"
+assert h.common.engine_download_gb("gufo", "qwen4-q4") == 40
+assert h.common.engine_model_label("halogen", "qwen4-q4") == "Qwen4-35B-A3B, ht4"
+assert h.common.engine_model_label("halogen", "flint-q4") == "Flint 40B A2.5B, int4"
+assert h.common.engine_download_gb("halogen", "flint-q4") == 23
+# when UD-Q4_K_XL is on disk, osmos/halogen note it cannot be reused; gufo/strata/llamacpp reuse it
+saved_env2 = {k: os.environ.get(k) for k in sw_env}
+try:
+    os.environ.update(sw_env)
+    assert h._hw.other_weights_note("osmos", "qwen4-q4") == "separate from UD-Q4_K_XL on disk"
+    assert h._hw.other_weights_note("halogen", "qwen4-q4") == "separate from UD-Q4_K_XL on disk"
+    assert h._hw.other_weights_note("gufo", "qwen4-q4") == ""
+finally:
+    for k, v in saved_env2.items():
+        if v is None: os.environ.pop(k, None)
+        else: os.environ[k] = v
+# StepTracker + format_sub_prefix + fmt_elapsed
+assert h.tui.fmt_elapsed(4.2) == "4s" and h.tui.fmt_elapsed(83) == "1m 23s"
+assert h.tui.format_sub_prefix("[1/2] checking out v0.25.2") == "  · checking out v0.25.2"
+assert h.tui.format_sub_prefix("  fetch qwen4") == "    fetch qwen4"
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    st = h.tui.StepTracker([("a", "first step"), ("b", "second step")])
+    st.say("a")
+    st.say("b")
+    st.fail()
+out_steps = buf.getvalue()
+assert "[1/2] first step" in out_steps and "✓ done (" in out_steps and "[2/2] second step" in out_steps and "✗ failed (" in out_steps, out_steps
+print("ok: per-engine pack metadata, weight-reuse note, and StepTracker progress")

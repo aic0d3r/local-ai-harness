@@ -310,6 +310,17 @@ def model_name(m):
     return catalog().get(m, {}).get("label", m).split(" (")[0]
 
 
+def engine_model_label(engine, m):
+    """Per-engine pack/quant name when an engine fetches a different format than the shared catalog label."""
+    return catalog().get(m, {}).get(f"{engine}_label") or model_name(m)
+
+
+def engine_download_gb(engine, m):
+    """Per-engine download size in GB, falling back to the shared catalog download_gb."""
+    c = catalog().get(m, {})
+    return c.get(f"{engine}_gb") or c.get("download_gb")
+
+
 def short_model(m):
     """A menu label: the 27B quants get a short name, so a weights row stays inside an 80-column window."""
     lbl = model_name(m)

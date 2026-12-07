@@ -1,5 +1,5 @@
 """Terminal styling, keypress input, and interactive menus (gum + fallback) for setup/."""
-import os, shutil, subprocess, sys, textwrap
+import os, re, shutil, signal, subprocess, sys, textwrap, time
 
 # ---------- ask ----------
 def cancel():
@@ -365,3 +365,126 @@ def summary_row(label, text, width=None):
     lines = lines + [line or lead]
     lines[0] = "  " + paint("2", f"{label:<9}") + lines[0][len(lead):]
     return "\n".join(lines)
+
+
+def fmt_elapsed(secs):
+    """Short elapsed duration for completed setup steps: '4s', '1m 23s'."""
+    s = max(0, int(round(secs)))
+    return f"{s // 60}m {s % 60:02d}s" if s >= 60 else f"{s}s"
+
+
+_SUB_STEP = re.compile(r"^\s*\[\d+/\d+\]\s+")
+
+
+def format_sub_prefix(text, indent="  "):
+    """Indent a child line under a numbered [n/N] setup step and turn nested [k/m] counters into dim bullets."""
+    if _SUB_STEP.match(text):
+        return indent + paint("2", "·") + " " + _SUB_STEP.sub("", text, count=1)
+    return indent + text
+
+
+class StepTracker:
+    """Renders numbered [n/N] setup step headers and closes each step with a timed ✓ / ✗ line."""
+    def __init__(self, steps):
+        self.steps = steps
+        self._active = None
+        self._t0 = 0.0
+
+    def _close(self, ok=True):
+        if self._active is None:
+            return
+        dt = fmt_elapsed(time.monotonic() - self._t0)
+        mark = paint("32", "✓") if ok else paint("31", "✗")
+        label = "done" if ok else "failed"
+        print(f"  {mark} {paint('2', f'{label} ({dt})')}")
+        self._active = None
+
+    def say(self, key):
+        for n, (k, s) in enumerate(self.steps, 1):
+            if k == key:
+                self._close(True)
+                tag = f"[{n}/{len(self.steps)}] "
+                wrapped = textwrap.fill(s, term_width(), initial_indent=tag, subsequent_indent=" " * len(tag))
+                first, sep, rest = wrapped.partition("\n")
+                head = paint(orange(), tag.rstrip()) + " " + paint("1", first[len(tag):])
+                print("\n" + head + (sep + paint("1", rest) if sep else ""))
+                self._active, self._t0 = key, time.monotonic()
+                return
+
+    def done(self):
+        self._close(True)
+
+    def fail(self):
+        self._close(False)
+
+    def run(self, cmd, **kw):
+        return run_indented(cmd, **kw) if self.steps else subprocess.run(cmd, **kw).returncode
+
+
+def run_indented(cmd, env=None, indent="  "):
+    """Run a child command with its output indented under the current [n/N] step while keeping a live PTY for progress bars.
+    Falls back to plain subprocess.run when stdout is not a TTY or pty is unavailable."""
+    if not indent or not sys.stdout.isatty():
+        return subprocess.run(cmd, env=env).returncode
+    try:
+        import fcntl, pty, struct, termios
+        master, slave = pty.openpty()
+    except (ImportError, OSError):
+        return subprocess.run(cmd, env=env).returncode
+    sz = shutil.get_terminal_size((80, 24))
+    try:
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", sz.lines, max(40, sz.columns - len(indent)), 0, 0))
+    except OSError:
+        pass
+    proc = subprocess.Popen(cmd, env=env, stdin=sys.stdin, stdout=slave, stderr=slave)
+    os.close(slave)
+    at_start, buf = True, ""
+    out = sys.stdout
+
+    def emit_line_prefix(s):
+        nonlocal at_start
+        if not s:
+            return
+        if at_start:
+            out.write(format_sub_prefix(s, indent))
+            at_start = False
+        else:
+            out.write(s)
+
+    try:
+        while True:
+            try:
+                chunk = os.read(master, 4096)
+            except KeyboardInterrupt:
+                if proc.poll() is None:
+                    proc.send_signal(signal.SIGINT)
+                continue
+            except OSError:
+                break
+            if not chunk:
+                break
+            text = chunk.decode("utf-8", errors="replace").replace("\r\n", "\n")
+            for part in re.split(r"(\r|\n)", text):
+                if part in ("\r", "\n"):
+                    if buf:
+                        emit_line_prefix(buf)
+                        buf = ""
+                    out.write(part)
+                    at_start = True
+                elif part:
+                    if at_start:
+                        buf += part
+                        # Wait up to 12 chars if it could still be a "[k/m] " prefix
+                        if len(buf) < 12 and (buf.lstrip() == "" or (buf.lstrip().startswith("[") and "]" not in buf)):
+                            continue
+                        emit_line_prefix(buf)
+                        buf = ""
+                    else:
+                        out.write(part)
+            out.flush()
+    finally:
+        if buf:
+            emit_line_prefix(buf)
+            out.flush()
+        os.close(master)
+    return proc.wait()
