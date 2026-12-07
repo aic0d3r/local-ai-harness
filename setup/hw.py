@@ -720,7 +720,10 @@ def build_entry(engine, model_id, ctx, tuned):
     if not ctx:
         print(f"  ! {common.ename(engine)} did not report its context window; assuming 32768. If it runs a different size, set contextWindow for {model_id} in models.json")
         ctx = 32768
-    p = entries.build_provider(f"http://127.0.0.1:{e['port']}/v1", engine, model_id, ctx, e.get("input") or server_input(e["port"]), common.PROFILES,  # input: vLLM does not report it
+    inp = e.get("input") or server_input(e["port"])  # vLLM does not report it
+    if common.vision_switch(engine) and not common.vision_on():
+        inp = ["text"]  # the launcher left the vision part out; a server started before the toggle still reports image
+    p = entries.build_provider(f"http://127.0.0.1:{e['port']}/v1", engine, model_id, ctx, inp, common.PROFILES,
                                max_tokens=tuned.get("maxTokens"))
     if common.engine_key(engine):
         p["apiKey"] = common.engine_key(engine)  # Strata's Docker image rejects anything else; pi sends it as the bearer token

@@ -170,7 +170,8 @@ if [ "$FAMILY" = qwen4-q4 ] || [ "$FAMILY" = qwen4 ]; then
     [ -n "$MTP" ] || { echo "Qwen4 MTP head missing beside $local_root (MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf; QWEN4_MTP=0 disables):" >&2; qwen4_dl_hint; exit 1; }
     SPEC_ARGS=(-md "/models/${MTP#"$MOUNT"/}" --spec-type draft-mtp --spec-draft-n-max "${QWEN36_SPEC:-3}")
   fi
-  if [ "${QWEN4_MMPROJ:-1}" = 1 ]; then
+  # ./harness config -> vision off saves "0"; QWEN4_MMPROJ=0/1 overrides
+  if [ "${QWEN4_MMPROJ:-$([ "$(cat "$AGENT_DIR/harness-vision" 2>/dev/null)" = 0 ] && echo 0 || echo 1)}" = 1 ]; then
     MMPROJ=""
     local_root=$(dirname "$GGUF"); [ "$(basename "$local_root")" = "$GGUF_SUBDIR" ] && local_root=$(dirname "$local_root")
     for p in "$local_root/mmproj-BF16.gguf" "$(dirname "$GGUF")/mmproj-BF16.gguf"; do

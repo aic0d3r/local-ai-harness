@@ -1561,6 +1561,7 @@ def _config_menu():
             ("agent", "agent", "none" if common.no_pi() else "pi", "engine only" if common.no_pi() else "extensions, providers, MCP"),
             ("sidecar", "sidecar", "on" if sc else "off", "ling-tiny, ~8 GiB"),
             ("voice", "voice", "on" if voice else "off", "Lemonade STT/TTS"),
+            *([("vision", "vision", "on" if common.vision_on() else "off", "image input; off frees ~1 GB, next start")] if eng and common.vision_switch(eng) else []),
             ("update", "update check", "on" if upd == "1" else "off", "never installs"),
             ("share", "bench sharing", "off" if benchmarks.share_pref() == "0" else "ask", "offer to post speeds after a probe"),
             *([("osmos-budget", "osmos memory", *osmos_budget_row())] if eng == "osmos" else [])],
@@ -1645,6 +1646,22 @@ def _config_menu():
                 print("  voice off (nothing uninstalled; /speak and /talk stay available)")
             else:
                 install_extensions((common.active() or {}).get("engine", "halogen"), ["--voice"], verbose=False)
+        elif k == "vision":
+            on = not common.vision_on()
+            os.makedirs(common.AGENT, exist_ok=True)
+            open(common.VISION, "w").write("1\n" if on else "0\n")
+            mj = os.path.join(common.AGENT, "models.json")  # pi's entry follows, so it never sends screenshots a server cannot read
+            m = common.jget(mj, {})
+            for x in m.get("providers", {}).get(common.PROFILES["engines"][eng]["provider"], {}).get("models", []):
+                if x.get("id") == p.get("model"):
+                    x["input"] = ["text", "image"] if on else ["text"]
+                    common.jput(mj, m)
+            running = {x["engine"]: x for x in _hw.detect()["engines"]}
+            if eng in running and tui.ask_yn(f"Restart {common.ename(eng)} now so vision is {'on' if on else 'off'}?", True):
+                others = {k: v for k, v in running.items() if k != eng}
+                plan = plan_start(eng, others, ask_start=False)
+                if plan is not None and stop_engine(eng, running):
+                    start_engine(eng, others, plan)
         elif k == "osmos-budget":
             os.makedirs(common.AGENT, exist_ok=True)
             remember = osmos_budget_mode() == "remember"

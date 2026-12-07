@@ -91,6 +91,19 @@ json.dump(_mj, open(f"{AGENT}/models.json", "w"))
 h.apply("llamacpp", "Qwen3-8B", {"maxTokens": 4096})
 _p = json.load(open(f"{AGENT}/models.json"))["providers"]["llamacpp"]
 assert [x["id"] for x in _p["models"]] == ["Qwen3-8B", "mine"] and _p["apiKey"] == "sk-mine", _p
+# vision off (./harness config): only where a launcher can leave it out, and pi's entry drops image there
+_saved_model = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
+_si, h._hw.server_input = h._hw.server_input, lambda port: ["text", "image"]
+open(h.MODEL_FILE, "w").write("qwen4-q4\n")
+assert h.common.vision_on() and h.common.vision_switch("llamacpp") and h.common.vision_switch("halogen") and not h.common.vision_switch("gufo")
+assert h._hw.build_entry("llamacpp", "q4", 32768, {})["models"][0]["input"] == ["text", "image"]
+open(h.common.VISION, "w").write("0\n")
+assert h._hw.build_entry("llamacpp", "q4", 32768, {})["models"][0]["input"] == ["text"]
+assert h._hw.build_entry("gufo", "q4", 32768, {})["models"][0]["input"] == ["text", "image"]  # gufo has no off switch
+open(h.MODEL_FILE, "w").write("flash-next\n")
+assert h.common.vision_switch("halogen") and not h.common.vision_switch("llamacpp")
+os.remove(h.common.VISION); h._hw.server_input = _si
+open(h.MODEL_FILE, "w").write(_saved_model) if _saved_model is not None else os.remove(h.MODEL_FILE)
 # halogen: setup.sh's provider stays; Flint's preview adds its entry first (no NPU tools on it), Flash-Next moves back to first
 _mj = json.load(open(f"{AGENT}/models.json"))
 _mj["providers"]["halogen"] = h.entries.halogen_provider(h.PROFILES)

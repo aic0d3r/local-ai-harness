@@ -212,6 +212,26 @@ def weights_pref():
         return "stock"
 
 
+# ---------- vision on/off, one saved answer the halogen and strix-llama.cpp launchers read ("0" = off) ----------
+VISION = os.path.join(AGENT, "harness-vision")
+
+
+def vision_on():
+    try:
+        return open(VISION).read().strip() != "0"
+    except OSError:
+        return True
+
+
+def vision_switch(engine):
+    """engine loads a vision part for its saved model that its launcher can leave out: halogen's Flash-Next tower, its stock Qwen4
+    tower (the abliterated pack has none), strix-llama.cpp's Qwen4 mmproj. Not gufo: it auto-discovers the mmproj beside the
+    model and has no off flag (0.40 serve llm --help)."""
+    m = engine_model(engine)
+    return engine == "halogen" and (m == DEFAULT_MODEL or m == "qwen4-q4" and weights_pref() != "abliterated") \
+        or engine == "llamacpp" and m == "qwen4-q4"
+
+
 def weights_file(engine):
     """The main weights file the engine's launcher will load with the saved answer (it may not exist yet)."""
     c, m = PROFILES["engines"][engine], engine_model(engine)
