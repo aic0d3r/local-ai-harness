@@ -529,7 +529,7 @@ def monitor_cmd(eng, url=None, once=False):
         except (OSError, ValueError):
             vllm = False  # down, or no /metrics
         return ["bash", top, "--vllm", url] if vllm else None
-    d = subprocess.run(["bash", os.path.join(common.REPO, "server", "start-strata.sh"), "--print-dir"], capture_output=True, text=True).stdout.strip()
+    d = common.launcher_out("server/start-strata.sh", "--print-dir")
     py = os.path.join(d, ".venv", "bin", "python")
     if d and os.path.isfile(os.path.join(d, "strata.py")) and os.access(py, os.X_OK) and (
             once or subprocess.run([py, "-c", "import textual"], capture_output=True).returncode == 0):

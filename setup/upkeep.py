@@ -94,14 +94,14 @@ def engine_have(engine):
 def _have(engine, spec):
     kind, *rest = spec
     if kind == "image":  # the image our launcher runs (--print-image): its own version label, '' until it is pulled
-        img = subprocess.run(["bash", os.path.join(common.REPO, rest[0]), "--print-image"], capture_output=True, text=True).stdout.strip()
+        img = common.launcher_out(rest[0], "--print-image")
         v = common.tool("docker", "image", "inspect", "-f", '{{index .Config.Labels "org.opencontainers.image.version"}}', img).stdout.strip() if img else ""
         return "" if v == "<no value>" else v
     if kind == "pin":  # version pinned in our launcher: known even while the engine is down
         # "pin FILE DEFAULT_VAR PIN_NAME": the launcher's tracked DEFAULT_VAR=0.19.1, unless an upgrade stored a newer pin on top of it
         return pin_value(rest[2], re.search(rf"^{rest[1]}=([0-9.]+)", open(os.path.join(common.REPO, rest[0])).read(), re.M).group(1))
     if kind == "dir":  # a git checkout our launcher starts (Strata, osmos): its tag, known while the engine is down
-        src = subprocess.run(["bash", os.path.join(common.REPO, rest[0]), "--print-dir"], capture_output=True, text=True).stdout.strip()
+        src = common.launcher_out(rest[0], "--print-dir")
         return subprocess.run(["git", "-C", src, "describe", "--tags"], capture_output=True, text=True).stdout.strip()
     return json.load(common.http(f"http://127.0.0.1:{common.PROFILES['engines'][engine]['port']}{kind}"))[rest[0]]  # what the running server reports
 
@@ -169,8 +169,7 @@ def engine_update(engine):
                                            "then restart CIRU; keep CIRU_LOOM_VERSION set" if a and b and b[1] > a[1] else "")
         src, repo = u["latest"].split(":", 1)
         # a Docker install updates by image, published after the GitHub release: ask the registry what the moving tag holds
-        img = u.get("image") and subprocess.run(["bash", os.path.join(common.REPO, u["image"]), "--print-image"], capture_output=True,
-                                                text=True, env=dict(os.environ, STRATA_FLOAT="1")).stdout.strip()
+        img = u.get("image") and common.launcher_out(u["image"], "--print-image", STRATA_FLOAT="1")
         if img:
             new = image_version(img)
             notes = src == "gh" and f"https://github.com/{repo}/releases/tag/{vtag(new)}"
@@ -178,7 +177,7 @@ def engine_update(engine):
             rel = json.load(common.http(f"https://api.github.com/repos/{repo}/releases/latest"))
             new, notes = rel["tag_name"], rel.get("html_url")
         if src == "ghrev":  # strix-llama.cpp: releases (v1.1.0), but images are tagged by build: does the image's commit contain it?
-            img = subprocess.run(["bash", os.path.join(common.REPO, u["have"].split()[1]), "--print-image"], capture_output=True, text=True).stdout.strip()
+            img = common.launcher_out(u["have"].split()[1], "--print-image")
             rev = common.tool("docker", "image", "inspect", "-f", '{{index .Config.Labels "org.opencontainers.image.revision"}}', img).stdout.strip()
             if json.load(common.http(f"https://api.github.com/repos/{repo}/compare/{new}...{rev}"))["status"] in ("ahead", "identical"):
                 return remember_update(engine, "")
@@ -210,6 +209,21 @@ def remember_update(engine, line):
     except OSError:
         pass  # the footer hint is a nicety: a read-only agent dir must not break the check
     return line
+
+
+def offer_due(engine):
+    """start.sh checks for an engine release and offers the upgrade once a day per engine (every start cost ~1 s of network, and a
+    'no' was asked again on the next start); pi's footer keeps its own hourly check. Stamps on the way: offline waits a day too."""
+    try:
+        if time.time() - os.path.getmtime(common.UPDATE_OFFERED) < 86400 and open(common.UPDATE_OFFERED).read().strip() == engine:
+            return False
+    except OSError:
+        pass
+    try:
+        open(common.UPDATE_OFFERED, "w").write(engine + "\n")
+    except OSError:
+        pass  # a read-only agent dir: check every start, as before
+    return True
 
 
 def run_upgrade(eng, indent="", args=()):
@@ -298,7 +312,7 @@ def write_rollback(pins, forget=False):
 
 def halogen_npu():
     """halogen's NPU model dir (beside the stock checkpoint, as scripts/upgrade-halogen.sh finds it), or ''."""
-    stock = subprocess.run(["bash", os.path.join(common.REPO, "server/start-halogen.sh"), "--print-stock"], capture_output=True, text=True).stdout.strip()
+    stock = common.halogen_ckpt()
     return os.path.join(os.path.dirname(stock), "npu") if stock else ""
 
 
@@ -418,9 +432,10 @@ def weight_sets():
     launcher with the answer spelled out (stock and abliterated, every quant); readers: the engines that load it, the one that downloaded
     it first. Never a checkpoint you placed yourself: halogen's folder counts only where download-halogen.sh puts it (the abliterated .hgn
     beside your own stock file does: our script wrote it)."""
-    gufo = lambda **env: common.launcher_out("server/start-gufo-flashnext.sh", "--print-model", **env)
+    # no override from your shell (QWEN36_GGUF/QWEN36_DIR, GUFO_MODEL, GUFO_MODELS_DIR (gufo's own setting), GUFO_27B_DIR, KYOJIN_MODEL_DIR):
+    # a file or folder you pointed at (~/Downloads/x.gguf, your gufo models) would become a "set" to delete
+    gufo = lambda **env: common.launcher_out("server/start-gufo-flashnext.sh", "--print-model", GUFO_MODEL="", GUFO_MODELS_DIR="", GUFO_27B_DIR="", **env)
     ciru = lambda **env: common.launcher_out("server/start-ciru.sh", "--print-model", **env)
-    # no QWEN36_GGUF/QWEN36_DIR from your shell: a GGUF you pointed at (~/Downloads/x.gguf) would make its folder a "set" to delete
     q36 = lambda fam, *a: common.launcher_out("server/start-qwen36.sh", *a, LLAMACPP_FAMILY=fam, QWEN36_GGUF="", QWEN36_DIR="")
     stock = common.halogen_ckpt()
     home = os.path.expanduser("~")
@@ -435,7 +450,7 @@ def weight_sets():
              ("ciru", "Inkling 2 Mini abliterated", _set_dir(ciru(CIRU_FAMILY="inkling2-mini", CIRU_WEIGHTS="abliterated")), ("ciru",)),
              ("ciru", "Qwen4-35B-A3B CiruHalo-Fast102", _set_dir(ciru(CIRU_FAMILY="qwen4-q4")), ("ciru",)),
              ("ciru", "Qwen4-35B-A3B CiruHaloUltra", _set_dir(ciru(CIRU_FAMILY="qwen4-ultra")), ("ciru",)),
-             ("kyojin", "GLM-5.3-Flash EXL3", common.launcher_out("server/start-kyojin.sh", "--print-model"), ("kyojin",)),
+             ("kyojin", "GLM-5.3-Flash EXL3", common.launcher_out("server/start-kyojin.sh", "--print-model", KYOJIN_MODEL_DIR=""), ("kyojin",)),
              ("llamacpp", "Flash-Next abliterated LoRA", q36("flash-next", "--print-lora"), ("llamacpp",))]
     sets += [("llamacpp", f"{os.path.basename(d)} GGUF", d, ("llamacpp", "strata") if f in ("qwen36", "ornith-q4") else ("llamacpp",))
              for f in ("qwen36", "flint-q4", "ornith-q4") for d in (_set_dir(q36(f, "--print-model")),)

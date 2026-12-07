@@ -32,6 +32,8 @@ def validate(body):
     for k in STR:
         if not isinstance(d.get(k), str) or not 0 < len(d[k]) <= 120:
             return None, f"{k}: need a string of 1-120 chars"
+        if re.search(r"(?i)://|\bwww\.", d[k]):  # GitHub links a bare URL: none goes onto the README the bot commits
+            return None, f"{k}: no links (://, www.)"
         row[k] = re.sub(r"[|\r\n`<>\[\]]", " ", d[k]).strip() or "?"
     for k, ok in ENUM.items():
         if d.get(k) not in ok:

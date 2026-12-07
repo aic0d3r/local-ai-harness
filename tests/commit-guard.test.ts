@@ -1,6 +1,7 @@
 // run: bun test tests/   (imports the exported pure helpers; needs pi's node_modules resolvable)
 import { expect, mock, test } from "bun:test";
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -60,4 +61,28 @@ test("the commit tool gets pi's ctx as the 5th argument: a local session with th
 		expect(out.content[0].text).toBe(SIDECAR_DOWN);
 		expect(calls).toContain("systemctl");
 	} finally { globalThis.fetch = realFetch; }
+});
+
+test("the commit tool commits only what is staged; with nothing staged, everything", async () => {
+	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "commit-repo-"));
+	const run = (cmd: string, args: string[], cwd = repo) => {
+		const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
+		return { code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
+	};
+	const committed = () => run("git", ["show", "--name-only", "--format=", "HEAD"]).stdout.trim();
+	for (const a of [["init", "-q"], ["config", "user.email", "t@example.com"], ["config", "user.name", "t"], ["config", "commit.gpgsign", "false"]]) run("git", a);
+	fs.writeFileSync(path.join(repo, "api.py"), "x = 1\n");
+	fs.writeFileSync(path.join(repo, "secrets.json"), "{}\n");
+	run("git", ["add", "api.py"]);
+	let tool: any;
+	const pi: any = { on() {}, registerCommand() {}, registerTool: (t: any) => (tool = t),
+		exec: async (cmd: string, args: string[], o?: { cwd?: string }) => run(cmd, args, o?.cwd) };
+	commitExt(pi);
+	const ctx = { model: { provider: "cloud" }, ui: { notify() {} } };
+	try {
+		expect((await tool.execute("id", { message: "Add api", cwd: repo }, undefined, undefined, ctx)).content[0].text).toContain("Committed");
+		expect(committed()).toBe("api.py"); // the untracked secrets.json stayed out
+		await tool.execute("id", { message: "Add secrets", cwd: repo }, undefined, undefined, ctx);
+		expect(committed()).toBe("secrets.json");
+	} finally { fs.rmSync(repo, { recursive: true, force: true }); }
 });

@@ -102,6 +102,11 @@ with contextlib.redirect_stdout(buf):
 assert "engine custom" in buf.getvalue() and "UP" in buf.getvalue() and "gw-model" in buf.getvalue(), buf.getvalue()
 rep = h.report_text(doctor=False)
 assert "custom endpoint, http://<host>, up" in rep and "127.0.0.1" not in rep and str(srv.server_port) not in rep and KEY not in rep, rep
+# the doctor's lines name the URL (the ready check of a down endpoint): the report must not
+real_rd, h.run_doctor = h.run_doctor, (lambda: (False, [f"\u2717 ready check: no reply from custom on {URL} (refused)"]))
+rep = h.report_text(doctor=True)
+assert "no reply from custom on <endpoint> (refused)" in rep and "127.0.0.1" not in rep and str(srv.server_port) not in rep, rep
+h.run_doctor = real_rd
 try:
     h.cmd_tune(None); raise AssertionError("tune must refuse")
 except SystemExit as ex:

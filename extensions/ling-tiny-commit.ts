@@ -1,8 +1,8 @@
 /**
  * Ling-3.0-tiny commit-message extension
  *
- * Adds /commit: stages nothing, generates the commit message from the
- * working-tree diff with Ling-3.0-tiny (fast, prefill-shaped), then commits.
+ * Adds /commit: commits what is staged, or every change (git add -A) when nothing
+ * is staged, with a message Ling-3.0-tiny (fast, prefill-shaped) writes from that diff.
  * Usage in pi: /commit [optional extra instructions]
  */
 
@@ -111,10 +111,13 @@ export default function (pi: ExtensionAPI) {
 		// -U1 trims context lines, 24k cap. Measured 10-12: worst case 7.2s -> 2.9s.
 		// no commits yet: HEAD does not resolve, so diff against git's empty tree instead
 		const base = (await git(["rev-parse", "--verify", "-q", "HEAD"])).code === 0 ? "HEAD" : "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+		// something staged: someone picked what goes in (`git add -A` swept in untracked secrets and half-done files), so commit exactly that
+		const staged = (await git(["diff", "--cached", "--quiet", base])).code === 1;
+		const scope = staged ? ["--cached"] : [];
 		const [{ stdout: stat }, { stdout: diff }, { stdout: untracked }] = await Promise.all([
-			git(["diff", base, "--stat"]),
-			git(["diff", "-U1", base]),
-			git(["ls-files", "--others", "--exclude-standard", ":/"]), // :/ = the whole repo, like the diff, even from a subfolder
+			git(["diff", ...scope, base, "--stat"]),
+			git(["diff", ...scope, "-U1", base]),
+			staged ? { stdout: "" } : git(["ls-files", "--others", "--exclude-standard", ":/"]), // :/ = the whole repo, like the diff, even from a subfolder
 		]);
 
 		let untrackedBlock = "";
@@ -148,14 +151,16 @@ ${fullDiff}
 			const commitMessage = message ? message.trim() : await generate(prompt, t0);
 			if (!commitMessage) return notify("Empty commit message generated; aborting.", "warning");
 
-			// exclude pathspecs that name a gitignored path make `git add` exit 1, so only exclude un-ignored ones
-			const excludes: string[] = [];
-			for (const p of [PROGRESS, ".progress-log"]) {
-				const { code } = await git(["check-ignore", "-q", p]);
-				if (code !== 0) excludes.push(`:(exclude)${p}`);
+			if (!staged) {
+				// exclude pathspecs that name a gitignored path make `git add` exit 1, so only exclude un-ignored ones
+				const excludes: string[] = [];
+				for (const p of [PROGRESS, ".progress-log"]) {
+					const { code } = await git(["check-ignore", "-q", p]);
+					if (code !== 0) excludes.push(`:(exclude)${p}`);
+				}
+				const { code: aCode, stderr: aErr } = await git(["add", "-A", "--", ":/", ...excludes]);
+				if (aCode !== 0) return notify(`git add failed: ${aErr}`, "error");
 			}
-			const { code: aCode, stderr: aErr } = await git(["add", "-A", "--", ":/", ...excludes]);
-			if (aCode !== 0) return notify(`git add failed: ${aErr}`, "error");
 			const { code: cCode, stdout: cOut, stderr: cErr } = await git(["commit", "-m", commitMessage]);
 			if (cCode !== 0) return notify(`git commit failed: ${cErr || cOut}`, "error");
 			return notify(`Committed${cwd ? ` in ${cwd}` : ""}: ${commitMessage.split("\n")[0]}`, "info");
@@ -185,7 +190,7 @@ ${fullDiff}
 	pi.registerTool({
 		name: "commit",
 		description:
-			"Commit ALL working-tree changes. Generates the commit message with the ling-tiny sidecar from the diff (offloads the main model), then runs git add -A && git commit. Prefer this over running git commit directly.",
+			"Commit what is staged; with nothing staged, ALL working-tree changes (git add -A). To commit only some files, git add them first. Generates the commit message with the ling-tiny sidecar from the diff (offloads the main model). Prefer this over running git commit directly.",
 		parameters: {
 			type: "object",
 			properties: {

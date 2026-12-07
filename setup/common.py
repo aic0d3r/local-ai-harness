@@ -181,7 +181,7 @@ def free_gb(path):
 
 def halogen_ckpt():
     """The stock checkpoint: its folder also holds what every halogen checkpoint needs (tokenizer, n-gram, npu/)."""
-    return subprocess.run(["bash", os.path.join(REPO, "server", "start-halogen.sh"), "--print-stock"], capture_output=True, text=True).stdout.strip()
+    return launcher_out("server/start-halogen.sh", "--print-stock")
 
 
 # ---------- weights (stock / abliterated), one saved answer the halogen and gufo launchers read ----------
@@ -235,8 +235,8 @@ def vision_switch(engine):
 def weights_file(engine):
     """The main weights file the engine's launcher will load with the saved answer (it may not exist yet)."""
     c, m = PROFILES["engines"][engine], engine_model(engine)
-    env = dict(os.environ, HALOGEN_FAMILY=m, GUFO_FAMILY=m, LLAMACPP_FAMILY=m) if m in ABL_MORE else None  # --print-model alone answers for Flash-Next
-    return subprocess.run(["bash", os.path.join(REPO, c["script"]), WEIGHTS_ENGINES[engine][0]], capture_output=True, text=True, env=env).stdout.strip()
+    env = dict(HALOGEN_FAMILY=m, GUFO_FAMILY=m, LLAMACPP_FAMILY=m) if m in ABL_MORE else {}  # --print-model alone answers for Flash-Next
+    return launcher_out(c["script"], WEIGHTS_ENGINES[engine][0], **env)
 
 
 def weights_labels(engine):
@@ -296,6 +296,7 @@ def update_pref():
 
 
 ENGINE_UPDATE = os.path.join(AGENT, "harness-engine-update.json")  # the last answer, for pi's footer (extensions/harness-status)
+UPDATE_OFFERED = os.path.join(AGENT, "harness-update-offered")  # the engine start.sh last checked and offered an upgrade for (upkeep.offer_due)
 
 
 def launcher_out(f, *a, **env):

@@ -623,6 +623,11 @@ for n, f in saved.items():
 h.engine_log = real_log
 os.remove(log)
 os.remove(h.MODEL_FILE)
+# start.sh checks and offers an engine upgrade once a day per engine; another engine, or a day later, is due again
+assert h.offer_due("gufo") and not h.offer_due("gufo") and h.offer_due("strata") and h.offer_due("gufo")
+os.utime(h.UPDATE_OFFERED, (0, 0))
+assert h.offer_due("gufo")
+os.remove(h.UPDATE_OFFERED)
 # ./harness report: the lines a bug report needs, and nothing private (home folder and user name are redacted)
 real_home, real_user = os.environ.get("HOME"), os.environ.get("USER")
 os.environ["HOME"], os.environ["USER"] = "/home/alice_example", "alice_example"
@@ -1496,6 +1501,19 @@ assert left == {"models/halogen-qwen3.8-flash-next/x.hgn", "models/qwen38-flash-
 for n, f in real_w.items():
     setattr(h, n, f)
 os.remove(h.WEIGHTS); os.environ.pop("XDG_CACHE_HOME"); os.environ.pop("STRATA_DATA"); shutil.rmtree(W)
+# a folder or file your shell points gufo or Kyojin at (GUFO_MODELS_DIR is gufo's own setting) is yours, never a set to delete;
+# the real launchers answer here, in a throwaway HOME
+W = tempfile.mkdtemp()
+for p in ("mine/other-model/w.gguf", "kyo/keep.txt", "models/qwen38-flash-next/mine/x-00001-of-00002.gguf", "g27/x.gguf"):
+    os.makedirs(os.path.dirname(f"{W}/{p}"), exist_ok=True); open(f"{W}/{p}", "w").write("x")
+env_was = {k: os.environ.get(k) for k in ("HOME", "GUFO_MODELS_DIR", "KYOJIN_MODEL_DIR", "GUFO_MODEL", "GUFO_27B_DIR")}
+os.environ.update(HOME=W, GUFO_MODELS_DIR=f"{W}/mine", KYOJIN_MODEL_DIR=f"{W}/kyo", GUFO_MODEL="mine/x-00001-of-00002.gguf", GUFO_27B_DIR=f"{W}/g27")
+try:
+    assert h.weight_plan(["gufo", "kyojin"], live={"ciru"}) == [], h.weight_plan(["gufo", "kyojin"], live={"ciru"})
+finally:
+    for k, v in env_was.items():
+        os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    shutil.rmtree(W)
 assert gone == {"id-a", "id-c"}, gone  # the rollback went with Keep; the version in force never
 # strix-llama.cpp's ROCm image is in force only while chosen (LLAMACPP_BACKEND=rocm) or a container uses it
 ps_out = ""
@@ -1906,6 +1924,8 @@ assert ingest(1, pay) == (0, "") and ingest(1, pay)[0] == 4  # same issue twice
 assert ingest(2, {**pay, "decode": 101})[1] == "decode is not the mean of runs.decode"
 assert ingest(90, {**pay, "decode": 0, "runs": {**pay["runs"], "decode": [0.05]}}) == (3, "prefill and decode must be above 0")  # a zero speed never reaches the medians
 assert ingest(3, {**pay, "status": "maybe"})[0] == 3 and ingest(4, {**pay, "gpu": ""})[0] == 3
+# GitHub turns a bare URL into a link: none may reach the README the bot commits
+assert ingest(91, {**pay, "gpu": "RTX 4090 drivers at https://evil.example/fix"}) == (3, "gpu: no links (://, www.)") and ingest(92, {**pay, "os": "see WWW.evil.example"})[0] == 3
 slow = {**pay, "decode": 50, "runs": {**pay["runs"], "decode": [50, 50, 50]}}
 assert ingest(5, pay, "bob")[0] == 0 and ingest(6, slow, "carol")[0] == 0 and ingest(7, {**pay, "status": "partial"}, "dan")[0] == 0
 res, rd = open(f"{wd}/docs/COMMUNITY-RESULTS.md").read(), open(f"{wd}/README.md").read()

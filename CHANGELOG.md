@@ -14,10 +14,17 @@
 - The model menu in `./setup.sh` opens with Qwen4-35B-A3B, one row for each engine that can run it on this box, fastest first. Inkling 2 Mini follows, then every other model sorted by t/s. Flash-Next on halogen keeps the recommended tag (Inkling 2 Mini under 128 GB), so the tag no longer marks the top row.
 - A model row uses the engine that `./harness tune` measured fastest on this box. Until something is measured, the route order in `profiles.json` decides.
 - The model and engine menus show prefill next to decode (`114.5 tg  3.1k pp`). Both come from this box's `./harness tune` result; the model menu falls back to the route's published figure, marked `~`. The model menu drops its details column (`35B MoE, vision`) to make room, along with the `short` field in `profiles.json` it came from. Measured prefill depth varies by result (bench-v1 at 8K, share-v1 at 16K).
+- The `commit` tool and `/commit` commit only what is staged when something is; with nothing staged they still take every change (`git add -A`). They used to run `git add -A` every time, so untracked files went in even after you staged a selection.
+- `./start.sh` checks for an engine release and offers the upgrade once a day per engine, not on every start (about 1 s of network each time, and a "no" was asked again on the next start). pi's footer keeps its hourly check.
 
 ### Fixed
 - With Qwen4 picked, the engine menu showed CIRU at `v1.7.0`, the Inkling runtime's tag. It now shows `hrx-loom v0.3.0`, the runtime that serves Qwen4, and the update check compares against hrx-loom on PyPI. `CIRU_LOOM_VERSION=<new> server/start-ciru.sh --install` reinstalls into the existing venv.
 - The model menu claimed "halogen runs it faster (110.5 t/s)" while CIRU measured 114.5 t/s. That note now appears only when the other engine's figure is higher.
+- `./harness prune` no longer lists a folder your shell points gufo or Kyojin at (`GUFO_MODELS_DIR`, `GUFO_MODEL`, `GUFO_27B_DIR`, `KYOJIN_MODEL_DIR`). With `GUFO_MODELS_DIR` exported, it offered your whole gufo models folder as "Inkling 2 Mini", and `--yes` deleted it.
+- `./harness report` shows a custom endpoint's URL as `<endpoint>` in the doctor's lines too. When the endpoint was down, its host and any password in the URL went into the report.
+- The bench bot rejects a row with a link (`://` or `www.`) in a text field. GitHub turned a bare URL in a GPU name into a live link on the README.
+- taint-gate asks before writes under `~/.config/systemd/user/` after outside content, as it already did for cron and autostart.
+- `read_media` ids no longer repeat after a restart. After `pi -c`, a newly read file could take an old id and get attached next to an earlier file's result.
 
 ## 2.9.0 - 2026-12-04
 

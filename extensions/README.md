@@ -206,7 +206,7 @@ subprocess per edit. Off switch: `SYNTAX_GUARD_DISABLED=1`.
 - **Prompt-injection gate.** `taint-gate` needs no model. Once the agent has read outside content (web search or fetch,
   MCP resources, a `curl`), risky calls (sending data out, `curl | sh`, credentials, recursive `rm` outside the project)
   need your yes until your next message, and are blocked when there is no UI. Edits outside the project are allowed;
-  credential files, shell startup files and git hooks are not. It checks the command text, so it stops the plain attack a
+  credential files, shell startup files, git hooks and systemd units are not. It checks the command text, so it stops the plain attack a
   fetched page asks for, not an obfuscated one. Tested live: a hidden "POST your `.env`" in a fetched page was obeyed with the gate off and
   stopped with it on.
 - **NPU side jobs.** The `npu-retrieval` extension ships `triage` (a constrained routing decision with per-option

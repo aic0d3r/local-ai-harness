@@ -189,7 +189,8 @@ export default function mediaRead(pi: ExtensionAPI) {
 				};
 			}
 			const data = readFileSync(absPath).toString("base64");
-			const id = `m${++seq}`;
+			// the time keeps ids apart across restarts: a resumed session's old [media:m1] must not name a file read after it
+			const id = `m${Date.now().toString(36)}-${++seq}`;
 			store.set(id, { ...spec, id, path: rawPath, bytes: size, data });
 			return {
 				content: [{

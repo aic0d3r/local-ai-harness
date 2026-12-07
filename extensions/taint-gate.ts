@@ -11,7 +11,7 @@
  *     sending data out (curl -d/-F/-T/POST, nc, scp, rsync, ssh, git push to a URL, force-push), piping into a shell,
  *     downloading then running it, piping into an interpreter, a shell reading <(curl …), adding a git remote,
  *     reading or writing credentials (.env, ~/.ssh, ~/.aws, .netrc, auth.json), writing shell startup
- *     files / git hooks / cron, recursive rm outside the project. (Other file edits outside the project
+ *     files / git hooks / cron / user systemd units, recursive rm outside the project. (Other file edits outside the project
  *     are allowed; `npm install` and plain GET requests are not gated, to keep prompts rare.)
  *   no UI to ask (print mode, subagents) -> the call is blocked with the reason.
  *
@@ -54,8 +54,8 @@ const SEND: [RegExp, string][] = [
 const DOTENV = /(^|[\s/"'=~>])\.env(?![\w-]*\.?(example|sample|template)\b)(\b|$)/;
 const WRITEISH = /[^<]>|\btee\b|\bsed\s+-i|\b(mv|cp|rm|truncate|shred|ln)\b|\binstall\s+-m\b/; // reading .env is fine, changing it is not
 const SECRET = /\.ssh\/|\bid_(rsa|ed25519|ecdsa)\b|\.aws\/|\.netrc\b|\.npmrc\b|\.pypirc\b|\.gnupg\b|\.pi\/agent\/auth|auth\.json\b|\.config\/gh\/hosts/;
-// files that run later with the user's rights: shell startup files, git hooks, cron, autostart
-const STARTUP = /(^|[\s/"'=~])\.(bashrc|zshrc|bash_profile|zprofile|zshenv|profile)\b|\.git\/hooks\/|\bcrontab\b|\.config\/autostart|\/etc\/(profile|cron|systemd)/;
+// files that run later with the user's rights: shell startup files, git hooks, cron, autostart, systemd units (user ones too)
+const STARTUP = /(^|[\s/"'=~])\.(bashrc|zshrc|bash_profile|zprofile|zshenv|profile)\b|\.git\/hooks\/|\bcrontab\b|\.config\/(autostart|systemd\/user\/)|\/etc\/(profile|cron|systemd)/;
 // env run as a command (also `sudo env`, `command env`, /usr/bin/env, `env 2>&1 | …`), not `venv env` or `process.env`
 const ENV_DUMP = /(^|[;&|(\n]\s*|\bsudo\s+|\bcommand\s+|\S*\/bin\/)(printenv|env)\s*($|[|;&)]|\d*[<>])/
 const RM_RECURSIVE = /\brm\s+(?:-\S+\s+)*(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b[^;&|\n]*/g;

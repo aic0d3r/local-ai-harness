@@ -310,8 +310,7 @@ def ask_weights(engine, back=False):
 def stock_ready(quant=common.DEFAULT_QUANT):
     """Every shard of the stock quant is on disk (scripts/download-stock.sh puts them there; Strata and an unpicked
     gufo use UD-Q4_K_XL). Shard 1 is tiny and lands first, so it alone proves nothing."""
-    first = subprocess.run(["bash", os.path.join(common.REPO, "server", "start-gufo-flashnext.sh"), "--print-model"], capture_output=True, text=True,
-                           env=dict(os.environ, GUFO_WEIGHTS="stock", GUFO_QUANT=quant)).stdout.strip()
+    first = common.launcher_out("server/start-gufo-flashnext.sh", "--print-model", GUFO_WEIGHTS="stock", GUFO_QUANT=quant)
     m = re.search(r"-00001-of-(\d{5})\.gguf$", first)
     return bool(m) and all(os.path.isfile(first.replace("-00001-of-", f"-{i:05d}-of-")) for i in range(1, int(m.group(1)) + 1))
 
@@ -322,20 +321,19 @@ def is_27b(m):
 
 def g27_ready(model="qwen38-27b"):
     """The 27B target (Q4 or Q8), its DFlash2 draft and the vision projector are all in the folder the gufo launcher reads."""
-    first = subprocess.run(["bash", os.path.join(common.REPO, "server", "start-gufo-flashnext.sh"), "--print-model"], capture_output=True, text=True,
-                           env=dict(os.environ, GUFO_FAMILY=model)).stdout.strip()
+    first = common.launcher_out("server/start-gufo-flashnext.sh", "--print-model", GUFO_FAMILY=model)
     d = os.path.dirname(first)
     return bool(first) and all(os.path.isfile(os.path.join(d, f)) for f in (os.path.basename(first), common.G27_DRAFT, "mmproj-BF16.gguf"))
 
 
 def strata_installed():
     """Strata's setup already installed the saved model (--print-run: its run-<model>.sh exists; Flash-Next also needs the saved weights answer)."""
-    return bool(subprocess.run(["bash", os.path.join(common.REPO, "server", "start-strata.sh"), "--print-run"], capture_output=True, text=True).stdout.strip())
+    return bool(common.launcher_out("server/start-strata.sh", "--print-run"))
 
 
 def strata_how():
     """How scripts/install-strata.sh installs Strata here: its Docker image by default, a source build otherwise."""
-    img = subprocess.run(["bash", os.path.join(common.REPO, "server", "start-strata.sh"), "--print-image"], capture_output=True, text=True).stdout.strip()
+    img = common.launcher_out("server/start-strata.sh", "--print-image")
     return f"pulls {img} (~1.5 GB, no compile)" if img else "git clone into ~/coding/Strata if needed, then its setup builds the engine"
 
 
@@ -922,7 +920,7 @@ def cmd_up(_):
     if common.no_pi():
         print(f"{common.ename(eng)}: http://127.0.0.1:{common.PROFILES['engines'][eng]['port']}/v1  (pi not wired; ./harness config to change)")
         upkeep.harness_release_notice()
-    if common.update_pref() == "1":
+    if common.update_pref() == "1" and upkeep.offer_due(eng):
         msg = upkeep.engine_update(eng)
         if msg and upkeep.offer_upgrade(eng, msg) and not upkeep.run_upgrade(eng):
             print("! upgrade failed; continuing on the pinned version", file=sys.stderr)
@@ -1461,7 +1459,8 @@ def report_text(doctor=True):
     if doctor:
         passed, bad = run_doctor()
         L += [f"doctor:   {'all checks passed' if passed else str(len(bad) or 1) + ' problem(s)'}", *[f"            {b}" for b in bad]]
-    return redact("\n".join(L))
+    s = "\n".join(L)
+    return redact(s.replace(ep["url"], "<endpoint>") if ep else s)  # the doctor's ready check names the URL (a host, maybe a password)
 
 
 def cmd_report(a):
