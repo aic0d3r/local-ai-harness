@@ -379,6 +379,9 @@ assert "draft-mtp" not in subprocess.run(["bash", lc], capture_output=True, text
 assert "sha256:e5a9396b" in subprocess.run(["bash", lc], capture_output=True, text=True, env=dict(fd_env, LLAMACPP_BACKEND="rocm")).stdout
 # Qwen4-35B-A3B on strix-llama.cpp: nested Unsloth UD-Q4_K_XL shards + MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf + mmproj-BF16.gguf
 q4_env = dict(orn_env, LLAMACPP_FAMILY="qwen4-q4")
+# Qwen3.6 has no pinned revision: its hint still prints (set -u stopped it at the unset HF_REV)
+q36_err = subprocess.run(["bash", lc], capture_output=True, text=True, env=dict(orn_env, LLAMACPP_FAMILY="qwen36-q4")).stderr
+assert "hf download unsloth/Qwen3.6-35B-A3B-GGUF" in q36_err and "unbound" not in q36_err, q36_err
 q4_err = subprocess.run(["bash", lc], capture_output=True, text=True, env=q4_env).stderr
 assert "hf download unsloth/Qwen4-35B-A3B-GGUF" in q4_err and "mmproj-BF16.gguf" in q4_err, q4_err
 q4_dir = os.path.join(fn_dir, "LLMBench", "models", "qwen4-35b-a3b")
@@ -832,7 +835,7 @@ assert h.best_engine(R["qwen4"], npu)["engine"] == "ciru" and h.best_engine(R["f
 h.measured = saved_m
 assert h.speed_num("~27.4-36.8 t/s") == 27.4 and h.speed_num("") == 0
 # prefill: the first figure of a why, k-rounded; none named -> blank
-assert [h.published_pp(w) for w in ("65 t/s decode, ~1,500 t/s prefill", "1,811 / 1,667 / 1,486 t/s prefill at 4K", "2,117 t/s pp512", "863 t/s prefill", "~59 t/s decode")] == ["~1.5k pp", "~1.8k pp", "~2.1k pp", "~863 pp", ""]
+assert [h.published_pp(w) for w in ("65 t/s decode, ~1,500 t/s prefill", "1,811 / 1,667 / 1,486 t/s prefill at 4K", "2,117 t/s pp512", "863 t/s prefill", "~59 t/s decode", "506.9 t/s prefill")] == ["~1.5k pp", "~1.8k pp", "~2.1k pp", "~863 pp", "", "~507 pp"]
 # CIRU's Qwen4 runs on hrx-loom: its version, not the Inkling runtime's tag
 saved_m, h.engine_model = h.engine_model, lambda e, *a: "qwen4-q4"
 assert re.fullmatch(r"hrx-loom v\d+\.\d+\.\d+", h.installed_version("ciru")), h.installed_version("ciru")
@@ -857,6 +860,8 @@ h.choose = lambda q, o, y, esc=None, notes=(): o[0]
 assert h.ask_variant("qwen38-27b", "gufo") == "qwen38-27b-q8"  # saved one listed first
 open(h.MODEL_FILE, "w").write("hy4-flash-sq64\n")  # Strata's variant saved, then Hy4-Flash picked for osmos: osmos's own id is saved
 assert h.ask_variant("hy4-flash", "osmos") == "hy4-flash" and h.model_pref() == "hy4-flash"
+open(h.MODEL_FILE, "w").write("hy4-flash-sq96\n")  # Strata's route names SQ-64: a saved SQ-96 is listed (first), not overwritten
+assert h.ask_variant("hy4-flash-sq64", "strata") == "hy4-flash-sq96" and h.model_pref() == "hy4-flash-sq96"
 open(h.MODEL_FILE, "w").write("qwen38-27b-q8\n")
 # the model menu: a row per model (download and RAM span its quants), then that model's quants; Esc there goes back to the models
 asked = []
@@ -2041,6 +2046,46 @@ finally:
     h.stop_sidecar, h.sidecar_up, h.choose, h.sys.stdin, h.IN_MENU = real_stop_sc, real_sc_up, real_ch, real_tui_tty, real_in_menu
 assert sc_calls == ["stopped"], sc_calls
 
+# 4b. ./harness config: after an engine switch the upgrade row names the new engine (it upgraded gufo on Strata's release)
+cur = {"engine": "strata", "model": "m"}
+mocks = [(h.common, "active", lambda: dict(cur)), (h.common, "update_pref", lambda: "1"), (h.upkeep, "engine_update", lambda e: f"{e} v1 → v2"),
+         (h.upkeep, "upgrader", lambda e: "/x"), (h.upkeep, "installed_version", lambda e: "v1"), (h.upkeep, "rollback_pins", lambda e: {}),
+         (h.upkeep, "prune_plans", lambda r: ({}, 0)), (h.upkeep, "weight_plan", lambda engs, live=None: []), (h._hw, "running_engines", lambda: []),
+         (h._hw, "sidecar_up", lambda: False), (h._hw, "detect", lambda: {"engines": [{"engine": "halogen", "port": 8731, "models": []}]}),
+         (h.tui, "ask_yn", lambda *a, **k: False), (h.sys, "stdin", types.SimpleNamespace(isatty=lambda: True))]
+real_m = [(mod, n, getattr(mod, n)) for mod, n, _ in mocks]
+real_own = {n: getattr(h, n) for n in ("pick_target", "install_extensions", "finish", "choose")}
+for mod, n, f in mocks:
+    setattr(mod, n, f)
+h.pick_target = lambda d, yes, esc=None, engine_first=False: cur.update(engine="gufo") or ("gufo", "m")
+h.install_extensions = h.finish = lambda *a, **k: None
+menus = []
+h.choose = lambda q, o, y, esc=None, notes=(), headers=(), start=None: menus.append(o) or (next(x for x in o if x.startswith("engine")) if len(menus) == 1 else esc)
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        h.cmd_config(None)
+    up = [o for o in menus[1] if o.startswith("upgrade")]
+    assert len(up) == 1 and "gufo v1 → v2" in up[0], menus[1]
+    # 4c. vision on while its engine runs: a declined restart changes nothing (that server has no vision part for pi's images)
+    saved_mf = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
+    open(h.MODEL_FILE, "w").write("flash-next\n")
+    open(h.common.VISION, "w").write("0\n")
+    cur.update(engine="halogen", model="halogen-qwen3.8-flash-next")
+    mj = {"providers": {"halogen": {"models": [{"id": "halogen-qwen3.8-flash-next", "input": ["text"]}]}}}
+    h.jput(f"{h.AGENT}/models.json", mj)
+    menus.clear()
+    h.choose = lambda q, o, y, esc=None, notes=(), headers=(), start=None: menus.append(o) or (next(x for x in o if x.startswith("vision")) if len(menus) == 1 else esc)
+    with contextlib.redirect_stdout(io.StringIO()):
+        h.cmd_config(None)
+    assert open(h.common.VISION).read() == "0\n" and h.jget(f"{h.AGENT}/models.json") == mj
+    os.remove(h.common.VISION)
+    os.remove(h.MODEL_FILE) if saved_mf is None else open(h.MODEL_FILE, "w").write(saved_mf)
+finally:
+    for mod, n, f in real_m:
+        setattr(mod, n, f)
+    for n, f in real_own.items():
+        setattr(h, n, f)
+
 # 5. STRATA_SOURCE=1 with no checkout cleanly returns empty from --print-run and --print-dir
 se_dir = tempfile.mkdtemp()
 se_env = dict(os.environ, HOME=se_dir, STRATA_DIR="", STRATA_SOURCE="1", PI_CODING_AGENT_DIR=f"{se_dir}/agent")
@@ -2155,6 +2200,17 @@ saved_env = {k: os.environ.get(k) for k in ("HOME", "XDG_CACHE_HOME", "HF_HUB_CA
 os.environ.update({k: sw_env[k] for k in saved_env})
 try:
     assert h._hw.find_shared_gguf("qwen4-q4") == "" and not h._hw.has_weights("strata", "qwen4-q4")
+    # a Strata family folder holds each size it built: only those count as on disk
+    ink = f"{sw}/strata-data/Strata-data/models/inkling-2-mini"
+    os.makedirs(ink)
+    open(f"{ink}/Inkling-2-Mini-SQ-20.strata.done", "w").close()
+    assert h._hw.has_weights("strata", "inkling2-mini") and not h._hw.has_weights("strata", "inkling2-mini-sq15")
+    # Flint on halogen: the launcher's flint-int4/ folder and its five files
+    os.makedirs(f"{sw}/models/flint-int4")
+    assert not h._hw.has_weights("halogen", "flint-q4")
+    for i in range(5):
+        open(f"{sw}/models/flint-int4/model-0000{i}.safetensors", "w").close()
+    assert h._hw.has_weights("halogen", "flint-q4")
     # complete shards in HF cache snapshot: detected across strata, gufo, llamacpp
     snap = f"{sw}/hf-hub/models--unsloth--Qwen4-35B-A3B-GGUF/snapshots/abc123/UD-Q4_K_XL"
     os.makedirs(snap)

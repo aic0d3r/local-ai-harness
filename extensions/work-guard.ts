@@ -1,7 +1,7 @@
 // work-guard: mechanical enforcement of three AGENTS.md rules that were skipped in session 01a13cd3:
 //  1. source edits go through edit/write/serena, not bash (python open().write, sed -i, heredoc redirects)
 //  2. ui-ux-work skill must be read before the first UI-file edit (only when that skill is installed)
-//  3. committing UI changes with no screenshot viewed since the last UI edit shows the user a reminder (no block)
+//  3. committing UI changes with no screenshot viewed since the last UI edit shows the user a reminder (no block), once per burst
 // Off switch: WORK_GUARD_DISABLED=1.
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -56,15 +56,14 @@ export const blocksBashEdit = (cmd: string, cwd = ""): boolean => {
 
 export default function workGuard(pi: ExtensionAPI) {
 	let skillRead = false;
-	let uiDirty = false;
-	let sawImage = false; // any render viewed this session, from any tool
+	let uiDirty = false; // a UI file edited since the last render viewed
 
 	// pi attaches the image itself to the result, so codemode image(), playwright screenshots and
 	// any other image-returning tool count as a render too, not just read on a *.png path.
 	// One-shot per commit: warn once per UI-edit burst, otherwise refinement loops nag on every commit.
 	pi.on("tool_result", async (event: any) => {
 		if (process.env.WORK_GUARD_DISABLED) return;
-		if ((event.content ?? []).some((b: any) => b?.type === "image")) { sawImage = true; uiDirty = false; }
+		if ((event.content ?? []).some((b: any) => b?.type === "image")) uiDirty = false;
 	});
 
 	pi.on("tool_call", async (event: any, ctx: any) => {
@@ -74,7 +73,7 @@ export default function workGuard(pi: ExtensionAPI) {
 
 		if (toolName === "read") {
 			if (SKILL.test(p)) skillRead = true;
-			if (IMAGE.test(p)) { uiDirty = false; sawImage = true; }
+			if (IMAGE.test(p)) uiDirty = false;
 			return;
 		}
 		if (toolName === "bash" && typeof input?.command === "string") {
@@ -91,9 +90,10 @@ export default function workGuard(pi: ExtensionAPI) {
 			}
 			uiDirty = true;
 		}
-		if (toolName === "commit" && uiDirty && !sawImage) {
+		if (toolName === "commit" && uiDirty) {
+			uiDirty = false; // once per burst of UI edits
 			ev({ c: "work-guard", k: "no-render" });
-			ctx.ui?.notify("UI files changed this session and no render was viewed: committing unseen. If a render is impossible, say so.", "warning");
+			ctx.ui?.notify("UI files changed since the last render viewed: committing unseen. If a render is impossible, say so.", "warning");
 		}
 	});
 }

@@ -164,6 +164,11 @@ def cmd_write(path):
     print("  wrote mcp.json (ddg direct x3; serena and semble via codemode; jina disabled)")
 
 
+def names_project(args):
+    """--project-from-cwd already there, or a --project <path> of the user's: Serena refuses the two together."""
+    return any(str(a).startswith("--project") for a in args)
+
+
 def cmd_migrate(path):
     m = load(path)
     servers = m.setdefault("mcpServers", {})
@@ -172,7 +177,7 @@ def cmd_migrate(path):
     s = servers.get("serena")
     if s is not None:
         args = s.setdefault("args", [])
-        if "--project-from-cwd" not in args:
+        if not names_project(args):
             args.append("--project-from-cwd")
             changed = True
             print("  serena: added --project-from-cwd (auto-activates the cwd project)")
@@ -220,7 +225,7 @@ def cmd_refresh(path):
     s = servers.setdefault("serena", {})
     s.setdefault("command", SERENA_COMMAND)
     args = s.setdefault("args", ["start-mcp-server"])
-    if "--project-from-cwd" not in args:
+    if not names_project(args):
         args.append("--project-from-cwd")
     s["exposure"] = "codemode"
     s["toolExposure"] = serena_exposure()

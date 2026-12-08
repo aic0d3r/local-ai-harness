@@ -35,14 +35,14 @@ echo "[1/8] backup -> $BACKUP"
 # one tar call: a second `czf` would truncate the first archive (backup lost)
 AGPARENT=$(dirname "$AG"); AGREL=$(basename "$AG")  # tar members are relative to the folder above the agent dir, wherever it is
 TAR_ARGS=(-C "$AGPARENT")
-for p in extensions prompts skills themes settings.json models.json mcp.json; do [ -e "$AG/$p" ] && TAR_ARGS+=("$AGREL/$p"); done  # only what exists: a missing member makes tar fail
+for p in extensions prompts skills themes progress settings.json models.json mcp.json; do [ -e "$AG/$p" ] && TAR_ARGS+=("$AGREL/$p"); done  # only what exists: a missing member makes tar fail
 [ -f "$HOME/.config/systemd/user/ling-tiny.service" ] && TAR_ARGS+=(-C "$HOME/.config/systemd/user" ling-tiny.service)
 # every state file the harness writes into the agent dir (wizard answers, tuning, markers, logs); one list for backup and removal
 STATE=(harness-profile.json harness-tuned.json harness-extras.json harness-sidecar harness-agent harness-update-check harness-update-stamp
        harness-hints-shown harness-repo harness-ubatch harness-events.jsonl harness-speed.jsonl setup.log
        harness-weights harness-model harness-quant harness-pick.json harness-pins harness-models-dir
        harness-bench.json harness-engine-update.json harness-update-offered harness-osmos-budget harness-share-pref harness-share.json
-       prompt-lint-seen.json prompt-lint-ignore.json)
+       harness-vision harness-pin-declined prompt-lint-seen.json prompt-lint-ignore.json)
 for f in "${STATE[@]}"; do [ -f "$AG/$f" ] && TAR_ARGS+=(-C "$AGPARENT" "$AGREL/$f"); done
 [ -f "$AG/rag-index.py" ] && TAR_ARGS+=(-C "$AGPARENT" "$AGREL/rag-index.py") # own -C: tar applies earlier -C to later members
 [ -f "$AGPARENT/speak.json" ] && TAR_ARGS+=(-C "$AGPARENT" speak.json)  # setup leaves an existing one alone, so it may be yours; step 2 removes it
@@ -92,7 +92,7 @@ if [ -f "$AG/themes/opencode.json" ] && cmp -s "$AG/themes/opencode.json" "$REPO
 fi
 
 echo "[5/8] pi defaults + providers"
-REPO="$REPO" python3 - <<'PY'
+REPO="$REPO" python3 - <<'PY' || { echo "      step 5 failed (above): pi defaults and providers may be half removed; backup: $BACKUP"; exit 1; }
 import json, os, sys
 home = os.environ["AG"]
 sys.path.insert(0, os.path.join(os.environ["REPO"], "setup")); import jsonio  # atomic writes
@@ -101,8 +101,10 @@ try:
     prof = json.loads(os.environ.get("PROFILE_JSON") or "{}")
 except ValueError:
     prof = {}
-# strata and gufo too: `setup.sh --strata/--gufo` writes that provider without a wizard profile. Local ones only (the loop below).
-ours_prov = {"halogen", "llamacpp-tiny", "strata", "gufo"} | ({prof["provider"]} if prof.get("provider") else set())
+# every engine we ship a launcher for: the wizard adds a provider per engine used, `setup.sh --strata/--gufo` without a profile.
+# Local ones only (the loop below).
+engines = json.load(open(os.path.join(os.environ["REPO"], "config", "profiles.json")))["engines"].values()
+ours_prov = {"halogen", "llamacpp-tiny"} | {e["provider"] for e in engines if e.get("script")} | ({prof["provider"]} if prof.get("provider") else set())
 sp = os.path.join(home, "settings.json")
 if os.path.exists(sp):
     s = json.load(open(sp))
@@ -120,7 +122,7 @@ if os.path.exists(mp):
         p = m.get("providers", {}).get(prov) or {}
         # a custom endpoint (./harness endpoint) is remote by design, but we wrote it (and the key stored with it): it goes too
         if prov in ("halogen", "llamacpp-tiny") or "127.0.0.1" in p.get("baseUrl", "") or (prof.get("engine") == "custom" and prov == prof.get("provider")):
-            if m["providers"].pop(prov, None) is not None:
+            if m.get("providers", {}).pop(prov, None) is not None:
                 removed.append(prov)
     jsonio.put(mp, m, 2)
 print("      defaults removed where they matched ours; providers removed: " + (", ".join(sorted(removed)) or "none"))

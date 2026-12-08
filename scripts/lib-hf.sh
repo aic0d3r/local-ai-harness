@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sourced by the download scripts (needs $HF_BIN). Downloads go over plain HTTP, not Xet: huggingface_hub's Xet path
+# Sourced by the download scripts (hf_dl needs $HF_BIN: hf_bin finds or installs it). Downloads go over plain HTTP, not Xet: huggingface_hub's Xet path
 # does not resume (it rewrites the file from byte 0 on every start, measured: a 46.9 GB shard that died at 94% on an
 # expired token, "Cannot send a request, as the client has been closed", restarted at 1 GB), while the HTTP path appends
 # to the .incomplete file with a Range request (checked: the partial file grows across restarts). So a dropped
@@ -7,6 +7,17 @@
 # A partial file written by an earlier Xet run may have holes: delete its .incomplete file (under
 # <local-dir>/.cache/huggingface/download/) before the first HTTP run.
 export HF_HUB_DISABLE_XET="${HF_HUB_DISABLE_XET:-1}"
+# Unsloth Dynamic v3.1 of unsloth/Qwen3.8-Flash-Next-GGUF: the commit gufo 0.31.0 and Strata 0.2.11+ name (main has moved on since);
+# download-stock.sh and download-abliterated.sh fetch the shards, MTP head and projector from it (UNSLOTH_REV overrides)
+UNSLOTH_FN_REV=d96201194f103c906994f283f504209dc8d2a10c
+# hf_bin: HF_BIN = the hf cli, else a ~/.hf-venv one installed now; 1 when neither works
+hf_bin() {
+  HF_BIN="$(command -v hf || command -v huggingface-cli || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null || true)"
+  [ -n "$HF_BIN" ] && return 0
+  echo "  no hf cli found - bootstrapping a venv (~40 MB) ..."
+  python3 -m venv "$HOME/.hf-venv" 2>/dev/null && "$HOME/.hf-venv/bin/pip" install -q -U huggingface_hub 2>/dev/null \
+    && HF_BIN="$HOME/.hf-venv/bin/hf" || { echo "  could not bootstrap the hf downloader - install huggingface_hub and re-run" >&2; return 1; }
+}
 # hf_verify REPO REV DIR [--require NAME...]: size + sha256 against the repo's own file list (scripts/verify-hf.py). Fails only on a
 # real mismatch; offline it says so and passes (the download itself already succeeded). HF_VERIFY_HASH=0 = sizes only.
 hf_verify() { python3 "$(dirname "${BASH_SOURCE[0]}")/verify-hf.py" "$@"; }

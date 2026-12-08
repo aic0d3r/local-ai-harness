@@ -193,7 +193,7 @@ def find_shared_gguf(model):
         return ""
     mdir, sub, fname, sdirs, hf_repo = spec
     home = os.path.expanduser("~")
-    sroot = os.path.join(os.environ.get("STRATA_DATA") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(home, ".cache"), "local-ai-harness", "strata-data"), "Strata-data", "models")
+    sroot = os.path.join(common.strata_data_dir(), "Strata-data", "models")
     hub = os.environ.get("HF_HUB_CACHE") or os.path.join(os.environ.get("HF_HOME") or os.path.join(home, ".cache", "huggingface"), "hub")
     dirs = [os.path.join(home, "LLMBench", "models", mdir), os.path.join(home, "models", mdir),
             *(os.path.join(sroot, sd) for sd in sdirs),
@@ -213,7 +213,7 @@ def has_weights(engine, model):
     if model in SHARED_GGUFS and engine in ("strata", "gufo", "llamacpp") and engine in cat.get(model, {}).get("engines", ()):
         return bool(find_shared_gguf(model))
     home = os.path.expanduser("~")
-    hroot = os.environ.get("HALOGEN_MODELS") or os.path.join(home, "models")
+    hroot = common.halogen_models_dir()  # the launcher's root for Qwen4 and Flint too
     if model == common.DEFAULT_MODEL:
         if engine == "halogen":
             return os.path.isfile(common.halogen_ckpt())
@@ -228,15 +228,16 @@ def has_weights(engine, model):
     if engine == "halogen" and model == "qwen4-q4":
         return os.path.isfile(os.path.join(os.environ.get("HALOGEN_QWEN4_DIR") or os.path.join(hroot, "halogen-qwen4-35b-a3b-ht4"), "qwen4-35b-a3b-ht4.hgn"))
     if engine == "halogen" and model == "flint-q4":
-        return os.path.isfile(os.path.join(os.environ.get("HALOGEN_FLINT_DIR") or os.path.join(hroot, "halogen-flint"), "flint-40b-a2.5b-int4.hgn"))
+        fw = os.environ.get("HALOGEN_FLINT_DIR") or os.path.join(hroot, "flint-int4")  # start-halogen.sh --check's five files
+        return all(os.path.isfile(os.path.join(fw, f"model-0000{i}.safetensors")) for i in range(5))
     if engine == "gufo" and model in ("qwen38-27b", "qwen38-27b-q8"):
         q = "Q8" if model.endswith("-q8") else "Q4"
         fn = f"{'Huihui-' if common.weights_pref() == 'abliterated' else ''}Qwen3.8-27B{'-abliterated' if common.weights_pref() == 'abliterated' else ''}-UD-{q}_K_XL.gguf"
         return any(os.path.isfile(os.path.join(d, fn)) for d in (os.path.join(home, "LLMBench", "models", "qwen38-27b"), os.path.join(home, "models", "qwen38-27b")))
     if engine == "strata" and cat.get(model, {}).get("strata"):
-        fam = cat[model]["strata"][0]
-        sroot = os.path.join(os.environ.get("STRATA_DATA") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(home, ".cache"), "local-ai-harness", "strata-data"), "Strata-data", "models")
-        return bool(glob.glob(os.path.join(sroot, f"{fam}*", "*.done")))
+        fam, size = cat[model]["strata"][:2]  # a family folder holds every size of it (Inkling-2-Mini-SQ-20.strata.done): match the size
+        done = glob.glob(os.path.join(glob.escape(common.strata_data_dir()), "Strata-data", "models", f"{fam}*", "*.done"))
+        return any(size.lower() in os.path.basename(f).lower() for f in done)
     if engine == "ciru" and model in ("qwen4-q4", "qwen4-ultra"):
         croot = os.environ.get("CIRU_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))
         pkg = "Qwen4-35B-A3B-CiruHaloUltra" if model == "qwen4-ultra" else "Qwen4-35B-A3B-CiruHalo-Fast102"
@@ -313,8 +314,9 @@ def ask_variant(model, engine, esc=None):
     """A route's model has quants the engine loads as their own catalog ids (qwen38-27b, qwen38-27b-q8): ask which, the saved
     one first, and save it. One variant: keep a saved quant of the same family (flash-next-iq3_s) or save the route's model."""
     cat, cur = common.catalog(), common.model_pref()
-    fam = model.rsplit("-", 1)[0] if model.endswith("-q4") else model
-    ids = [m for m in cat if (m == model or m.startswith(fam + "-")) and engine in cat[m]["engines"]]
+    # the label's family, as ask_model groups them: an id prefix missed Strata's hy4-flash-sq96 beside the route's hy4-flash-sq64
+    fam = lambda m: common.model_name(m).partition(", ")[0]  # noqa: E731
+    ids = [m for m in cat if fam(m) == fam(model) and engine in cat[m]["engines"]]
     if len(ids) > 1:
         ids.sort(key=lambda m: m != cur)
         pick, note = model_rows(ids, engine, cur, lambda m: common.engine_model_label(engine, m).partition(", ")[2] or common.engine_model_label(engine, m))  # the quant: the family is in the question
@@ -362,7 +364,8 @@ def model_rows(ids, engine, cur, name=None, groups=None):
 
 
 def routes_label(model):
-    return next((r["label"].split(" (")[0] for k, r in common.PROFILES["routes"].items() if not k.startswith("_") and r.get("model") == model), model)
+    return next((r["label"].split(" (")[0] for k, r in common.PROFILES["routes"].items() if not k.startswith("_") and r.get("model") == model),
+                common.model_name(model).partition(", ")[0])
 
 
 def route_model(b, model):
@@ -398,8 +401,8 @@ def prefill_text(engine, model):
 
 def published_pp(why):
     """'~3.4k pp' from a route's why ('~3,400 t/s prefill at 8K', '1,811 / 1,667 t/s prefill', '2,117 t/s pp512'), '' when it names none."""
-    m = re.search(r"([\d,]+)(?: / [\d,]+)* t/s (?:prefill|pp)", why or "")
-    return f"~{kilo(int(m.group(1).replace(',', '')))} pp" if m else ""
+    m = re.search(r"([\d,]+(?:\.\d+)?)(?: / [\d,.]+)* t/s (?:prefill|pp)", why or "")
+    return f"~{kilo(float(m.group(1).replace(',', '')))} pp" if m else ""
 
 
 def published(why):
@@ -618,7 +621,7 @@ def port_pids(port, engine=None):
     cids = engine_containers(engine) if engine else common.tool("docker", "ps", "-q", "--filter", f"publish={port}").stdout.split()
     if cids:
         return {int(p) for c in cids for p in common.tool("docker", "top", c, "-eo", "pid").stdout.split()[1:]}
-    pids = {int(p) for p in re.findall(r"pid=(\d+)", subprocess.run(["ss", "-ltnpH", f"sport = :{port}"], capture_output=True, text=True).stdout)}
+    pids = {int(p) for p in re.findall(r"pid=(\d+)", common.tool("ss", "-ltnpH", f"sport = :{port}").stdout)}  # common.tool: no ss on macOS
     parent = {}
     for s in glob.glob("/proc/[0-9]*/stat"):
         try:

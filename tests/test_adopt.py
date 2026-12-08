@@ -76,9 +76,18 @@ os.remove(os.path.join(AGENT, "models.json"))
 run(adopt.provider, url, "strata")
 m = json.load(open(os.path.join(AGENT, "models.json")))["providers"]["strata"]
 assert m["apiKey"] == "k1" and m["models"][0]["id"] == "m1", m
-srv.shutdown()
+# a broken settings.json stops it before models.json is written (setup.sh then says "left untouched", which must be true)
 os.remove(os.path.join(AGENT, "models.json"))
+settings = open(os.path.join(AGENT, "settings.json")).read()
+open(os.path.join(AGENT, "settings.json"), "w").write("{broken")
+try:
+    adopt.provider(url, "strata"); assert False
+except ValueError:
+    assert not os.path.exists(os.path.join(AGENT, "models.json"))
+open(os.path.join(AGENT, "settings.json"), "w").write(settings)
+srv.shutdown()
 assert "provider not added" in run(adopt.provider, url, "gufo") and not os.path.exists(os.path.join(AGENT, "models.json"))  # engine down: nothing guessed
+assert adopt.provider(url, "gufo") is False  # and the exit code says so (setup.sh printed a green check after it)
 open(os.path.join(AGENT, "models.json"), "w").write("{broken")  # a parse error must not be overwritten
 try:
     adopt.provider(url, "gufo"); assert False

@@ -109,9 +109,11 @@ def extensions(no_halogen=False):
 
 
 def provider(url, eng):
-    """models.json + settings.json for a running engine; asks its /v1/models for id, context and input types."""
-    path = os.path.join(AGENT, "models.json")
-    m = read_json(path, {})
+    """models.json + settings.json for a running engine; asks its /v1/models for id, context and input types. -> False when
+    the engine did not answer (nothing written)."""
+    path, sp, prof = (os.path.join(AGENT, f) for f in ("models.json", "settings.json", "harness-profile.json"))
+    # every file read before the first write: a parse error stops here, with nothing half written
+    m, st, have_prof = read_json(path, {}), read_json(sp, {}), read_json(prof, {})
     ctx, inp = 131072, ["text"]  # when the answer names neither
     key = None
     if eng == "strata":  # Strata's Docker image serves only with its key: the same file the wizard reads
@@ -124,7 +126,8 @@ def provider(url, eng):
         inp = d.get("architecture", {}).get("input_modalities", inp)
     except Exception:
         # nothing is written: a guessed provider would stay, a re-run skips existing entries
-        return print(f"  {eng} not answering - provider not added; re-run once it is up")
+        print(f"  {eng} not answering - provider not added; re-run once it is up")
+        return False
     P = m.setdefault("providers", {})
     if eng in P:
         print(f"  {eng} provider exists - left untouched")
@@ -139,19 +142,17 @@ def provider(url, eng):
     # and --doctor reads it. Without it every flag install fell back to main-model summaries and failed its own health check.
     P.setdefault("llamacpp-tiny", entries.tiny_provider())
     write_json(path, m, 1)
-    sp = os.path.join(AGENT, "settings.json")
-    st = read_json(sp, {})
     for k, v in (("defaultProvider", eng), ("defaultModel", mid)):
         st.setdefault(k, v)
     write_json(sp, st, 2)
     # the wizard's record of the active engine; a CLI install had none, so uninstall could not tell which provider
     # to remove and the doctor reported halogen. Written only when absent: never clobber a wizard profile.
-    prof = os.path.join(AGENT, "harness-profile.json")
-    if not read_json(prof, {}):
+    if not have_prof:
         p = {"engine": eng, "provider": eng, "model": mid, "npu": False, "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090"}
         if url.rstrip("/") != f"http://127.0.0.1:{entries.load_profiles()['engines'].get(eng, {}).get('port')}":
             p.update(engine="custom", url=url)  # another port or machine: status, start.sh and the doctor use the URL and never start a local engine
         write_json(prof, p, 2)
+    return True
 
 
 def halogen_providers():
@@ -450,11 +451,9 @@ def run_all(eng, url):
         with open(pref, "w") as f:
             f.write("0\n")
     print("== 2. pi providers (models.json) ==")
-    provider(url, eng)
-    try:
-        urllib.request.urlopen(url + "/v1/models", timeout=3)
+    if provider(url, eng):  # its probe carries Strata's key; a bare one here warned about a Strata that answered
         ok(f"{eng} up ({url})")
-    except Exception:
+    else:
         warn(f"{eng} not answering at {url} - start it before using pi")
     if subprocess.run([sys.executable, os.path.join(REPO, "scripts", "set-image-limits.py")]).returncode:
         warn("image cap not applied (PI_IMAGE_MAX=off skips it)")
@@ -483,7 +482,7 @@ def main():
     if cmd == "extensions":
         extensions("--no-halogen" in a)
     elif cmd == "provider" and len(a) == 3:
-        provider(a[1], a[2])
+        return 0 if provider(a[1], a[2]) else 1
     elif cmd == "halogen-providers":
         halogen_providers()
     elif cmd in ("templates", "skills", "packages", "agents"):

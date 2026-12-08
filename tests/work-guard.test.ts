@@ -1,7 +1,8 @@
 // run: bun test tests/   (guards bash from editing project source; scratch dirs and data text must pass)
 import { expect, mock, test } from "bun:test";
 
-mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => "/tmp" }));
+const AGENT = (await import("node:fs")).mkdtempSync(`${(await import("node:os")).tmpdir()}/wg-agent-`); // no ui-ux-work skill; events land here
+mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => AGENT }));
 const { blocksBashEdit } = await import("../extensions/work-guard.ts");
 
 const PROJ = "/home/me/proj";
@@ -62,6 +63,22 @@ test("the skill-first rule only applies where the skill is installed", async () 
 	fs.mkdirSync(path.join(dir, "skills", "ui-ux-work"), { recursive: true });
 	fs.writeFileSync(path.join(dir, "skills", "ui-ux-work", "SKILL.md"), "x");
 	expect(skillInstalled(dir)).toBe(true);
+});
+
+test("commit reminder: a UI edit after the last render warns once; a render in between clears it", async () => {
+	const { default: workGuard } = await import("../extensions/work-guard.ts");
+	const on: Record<string, any> = {};
+	workGuard({ on: (e: string, f: any) => { on[e] = f; } } as any);
+	const notes: string[] = [];
+	const call = (toolName: string, input: any = {}) => on.tool_call({ toolName, input }, { cwd: PROJ, ui: { notify: (m: string) => notes.push(m) } });
+	await call("edit", { path: "src/app.css" });
+	await on.tool_result({ content: [{ type: "image" }] });
+	await call("commit");
+	expect(notes).toEqual([]);
+	await call("edit", { path: "src/app.css" }); // edited again after the screenshot: nothing rendered it
+	await call("commit");
+	await call("commit");
+	expect(notes.length).toBe(1);
 });
 
 test("UI paths and the skill file match with Windows backslashes too", async () => {

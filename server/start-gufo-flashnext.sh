@@ -123,11 +123,7 @@ elif [ "${QWEN4:-}" = 1 ]; then
   Q4_REPO=unsloth/Qwen4-35B-A3B-GGUF Q4_REV=85a51187d937d87d799be9a10fa30732ee31432c
   if [ "${1:-}" = --install ]; then
     . "$(dirname "$0")/../scripts/lib-hf.sh"
-    HF_BIN="$(command -v hf || command -v huggingface-cli || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null || true)"
-    if [ -z "$HF_BIN" ]; then
-      python3 -m venv "$HOME/.hf-venv" 2>/dev/null && "$HOME/.hf-venv/bin/pip" install -q -U huggingface_hub 2>/dev/null \
-        && HF_BIN="$HOME/.hf-venv/bin/hf" || { echo "could not bootstrap hf downloader - install huggingface_hub" >&2; exit 1; }
-    fi
+    hf_bin || exit 1
     mkdir -p "$MDIR"
     # named files, one call: hf's workers fetch the shards side by side (--include takes one pattern per flag: a list after one
     # --include turned into file names and dropped the shards). The ~2 GB MTP sidecar only when gufo is told to use it.
@@ -176,14 +172,13 @@ if [ "${INKLING:-}" = 1 ]; then DEFCTX=1048576  # the model's native window; guf
 elif [ -n "${GUFO_CTX:-}" ] || [ "${NAME#qwen3.8-27b}" != "$NAME" ] || [ "${QWEN4:-}" = 1 ]; then DEFCTX=262144
 else DEFCTX=$(python3 "$(dirname "$0")/../setup/harness.py" ctx-info "$([ "$WEIGHTS" = abliterated ] && echo UD-Q4_K_XL || echo "$QUANT")" 2>/dev/null || echo 262144); fi
 CTX="${GUFO_CTX:-$DEFCTX}"
-# contiguous 2MiB units (order-9 x1 + order-10 x2); order-9 alone false-positives when free memory coalesces to order-10 (same as start-halogen.sh)
-units() { awk '$4=="Normal"{u=0; for(i=14;i<=NF;i++) u+=$(i)*2**(i-14); print u}' /proc/buddyinfo 2>/dev/null | head -1; }
-O9=$(units)
-if [ "$CTX" -gt 65536 ] && [ -n "$O9" ] && [ "$O9" -lt 1000 ]; then
-  sudo -n sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches; echo 1 > /proc/sys/vm/compact_memory' 2>/dev/null || true
-  sleep 5; O9=$(units)
-  if [ -z "$O9" ] || [ "$O9" -lt 1000 ]; then
-    echo "contiguous units = ${O9:-?} <1000: large-ctx gufo would likely wedge. fix: sudo sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches; echo 1 > /proc/sys/vm/compact_memory' (or reboot)." >&2
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../scripts/lib-docker.sh"  # contig_units, as start-halogen.sh checks it
+O9=$(contig_units)
+if [ "$CTX" -gt 65536 ] && [ -n "$O9" ] && [ "$O9" -lt "$MIN_UNITS" ]; then
+  compact_memory
+  sleep 5; O9=$(contig_units)
+  if [ -z "$O9" ] || [ "$O9" -lt "$MIN_UNITS" ]; then
+    echo "contiguous units = ${O9:-?} <$MIN_UNITS: large-ctx gufo would likely wedge. fix: sudo sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches; echo 1 > /proc/sys/vm/compact_memory' (or reboot)." >&2
     exit 1
   fi
 fi

@@ -176,13 +176,11 @@ if [ -n "$RUNNING" ]; then
   exec docker logs -f "$RUNNING"
 fi
 
-# pre-flight: contiguous 2MiB-equivalent units (order-9 x1, order-10 x2, ...).
-# counting only order-9 false-positives on kernels where free memory coalesces up.
-units() { awk '$4=="Normal"{u=0; for(i=14;i<=NF;i++) u+=$(i)*2**(i-14); print u}' /proc/buddyinfo 2>/dev/null | head -1; }
+# pre-flight: contiguous memory (lib-docker.sh contig_units)
 if [ "$CTX" -gt 65536 ]; then
-  U=$(units)
-  if [ -n "$U" ] && [ "$U" -lt 1000 ]; then
-    echo "contiguous units = $U (<1000): attempting recovery..."
+  U=$(contig_units)
+  if [ -n "$U" ] && [ "$U" -lt "$MIN_UNITS" ]; then
+    echo "contiguous units = $U (<$MIN_UNITS): attempting recovery..."
     python3 - "$W" <<'PY' 2>/dev/null || true
 import os, sys
 for dirpath, _, files in os.walk(sys.argv[1]):
@@ -194,13 +192,13 @@ for dirpath, _, files in os.walk(sys.argv[1]):
         except OSError: pass
 os.sync()
 PY
-    sleep 2; U=$(units)
-    if [ -n "$U" ] && [ "$U" -lt 1000 ]; then
-      sudo -n sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches; echo 1 > /proc/sys/vm/compact_memory' 2>/dev/null || true
-      sleep 5; U=$(units)
+    sleep 2; U=$(contig_units)
+    if [ -n "$U" ] && [ "$U" -lt "$MIN_UNITS" ]; then
+      compact_memory
+      sleep 5; U=$(contig_units)
     fi
-    if [ -z "$U" ] || [ "$U" -lt 1000 ]; then
-      echo "contiguous units = ${U:-?} (<1000) after recovery: 262k would wedge. FALLING BACK to 65k/2-slot." >&2
+    if [ -z "$U" ] || [ "$U" -lt "$MIN_UNITS" ]; then
+      echo "contiguous units = ${U:-?} (<$MIN_UNITS) after recovery: 262k would wedge. FALLING BACK to 65k/2-slot." >&2
       echo "for 262k later: reboot fresh, or sudo sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches; echo 1 > /proc/sys/vm/compact_memory'" >&2
       CTX=65536; [ "$SLOTS" -gt 2 ] && SLOTS=2  # never more: a GGUF checkpoint stays on 1 (above)
     else

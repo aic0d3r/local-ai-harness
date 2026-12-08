@@ -914,7 +914,7 @@ def cmd_up(_):
         plan = plan_start(eng, running, ask_start=False)
         if plan is None or not start_engine(eng, running, plan):
             print(f"! {not_answering(eng)}; {'continuing' if common.no_pi() else 'pi opens anyway'}", file=sys.stderr)
-    if not install_extensions(eng, verbose=False, show_ok=False):
+    if not install_extensions(eng, verbose=False, show_ok=False, launch=False):  # the start above is the only one
         print(f"! setup.sh reported problems (details: {common.SETUP_LOG})", file=sys.stderr)
     sync_ctx(eng)
     if common.no_pi():
@@ -1602,12 +1602,14 @@ def _config_menu():
                 continue  # Esc in a submenu: back to "Change which setting?", nothing changed
             install_extensions(eng, verbose=False)
             finish(eng, mod, bool(common.jget(os.path.join(common.AGENT, "harness-tuned.json"), {}).get(_hw.hw_key(eng, mod))))
+            newer = None  # the update line named the engine before: check the new one
         elif k == "model":
             changed = _hw.ask_model(eng, back=True)
             if changed is tui.BACK:
                 continue
             if changed:
                 switch_now(eng)
+                newer = None  # halogen's update check depends on the model
         elif k == "weights":
             eng = p.get("engine", "halogen")
             changed = ask_weights(eng if eng in common.WEIGHTS_ASK else "halogen", back=True)
@@ -1645,23 +1647,29 @@ def _config_menu():
             if voice:
                 print("  voice off (nothing uninstalled; /speak and /talk stay available)")
             else:
-                install_extensions((common.active() or {}).get("engine", "halogen"), ["--voice"], verbose=False)
+                install_extensions((common.active() or {}).get("engine", "halogen"), ["--voice"], verbose=False, launch=False)  # never start an engine from a toggle
         elif k == "vision":
             on = not common.vision_on()
+            running = {x["engine"]: x for x in _hw.detect()["engines"]}
+            restart = eng in running and tui.ask_yn(f"Restart {common.ename(eng)} now so vision is {'on' if on else 'off'}?", True)
+            if on and eng in running and not restart:  # the running server has no vision part: pi must not send it images
+                print(f"  vision stays off: it loads with a restart of {common.ename(eng)}")
+                continue
             os.makedirs(common.AGENT, exist_ok=True)
             open(common.VISION, "w").write("1\n" if on else "0\n")
+            if restart:
+                others = {k: v for k, v in running.items() if k != eng}
+                plan = plan_start(eng, others, ask_start=False)
+                if not (plan is not None and stop_engine(eng, running) and start_engine(eng, others, plan)) and on:
+                    open(common.VISION, "w").write("0\n")
+                    print("  ! restart failed; vision stays off")
+                    continue
             mj = os.path.join(common.AGENT, "models.json")  # pi's entry follows, so it never sends screenshots a server cannot read
             m = common.jget(mj, {})
             for x in m.get("providers", {}).get(common.PROFILES["engines"][eng]["provider"], {}).get("models", []):
                 if x.get("id") == p.get("model"):
                     x["input"] = ["text", "image"] if on else ["text"]
                     common.jput(mj, m)
-            running = {x["engine"]: x for x in _hw.detect()["engines"]}
-            if eng in running and tui.ask_yn(f"Restart {common.ename(eng)} now so vision is {'on' if on else 'off'}?", True):
-                others = {k: v for k, v in running.items() if k != eng}
-                plan = plan_start(eng, others, ask_start=False)
-                if plan is not None and stop_engine(eng, running):
-                    start_engine(eng, others, plan)
         elif k == "osmos-budget":
             os.makedirs(common.AGENT, exist_ok=True)
             remember = osmos_budget_mode() == "remember"

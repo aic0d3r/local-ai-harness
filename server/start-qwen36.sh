@@ -146,7 +146,7 @@ qwen4_dl_hint() {
   echo "$GGUF_NAME is not on disk: put it in ~/LLMBench/models/$MDIR/, set QWEN36_GGUF to its path, or" >&2
   [ -n "$SDIR" ] && echo "let Strata download it (scripts/install-strata.sh) - this launcher reuses that copy. ~22 GB." >&2
   if [ "$FAMILY" = qwen4-q4 ] || [ "$FAMILY" = qwen4 ]; then qwen4_dl_hint
-  elif [ -n "$HF_REPO" ]; then echo "  or: hf download $HF_REPO $GGUF_NAME --revision $HF_REV --local-dir ~/LLMBench/models/$MDIR" >&2; fi
+  elif [ -n "$HF_REPO" ]; then echo "  or: hf download $HF_REPO $GGUF_NAME ${HF_REV:+--revision $HF_REV }--local-dir ~/LLMBench/models/$MDIR" >&2; fi  # Qwen3.6: no pin
   exit 1
 }
 if [ "$FAMILY" = qwen4-q4 ] || [ "$FAMILY" = qwen4 ]; then

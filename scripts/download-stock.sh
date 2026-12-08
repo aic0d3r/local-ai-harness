@@ -15,7 +15,7 @@ MTP=mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf
 SHARDS=$(basename "$WANT" | sed -E 's/.*-of-0*([0-9]+)\.gguf/\1/')
 GB=$(python3 "$REPO/setup/harness.py" quant-info "$Q") || exit 1   # UD-Q4_K_XL: 103.7 GiB of shards; the MTP head (2.6 GB) and projector (0.9 GB) come on top
 HAVE=$(ls "$DIR"/Qwen3.8-Flash-Next-$Q-0000?-of-0000$SHARDS.gguf 2>/dev/null | wc -l)
-REV="${UNSLOTH_REV:-d96201194f103c906994f283f504209dc8d2a10c}"
+REV="${UNSLOTH_REV:-$UNSLOTH_FN_REV}"
 R=unsloth/Qwen3.8-Flash-Next-GGUF
 if [ "$HAVE" = "$SHARDS" ] && [ -f "$ROOT/$MTP" ] && [ -f "$ROOT/mmproj-BF16.gguf" ]; then
   # whole as well as there: a file a killed download or a bad disk left short used to pass as complete, and gufo then
@@ -29,15 +29,11 @@ echo "  required download: ~$GB GB into $DIR ($R @ $REV)${AVAIL:+ (free: ${AVAIL
 if [ "${1:-}" != --yes ]; then
   prompt_yn "download now?" n || { echo "  aborted" >&2; exit 1; }
 fi
-HAVE_GB=$(du -sBG "$DIR" 2>/dev/null | cut -f1 | tr -dc 0-9)  # a resume only needs the part still missing
+# a resume only needs the part still missing: the finished shards, and hf's partial files, which it keeps under $ROOT/.cache
+HAVE_GB=$(du -scBG "$DIR" "$ROOT/.cache/huggingface/download/$Q" 2>/dev/null | tail -1 | cut -f1 | tr -dc 0-9)
 NEED=$((GB + 5 - ${HAVE_GB:-0}))
 [ "${AVAIL:-999}" -lt "$NEED" ] && { echo "  only ${AVAIL} GB free - free up at least $NEED GB first" >&2; exit 1; }
-HF_BIN="$(command -v hf || command -v huggingface-cli || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null || true)"
-if [ -z "$HF_BIN" ]; then
-  echo "  no hf cli found - bootstrapping a venv (~40 MB) ..."
-  python3 -m venv "$HOME/.hf-venv" 2>/dev/null && "$HOME/.hf-venv/bin/pip" install -q -U huggingface_hub 2>/dev/null \
-    && HF_BIN="$HOME/.hf-venv/bin/hf" || { echo "  could not bootstrap the hf downloader - install huggingface_hub and re-run" >&2; exit 1; }
-fi
+hf_bin || exit 1
 echo "  downloading (resumable - re-run if interrupted) ..."
 hf_dl "$R" --revision "$REV" --include "$Q/*" --local-dir "$ROOT" \
   || { echo "  download failed/incomplete - re-run to resume" >&2; exit 1; }

@@ -44,6 +44,11 @@ put({"serena": {"args": ["--project-from-cwd"], "description": "mine"}, "ddg": {
 mcp.cmd_migrate(p)
 mcp.cmd_refresh(p)
 assert get()["serena"]["description"] == "mine"
+# a Serena entry that names its own project keeps it: Serena refuses --project-from-cwd beside --project
+put({"serena": {"args": ["start-mcp-server", "--project", "/home/u/work"]}, "ddg": {}, "semble": {}})
+mcp.cmd_migrate(p)
+mcp.cmd_refresh(p)
+assert get()["serena"]["args"] == ["start-mcp-server", "--project", "/home/u/work"], get()["serena"]
 
 # new writes pin every uvx tool (semble and ddg), so a re-pushed release cannot change what runs
 assert all("==" in a for a in mcp.SEMBLE_ARGS[1:2] + mcp.DDG_ARGS[1:2])

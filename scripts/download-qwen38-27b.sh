@@ -54,13 +54,10 @@ HAVE=$(for f in "$TARGET" mmproj-BF16.gguf "$DRAFT"; do [ -f "$DIR/$f" ] && case
 if [ "${1:-}" != --yes ]; then
   prompt_yn "download now?" n || { echo "  aborted" >&2; exit 1; }
 fi
-[ "${AVAIL:-999}" -lt $((GB + 5)) ] && { echo "  only ${AVAIL} GB free - free up at least $((GB + 5)) GB first" >&2; exit 1; }
-HF_BIN="$(command -v hf || command -v huggingface-cli || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null || true)"
-if [ -z "$HF_BIN" ]; then
-  echo "  no hf cli found - bootstrapping a venv (~40 MB) ..."
-  python3 -m venv "$HOME/.hf-venv" 2>/dev/null && "$HOME/.hf-venv/bin/pip" install -q -U huggingface_hub 2>/dev/null \
-    && HF_BIN="$HOME/.hf-venv/bin/hf" || { echo "  could not bootstrap the hf downloader - install huggingface_hub and re-run" >&2; exit 1; }
-fi
+# a resume only needs the part still missing: hf's partial files count as there
+PART=$(du -sBG "$DIR/.cache/huggingface/download" 2>/dev/null | cut -f1 | tr -dc 0-9); NEED_GB=$((GB + 5 - ${PART:-0}))
+[ "${AVAIL:-999}" -lt "$NEED_GB" ] && { echo "  only ${AVAIL} GB free - free up at least $NEED_GB GB first" >&2; exit 1; }
+hf_bin || exit 1
 echo "  downloading - resumable: if it stops, re-run and it continues where it left off"
 { [ ${#TG[@]} -eq 0 ] || hf_dl "$TREPO" "${TG[@]}" --revision "$TREV" --local-dir "$DIR"; } \
   && { [ ${#UP[@]} -eq 0 ] || hf_dl "$UNSLOTH" "${UP[@]}" --revision "$REV_TARGET" --local-dir "$DIR"; } \

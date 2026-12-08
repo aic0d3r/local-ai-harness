@@ -328,7 +328,7 @@ if [ "$NO_HALOGEN" = 1 ]; then
   ok "pi-only install: halogen provider, NPU extensions and container management skipped"
   ok "point pi at your own provider, or at a remote halogen appliance by setting its baseUrl in models.json"
   if [ "$STRATA" = 1 ] || [ "$GUFO" = 1 ]; then
-    python3 "$REPO/setup/adopt.py" provider "$ENG_URL" "$ENG" && ok "$ENG provider configured in $MODELS_JSON" || fail "could not update $MODELS_JSON (left untouched)"
+    python3 "$REPO/setup/adopt.py" provider "$ENG_URL" "$ENG" && ok "$ENG provider configured in $MODELS_JSON" || fail "$ENG provider not added (reason above); $MODELS_JSON left untouched"
     eng_up && ok "$ENG up ($ENG_URL)" || warn "$ENG not answering at $ENG_URL - start it before using pi"
   fi
 else
@@ -566,7 +566,11 @@ elif [ -n "$HALOGEN_CKPT" ]; then
     # one big engine at a time: halogen beside gufo/Strata fights over the same GPU heap (device-lost)
     fail "gufo or Strata holds the GPU memory halogen needs - not launching. stop it first (scripts/stop-all.sh) or switch with ./setup.sh"
   else
-    if [ "$HALOGEN_CKPT" = "auto" ]; then
+    # Qwen4 or Flint saved: the launcher has its own image and files (--check answers 0/1; 2 = the Flash-Next path below)
+    OWN=2; [ "$HALOGEN_CKPT" = auto ] && { bash "$REPO/server/start-halogen.sh" --check >/dev/null 2>&1; OWN=$?; }
+    if [ "$OWN" = 0 ]; then
+      HALOGEN_CKPT=$(find_ckpt)  # Qwen4's .hgn, Flint's folder
+    elif [ "$OWN" = 2 ] && [ "$HALOGEN_CKPT" = auto ]; then
       if [ -z "$(bash "$REPO/server/start-halogen.sh" --print-stock)" ]; then
         # no checkpoint found: offer to fetch exactly the required file set (~124 GB, resumable)
         echo "  no .hgn checkpoint found (looked in ., /models, ~/models, ~/Downloads, LLMBench/models)."
@@ -576,7 +580,9 @@ elif [ -n "$HALOGEN_CKPT" ]; then
       [ -f "$HALOGEN_CKPT" ] || bash "$REPO/scripts/download-abliterated.sh" halogen \
         || { fail "abliterated checkpoint missing - scripts/download-abliterated.sh halogen, or ./harness config -> weights stock"; exit 1; }
     fi
-    if [ -z "$HALOGEN_CKPT" ] || [ ! -f "$HALOGEN_CKPT" ]; then
+    if [ "$OWN" = 1 ]; then
+      fail "the saved model's halogen files are missing - get them: bash server/start-halogen.sh --install (or ./harness config -> model)"
+    elif [ -z "$HALOGEN_CKPT" ] || [ ! -e "$HALOGEN_CKPT" ]; then
       fail "no .hgn checkpoint found (looked in ., /models, ~/models, ~/Downloads, LLMBench/models) - pass it: ./setup.sh --halogen /path/to/checkpoint.hgn"
     else
       IMG=$(bash "$REPO/server/start-halogen.sh" --print-image)
@@ -588,7 +594,8 @@ elif [ -n "$HALOGEN_CKPT" ]; then
       # launches need a fresh allocator - see README. 65k/2-slot is the safe default below.)
       # a link, not a copy: a copy kept the old image pin after upgrade-halogen.sh moved it
       ln -sfn server/start-halogen.sh "$REPO/start-halogen.sh"; ok "linked $REPO/start-halogen.sh (restart any time)"
-      HALOGEN_CHECKPOINT="$HALOGEN_CKPT" setsid nohup "$REPO/start-halogen.sh" > "$REPO/halogen.log" 2>&1 < /dev/null &
+      # Qwen4 / Flint: no HALOGEN_CHECKPOINT, which turns the launcher's own branch off (it finds the same files itself)
+      HALOGEN_CHECKPOINT="$([ "$OWN" = 0 ] || echo "$HALOGEN_CKPT")" setsid nohup "$REPO/start-halogen.sh" > "$REPO/halogen.log" 2>&1 < /dev/null &
       for i in $(seq 1 30); do sleep 10; hal_up && { ok "halogen up (~${i}0s)"; break; }; done
       hal_up || fail "not healthy after 5 min - check $REPO/halogen.log"
     fi

@@ -18,10 +18,23 @@ LOGDIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/
 STRATA_DATA = os.path.join(LOGDIR, "strata-data")  # Strata's Docker /data: packs, settings, the API key
 
 
+def strata_data_dir():
+    """start-strata.sh's data dir: its packs (packs/, built from gufo's shards) and, for a source install, its model folders."""
+    return os.environ.get("STRATA_DATA") or STRATA_DATA
+
+
+def halogen_models_dir():
+    """Where scripts/download-halogen.sh fills halogen-qwen3.8-flash-next: HALOGEN_MODELS, the folder it was told (harness-models-dir), else ~/models."""
+    try:
+        return os.environ.get("HALOGEN_MODELS") or open(os.path.join(AGENT, "harness-models-dir")).read().strip() or os.path.expanduser("~/models")
+    except OSError:
+        return os.path.expanduser("~/models")
+
+
 def strata_key():
     """The bearer token Strata's Docker image serves with (docs/DOCKER.md: always a key); server/start-strata.sh drops it in the volume."""
     try:
-        return open(os.path.join(os.environ.get("STRATA_DATA") or STRATA_DATA, "harness-key")).read().strip() or None
+        return open(os.path.join(strata_data_dir(), "harness-key")).read().strip() or None
     except OSError:
         return None
 

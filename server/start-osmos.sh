@@ -33,10 +33,11 @@ missing_files() {
   python3 - "$CFG" <<'PY'
 import json, os, re, sys
 c = json.load(open(sys.argv[1]))
-paths = [c[k] for k in ("model", "picks", "drafter", "overlay") if c.get(k)]
+paths = [c[k] for k in ("model", "picks", "drafter", "overlay", "engram") if c.get(k) and c[k] != "inline"]  # Qwen4's MTP drafter is in the model itself
 m = re.search(r"-00001-of-(\d{5})\.gguf$", c.get("model") or "")
 if m:
-    paths += [c["model"][:m.start()] + f"-{i:05d}-of-{m.group(1)}.gguf" for i in range(2, int(m.group(1)) + 1)]
+    last = int(m.group(1)) - bool(c.get("engram"))  # an external Engram table (Qwen4) stands in for the last shard, the table's slot
+    paths += [c["model"][:m.start()] + f"-{i:05d}-of-{m.group(1)}.gguf" for i in range(2, last + 1)]
 missing = [p for p in paths if not os.path.exists(p)]
 print("\n".join(missing))
 sys.exit(1 if missing else 0)
@@ -126,7 +127,7 @@ fi
 
 echo "osmos: switching to the $W weights (the installer fetches the 0.6 GB patch the first time)" >&2
 cd "$OSMOS_DIR" || exit 1
-flags=(--models "$OSMOS_MODELS" --serve)
+flags=(--models "$OSMOS_MODELS" --serve --port "$PORT")  # without --port the installer takes the first free one from 8091
 [ "$W" = abliterated ] && flags+=(--abliterated)
 # --have the models tree so the disk preflight counts what is already on disk instead of the whole pack
 watch_budget  # the installer execs osmos-api in this pid at budget auto: its sizing is remembered too

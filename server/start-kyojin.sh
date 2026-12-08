@@ -64,12 +64,7 @@ space_ok() {
 
 if [ "${1:-}" = --install ]; then
   space_ok || exit 1
-  HF_BIN="$(command -v hf || command -v huggingface-cli || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null || true)"
-  if [ -z "$HF_BIN" ]; then
-    echo "  no hf cli found - bootstrapping a venv (~40 MB) ..."
-    python3 -m venv "$HOME/.hf-venv" 2>/dev/null && "$HOME/.hf-venv/bin/pip" install -q -U huggingface_hub 2>/dev/null \
-      && HF_BIN="$HOME/.hf-venv/bin/hf" || { echo "could not bootstrap huggingface_hub - install it and re-run" >&2; exit 1; }
-  fi
+  hf_bin || exit 1
   mkdir -p "$MDIR"
   echo "  downloading $HF_REPO (~100 GB, resumable) into $MDIR ..."
   hf_dl "$HF_REPO" --local-dir "$MDIR" || { echo "download failed/incomplete - re-run to resume" >&2; exit 1; }

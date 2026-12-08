@@ -20,12 +20,7 @@ fi
 if [ "${1:-}" != --yes ]; then
   prompt_yn "download now?" n || { echo "  aborted - download the files (see README 'Minimum download') or pass a checkpoint: ./setup.sh --halogen /path/to/checkpoint.hgn" >&2; exit 1; }
 fi
-HF_BIN="$(command -v hf || command -v huggingface-cli || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null || true)"
-if [ -z "$HF_BIN" ]; then
-  echo "  no hf cli found - bootstrapping a venv (~40 MB) ..."
-  python3 -m venv "$HOME/.hf-venv" 2>/dev/null && "$HOME/.hf-venv/bin/pip" install -q -U huggingface_hub 2>/dev/null \
-    && HF_BIN="$HOME/.hf-venv/bin/hf" || { echo "  could not bootstrap the hf downloader - install huggingface_hub (pipx or a venv) and re-run" >&2; exit 1; }
-fi
+hf_bin || exit 1
 mkdir -p "$DL_DIR"
 # a folder other than ~/models: remember it, the launcher looks there first (uninstall removes the note)
 if [ -n "${HALOGEN_MODELS:-}" ]; then

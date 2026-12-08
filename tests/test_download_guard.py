@@ -125,6 +125,12 @@ for f in abl_shards[1:]:
 os.remove(f"{home}/hf-calls")
 r = subprocess.run(["bash", f"{REPO}/scripts/download-abliterated.sh", "gufo", "--yes"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
 assert r.returncode == 0 and "already there" in r.stdout and "verified" in r.stdout and not os.path.exists(f"{home}/hf-calls"), (r.returncode, r.stdout, r.stderr)
+# download-stock.sh resumes: hf's partial files (under <root>/.cache/huggingface/download/, outside the quant folder) count as there
+os.remove(shards[-1])
+stub("df", 'echo "Avail"; echo "  30G"\n')
+stub("du", 'case "$*" in *huggingface/download*) printf "90G\\ttotal\\n" ;; *) printf "1G\\ttotal\\n" ;; esac\n')
+r = subprocess.run(["timeout", "3", "bash", f"{REPO}/scripts/download-stock.sh", "--yes"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+assert "only 30 GB free" not in r.stderr and os.path.exists(f"{home}/hf-calls"), (r.returncode, r.stdout, r.stderr)
 ls.shutdown()
 # Ctrl-C stops a download for good: real hf lets running files finish after SIGINT (it outlived the wizard, and hf_dl's retry
 # loop restarted it). This fake hf ignores SIGINT the same way; Ctrl-C on the terminal must still end it, with no retry.

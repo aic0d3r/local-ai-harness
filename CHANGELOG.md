@@ -25,6 +25,24 @@
 - The bench bot rejects a row with a link (`://` or `www.`) in a text field. GitHub turned a bare URL in a GPU name into a live link on the README.
 - taint-gate asks before writes under `~/.config/systemd/user/` after outside content, as it already did for cron and autostart.
 - `read_media` ids no longer repeat after a restart. After `pi -c`, a newly read file could take an old id and get attached next to an earlier file's result.
+- Qwen4 on osmos never counted as installed. `start-osmos.sh --check` looked for a file named `inline` (the MTP drafter lives in the model) and for shard 2, which the pack's Engram table replaces. Every start ran the installer's ~3 min sizing, `upgrade-osmos.sh` refused, and a headless `./harness up` never started osmos. The installer path now passes `OSMOS_PORT` too; it took the first free port from 8091.
+- `./setup.sh --halogen auto` ran the Flash-Next image on Qwen4's file, or offered Flash-Next downloads to a Flint user. It now hands Qwen4 and Flint to the launcher's own branch. `./harness up` (after a failed start) and the voice toggle in `./harness config` no longer start halogen through setup.sh.
+- `./harness config` kept the old engine's release in the upgrade row after an engine switch, and picking that row upgraded the new engine.
+- Picking Hy4-Flash on Strata replaced a saved SQ-96 or SQ-128 with SQ-64 without a question. The quant menu now lists all three.
+- The "on disk" tag and the download line ("reuses weights on disk") counted any Strata pack of the same family: next to an SQ-20 install, SQ-15 and SQ-10 showed as on disk. Flint on halogen never showed as on disk.
+- `server/start-ciru.sh --install` exited 0 after a failed download.
+- Uninstall backs up `progress/` before it deletes it, also removes `harness-vision` and `harness-pin-declined`, removes the provider of every engine the wizard set up (it left osmos, CIRU, Kyojin and strix-llama.cpp), and exits 1 when step 5 fails instead of printing DONE.
+- `/tree` with "No summary" still ran a ling-tiny summary and waited for it, and pi then dropped it. `/compact <instructions>` and `/tree`'s custom prompt now reach the sidecar; ling-tiny ignored both.
+- A resumed `download-stock.sh` or `download-qwen38-27b.sh` counted hf's partial files as missing and could refuse for lack of space.
+- Setup no longer adds `--project-from-cwd` to a Serena entry that has its own `--project`. Serena refuses to start with both.
+- work-guard's commit reminder went quiet after the first screenshot of a session. It now fires once per burst of UI edits with no render since.
+- `./setup.sh --strata` and `--gufo` printed "provider configured" when the engine was down and nothing was written. A broken `settings.json` left `models.json` changed behind a "left untouched" message.
+- Turning vision on in `./harness config` while the engine runs now takes the restart. Saying no to it used to point pi's screenshots at a server without its vision part.
+- `./harness status` and `config` crashed on macOS, which has no `ss`.
+- `server/start-qwen36.sh` stopped on an unset variable where it should print how to download Qwen3.6.
+- The abliterated gufo download took the MTP head and vision projector from Unsloth's moving `main` branch. It now uses the stock download's pinned revision.
+- Windows: after a winget install, `setup.ps1` dropped the window's own PATH entries, so a pi found through fnm or nvm went missing. `-NoPi` no longer installs uv and Serena.
+- The model menu showed "506.9 t/s prefill" as `~9 pp`.
 
 ## 2.9.0 - 2026-12-04
 

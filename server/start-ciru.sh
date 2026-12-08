@@ -82,11 +82,14 @@ case "${1:-}" in
         echo "✓ hrx-loom $LOOM_VERSION venv"
       fi
       HF_BIN=$(command -v hf || echo "$LOOM_VENV/bin/hf")
-      hf_dl "$HF_REPO" --revision "$HF_REV" --local-dir "$MODEL" && hf_verify "$HF_REPO" "$HF_REV" "$MODEL"
+      # || exit, not &&: set -e ignores a failure left of && (a failed download exited 0); left of || keeps hf_dl's retries working
+      hf_dl "$HF_REPO" --revision "$HF_REV" --local-dir "$MODEL" || exit 1
+      hf_verify "$HF_REPO" "$HF_REV" "$MODEL"
       exit 0
     fi
     [ -d "$SRC/.git" ] || git clone -q "$REPO" "$SRC"
-    git -C "$SRC" fetch -q --tags origin && git -C "$SRC" switch -q --detach "$TAG"
+    git -C "$SRC" fetch -q --tags origin || echo "  git fetch failed: using the tags already in $SRC" >&2
+    git -C "$SRC" switch -q --detach "$TAG"
     if [ ! -x "$VENV/bin/python" ]; then  # CIRU's INSTALL.md, step 1 (pinned ROCm 10 wheels from vLLM's index)
       echo "installing CIRU vLLM venv..."
       uv venv -q --python 3.12 "$VENV"
@@ -96,8 +99,10 @@ case "${1:-}" in
       echo "✓ CIRU vLLM venv"
     fi
     HF_BIN=$(command -v hf || echo "$VENV/bin/hf")
-    hf_dl "$HF_REPO" --revision "$HF_REV" --local-dir "$MODEL" && hf_verify "$HF_REPO" "$HF_REV" "$MODEL"
-    hf_dl "$DRAFT_REPO" --revision "$DRAFT_REV" --local-dir "$DRAFT" && hf_verify "$DRAFT_REPO" "$DRAFT_REV" "$DRAFT"
+    hf_dl "$HF_REPO" --revision "$HF_REV" --local-dir "$MODEL" || exit 1
+    hf_verify "$HF_REPO" "$HF_REV" "$MODEL"
+    hf_dl "$DRAFT_REPO" --revision "$DRAFT_REV" --local-dir "$DRAFT" || exit 1
+    hf_verify "$DRAFT_REPO" "$DRAFT_REV" "$DRAFT"
     # install.sh checks the bundle's checksums itself (not the weights: no --download-model); Tess installs the runtime its download carries
     exec bash "$([ -n "$BUNDLED" ] && echo "$MODEL" || echo "$SRC")/scripts/install.sh" --venv "$VENV" --transformers-deps "$DEPS" --prefix "$PREFIX" ;;
   "") ;;

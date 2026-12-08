@@ -23,8 +23,9 @@ function Ask($question) {
   return ((Read-Host "$question [y/N]") -match '^[yY]')
 }
 
+# appends what an installer just added: replacing $env:Path dropped this window's own entries (fnm, nvm), and with them pi
 function Refresh-Path {
-  $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+  $env:Path = $env:Path + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 }
 
 function Winget-Install($id, $what, $link) {
@@ -94,19 +95,19 @@ if ($wirePi) {
     Write-Host "Python 3 is still not available in this window. Install it (https://www.python.org/downloads/), open a new terminal and re-run."
     exit 1
   }
-} else { Write-Host "pi not wired (-NoPi): skipping pi, Git Bash and Python checks" }
 
-# the semble and ddg search tools run through uvx; Serena (symbol-level code navigation) is a uv tool. uv's installer refuses the
-# default Restricted execution policy, hence the ByPass child process (uv's own documented way).
-$localBin = Join-Path $env:USERPROFILE '.local\bin'
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue) -and (Ask 'Install uv (runs the semble and ddg search tools)?')) {
-  powershell -NoProfile -ExecutionPolicy ByPass -Command 'irm https://astral.sh/uv/install.ps1 | iex'
-  Refresh-Path
-  if (($env:Path -split ';') -notcontains $localBin) { $env:Path = $env:Path + ';' + $localBin }
-}
-if ((Get-Command uv -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $localBin 'serena.exe')) -and (Ask 'Install Serena (symbol-level code navigation for the agent)?')) {
-  uv tool install -p 3.13 serena-agent
-}
+  # the semble and ddg search tools run through uvx; Serena (symbol-level code navigation) is a uv tool. uv's installer refuses the
+  # default Restricted execution policy, hence the ByPass child process (uv's own documented way).
+  $localBin = Join-Path $env:USERPROFILE '.local\bin'
+  if (-not (Get-Command uvx -ErrorAction SilentlyContinue) -and (Ask 'Install uv (runs the semble and ddg search tools)?')) {
+    powershell -NoProfile -ExecutionPolicy ByPass -Command 'irm https://astral.sh/uv/install.ps1 | iex'
+    Refresh-Path
+    if (($env:Path -split ';') -notcontains $localBin) { $env:Path = $env:Path + ';' + $localBin }
+  }
+  if ((Get-Command uv -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $localBin 'serena.exe')) -and (Ask 'Install Serena (symbol-level code navigation for the agent)?')) {
+    uv tool install -p 3.13 serena-agent
+  }
+} else { Write-Host "pi not wired (-NoPi): skipping pi, Git Bash, Python, uv and Serena" }
 
 if ($wirePi) {
   $pre = $py.Pre

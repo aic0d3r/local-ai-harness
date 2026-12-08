@@ -398,19 +398,6 @@ GUFO_QUANTS = ("UD-Q4_K_XL", "UD-Q3_K_XL", "UD-IQ3_XXS", "UD-Q5_K_XL")  # start-
 SHARED_Q4 = ("gufo", "strata", "llamacpp")  # who reads gufo's stock UD-Q4_K_XL shards: Strata builds its pack from them, strix-llama.cpp runs Flash-Next on them
 
 
-def halogen_models_dir():
-    """Where scripts/download-halogen.sh fills halogen-qwen3.8-flash-next: HALOGEN_MODELS, the folder it was told (harness-models-dir), else ~/models."""
-    try:
-        return os.environ.get("HALOGEN_MODELS") or open(os.path.join(common.AGENT, "harness-models-dir")).read().strip() or os.path.expanduser("~/models")
-    except OSError:
-        return os.path.expanduser("~/models")
-
-
-def strata_data_dir():
-    """start-strata.sh's data dir: its packs (packs/, built from gufo's shards) and, for a source install, its model folders."""
-    return os.environ.get("STRATA_DATA") or common.STRATA_DATA
-
-
 def osmos_models_dir():
     """start-osmos.sh's OSMOS_MODELS: one folder per pack libosmos laid out, each with its osmos.json."""
     home = os.path.expanduser("~")
@@ -439,8 +426,8 @@ def weight_sets():
     q36 = lambda fam, *a: common.launcher_out("server/start-qwen36.sh", *a, LLAMACPP_FAMILY=fam, QWEN36_GGUF="", QWEN36_DIR="")
     stock = common.halogen_ckpt()
     home = os.path.expanduser("~")
-    roots = {os.path.join(home, "models"), os.path.join(home, "LLMBench/models"), halogen_models_dir(), osmos_models_dir()}  # never a set: other models live there
-    sets = [("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)", os.path.join(halogen_models_dir(), "halogen-qwen3.8-flash-next"), ("halogen",)),
+    roots = {os.path.join(home, "models"), os.path.join(home, "LLMBench/models"), common.halogen_models_dir(), osmos_models_dir()}  # never a set: other models live there
+    sets = [("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)", os.path.join(common.halogen_models_dir(), "halogen-qwen3.8-flash-next"), ("halogen",)),
             ("halogen", "Flash-Next abliterated .hgn", os.path.join(os.path.dirname(stock), "qwen38-flash-next-v2-abliterated.hgn") if stock else "", ("halogen",))]
     sets += [("gufo", f"Flash-Next stock {q}", _set_dir(gufo(GUFO_WEIGHTS="stock", GUFO_QUANT=q)), SHARED_Q4 if q == common.DEFAULT_QUANT else ("gufo",)) for q in GUFO_QUANTS]
     sets += [("gufo", "Flash-Next abliterated", _set_dir(gufo(GUFO_WEIGHTS="abliterated")), ("gufo", "strata")),  # Strata's abliterated pack = gufo's abliterated shards
@@ -454,12 +441,12 @@ def weight_sets():
              ("llamacpp", "Flash-Next abliterated LoRA", q36("flash-next", "--print-lora"), ("llamacpp",))]
     sets += [("llamacpp", f"{os.path.basename(d)} GGUF", d, ("llamacpp", "strata") if f in ("qwen36", "ornith-q4") else ("llamacpp",))
              for f in ("qwen36", "flint-q4", "ornith-q4") for d in (_set_dir(q36(f, "--print-model")),)
-             if d and not d.startswith(strata_data_dir()) and d not in roots]  # a GGUF under Strata's data dir is Strata's; a QWEN36_GGUF placed in a models root is yours, not a set
+             if d and not d.startswith(common.strata_data_dir()) and d not in roots]  # a GGUF under Strata's data dir is Strata's; a QWEN36_GGUF placed in a models root is yours, not a set
     q4d = _set_dir(q36("qwen4-q4", "--print-model"))
     q4d = os.path.dirname(q4d) if os.path.basename(q4d) == "UD-Q4_K_XL" else q4d  # keep MTP/ and mmproj-BF16.gguf in the same weight set
     if q4d and q4d not in roots:
         sets.append(("llamacpp", f"{os.path.basename(q4d)} GGUF", q4d, ("llamacpp", "gufo", "strata")))
-    sets += [("strata", f"pack {os.path.basename(d.rstrip('/'))}", d, ("strata",)) for d in glob.glob(os.path.join(glob.escape(strata_data_dir()), "Strata-data/packs/*")) if os.path.isdir(d)]
+    sets += [("strata", f"pack {os.path.basename(d.rstrip('/'))}", d, ("strata",)) for d in glob.glob(os.path.join(glob.escape(common.strata_data_dir()), "Strata-data/packs/*")) if os.path.isdir(d)]
     sets += [("osmos", f"pack {os.path.basename(d)}", d, ("osmos",)) for d in glob.glob(os.path.join(glob.escape(osmos_models_dir()), "*")) if os.path.isfile(os.path.join(d, "osmos.json"))]
     sets += [("sidecar", "Ling-3.0-tiny GGUF", f, ("sidecar",)) for f in sidecar_ggufs()]
     return [s for s in sets if s[2] and os.path.exists(s[2])]
@@ -485,7 +472,7 @@ def weight_plan(engs, live=None):
              "gufo": lambda: [saved()],
              "strata": lambda: [saved(GUFO_FAMILY=common.DEFAULT_MODEL, GUFO_QUANT=common.DEFAULT_QUANT),
                                 *([common.launcher_out("server/start-qwen36.sh", "--print-model", LLAMACPP_FAMILY=common.engine_model("strata"))] if common.engine_model("strata") in _hw.SHARED_GGUFS else []),
-                                *glob.glob(os.path.join(glob.escape(strata_data_dir()), "Strata-data/packs/*"))],
+                                *glob.glob(os.path.join(glob.escape(common.strata_data_dir()), "Strata-data/packs/*"))],
              "ciru": lambda: [common.launcher_out("server/start-ciru.sh", "--print-model")],
              "kyojin": lambda: [common.launcher_out("server/start-kyojin.sh", "--print-model")],
              "llamacpp": lambda: [common.launcher_out("server/start-qwen36.sh", "--print-model"), common.launcher_out("server/start-qwen36.sh", "--print-lora")],

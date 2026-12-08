@@ -420,9 +420,6 @@ class StepTracker:
     def fail(self):
         self._close(False)
 
-    def run(self, cmd, **kw):
-        return run_indented(cmd, **kw) if self.steps else subprocess.run(cmd, **kw).returncode
-
 
 def run_indented(cmd, env=None, indent="  "):
     """Run a child command with its output indented under the current [n/N] step while keeping a live PTY for progress bars.

@@ -10,5 +10,5 @@ test("ling-tiny compaction and branch-summary in their own process", () => {
 	const out = p.stdout.toString() + p.stderr.toString();
 	if (p.exitCode !== 0) console.log(out);
 	expect(p.exitCode).toBe(0);
-	expect(out).toContain("6 pass");
+	expect(out).toContain("8 pass");
 }, 30_000);

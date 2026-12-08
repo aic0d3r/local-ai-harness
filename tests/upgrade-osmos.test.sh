@@ -101,6 +101,13 @@ check "exit 1 naming the file" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "missing 
 check "the old server was never stopped, nor the checkout moved" 'curl -sf localhost:$PORT/health >/dev/null && [ "$(git -C "$OSMOS_DIR" describe --tags)" = v0.2.0 ]'
 touch "$P/m-00003-of-00003.gguf"; rm "$P/patch.gguf"; touch "$P/patch.gguf"
 check "--check passes once every file is there" 'bash "$REPO/server/start-osmos.sh" --check'
+# Qwen4's pack: the MTP drafter is inline (no file) and its own Engram table stands in for the last shard
+rm "$P/m-00003-of-00003.gguf"; touch "$P/engram.gguf_file"
+echo "{\"model\": \"$P/m-00001-of-00003.gguf\", \"drafter\": \"inline\", \"engram\": \"$P/engram.gguf_file\"}" > "$P/osmos.json"
+check "an inline drafter and an Engram table in the last shard's place are a complete pack" 'bash "$REPO/server/start-osmos.sh" --check'
+rm "$P/engram.gguf_file"
+check "without its Engram table it is not" '[ "$(bash "$REPO/server/start-osmos.sh" --check)" = "$P/engram.gguf_file" ]'
+touch "$P/m-00003-of-00003.gguf"
 
 echo "== --build-only builds a new tag without the pack on disk and does not start osmos"
 rm -f "$P/osmos.json"

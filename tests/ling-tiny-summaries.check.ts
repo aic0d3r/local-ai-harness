@@ -11,7 +11,7 @@ fs.writeFileSync(path.join(agentDir, "harness-sidecar"), "1\n");
 mock.module("@earendil-works/pi-coding-agent", () => ({
 	getAgentDir: () => agentDir,
 	convertToLlm: (msgs: any[]) => msgs,
-	serializeConversation: (msgs: any[]) => msgs.map((m) => String(m.text ?? "")).join("\n"),
+	serializeConversation: (msgs: any[]) => msgs.map((m) => String(m.text ?? JSON.stringify(m.content))).join("\n"),
 }));
 mock.module("@earendil-works/pi-ai", () => ({ uuidv7: () => "uuid-1" }));
 
@@ -62,6 +62,16 @@ test("compaction: truncates transcripts over 420k chars and returns expected sha
 	expect(res).toEqual({ compaction: { summary: "handoff summary", firstKeptEntryId: "k1", tokensBefore: 99000, usage: { input: 500, output: 50 } } });
 });
 
+test("compaction: /compact <text> reaches the sidecar", async () => {
+	let sent = "";
+	await onCompact(
+		{ preparation: { messagesToSummarize: [{ text: "hi" }], turnPrefixMessages: [], tokensBefore: 10, firstKeptEntryId: "k1" }, customInstructions: "keep the API details", signal: new AbortController().signal },
+		mkCtx("halogen", async (_m: any, req: any) => { sent = req.messages[0].content[0].text; return { content: [{ type: "text", text: "s" }] }; }),
+	);
+	expect(sent).toContain("handoff document");
+	expect(sent).toContain("The user also asked: keep the API details");
+});
+
 test("compaction: falls back cleanly on empty or thrown sidecar response", async () => {
 	const evObj = { preparation: { messagesToSummarize: [{ text: "x" }], turnPrefixMessages: [], tokensBefore: 10, firstKeptEntryId: "k1" }, signal: new AbortController().signal };
 	expect(await onCompact(evObj, mkCtx("halogen", async () => ({ content: [{ type: "text", text: "   " }] })))).toBeUndefined();
@@ -76,24 +86,39 @@ test("branch summary: hydrates stubs, truncates over 420k, and returns summary s
 		{ id: "n2", message: { role: "assistant", content: [{ type: "toolCall", name: "edit", arguments: { path: "a.ts" } }] } },
 	];
 	const res = await onTree(
-		{ preparation: { entriesToSummarize: [{ id: "n1" }, { id: "n2" }], oldLeafId: "n2", targetId: "n0" }, signal: new AbortController().signal },
+		{ preparation: { entriesToSummarize: [{ id: "n1" }, { id: "n2" }], oldLeafId: "n2", targetId: "n0", userWantsSummary: true }, signal: new AbortController().signal },
 		mkCtx("halogen", async (_m: any, req: any) => {
 			sent = req.messages[0].content[0].text;
 			return { content: [{ type: "text", text: "abandoned branch notes" }], usage: { input: 300, output: 40 } };
 		}, full),
 	);
-	expect(sent).toContain("USER: BHEAD-");
-	expect(sent).toContain("TOOL CALL edit:");
+	expect(sent).toContain("BHEAD-");
+	expect(sent).toContain('"name":"edit"');
 	expect(sent).toContain("[...middle truncated to fit the sidecar window...]");
 	expect(res).toEqual({ summary: { summary: "abandoned branch notes", usage: { input: 300, output: 40 } } });
 });
 
 test("branch summary: bypasses non-main provider and falls back on empty/throw", async () => {
-	const evObj = { preparation: { entriesToSummarize: [{ id: "n1" }], oldLeafId: "n1", targetId: "n0" }, signal: new AbortController().signal };
+	const evObj = { preparation: { entriesToSummarize: [{ id: "n1" }], oldLeafId: "n1", targetId: "n0", userWantsSummary: true }, signal: new AbortController().signal };
 	const full = [{ id: "n1", message: { role: "user", content: [{ type: "text", text: "hi" }] } }];
 	expect(await onTree(evObj, mkCtx("openai", async () => { throw new Error("must not call"); }, full))).toBeUndefined();
 	expect(await onTree(evObj, mkCtx("halogen", async () => ({ content: [{ type: "text", text: "" }] }), full))).toBeUndefined();
 	expect(await onTree(evObj, mkCtx("halogen", async () => { throw new Error("timeout"); }, full))).toBeUndefined();
+});
+
+test("branch summary: no summary asked, no sidecar call; a custom prompt is added, or replaces ours", async () => {
+	const full = [{ id: "n1", message: { role: "user", content: [{ type: "text", text: "hi" }] } }];
+	const prep = { entriesToSummarize: [{ id: "n1" }], oldLeafId: "n1", targetId: "n0" };
+	const signal = new AbortController().signal;
+	let sent = "";
+	const complete = async (_m: any, req: any) => { sent = req.messages[0].content[0].text; return { content: [{ type: "text", text: "s" }] }; };
+	expect(await onTree({ preparation: { ...prep, userWantsSummary: false }, signal }, mkCtx("halogen", async () => { throw new Error("must not call"); }, full))).toBeUndefined();
+	await onTree({ preparation: { ...prep, userWantsSummary: true, customInstructions: "focus on the parser" }, signal }, mkCtx("halogen", complete, full));
+	expect(sent).toContain("branch-summarization service");
+	expect(sent).toContain("The user also asked: focus on the parser");
+	await onTree({ preparation: { ...prep, userWantsSummary: true, customInstructions: "only list files", replaceInstructions: true }, signal }, mkCtx("halogen", complete, full));
+	expect(sent).not.toContain("branch-summarization service");
+	expect(sent.startsWith("only list files")).toBe(true);
 });
 
 test("harness-events.jsonl rotates past 4 MiB while keeping newest valid lines", () => {

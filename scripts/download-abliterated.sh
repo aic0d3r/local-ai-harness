@@ -8,13 +8,6 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 . "$REPO/scripts/lib-hf.sh"
 . "$REPO/scripts/lib-prompt.sh"
 ENG=${1:-}
-hf_bin() {
-  HF_BIN="$(command -v hf || command -v huggingface-cli || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null || true)"
-  [ -n "$HF_BIN" ] && return 0
-  echo "  no hf cli found - bootstrapping a venv (~40 MB) ..."
-  python3 -m venv "$HOME/.hf-venv" 2>/dev/null && "$HOME/.hf-venv/bin/pip" install -q -U huggingface_hub 2>/dev/null \
-    && HF_BIN="$HOME/.hf-venv/bin/hf" || { echo "  could not bootstrap the hf downloader - install huggingface_hub and re-run" >&2; return 1; }
-}
 # Qwen4-35B-A3B saved (harness-model; ABL_MODEL overrides): its own abliterated builds, beside the stock files the launchers use
 MODEL=${ABL_MODEL:-$(cat "${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}/harness-model" 2>/dev/null)}
 if [ "$MODEL" = qwen4-q4 ] || [ "$MODEL" = qwen4 ]; then
@@ -134,10 +127,10 @@ hf_verify "${ARGS[0]}" "$VR" "$DIR" ${VF[@]:+--require "${VF[@]}"} \
 # gufo sidecars from the stock repo when this box never had the stock gufo setup: MTP head + vision projector
 if [ "$ENG" = gufo ]; then
   if [ ! -f "$ROOT/$MTP" ]; then
-    hf_dl unsloth/Qwen3.8-Flash-Next-GGUF "MTP/$MTP" --local-dir "$ROOT" && mv "$ROOT/MTP/$MTP" "$ROOT/$MTP" \
+    hf_dl unsloth/Qwen3.8-Flash-Next-GGUF "MTP/$MTP" --revision "${UNSLOTH_REV:-$UNSLOTH_FN_REV}" --local-dir "$ROOT" && mv "$ROOT/MTP/$MTP" "$ROOT/$MTP" \
       || { echo "  MTP head download failed - re-run to resume" >&2; exit 1; }
   fi
-  [ -f "$ROOT/mmproj-BF16.gguf" ] || hf_dl unsloth/Qwen3.8-Flash-Next-GGUF mmproj-BF16.gguf --local-dir "$ROOT" \
+  [ -f "$ROOT/mmproj-BF16.gguf" ] || hf_dl unsloth/Qwen3.8-Flash-Next-GGUF mmproj-BF16.gguf --revision "${UNSLOTH_REV:-$UNSLOTH_FN_REV}" --local-dir "$ROOT" \
     || echo "  vision projector download failed (text still works) - re-run to retry" >&2
 fi
 # gufo finds the vision projector beside the target: link the stock one in (same disk, no copy)
