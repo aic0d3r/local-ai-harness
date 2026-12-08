@@ -24,12 +24,9 @@ echo "  Qwen4-35B-A3B in $ROOT: newer MTP at $R@${REV:0:8} (Qwen's 2026-12-07 up
 echo "  patches shard 1's MTP layer in place (~1 GB download)${WANT[1]:+ and downloads the Q8_0 MTP file again (2 GB)}"
 [ "${1:-}" = --yes ] || prompt_yn "update now?" y || { echo "  skipped" >&2; exit 1; }
 
-PY=python3; python3 -c 'import huggingface_hub' 2>/dev/null || PY="$HOME/.hf-venv/bin/python"
-HF_BIN="$(command -v hf || command -v huggingface-cli || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null || true)"
-if ! "$PY" -c 'import huggingface_hub' 2>/dev/null || [ -z "$HF_BIN" ]; then
-  python3 -m venv "$HOME/.hf-venv" 2>/dev/null && "$HOME/.hf-venv/bin/pip" install -q -U huggingface_hub 2>/dev/null \
-    && PY="$HOME/.hf-venv/bin/python" HF_BIN="$HOME/.hf-venv/bin/hf" || { echo "  could not bootstrap huggingface_hub - install it and re-run" >&2; exit 1; }
-fi
+hf_bin || exit 1
+# the hub library lives in the interpreter hf's shebang names (a uv/venv install), not necessarily python3's
+PY=$(sed -n '1s/^#!//p' "$(readlink -f "$HF_BIN")"); PY=${PY:-python3}
 if ! hf_verify "$R" "$REV" "$ROOT" --require "$S1" >/dev/null 2>&1; then
   G=$(mktemp --suffix=.py); trap 'rm -f "$G"' EXIT
   curl -fsSL "https://huggingface.co/$R/resolve/$REV/MTP/graft_mtp.py" -o "$G" || { echo "  could not fetch graft_mtp.py" >&2; exit 1; }
