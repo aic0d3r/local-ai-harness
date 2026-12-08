@@ -4,6 +4,7 @@
 # MTP/graft_mtp.py (~1 GB fetched instead of 24.7 GB), the Q8_0 MTP file is downloaded again (2 GB). Asks first unless --yes.
 #   scripts/update-qwen4-mtp.sh [--check|--yes]   --check: exit 1 when an update is due, 0 when current, absent or offline
 # Never writes while an engine that reads these files runs. Files in the HF cache (models--*) or Strata's own data dir are left alone.
+# shortcut: the sizes and waits in the messages are this update's (0.59 GB MTP range in a 23 GiB shard 1), reword when REV moves
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 . "$REPO/scripts/lib-hf.sh"
@@ -15,28 +16,36 @@ SHARD=$(LLAMACPP_FAMILY=qwen4-q4 bash "$REPO/server/start-qwen36.sh" --print-mod
 ROOT=$(dirname "$(dirname "$SHARD")")
 S1=UD-Q4_K_XL/$(basename "$SHARD") MTP=MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf
 WANT=("$S1"); [ -f "$ROOT/$MTP" ] && WANT+=("$MTP")  # the MTP file only where it was downloaded (gufo uses shard 1's own layer)
-hf_verify "$R" "$REV" "$ROOT" --require "${WANT[@]}" >/dev/null 2>&1 && exit 0   # memoized: no re-hash of untouched files
+# the first check hashes shard 1 (23 GiB, under a minute): its "verifying" line is passed through, nothing else
+hf_verify "$R" "$REV" "$ROOT" --require "${WANT[@]}" 2>/dev/null | grep --line-buffered '^  verifying'
+[ "${PIPESTATUS[0]}" = 0 ] && exit 0   # memoized: an untouched file is not hashed again, current or not
 [ "${1:-}" = --check ] && exit 1
 
 BUSY=$(cd "$REPO/setup" && python3 -c 'import hw; print(" ".join(e["engine"] for e in hw.running_engines() if e["engine"] in ("llamacpp", "gufo", "strata")))')
-[ -z "$BUSY" ] || { echo "  stop $BUSY first: it reads $ROOT, which this patches in place" >&2; exit 1; }
-echo "  Qwen4-35B-A3B in $ROOT: newer MTP at $R@${REV:0:8} (Qwen's 2026-12-07 update; the main weights are unchanged)"
-echo "  patches shard 1's MTP layer in place (~1 GB download)${WANT[1]:+ and downloads the Q8_0 MTP file again (2 GB)}"
-[ "${1:-}" = --yes ] || prompt_yn "update now?" y || { echo "  skipped" >&2; exit 1; }
+[ -z "$BUSY" ] || { echo "  stop $BUSY first: this update rewrites files in $ROOT that it may be reading" >&2; exit 1; }
+if [ "${1:-}" != --yes ]; then  # by hand: what is due and what it costs, then the question (setup and start.sh show their own header)
+  echo "  Qwen4-35B-A3B in $ROOT still has the MTP head from before Qwen's 2026-12-07 update."
+  echo "  The new one decodes faster with the same answers: 0.6 GB patched into shard 1${WANT[1]:+, 2 GB MTP file downloaded again}; a few minutes."
+  prompt_yn "update now?" y || { echo "  skipped" >&2; exit 1; }
+fi
 
 hf_bin || exit 1
 # the hub library lives in the interpreter hf's shebang names (a uv/venv install), not necessarily python3's
 PY=$(sed -n '1s/^#!//p' "$(readlink -f "$HF_BIN")"); PY=${PY:-python3}
 if ! hf_verify "$R" "$REV" "$ROOT" --require "$S1" >/dev/null 2>&1; then
+  echo "  patching shard 1 (1-3 min: 0.6 GB download, two reads of the 23 GiB file)"
   G=$(mktemp --suffix=.py); trap 'rm -f "$G"' EXIT
   curl -fsSL "https://huggingface.co/$R/resolve/$REV/MTP/graft_mtp.py" -o "$G" || { echo "  could not fetch graft_mtp.py" >&2; exit 1; }
   # shortcut: graft_mtp.py patches toward the repo's main, not REV; the hf_verify below catches a main that moved on
-  "$PY" "$G" "$SHARD" || { echo "  shard 1 is not the previous release (nothing written). Fetch it whole (24.7 GB):" >&2
+  OUT=$("$PY" "$G" "$SHARD" 2>&1) || { printf '%s\n' "$OUT" | sed 's/^/  /' >&2
+    echo "  shard 1 is not the previous release, so nothing was written. Fetch it whole (24.7 GB):" >&2
     echo "    hf download $R $S1 --revision $REV --local-dir $ROOT" >&2; exit 1; }
 fi
-if [ -n "${WANT[1]:-}" ]; then
+if [ -n "${WANT[1]:-}" ] && ! hf_verify "$R" "$REV" "$ROOT" --require "$MTP" >/dev/null 2>&1; then
+  echo "  downloading the 2 GB MTP file again"
   hf_dl "$R" "$MTP" --revision "$REV" --local-dir "$ROOT" || { echo "  MTP file download failed - re-run to resume" >&2; exit 1; }
   # an older layout kept a copy beside MTP/ (gufo's sidecar lookup reads it when MTP/ is absent): same bytes, no second copy
   [ -f "$ROOT/$(basename "$MTP")" ] && ln -f "$ROOT/$MTP" "$ROOT/$(basename "$MTP")"
 fi
-hf_verify "$R" "$REV" "$ROOT" --require "${WANT[@]}" || exit 1
+echo "  checking the result against the repo (one more read of 25 GB, about a minute)"
+hf_verify "$R" "$REV" "$ROOT" --require "${WANT[@]}" >/dev/null || exit 1
