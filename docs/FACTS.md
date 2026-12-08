@@ -61,7 +61,7 @@ Decode = output t/s. Short prompts read faster than long context; both are liste
 
 ## Not measured / caveats
 
-- Inkling vs Qwen3.8-27B quality is vendor scores, coding and agentic only; their speed was never compared on one engine.
+- Inkling vs Qwen3.8-27B quality is vendor scores only (coding, agentic, knowledge); their speed was never compared on one engine.
 - CIRU's own published numbers use a different protocol, so they don't compare directly with these.
 - 74.1 t/s for Flash-Next is an old chart number; the current figure is 71.6.
 - Not tested: llama.cpp vs halogen on Flash-Next, Strata 0.2.23.

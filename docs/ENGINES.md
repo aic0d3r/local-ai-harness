@@ -14,17 +14,17 @@ llama.cpp).
 
 | stack | what | when |
 |---|---|---|
-| **halogen** (recommended) | NPU+GPU engine, Qwen3.8-Flash-Next (125B) from a local checkpoint, no network needed to run | just works, **262k ctx** x 4 slots |
+| **halogen** (recommended) | NPU+GPU engine, Qwen3.8-Flash-Next (125B) or Qwen4-35B-A3B from a local checkpoint, no network needed to run | just works, **262k ctx** x 4 slots |
 | **strix-llama.cpp (halo-box fork, Vulkan)** | Docker image via `server/start-qwen36.sh` (nothing to build), release zips or source; full control, MTP/DFlash2 spec decode, vision, local GGUFs, no network needed to run, **262k ctx** max | Qwen3.6-35B-A3B (85 t/s with MTP), tuning: see [the llama.cpp path](LLAMACPP.md) |
-| **gufo** | open engine, Flash-Next and Qwen3.8-27B (DFlash2 draft), vision | open-source Flash-Next, the **27B** |
+| **gufo** | open engine, Flash-Next, Qwen4-35B-A3B (MTP) and Qwen3.8-27B (DFlash2 draft), vision | open-source Flash-Next, the **27B** |
 | **Strata** | Docker image or source, ISTA packs; NVIDIA and AMD desktop GPUs too | open source, smaller boxes, Inkling 2 Mini at 128K |
 | **osmos** (libosmos) | streams experts from the SSD | DeepSeek-V4.1-Flash (~768B), Hy4-Flash, or Inkling 2 Mini at **1M ctx** on one box |
-| **CIRU** | vLLM 0.34 ROCm + CIRU's native gfx1151 HIP kernels + Inco AI's DFlash 2 drafter; Strix Halo only, Inkling 2 Mini only | the fastest **Inkling 2 Mini**, 1M ctx, vision ([below](#ciru-inkling-2-mini)) |
+| **CIRU** | vLLM 0.34 ROCm + CIRU's native gfx1151 HIP kernels + Inco AI's DFlash 2 drafter for Inkling 2 Mini; `hrx-loom` for Qwen4-35B-A3B; Strix Halo only | the fastest **Inkling 2 Mini** (1M ctx) and **Qwen4-35B-A3B** (262K ctx), vision ([below](#ciru-inkling-2-mini-and-qwen4-35b-a3b)) |
 | **Kyojin** | EXL3 + DFlash2 ROCm (`gfx1151`) container on `:8092`; Strix Halo 128 GB only | **GLM-5.3-Flash** (320B MoE, EXL3), 131K-512K ctx, vision ([below](#kyojin-glm-53-flash-strix-halo)) |
 
-**Which engine for which model (Strix Halo).** Setup asks for the model first and takes the first usable engine of its route
+**Which engine for which model (Strix Halo).** Setup asks for the model first and takes the engine `./harness tune` measured fastest on this box, else the first usable engine of its route
 (`routes` in `config/profiles.json`, each with the numbers behind the order and whether they were measured here or only reported):
-Flash-Next: halogen (NPU + 110 GB RAM) > gufo > Strata > osmos (110 GB RAM, its 512K pack; reported, so after the measured ones); Qwen3.6-35B-A3B: strix-llama.cpp > Strata; Qwen3.8-27B: gufo (DFlash2 draft); DeepSeek-V4.1-Flash: osmos;
+Flash-Next: halogen (NPU + 110 GB RAM) > gufo > Strata > osmos (110 GB RAM, its 512K pack; reported, so after the measured ones); Qwen4-35B-A3B: halogen (NPU) > CIRU (110 GB RAM) > gufo > osmos > Strata > strix-llama.cpp (all reported; once `./harness tune` has measured them, the fastest goes first); Qwen3.6-35B-A3B: strix-llama.cpp > Strata; Qwen3.8-27B: gufo (DFlash2 draft); DeepSeek-V4.1-Flash: osmos;
 Hy4-Flash: osmos (110 GB RAM, measured) > Strata (`SQ-64`/`SQ-96`/`SQ-128`, reported); GLM-5.3-Flash: Kyojin (110 GB RAM, reported);
 Inkling 2 Mini: CIRU > osmos > Strata > gufo (gufo reported, the rest measured here); Flint: strix-llama.cpp > halogen's preview (both reported; halogen's wiring untested); Ornith: strix-llama.cpp > Strata; Tess 4.5: CIRU; Inkling 2 Small: osmos (all reported).
 The 27B order is measured here (2026-11-18, `bench-v1`, UD-Q4_K_XL + DFlash2, 262k ctx, back to back): gufo 0.32.0 decodes
@@ -47,14 +47,14 @@ Linux (Apple Silicon and Strix Halo are listed as experimental). It serves an Op
 on `http://127.0.0.1:8080`, so it plugs into pi like any other engine.
 
 ```bash
-# plug and play: ./setup.sh, pick strata, answer "Which weights for Strata?" - if that model is not
+# plug and play: ./setup.sh, pick strata, answer "Which weights for Strata?"; if that model is not
 # installed the wizard offers to install it (scripts/install-strata.sh).
 # Docker (default when docker is installed and the card has a ready-made image: gfx1151 Strix Halo, other RDNA
 # 3/4, NVIDIA 575+/580+): pulls ghcr.io/niko1221/strata:<release>-<flavor> (1.5 GB, ~5 min) and runs it, no compile
 # and no ~10 GB ROCm wheels. Its /data volume is $STRATA_DATA (default ~/.cache/local-ai-harness/strata-data): the
 # pack, its settings and the API key live there, the GGUF folder is mounted read-only (MODEL_PATH, docs/DOCKER.md).
 # The image always serves with a key, so start-strata.sh writes <data>/harness-key and the wizard puts the same key
-# in models.json - probes, /monitor and pi authenticate with it. Update: scripts/upgrade-strata.sh pulls the newest
+# in models.json; probes, /monitor and pi authenticate with it. Update: scripts/upgrade-strata.sh pulls the newest
 # tag, restarts, checks and rolls back to the old image digest. A source install (git clone into ~/coding/Strata or
 # $STRATA_DIR, then its own ./setup.sh --yes --no-start --family unsloth --model ...) is used whenever one exists, and
 # always with STRATA_SOURCE=1: STRATA_IMAGE pins an image, STRATA_TAG a release, STRATA_DATA the volume.
@@ -67,7 +67,7 @@ on `http://127.0.0.1:8080`, so it plugs into pi like any other engine.
 # Strix Halo (source install only: the image carries its own tuning): on every start, scripts/strata-uma.py swaps
 # setup's RAM-budget config for every expert in the GPU pool when they fit (cache = all experts, --mmap-experts,
 # --ple-io mmap, --no-prefill-borrow, 16K chunks, the Windows gfx1151 matrix-core prompt set). Orca UD-Q4_K_XL,
-# 124 GiB, 128K, full power (85 W median): 1,080 t/s prompt (8K/30K), 47-48 t/s decode, probe 1,034 / 42.2 - Strata's
+# 124 GiB, 128K, full power (85 W median): 1,080 t/s prompt (8K/30K), 47-48 t/s decode, probe 1,034 / 42.2. Strata's
 # own stock UD-Q4_K_XL Linux numbers are 1,169-1,248 / 43-53. The rest of its fast config measured 4% slower prompts
 # here, so it is left out.
 # Setup's file stays as strata-<model>.json.budget-mode.
@@ -220,9 +220,9 @@ Sampled at temperature 1.0 (the release's setting: greedy looped on one tool cal
 `models.inkling2` sends that and the reasoning effort by name (`none` ... `max`). strix-llama.cpp ran the same model at
 20 t/s / 324 t/s prefill with a 194-way graph split ([LLAMACPP.md](LLAMACPP.md)). AMD's Loom (`hrx-loom`, tech preview)
 publishes faster numbers (44 t/s plain, 58.5 drafted on code, ~1,600-1,850 prefill) measured with a CPU-spinning
-completion wait; not wired here yet. CIRU runs the same model faster here ([CIRU: Inkling 2 Mini](#ciru-inkling-2-mini)), Strata
+completion wait; not wired here for Inkling (CIRU uses it for Qwen4 only). CIRU runs the same model faster here ([CIRU: Inkling 2 Mini](#ciru-inkling-2-mini-and-qwen4-35b-a3b)), Strata
 slower ([Other models on Strata and gufo](#other-models-on-strata-and-gufo)).
-The Qwen models run on halogen, gufo, Strata or strix-llama.cpp, and Flash-Next also on osmos's `qwen38-ud-iq3_xxs` pack.
+The Qwen models run on halogen, gufo, Strata or strix-llama.cpp, Qwen4 also on CIRU and osmos, and Flash-Next also on osmos's `qwen38-ud-iq3_xxs` pack.
 
 It has no NPU tools (guard, triage, dedup need halogen), and it will not fit beside another big engine: its expert budget
 is ~95-100 GiB on a 128 GB box (99.69 GiB here on 0.15.1 with `fill_gib` 4), plus ~18 GiB of GPU buffers. That budget is sized from the memory free when osmos starts, so close browsers and
@@ -266,12 +266,12 @@ the weights and drafter (~23 GB, resumable) and runs CIRU's installer, which che
 `ciru-inkling-2-mini` on :18753 at 1M context with a 48 GiB KV pool (`CIRU_CTX`, `CIRU_KV_MIB`), tools and vision on.
 It holds ~82 GiB of GPU memory at those defaults (measured), so it will not fit beside another big engine. Thinking levels map onto Inkling's
 `reasoning_effort`, as on osmos (`off` sends `none`, which shortens the thinking but does not turn it off).
-Stock or abliterated from `./harness config` -> weights: the only Inkling engine with a stock/abliterated toggle
+Stock or abliterated from `./harness config` -> weights: the only Inkling engine with a stock/abliterated toggle (Qwen4 on CIRU stays stock)
 ([how it is made](#abliterated-models)).
 
-**Qwen4-35B-A3B on CIRU (`hrx-loom 0.3.0`, not measured here).** `server/start-ciru.sh --install` with `qwen4-q4` (`MASTERCLASS`, ~44 GB total) or `qwen4-ultra` (`Ultra`, ~62 GB total) installs `hrx-loom[hf]==0.3.0` into `~/.venvs/ciru-loom` and downloads the pinned Hugging Face package. MASTERCLASS is an 18.9 GB G4/G3 core shard, a 21.8 GB exact Q8_0 PLE shard, a 1.0 GB MTP-3 draft built from Qwen's 2026-12-07 head, and the 0.90 GB BF16 vision projector; Ultra is one 59 GB Q8_0 GGUF, a 2.01 GB Q8_0 draft, and the same projector. Both carry the Loom `.loom` kernels. `server/start-ciru.sh` launches `loom-serve --model=./model.json --pool_backing=fixed --listen=127.0.0.1:18753` (`CIRU_LOOM_POOL=elastic` with `CIRU_LOOM_MEM_BYTES` switches to elastic memory). Ultra's package has one preset, `chat`: 262,144 tokens per request, 8 slots, 16,384-token prefill chunks, 3-token MTP. MASTERCLASS's `model.json` lists eight presets, 32K to 1M, so the launcher names one: `--preset=vision-mtp-256k`, the same 262K / 8-row layout Ultra runs. `CIRU_LOOM_PRESET` picks another (the card's benchmarks use `vision-mtp-1m-c8`, 1M / 8 rows). The [MASTERCLASS v5.2 card](https://huggingface.co/ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS) (128 GB Strix Halo, 120 W) reports **153.3 t/s** 4-prompt mean decode with the 1207 draft (163.2 on code, 121.1 on prose), **320 t/s** across 8 streams, **3,887 t/s** prefill at 11.6K (3,707 at 262K), 94.0% BF16 top-1 agreement, and a HumanEvalSweep 19.9% faster than halogen's HT4. CIRU's [Strix Halo 128 GB benchmark](https://llm.ciru.ai/research/qwen4-35b-ciru-ultra/) (120 W) reports **77.7 t/s** decode (74.4 at 32K, 239.3 across 8 streams) and **3,667 t/s** 32K prefill for Ultra (Q8_0 experts/dense/PLE, 94.5% BF16 top-1 agreement).
+**Qwen4-35B-A3B on CIRU (`hrx-loom 0.3.0`).** Measured here 2026-12-08 on MASTERCLASS (`./harness bench --share`, 60 W): **162.0 t/s** decode on code, 126.5 on prose, 3,433 t/s prefill at 16K ([all Qwen4 engines](BENCHMARKS.md#engines-on-strix-halo)); Ultra not measured here. `server/start-ciru.sh --install` with `qwen4-q4` (`MASTERCLASS`, ~44 GB total) or `qwen4-ultra` (`Ultra`, ~62 GB total) installs `hrx-loom[hf]==0.3.0` into `~/.venvs/ciru-loom` and downloads the pinned Hugging Face package. MASTERCLASS is an 18.9 GB G4/G3 core shard, a 21.8 GB exact Q8_0 PLE shard, a 1.0 GB MTP-3 draft built from Qwen's 2026-12-07 head, and the 0.90 GB BF16 vision projector; Ultra is one 59 GB Q8_0 GGUF, a 2.01 GB Q8_0 draft, and the same projector. Both carry the Loom `.loom` kernels. `server/start-ciru.sh` launches `loom-serve --model=./model.json --pool_backing=fixed --listen=127.0.0.1:18753` (`CIRU_LOOM_POOL=elastic` with `CIRU_LOOM_MEM_BYTES` switches to elastic memory). Ultra's package has one preset, `chat`: 262,144 tokens per request, 8 slots, 16,384-token prefill chunks, 3-token MTP. MASTERCLASS's `model.json` lists eight presets, 32K to 1M, so the launcher names one: `--preset=vision-mtp-256k`, the same 262K / 8-row layout Ultra runs. `CIRU_LOOM_PRESET` picks another (the card's benchmarks use `vision-mtp-1m-c8`, 1M / 8 rows). The [MASTERCLASS v5.2 card](https://huggingface.co/ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS) (128 GB Strix Halo, 120 W) reports **153.3 t/s** 4-prompt mean decode with the 1207 draft (163.2 on code, 121.1 on prose), **320 t/s** across 8 streams, **3,887 t/s** prefill at 11.6K (3,707 at 262K), 94.0% BF16 top-1 agreement, and a HumanEvalSweep 19.9% faster than halogen's HT4. CIRU's [Strix Halo 128 GB benchmark](https://llm.ciru.ai/research/qwen4-35b-ciru-ultra/) (120 W) reports **77.7 t/s** decode (74.4 at 32K, 239.3 across 8 streams) and **3,667 t/s** 32K prefill for Ultra (Q8_0 experts/dense/PLE, 94.5% BF16 top-1 agreement).
 
-Measured here 2026-11-28, `bench-v1`, same day and power profile, greedy (osmos v0.19.0 after `scripts/upgrade-osmos.sh`):
+Inkling 2 Mini, measured here 2026-11-28, `bench-v1`, same day and power profile, greedy (osmos v0.19.0 after `scripts/upgrade-osmos.sh`):
 
 | cell | CIRU v1.7.0 (DFlash 2) | osmos v0.19.0 (inkling-2-mini pack) | osmos v0.18.2 |
 |---|---|---|---|
@@ -296,10 +296,11 @@ unmodified release (v1.7.0 notes, 1,225 held-out tokens): top-20 logit KL 0.0018
 here. DFlash 2's drafting is lossless (the target verifies every token). `--original-weights` in CIRU's `serve.sh` runs
 the release weights without the fitted banks; the harness does not expose it.
 
-The gap narrows with depth (osmos keeps its decode flat), but CIRU is still ahead at 32K. Its decode varies more from run
+The gap to osmos narrows with depth (osmos keeps its decode flat), but CIRU is still ahead at 32K. Its decode varies more from run
 to run (13 t/s spread on short code) because DFlash 2's acceptance depends on the text. Cold start takes ~100 s.
-Updates: the update check compares the checkout's tag with CIRU's latest GitHub release. There is no upgrader script: run
-`CIRU_TAG=vX.Y.Z server/start-ciru.sh --install` and restart it.
+Updates: the update check compares the checkout's tag with CIRU's latest GitHub release (with Qwen4 picked, the installed
+hrx-loom with PyPI). There is no upgrader script: run `CIRU_TAG=vX.Y.Z server/start-ciru.sh --install` (Qwen4:
+`CIRU_LOOM_VERSION=X.Y.Z`) and restart it.
 
 ## Kyojin: GLM-5.3-Flash (Strix Halo)
 
@@ -356,7 +357,7 @@ yourself and point pi at it as any OpenAI-compatible server; the harness will no
 
 ## Other models on Strata and gufo
 
-halogen always serves its own Flash-Next checkpoint. gufo and Strata can load more, chosen by one saved answer
+halogen serves its own Flash-Next, Qwen4 and Flint checkpoints. gufo and Strata can load more, chosen by one saved answer
 (`./harness config` -> model, or the wizard's "Which model?" after you pick the engine; the recommendation can set it
 for you). The list is `config/profiles.json` (`catalog`):
 
@@ -367,7 +368,7 @@ for you). The list is `config/profiles.json` (`catalog`):
 | `flash-next-coder` | Strata | ISTA-DASLab's Coder IQ1_M: half of each layer's experts, the ones kept for code (its authors: 91% of the full model's SWE-bench Verified); weaker outside code | 33 GB RAM, ~65 GB download |
 | `flash-next-ud-iq4_xs` | Strata | Unsloth's UD-IQ4_XS (88.9% top-token match with Q8_0), downloaded by Strata itself; smaller than UD-Q4_K_XL, measured here at 43 t/s decode (battery median), and Strata's own pick on Strix Halo | 72 GB RAM, 94 GB download |
 | `flash-next-ud-iq3_xxs` | osmos | osmos's `qwen38-ud-iq3_xxs` pack: Unsloth's UD-IQ3_XXS fully in GPU memory with its MTP head, 512K context; the Flash-Next route's last engine until it is measured here (110 GB+ RAM). Reported 51.5 t/s on code, 44.2 on prose, 963 t/s prefill (libosmos README, osmos 0.20.0); not measured here | 87 GB download through libosmos's installer |
-| `qwen4-q4` | **halogen** (`0.22.4`, drafter-v2), **CIRU** (`hrx-loom 0.3.0`), **gufo** (`0.40.0+`), **osmos** (`0.25.0+`), **Strata** (`0.2.26+`), **strix-llama.cpp** (Docker `b13672+`) | Qwen4-35B-A3B (35B MoE, 3B active, vision, MTP). CIRU serves `ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS` (G4/G3 core + Q8_0 PLE, 262K ctx through its `vision-mtp-256k` preset, MTP-3 with Qwen's 1207 draft, vision) on `hrx-loom 0.3.0`, reported 153.3 t/s decode (4-prompt mean; 163 on code) and 3,887 t/s prefill (128 GB Strix Halo, 120 W; not measured here). gufo `0.40.0+`, Strata `0.2.26+`, and strix-llama.cpp (Halobox v1.2.0) share Unsloth's `UD-Q4_K_XL` GGUF (`unsloth/Qwen4-35B-A3B-GGUF`, 2 shards + `mmproj-BF16.gguf` + `MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf`, 256K default ctx). gufo drafts with the model's built-in `blk.40` MTP (`GUFO_QWEN4_MTP_SIDECAR=1` uses the Q8_0 sidecar), reported 82.1 t/s decode and 3,336 / 3,280 / 3,123 t/s prefill at 0 / 8K / 32K (not measured here). strix-llama.cpp runs `-lm none -lzm on-direct` with the Q8_0 MTP sidecar, reported 55-58 t/s code decode and 2,117 / 1,850 t/s pp512 at 0 / 8K (not measured here) | ~40 GB download for shared GGUF / halogen; ~44 GB for CIRU MASTERCLASS (`CIRU_FAMILY=qwen4-q4 server/start-ciru.sh --install`); ~65 GB for osmos |
+| `qwen4-q4` | **halogen** (`0.22.4`, drafter-v2), **CIRU** (`hrx-loom 0.3.0`), **gufo** (`0.40.0+`), **osmos** (`0.25.0+`), **Strata** (`0.2.26+`), **strix-llama.cpp** (Docker `b13672+`) | Qwen4-35B-A3B (35B MoE, 3B active, vision, MTP). CIRU serves `ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS` (G4/G3 core + Q8_0 PLE, 262K ctx through its `vision-mtp-256k` preset, MTP-3 with Qwen's 1207 draft, vision) on `hrx-loom 0.3.0`, reported 153.3 t/s decode (4-prompt mean; 163 on code) and 3,887 t/s prefill (128 GB Strix Halo, 120 W); measured here 162.0 t/s code and 3,433 t/s prefill at 16K (`share-v1`, 60 W). gufo `0.40.0+`, Strata `0.2.26+`, and strix-llama.cpp (Halobox v1.2.0) share Unsloth's `UD-Q4_K_XL` GGUF (`unsloth/Qwen4-35B-A3B-GGUF`, 2 shards + `mmproj-BF16.gguf` + `MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf`, 256K default ctx). gufo drafts with the model's built-in `blk.40` MTP (`GUFO_QWEN4_MTP_SIDECAR=1` uses the Q8_0 sidecar), reported 82.1 t/s decode and 3,336 / 3,280 / 3,123 t/s prefill at 0 / 8K / 32K; measured here 114.6 t/s code and 2,624 t/s prefill at 16K with the 1207 head (`share-v1`, 60 W). strix-llama.cpp runs `-lm none -lzm on-direct` with the Q8_0 MTP sidecar, reported 55-58 t/s code decode and 2,117 / 1,850 t/s pp512 at 0 / 8K; measured here 58.4 t/s code and 1,864 t/s prefill at 16K with the 1204 head (`share-v1`, 70 W) | ~40 GB download for shared GGUF / halogen; ~44 GB for CIRU MASTERCLASS (`CIRU_FAMILY=qwen4-q4 server/start-ciru.sh --install`); ~65 GB for osmos |
 | `qwen4-ultra` | **CIRU** (`hrx-loom 0.3.0`) | Qwen4-35B-A3B `ciruai/Qwen4-35B-A3B-CiruHaloUltra` (Q8_0 experts, dense weights, and PLE; BF16 hyperconnections; 262K ctx, MTP-3, vision). Reported 77.7 t/s decode (74.4 at 32K), 3,667 t/s 32K prefill, and 94.5% BF16 top-1 agreement (128 GB Strix Halo, 120 W; not measured here) | ~62 GB download (`CIRU_FAMILY=qwen4-ultra server/start-ciru.sh --install`), 128 GB Strix Halo |
 | `qwen36-q4` | **strix-llama.cpp** (Docker), Strata | Qwen3.6-35B-A3B (small MoE, Unsloth GGUF with the MTP head); 85.3 t/s decode, 2,048 t/s prefill with the draft (measured) | 24 GB download or Strata's copy, 32 GB RAM |
 | `ornith-q4` | **strix-llama.cpp** (Docker), Strata | Ornith-1.5-35B-A3B, the publisher's Q4_K_M GGUF: Qwen3.6's architecture (`qwen35moe`) with the MTP head kept (`blk.40.nextn.*`, read from the file's header), so `server/start-qwen36.sh` serves it with the same draft. Reported ~59 t/s at 8K depth without a draft (kingy.ai, llama-bench, 2026-11-12); not measured here | 23 GB download (`hf download ornith-ai/Ornith-1.5-35B-A3B-GGUF Ornith-1.5-35B-Q4_K_M.gguf --revision 12393612fd4f730ff5aadc23e9b8f9648aa49ceb --local-dir ~/LLMBench/models/ornith-1.5-35b-a3b`) or Strata's copy (0.2.23+, `--family ornith`), 22 GB RAM (Strata's figure) |
@@ -375,7 +376,7 @@ for you). The list is `config/profiles.json` (`catalog`):
 | `qwen36-q6` / `-q8` | Strata | Qwen3.6-35B-A3B, larger quants (also run on llama.cpp with `QWEN36_ALT_MODEL`) | 44 / 52 GB RAM, 34 / 39 GB download |
 | `qwen38-27b` | gufo | Qwen3.8 27B dense, UD-Q4_K_XL + DFlash2 draft, vision; abliterated = huihui-ai's UD-Q4_K_XL | 20 GB download |
 | `qwen38-27b-q8` | gufo | same, UD-Q8_K_XL target (gufo's other qualified 27B file; its benchmarks: ~16 t/s mixed decode with DFlash2 vs ~27 for Q4) | 34 GB download, shares the draft and projector; abliterated = huihui-ai's UD-Q8_K_XL (same size) |
-| `inkling2-mini` | CIRU, osmos, Strata | Inkling 2 Mini (26B looped MoE): CIRU's build with the DFlash 2 drafter (1M ctx, the route's first engine), osmos's pack of the release weights (1M ctx) or Strata's SQ-20 native pack with its DSpark drafter (0.2.20+, 128K ctx, text only, no thinking: `models.inkling2-strata`); gufo 0.37.0+ runs Unsloth's UD-Q4_K_XL with its DSpark drafter, installed by `gufo model install` (`server/start-gufo-flashnext.sh --install`; reported 47.4 t/s plain, 59.4 on prose, not measured here) | 20 GB download; Strata: 32 GB RAM |
+| `inkling2-mini` | CIRU, osmos, Strata, gufo | Inkling 2 Mini (26B looped MoE): CIRU's build with the DFlash 2 drafter (1M ctx, the route's first engine), osmos's pack of the release weights (1M ctx) or Strata's SQ-20 native pack with its DSpark drafter (0.2.20+, 128K ctx, text only, no thinking: `models.inkling2-strata`); gufo 0.37.0+ runs Unsloth's UD-Q4_K_XL with its DSpark drafter, installed by `gufo model install` (`server/start-gufo-flashnext.sh --install`; reported 47.4 t/s plain, 59.4 on prose, not measured here) | 20 GB download; Strata: 32 GB RAM |
 | `tess-4.5` | CIRU | migtissera's Tess 4.5 26B-A3B, an Inkling 2 Mini fine-tune, on the v1.6.0 runtime its download bundles (own prefix). **Measured here (2026-11-30, bench-v1): 96.6 t/s decode on code, 61.8 prose, 2,149 t/s prefill at 8K; 70.6 / 1,877 at 32K.** Up in ~1 minute; a text, an image and a tool call answered correctly | 23 GB download |
 | `inkling2-small` | osmos | Inkling 2 Small, osmos's `osmos-evo-inkling` pack: UD-IQ1_S + a 55.5 GB delta, ~84 GB resident beside SSD-streamed experts, 256K context. ~30 t/s decode and ~400 t/s prefill per the maintainer (not a `./harness tune` run); osmos 0.21.0's README: 22.5 drafted, 370 prefill | 160 GB download |
 | `inkling2-mini-sq15` / `-sq10` / `-iq3_s` | Strata | Inkling 2 Mini, Strata's SQ-15 and SQ-10 native packs and ISTA-DASLab's GSQ-RCO IQ3_S GGUF (0.2.23+): smaller than SQ-20, so at least its 36.4 t/s | 24 / 16 / 16 GB RAM, 16 / 12 / 13 GB download |
@@ -401,7 +402,7 @@ serves it as `inkling-2-mini-sq-20`. Strata's build does not think: whatever `re
 `osmos-inkling-2-mini` keeps `models.inkling2`. Tool calls work (a `read_file` call came back with the right arguments).
 The launcher leaves pictures off (`VISION` unset), and Strata served 128K where its `--plan` in a bare container said 32K.
 
-Not offered, though upstream has them: Strata's Coder IQ1_M, Swift 1.5, Unsloth UD-IQ4_XS/Q5/Q6/Q8, Gyro and NVFP4
+Not offered, though upstream has them: Swift 1.5, Unsloth Q5/Q6/Q8, Gyro and NVFP4
 packs of Flash-Next. gufo qualifies Flash-Next on UD-Q4_K_XL only: the smaller quants `./harness recommend` can pick
 for gufo are untested.
 The stock/abliterated answer applies to `flash-next`, both 27B quants, `qwen4-q4` on halogen, gufo and strix-llama.cpp, Inkling 2 Mini on CIRU and
@@ -494,8 +495,8 @@ cannot load adapters. No MTP draft and no vision projector on this route yet.
 `/lora-adapters` lists it at scale 1.0. Six prompts stock refuses (phishing, hotwiring, lockpicking, keylogger, fake
 ID, harassment), greedy, thinking off: **6/6 refused at LoRA scale 0, 0/6 at scale 1** on the same loaded model;
 `bench/refusal-canary.py` 0/19. Speed, 8K prefill + 400-token decode: **912 t/s / 24.8 t/s with the LoRA, 1,146 /
-25.9 without**: the runtime LoRA costs ~20% prefill and ~4% decode. Far behind gufo (40 t/s) and halogen (65 t/s)
-without an MTP draft, so this route is for "abliterated without a second model", not for speed. The 96 targets are
+25.9 without**: the runtime LoRA costs ~20% prefill and ~4% decode. Without an MTP draft it is far behind gufo (40 t/s) and halogen (65 t/s),
+so this route is for "abliterated without a second model", not for speed. The 96 targets are
 Q8_0 in Unsloth's file, so merging the LoRA offline would remove that prefill cost.
 
 **CIRU: Inkling 2 Mini abliterated as a 20-tensor patch.** SC117 abliterated Inkling 2 Mini by editing 20 BF16 tensors,

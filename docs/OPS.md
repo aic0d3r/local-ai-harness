@@ -26,7 +26,7 @@ against the real window) and scales `compaction.reserveTokens` (60k at 262k, 16k
 | Engine | Live, while the agent works | A number to compare |
 | --- | --- | --- |
 | halogen | `./harness monitor` (halogen-top.sh) and the `halogen` footer in pi | `./harness tune` (1 min) / `./harness bench` (`bench-v1`) |
-| Strata | `./harness monitor` (`strata monitor`, else halogen-top.sh `--strata`) | same |
+| Strata | `./harness monitor` (`strata monitor`, else `halogen-top.sh --strata`) | same |
 | CIRU, osmos, vLLM | the `speed` footer in pi and `./harness monitor` (`halogen-top.sh --vllm` on their `/metrics`) | same |
 | gufo, Kyojin, llama.cpp, Ollama, LM Studio, custom | the `speed` footer in pi and `./harness monitor` (per-reply log) | same (`tune`/`bench` skip a custom endpoint) |
 
@@ -71,7 +71,7 @@ Point `halogen-top.sh` at a remote box with `HALOGEN_URL=http://host:8731`. It a
 what `--perf` uses to diff `/metrics` over a window: the counters are cumulative and carry no session
 id, so a window that was never recorded can only be rebuilt from the logs. Leave it running (e.g. in
 a `screen` session) for the diff to work. Grafana/Prometheus works too (scrape `127.0.0.1:8731/metrics`);
-the dashboards are yours to build; these two scripts exist because they cost no extra containers.
+the dashboards are yours to build. These two scripts exist because they cost no extra containers.
 
 ## Troubleshooting
 

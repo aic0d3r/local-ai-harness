@@ -2,7 +2,7 @@
 
 Engine updates break local setups, and swapping models forces you to retune your agent by hand. This local AI stack
 switches engines and models in one command while keeping [pi](https://github.com/earendil-works/pi) tuned. Upgrades
-test themselves and roll back on failure or slowdown.
+test themselves, roll back on failure, and flag slowdowns.
 
 It supports Linux Strix Halo, NVIDIA, AMD, Intel, and Apple hardware, plus a local bridge for Claude Code, Codex CLI,
 OpenCode, and Aider.
@@ -47,7 +47,7 @@ every time you switch models or engines, so sessions stay fast without manual co
 Every layer keeps unnecessary tokens off your main model ([measured A/B gains](#faster-more-accurate-fewer-tokens)):
 
 - `tool-trim`, static prompts, cache warming, and `/trim` cut cold prompt size by 43% and cold turns by 44%.
-- `semble` semantic search and `serena` symbol reads locate code in 17/18 top-3 hits and read single functions using 94% fewer tokens (~205 vs ~3,500).
+- `semble` semantic search finds the right code in 17/18 top-3 hits, and `serena` reads a single function with 94% fewer tokens (~205 vs ~3,500).
 - An optional `ling-tiny` sidecar (~8 GiB VRAM, off by default on halogen and below 24 GB) summarizes compaction in the background (54% less wait) and writes commit messages (62% fewer main-model tokens) without evicting the main prompt cache.
 - `rtk` output compression, `image-prune`, and screenshot resolution capping keep long sessions from choking prefill.
 
@@ -71,8 +71,8 @@ side effects.
 | Tool | What it does | What this harness adds |
 |---|---|---|
 | Ollama, LM Studio | Runs models inside its own engine | Installs Strix Halo-tuned engines (halogen, gufo, Strata, osmos, CIRU, Kyojin, strix-llama.cpp) while keeping Ollama and LM Studio available to switch to |
-| [llama-swap](https://github.com/mostlygeek/llama-swap) | Proxies and hot-swaps models across OpenAI/Anthropic-compatible servers (`llama.cpp`, `vLLM`, or custom commands) | Detects your GPU and installs Strix Halo-tuned engines; probes speed and sizes the coding agent per model and server, plus adds search, sidecar, and taint-gate extensions |
-| [Harbor](https://github.com/av/harbor) | Launches a Docker stack of 30+ backends (`harbor launch pi` passes URL and model IDs) | Adds Strata, gufo, osmos, and CIRU; tunes pi's context, output cap, compaction, thinking levels, and vision per engine; pins newer halogen (0.19.1 default pin, tested to 0.21.0 vs Harbor's 0.6.3 default from Nov 2026); self-tests upgrades with rollback |
+| [llama-swap](https://github.com/mostlygeek/llama-swap) | Proxies and hot-swaps models across OpenAI/Anthropic-compatible servers (`llama.cpp`, `vLLM`, or custom commands) | Detects your GPU and installs Strix Halo-tuned engines; probes speed and sizes the coding agent per model and server; adds search, sidecar, and taint-gate extensions |
+| [Harbor](https://github.com/av/harbor) | Launches a Docker stack of 30+ backends (`harbor launch pi` passes URL and model IDs) | Adds Strata, gufo, osmos, and CIRU; tunes pi's context, output cap, compaction, thinking levels, and vision per engine; pins newer halogen (0.19.1 for Flash-Next, tested to 0.21.0; 0.22.4 for Qwen4-35B-A3B; Harbor defaults to 0.6.3 as of Nov 2026); self-tests upgrades with rollback |
 
 ## Install
 
@@ -111,7 +111,7 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1   # 3. offers Git, Python (
 
 | Hardware | What runs | Status |
 |---|---|---|
-| Strix Halo, 128 GB | halogen (Qwen3.8 Flash-Next), CIRU (Inkling 2 Mini), [osmos](docs/ENGINES.md#osmos-deepseek-v41-flash-from-the-ssd-1m-context-strix-halo) (DeepSeek-V4.1-Flash / Hy4-Flash, 1M context), or Kyojin (GLM-5.3-Flash) | Verified (GLM-5.3-Flash reported) |
+| Strix Halo, 128 GB | halogen (Qwen3.8 Flash-Next, Qwen4-35B-A3B), CIRU (Inkling 2 Mini, Qwen4-35B-A3B), [osmos](docs/ENGINES.md#osmos-deepseek-v41-flash-from-the-ssd-1m-context-strix-halo) (DeepSeek-V4.1-Flash / Hy4-Flash, 1M context), or Kyojin (GLM-5.3-Flash) | Verified (GLM-5.3-Flash reported) |
 | Strix Halo, 64 GB | CIRU (Inkling 2 Mini), context sized to fit | Experimental |
 | NVIDIA RTX 20-50, AMD RX 7000/9000 | Strata (Inkling 2 Mini; Flash-Next with 128 GB VRAM) | Community-tested via Strata |
 | Intel Arc, Apple Silicon, other | Strata, Ollama, LM Studio, vLLM, or llama.cpp (you start it, setup connects) | Experimental (connect only) |
@@ -143,7 +143,7 @@ Windows was tested on a VM against a stub engine. Native launchers for Windows a
 ```
 
 For security testing or blunt copy, flip a switch in `./harness config` to load abliterated weights for Flash-Next,
-Qwen3.8-27B, DeepSeek-V4.1-Flash, or Inkling 2 Mini (CIRU, osmos); `taint-gate` still asks before risky commands
+Qwen3.8-27B, Qwen4-35B-A3B (halogen, gufo, strix-llama.cpp), DeepSeek-V4.1-Flash, or Inkling 2 Mini (CIRU, osmos); `taint-gate` still asks before risky commands
 ([details](docs/ENGINES.md#abliterated-models)).
 
 For desktop and phone access, [Paseo](https://github.com/getpaseo/paseo) runs pi across desktop, iOS, Android, and web
@@ -187,7 +187,7 @@ On Strix Halo, setup asks which model you want and picks its fastest engine. Lea
 
 **Inkling 2 Mini** is the default on most hardware. On Thinking Machines' [published evaluations](https://huggingface.co/thinkingmachines/Inkling-2-Mini)
 (not re-run here), it beats Qwen3.8-27B on all four coding benchmarks and three of four agentic tests while trailing on
-Terminal-Bench v2.1 and knowledge tests; see [CIRU notes](docs/ENGINES.md#ciru-inkling-2-mini) for measured speeds and
+Terminal-Bench v2.1 and knowledge tests; see [CIRU notes](docs/ENGINES.md#ciru-inkling-2-mini-and-qwen4-35b-a3b) for measured speeds and
 quantization details.
 
 <!-- community-bench:start -->
@@ -200,6 +200,7 @@ Measured and reported models on Strix Halo 128 GB ([all benchmarks](docs/BENCHMA
 
 | Model | Engine & Strix Halo numbers | Abliterated |
 |---|---|---|
+| Qwen4-35B-A3B (35B MoE, 3B active, vision) | CIRU (hrx-loom 0.3.0, MASTERCLASS): **162.0 t/s** decode on code, 3,433 t/s prefill at 16K; halogen 0.22.4: 140.2 / 3,056; gufo 114.6 / 2,624; osmos 72.8 / 1,531; strix-llama.cpp 58.4 / 1,864 (`share-v1`, measured 2026-12-04 to 12-08) | Yes (halogen, gufo, strix-llama.cpp) |
 | Inkling 2 Mini (default) | CIRU: **95.6 t/s** decode, 2,168 t/s prefill, 1M ctx (measured); osmos 48.2 / 1,157; gufo ~47-59 (reported) | Yes (CIRU, osmos) |
 | Qwen3.8 Flash-Next 125B (keeps NPU tools) | halogen (0.21.0): **71.6 t/s**, 256K ctx (measured); Strata decodes faster, gufo prefills faster; osmos 512K pack ~51.5 t/s (reported) | Yes |
 | DeepSeek-V4.1-Flash (~768B, SSD) | osmos: **36.9 t/s**, 1M ctx from SSD (~520 GB free) (measured) | Yes |

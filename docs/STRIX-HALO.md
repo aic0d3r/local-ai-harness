@@ -31,7 +31,7 @@ plus four separate NPU repos:
 |---|---|---|
 | `qwen38-flash-next-v2.hgn` | 66.7 GB | the main checkpoint (MTP drafter head included) |
 | `qwen38-flash-next-ngram.hgn` | 51.2 GB | **required**: the checkpoint's weight lookup table (read through the page cache; not an n-gram drafter despite the name) |
-| `qwen38-flash-next-vision.hgn` | 0.9 GB | vision tower; image input is enabled by default |
+| `qwen38-flash-next-vision.hgn` | 0.9 GB | vision tower; image input is on by default (`./harness config` -> vision turns it off) |
 | `tokenizer/` | small | chat template the engine loads |
 | `npu/decider-0.8b/` | 2.3 GB | `triage`: constrained decisions (55 ms warm, ~1.6 s to wake) |
 | `npu/qwen3-embedding-0.6b/` | 848 MB | `dedup_scan` embeddings |
@@ -113,7 +113,7 @@ replaces your stored pin. One command does it safely:
 
 ```sh
 ./setup.sh --halogen-upgrade          # default: latest
-./setup.sh --halogen-upgrade 0.18.14  # or a specific tag
+./setup.sh --halogen-upgrade 0.19.1   # or a specific tag
 ```
 
 `setup.sh` asks once whether `start.sh` should print a one-line notice when a newer engine release exists

@@ -27,7 +27,7 @@ posted before; `./harness tune` asks every time. Turn the question off in `./har
 
 1. A warm-up answer, which also loads the model on servers that load on first request (Ollama, LM Studio).
 2. Decode on code: 256-token answers to three fixed code prompts, mean.
-3. Decode on prose: 256-token answers to three fixed prose prompts, mean. Engines that draft tokens (CIRU, gufo, llama.cpp with MTP)
+3. Decode on prose: 256-token answers to three fixed prose prompts, mean. Engines that draft tokens (CIRU, halogen, gufo, llama.cpp with MTP)
    guess code far better than prose: CIRU measured 94 t/s on code and 57 on prose. A code-only number would flatter
    them.
 4. Prefill: one cold prompt of about 16k tokens. Each run puts a new tag at its start, so no cache serves it.
@@ -55,7 +55,7 @@ GPU name and memory, CPU name, RAM rounded to the usual size, OS with the kernel
 limit in watts (when readable without root, else the Linux ACPI power profile), engine and version as the server reports them, model id (a file path keeps only the file name), the
 quant as the server reports it (llama.cpp-style `/props`, a vLLM model's `config.json`, Ollama, LM Studio; else from
 the model id; for osmos and halogen, whose files name none, the pack or checkpoint instead), stock or abliterated weights (on engines the harness starts; abliterated builds share the stock model id, so the matrix
-lists them as their own model), for Qwen4-35B-A3B the MTP draft head (`mtp`, the date of Qwen's release as MMDD: `1204` is the head from before the 2026-12-07 update, `1207` the one from it; a row without it counts as not reported, and the harness fills it in for gufo, strix-llama.cpp and Strata), context window, depth, the speeds with each decode run, and the harness commit. No
+lists them as their own model), for Qwen4-35B-A3B the MTP draft head (`mtp`, the date of Qwen's release as MMDD: `1204` is the head from before the 2026-12-07 update, `1207` the one from it; a row without it counts as not reported, and the harness fills it in for gufo, strix-llama.cpp and Strata), context window, depth, the speeds and each decode run, and the harness commit. No
 hostname, user name, path or serial number.
 
 Each row also carries a status:
@@ -77,7 +77,7 @@ its issue (you or a maintainer).
 
 ## How to read the results
 
-The medians count complete runs only, one line per GPU, memory, engine, model and quant. Each machine counts once, with
+The medians count complete runs only, one line per GPU, memory, engine, model, quant and MTP head. Each machine counts once, with
 its latest complete run (a later partial one does not replace it): posting the same box, engine version and model again replaces your earlier run in the tables (the data
 file keeps it, and `/remove` on the new post brings the old one back). *n* is the number of machines.
 A machine more than 30% off its line's median code decode is flagged once a line has three or more reports. Flagged

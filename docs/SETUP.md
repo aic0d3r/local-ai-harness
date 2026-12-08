@@ -12,9 +12,9 @@ The full walkthrough of `./setup.sh`, the `./harness` commands and `./start.sh`.
 1. **Detects** your hardware and which engines are already serving: halogen, gufo, strix-llama.cpp, Strata, osmos,
    CIRU, Kyojin, a plain llama.cpp llama-server, vLLM, Ollama, LM Studio.
 2. **Asks which model, then which engine, every run.** On Strix Halo the first menu is the model (each on its fastest
-   engine here, the recommended one first; "Pick an engine instead" opens the engine menu). Esc in any menu after the
+   engine here; Qwen4-35B-A3B leads with one row per engine that runs it, fastest first; "Pick an engine instead" opens the engine menu). Esc in any menu after the
    first goes back one menu; Esc in the first one cancels, and Ctrl-C always does. The engine menu (current engine
-   first) shows the installed version, the measured decode speed of the model each would run, which one is current, running
+   first) shows the installed version, the measured decode and prefill speed of the model each would run, which one is current, running
    (and its model) or recommended, what you lose off halogen (the NPU tools) and which running engine a start would stop.
    llama.cpp, LM Studio, Ollama and vLLM get their own row only while they answer; otherwise one "Another server on this
    box" row lists them. Picking an engine that is down offers to start it (halogen, gufo, Strata, osmos, CIRU, Kyojin, strix-llama.cpp), asks before
@@ -46,7 +46,7 @@ The full walkthrough of `./setup.sh`, the `./harness` commands and `./start.sh`.
      On halogen, gufo, Strata, osmos and strix-llama.cpp it offers the safe upgrade right away (`scripts/upgrade-<engine>.sh`: update, restart,
      check, roll back on failure); on the others it prints the upgrade command. If an upgrade passes its checks but runs worse, the
      `rollback` row in `./harness config` puts it back on the previous version (Strata: Docker only; osmos rebuilds the previous tag and checks it) or keeps the new one and deletes the older versions. A passing upgrade keeps only the new version and the rollback;
-     `./harness prune` deletes older engine versions and downloaded weights nothing in use loads (a terminal ticks the rows; no terminal lists them, `--yes` takes all). `start.sh` repeats the one-line notice,
+     `./harness prune` deletes older engine versions and downloaded weights nothing in use loads (a terminal ticks the rows; no terminal lists them, `--yes` takes all). `start.sh` repeats the one-line notice once a day per engine,
      and `./harness update-check` runs it on demand;
    - voice (`--voice`): Lemonade's whisper (speech to text) on Vulkan and kokoro (text to speech) on the CPU. Lemonade is
      the native OS package, so the OS updates it; `--doctor` prints its version and the update command when GitHub has a newer one.
@@ -91,7 +91,7 @@ also works after setup: startup defaults point at the engine you chose, and exis
 | `./harness endpoint URL [...]` | = `./setup.sh --endpoint`: use any OpenAI-compatible server as the main engine |
 | `./harness refresh` | re-install for the saved engine without questions (what `/harness-update` runs after an update) |
 | `./harness tune` | re-run the speed probe and re-size the limits |
-| `./harness monitor` | live speed for the active engine: halogen and Strata dashboards; CIRU, osmos and vLLM their `/metrics` (`halogen-top.sh --vllm`); on any other engine, the prefill/decode of each pi reply (see [Operations](OPS.md#watching-speed-prefill--decode)) |
+| `./harness monitor` | live speed for the active engine: halogen and Strata dashboards; CIRU, osmos and vLLM: their `/metrics` (`halogen-top.sh --vllm`); on any other engine, the prefill/decode of each pi reply (see [Operations](OPS.md#watching-speed-prefill--decode)) |
 | `./harness bench` | fixed-protocol speed benchmark (`bench-v1`, 2K/8K/32K), saved to `harness-bench.json`; compare only with other `bench` runs |
 | `./harness bench --share [--url U] [--model M]` | ~45 s `share-v1` run (16k prefill, decode at that depth, decode on code and on prose) that prints a Markdown row and a hardware fingerprint and offers to post them as an issue; `--url` measures any OpenAI-compatible server without setup ([COMMUNITY-BENCH.md](COMMUNITY-BENCH.md)) |
 | `./harness serve [--export-env] [--port N]` | start the saved engine, print its OpenAI-compatible URL, model, window and output limit, then run a bridge on 127.0.0.1:8788 that speaks Anthropic Messages (Claude Code) and the Responses API (Codex CLI) until Ctrl-C; the engine keeps running. `--export-env` prints only `export` lines for `eval` and exits |
@@ -112,7 +112,7 @@ also works after setup: startup defaults point at the engine you chose, and exis
 1. Starts the engine you picked if it is down (halogen, gufo, Strata, osmos, CIRU, Kyojin, strix-llama.cpp). It asks first if another
    engine holds the GPU memory, and never launches one engine beside another that holds it.
 2. Re-checks the install quietly. Only problems print; the full log is `~/.pi/agent/setup.log`.
-3. Shows the update notice with the upgrade offer.
+3. Shows the update notice with the upgrade offer (once a day per engine).
 4. Opens pi on the provider and model from the wizard.
 5. For engines it has no launcher for (vLLM, Ollama, ...), warns and opens pi anyway.
 
@@ -144,4 +144,4 @@ Removes everything the installer provisioned (extensions, templates, theme, any 
 wizard's profile files where they still match what setup set, and the systemd units) after backing all of it up to
 `~/pi-harness-uninstall-backup-*.tar.gz`. The repo ships no skills itself; the pi packages bring their own. `./harness prune` first deletes the downloaded weights nothing loads; the uninstall itself never touches weights. **Deliberately left alone:** your own model entries, `mcp.json`, the sidecar
 GGUF (the reclaim command is printed), the halogen and Kyojin containers, your checkpoint files, and CIRU's venv and weights
-(`~/.venvs/inkling-halo`, ~20 GB, and the `Inkling-2-Mini-CIRU-Halo-Agent-gfx1151` weights folder, ~23 GB, in `~/models` by default; delete them by hand).
+(`~/.venvs/inkling-halo`, ~20 GB, `~/.venvs/ciru-loom` for Qwen4, and the `Inkling-2-Mini-CIRU-Halo-Agent-gfx1151` weights folder, ~23 GB, in `~/models` by default; delete them by hand).

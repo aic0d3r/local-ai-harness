@@ -14,7 +14,7 @@ Use `./setup.sh --no-halogen` for the pi wiring on this path, or wire it by hand
 (`llama-b<build>-ubuntu-vulkan-x64.zip`, `-ubuntu-rocm-gfx1151-x64.zip`, ROCm 10.1 bundled) and container images:
 `ghcr.io/halo-box/strix-llama.cpp:server-vulkan` (1.3 GB, Mesa RADV bundled, entrypoint `/app/llama-server`) and
 `:server-rocm`. `server/start-qwen36.sh` runs the Vulkan image (pinned by digest: `server-vulkan-b13672`, Halobox v1.2.0) for Qwen3.6-35B-A3B, Qwen4-35B-A3B, Ornith, Flint, and Flash-Next, so nothing is built here. Updates follow releases only: images are tagged by build
-(no `:v1.1.0`), so the update check offers one when the pinned image's commit does not contain the latest GitHub release, and
+(no `:v1.2.0`), so the update check offers one when the pinned image's commit does not contain the latest GitHub release, and
 `scripts/upgrade-llamacpp.sh` then pulls the newest build, confirms it contains that release, restarts on it, runs the
 acceptance check and stores the new digest per user (`harness-pins`) only if it passes, else restarts the old pin.
 `scripts/upgrade-llamacpp.sh b<N>` installs a specific build the same way; `LLAMACPP_BACKEND=rocm` upgrades the ROCm image. Release zips: v1.1.0 is build `b1069`
@@ -30,12 +30,12 @@ prefill with the model's own MTP head** (`--spec-type draft-mtp --spec-draft-n-m
 architecture at all. `docs/BENCHMARKS.md` has the full table.
 
 The v1.1.0 image (2026-11-23, `bench-v1`, 3 runs, 8K depth, back to back with the old `27ffff9f`): 83.1 t/s code / 78.5
-prose decode, 2,155 t/s prefill, against 82.9 / 76.1 / 2,169 on the old image - the same speed. The Ling-3.0-tiny sidecar
+prose decode, 2,155 t/s prefill, against 82.9 / 76.1 / 2,169 on the old image, the same speed. The Ling-3.0-tiny sidecar
 also held (a ~51.6K-token summarize: 1,353 t/s prefill, 106 decode vs 1,325 / 104). Most of v1.1.0's Vulkan speed work
 (#252-#289) was already in the old image; what is new for us is the Flash-Next + MTP long-context load fix (#304),
 slot sampler reuse (#274) and the upstream sync.
 
-**ROCm** (`LLAMACPP_BACKEND=rocm`, the same build's `server-rocm-b13672` image): slower here. Qwen3.6 decoded 70.0 t/s (on b13600)
+**ROCm** (`LLAMACPP_BACKEND=rocm`, the same build's `server-rocm-b13672` image): slower here. Qwen3.6 decoded 70.0 t/s on b13600
 (83.1 on Vulkan) at the same 2,136 t/s prefill and used twice the CPU. Kept as an opt-in for comparison, not a default. Its image is ~32 GB: `./harness prune` (and the cleanup after an upgrade)
 deletes it unless `LLAMACPP_BACKEND=rocm` is set or a container uses it; opting in again pulls it again.
 
@@ -45,7 +45,7 @@ deletes it unless `LLAMACPP_BACKEND=rocm` is set or a container uses it; opting 
 MTP head + `-lzm on-direct` used much more memory on some builds).
 
 **Inkling 2 Mini is not served here**: on this image it decoded 20 t/s and prefilled 324 t/s (IQ4_NL, Vulkan), its graph
-split 194 ways, and the ROCm image kept ~16 CPU cores busy. It runs on [CIRU](ENGINES.md#ciru-inkling-2-mini) or [osmos](ENGINES.md#osmos-deepseek-v41-flash-from-the-ssd-1m-context-strix-halo) instead.
+split 194 ways, and the ROCm image kept ~16 CPU cores busy. It runs on [CIRU](ENGINES.md#ciru-inkling-2-mini-and-qwen4-35b-a3b) or [osmos](ENGINES.md#osmos-deepseek-v41-flash-from-the-ssd-1m-context-strix-halo) instead.
 
 Build from source if you want to change the build itself (halo-box's zips and the image above ship their own Mesa; the
 container measured faster than the local `qwen4exp` build did here).

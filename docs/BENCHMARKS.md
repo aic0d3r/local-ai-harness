@@ -11,7 +11,7 @@ Rig: ASUS ROG Flow Z13 (Ryzen AI Max+ 395, Radeon 8060S, 128 GB unified, Linux),
 - Decider (binary): 118ms, 78% accuracy (18 realistic prompts); ships as the `triage` tool
 - Decider (3-option, free-form output): 925ms, 40% accuracy (too biased toward "keep"). The shipped `triage` constrains the answer with a `json_schema` enum + logprobs instead; multi-option accuracy has not been re-measured since, so treat its output as a hint.
 - Moderation: 42% recall / 0% fp on a 30-prompt canary (ships as `auto-guard`)
-- Text gen (qwen3.5-2b): 16.6 tok/s decode (removed - slower than the sidecar)
+- Text gen (qwen3.5-2b): 16.6 tok/s decode (removed: slower than the sidecar)
 - LLM decode while NPU works: unchanged (separate silicon)
 
 **Capability eval (20 intent queries, 2 repos, 383k tokens indexed, src-only), the old NPU retrieval pipeline, superseded by semble:**
@@ -66,7 +66,23 @@ it. Full numbers: [ENGINES.md](ENGINES.md#what-breaks-on-another-engine).
 | Strata 0.2.20 (SQ-20, 2026-11-24) | 38.8 | 28.8 | 831 / 827 / 694 | 18.0 | 128K, text only |
 
 CIRU is the route's first engine. Its decode varies more between runs (DFlash 2's acceptance depends on the text). Details
-and quant notes: [ENGINES.md](ENGINES.md#ciru-inkling-2-mini).
+and quant notes: [ENGINES.md](ENGINES.md#ciru-inkling-2-mini-and-qwen4-35b-a3b).
+
+**Qwen4-35B-A3B: which engine (2026-12-04 to 12-08).** `./harness bench --share` (`share-v1`: decode is the mean of three fixed prompts,
+prefill one cold 16K prompt; 262K ctx, stock weights) on this box, one engine at a time. The rows are in [COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md).
+
+| engine | decode, code | decode, prose | prefill at 16K | decode at 16K | power |
+|---|---|---|---|---|---|
+| **CIRU hrx-loom 0.3.0 (MASTERCLASS v5.2)** | **162.0 t/s** | **126.5** | **3,433** | **146.5** | 60 W |
+| halogen 0.22.4 (ht4, drafter-v2) | 140.2 | 106.1 | 3,056 | 128.8 | 60 W |
+| halogen 0.21.0 (ht4) | 124.2 | 101.4 | 3,072 | 110.4 | 70 W |
+| gufo 0.40.0 (UD-Q4_K_XL, MTP 12-07) | 114.6 | 87.4 | 2,624 | 101.3 | 60 W |
+| gufo 0.40.0 (UD-Q4_K_XL, MTP 12-04) | 96.6 | 84.9 | 2,567 | 91.6 | 70 W |
+| osmos 0.25.2 (`qwen4-35b-a3b-q4` pack, 1M ctx) | 72.8 | 67.1 | 1,531 | 67.4 | 60 W |
+| strix-llama.cpp b13672 (UD-Q4_K_XL, MTP 12-04) | 58.4 | 51.3 | 1,864 | 49.1 | 70 W |
+
+CIRU's figures are client wall time; the others are the engine's own timings. Strata 0.2.28 ran at 32K ctx and a 4K
+depth (46.4 t/s code, 454 t/s prefill), so it is left out of the table.
 
 **Other SSD / EXL3 routes on Strix Halo (128 GB):**
 - **Hy4-Flash on osmos** (`hy4-flash` pack, `Q3_K` + DFly2 drafter, 157 GB on disk, 1M context, text only): measured here at **29.5 t/s** decode, **506.9 t/s** prefill at 2K. Desktop GPUs run Strata `SQ-64`/`SQ-96`/`SQ-128` (128K context, vision; reported, not measured here).
@@ -269,6 +285,6 @@ tokens 9,483 to 8,232 (-13%), model time 129.5 vs 130.0 s, all answers right. Te
 
 **Install: fully automated, one prompt total.** Clone github.com/aic0d3r/local-ai-harness (tagged releases, MIT, changelog in the repo) and run `./setup.sh --halogen auto` (Strix Halo; for other hardware or cloud models see [Engines](ENGINES.md)). It installs pi via npm if missing, pulls the pinned halogen image, and if you don't have the model files it downloads them for you: ~124 GB resumable (that's the one prompt you'll see; it checks your free space first), then the pinned strix-llama.cpp image for the sidecar, the tiny GGUF sha256-verified against Hugging Face, the extension suite, prompt templates, theme, and the systemd keep-alive unit. Your own model entries and pi settings are never touched. `./setup.sh --doctor` verifies every piece with live probes; `./setup.sh --uninstall` backs everything up and returns pi to stock in one command.
 
-**Docker is the one prerequisite** we won't auto-install (system package, needs sudo). First boot pins the 47.7 GiB lookup table from disk, so a few minutes of startup is normal. The launcher pre-flights allocator fragmentation before committing to 262k context and, if recovery fails, falls back to 65k/2-slot in seconds and prints the exact fix instead of wedging for half an hour, and a 15-min systemd compaction timer keeps the allocator healthy between sessions.
+**Docker is the one prerequisite** we won't auto-install (system package, needs sudo). First boot pins the 47.7 GiB lookup table from disk, so a few minutes of startup is normal. The launcher pre-flights allocator fragmentation before committing to 262k context and, if recovery fails, falls back to 65k/2-slot in seconds and prints the exact fix instead of wedging for half an hour. A 15-min systemd compaction timer keeps the allocator healthy between sessions.
 
 The container image is version-pinned; `scripts/session-audit.sh` runs post-session forensics (cache hit, compaction events, sidecar rejections, NPU index anomalies) and checks the serving version against the pin.

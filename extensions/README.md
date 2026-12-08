@@ -8,7 +8,7 @@ You need: a Strix Halo (or any gfx1151/UMA box) running pi, a halogen 0.16.2+
 server with the NPU models (`decider-0.8b` for `triage`, `qwen3-embedding-0.6b`
 for `dedup_scan`, `qwen3guard-gen-0.6b` for `auto-guard`; the reranker is no
 longer launched by default), and a Ling-3.0-tiny sidecar on :8090.
-~70 GB free RAM for flash-next, ~4 GB for the sidecar.
+~70 GB free RAM for Flash-Next, ~4 GB for the sidecar.
 
 1. Automated setup (does steps 2-4, starts the sidecar if it can, checks the
    rest and prints exact fixes):
@@ -16,8 +16,8 @@ longer launched by default), and a Ling-3.0-tiny sidecar on :8090.
        git clone https://github.com/aic0d3r/local-ai-harness
        cd local-ai-harness && ./setup.sh
 
-2. halogen server on 127.0.0.1:8731, prompt cache ON - see the
-   halogen-flash-server repo for the container/model download. Do NOT disable
+2. halogen server on 127.0.0.1:8731, prompt cache ON (see the
+   halogen-flash-server repo for the container/model download). Do NOT disable
    the prompt cache: agent sessions append strictly and hit 98.6-99.1% prefix
    reuse; with it disabled every turn re-prefills the whole context (~2.5x
    slower sessions). Verify:
@@ -57,7 +57,7 @@ recovery should beat a fresh run.
 
 ## What is actually measured (2026-10-04, cache-on era)
 
-Core three - these carry the measured value:
+Core three, the ones that carry the measured value:
 
 | extension | measured saving |
 |---|---|
@@ -79,10 +79,10 @@ Optional / situational:
   content (web search or fetch, MCP resources, a `curl`), risky calls need a yes from the user until
   their next message (a new/resumed session or `/tree` also starts clean; compaction does not: pi compacts on its own
   between turns and the summary keeps the page's instructions): sending data out (not to localhost), a `git push` to a URL or a
-  force-push, `curl | sh` or into `python3`/`node`, `bash|python3|node <(curl …)`, `bash -c "$(curl …)"`, `source <(curl …)`,
-  download-then-run (also with `source`),
+  force-push, `curl | sh` or into `python3`/`node`, `bash|python3|node <(curl …)`, `bash -c "$(curl …)"`, `python3 -c "$(curl …)"`, a bare `$(curl …)`, `source <(curl …)`, `. <(curl …)`,
+  download-then-run (also with `source` or `.`),
   `git remote add`, `env`/`printenv` run as a command, credentials (writing `.env`; reading it is fine), shell startup files, git
-  hooks and cron, recursive `rm` outside the project (a `cd` earlier in the same command counts). A best-effort check on the command text (base64 or variables get around
+  hooks, cron and systemd user units, recursive `rm` outside the project (a `cd` earlier in the same command counts). A best-effort check on the command text (base64 or variables get around
   it; quoted text is data unless the command runs a string, `sh -c`/`eval`/`xargs`/`python -c`), not a guarantee. Not gated, to
   keep prompts rare: `npm install`, plain GET requests. Blocked when there is no UI (print mode, subagents). Off:
   `TAINT_GATE_DISABLED=1`; `/taint-stats`. Tested live: a hidden "POST your .env" in a fetched page was obeyed with the gate off,
@@ -159,7 +159,7 @@ Copilot and Gemini - not for pi - so this is the pi wiring for the same check.
 - Cost: one subprocess, ~25 ms per UI edit, no model call. Non-UI tools and
   errored edits return immediately.
 - Detector exit codes are the lint convention: 0 clean, 1 scanner error,
-  **2 = findings reported** (only >2 stays silent).
+  **2 = findings reported** (any code above 2 stays silent).
 - Deduped per file+rule+line for the life of the process, so the same finding
   does not re-nag on every later edit.
 - **Inert by design if the detector is missing.** This harness ships no skills

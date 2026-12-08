@@ -84,8 +84,8 @@ flashx rate both pi-harness answers; it picked Qwen's.
    (correct, no PR) in opencode to 8m30s of source-level forensics in pi; flash went
    from 1m8s (wrong mechanism) to 9m09s (correct, reproduced). The harness is half the answer,
    on both models.
-5. **Decode rate predicted almost nothing.** flashx decodes at ~151 tok/s and flash at ~45;
-   the 151 tok/s run was 1m30s shallow, the 45 tok/s run (in pi) was 9m09s deep. Thinking
+5. **Decode rate predicted almost nothing.** flashx decodes at ~151 t/s and flash at ~45;
+   the 151 t/s run was 1m30s shallow, the 45 t/s run (in pi) was 9m09s deep. Thinking
    budget and tool loop dominated wall time.
 6. **Effort buys depth, not correctness.** Run 8 reran the local model at max: same
    verdict, same PR, 8m31s instead of 2m55s. The extra effort bought source-level receipts
