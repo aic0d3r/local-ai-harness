@@ -520,6 +520,12 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
         plan["weights"], plan["weights_gb"] = engine, gb
     if engine == "osmos" and not _hw.osmos_own() and common.weights_pref() == "abliterated" and common.weights_file(engine) == "stock":
         print("  osmos switches to the abliterated patch on start: libosmos reuses it if on disk, else fetches it (0.6 GB)")
+    # an MTP-only update of the pinned Unsloth files: patch what is on disk instead of a 25 GB re-download; a no keeps the old MTP
+    if engine in ("llamacpp", "gufo", "strata") and m == "qwen4-q4" and not plan.get("gufo_model") \
+            and subprocess.run(["bash", os.path.join(common.REPO, "scripts", "update-qwen4-mtp.sh"), "--check"], capture_output=True).returncode \
+            and yes("Update Qwen4-35B-A3B's MTP draft layer to Qwen's 2026-12-07 release? faster decode, same answers; "
+                    "~1 GB patched into shard 1, plus the 2 GB MTP file where it is on disk", True):
+        plan["qwen4_mtp"] = True
     if ask_start and not yes(f"Start {common.ename(engine)}? it runs in the background", True):  # the log path is printed if it does not answer
         return None
     return plan
@@ -538,6 +544,8 @@ def prepare_start(plan, running, say=lambda key: None):
     if stop:
         say("stop")
     if any(not stop_engine(e, running) for e in stop or []):
+        return False
+    if plan.pop("qwen4_mtp", False) and failed("qwen4_mtp", ["bash", os.path.join(common.REPO, "scripts", "update-qwen4-mtp.sh"), "--yes"]):
         return False
     if dl and failed("download", ["bash", os.path.join(common.REPO, "scripts", "download-halogen.sh"), "--yes"]):
         return False
@@ -1280,6 +1288,7 @@ def cmd_setup(a):
              + (f"; pin {', '.join(l for l, _ in loose)} to the reviewed versions" if pins else "")),
             ("upgrade", osmos_upgrade_first and f"upgrade {upgrade}"),
             ("stop", stops and f"stop {', '.join(map(common.ename, stops))}" + (" and the ling-tiny sidecar" if _hw.sidecar_up() else "")),
+            ("qwen4_mtp", p.get("qwen4_mtp") and "update Qwen4-35B-A3B's MTP layer in place (~1 GB, plus the 2 GB MTP file where it is on disk)"),
             ("download", p.get("download") and f"download halogen (~124 GB, {common.free_gb(os.environ.get('HALOGEN_MODELS') or os.path.expanduser('~/models'))} GB free, resumable{reuse_suffix('halogen', common.DEFAULT_MODEL)})"),
             ("ciru_install", p.get("ciru_install") and f"install CIRU and {common.engine_model_label('ciru', cm)} ({ciru_sz}, {free}, resumable{reuse_suffix('ciru', cm)})"),
             ("kyojin_install", p.get("kyojin_install") and f"download GLM-5.3-Flash EXL3 (~100 GB) and pull Kyojin's container (~11 GB, {free}, resumable)"),

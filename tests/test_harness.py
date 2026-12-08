@@ -1182,7 +1182,17 @@ splan = h.plan_start("strata", {}, upgrade="Strata v0.2.22 → v0.2.26")
 assert splan["install"] == "strata" and splan["strata_update"] is True, splan
 s_envs = []
 h.subprocess.run = lambda a, **k: s_envs.append((a[-2], (k.get("env") or {}).get("STRATA_UPDATE"))) or types.SimpleNamespace(returncode=0)
-assert h.prepare_start(dict(splan), {}) and s_envs == [(os.path.join(h.REPO, "scripts", "install-strata.sh"), "1")], s_envs
+# qwen4_mtp=False: every --check fails in this mock (the MTP update is tested below)
+assert h.prepare_start(dict(splan, qwen4_mtp=False), {}) and s_envs == [(os.path.join(h.REPO, "scripts", "install-strata.sh"), "1")], s_envs
+# Qwen4's MTP-only update: asked when update-qwen4-mtp.sh --check says one is due, run with --yes after the stop
+ran = []
+h.subprocess.run = lambda a, **k: ran.append(a[1:]) or types.SimpleNamespace(returncode=int(a[1].endswith("update-qwen4-mtp.sh") and a[-1] == "--check"), stdout="")
+plan = h.plan_start("llamacpp", {})
+assert plan["qwen4_mtp"] and any("MTP draft layer" in q for q in asked), (plan, asked[-3:])
+said = []
+assert h.prepare_start(plan, {}, said.append) and said == ["qwen4_mtp"] and ran[-1][0].endswith("update-qwen4-mtp.sh") and ran[-1][-1] == "--yes", (said, ran)
+h.subprocess.run = lambda a, **k: types.SimpleNamespace(returncode=0, stdout="")
+assert not h.plan_start("llamacpp", {}).get("qwen4_mtp")  # current (or offline): nothing asked
 h.upkeep.engine_have = real_have
 h.subprocess.run = real_run
 for n, f in saved.items(): setattr(h, n, f)

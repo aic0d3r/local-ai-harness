@@ -83,6 +83,10 @@ assert len(calls) == 1, calls
 os.utime(os.path.join(d, "big.hgn"), (1, 1))  # touched: hash again
 run(d, ["big.hgn"])
 assert len(calls) == 2, calls
+# a mismatch (an older revision's file) is memoized too: still reported, not hashed again
+open(os.path.join(d, "big.hgn"), "r+b").write(b"X")
+assert "sha256" in run(d, ["big.hgn"])[0][0] and "sha256" in run(d, ["big.hgn"])[0][0]
+assert len(calls) == 3, calls
 v.sha256 = real
 
 # the command line: exit 0 + a note when the API cannot be reached, 1 + the reasons when a file is bad, 2 on bad usage

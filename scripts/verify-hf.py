@@ -68,16 +68,15 @@ def verify(repo, rev, dirpath, require=(), endpoint=None, hashing=True):
         if not (hashing and r["sha256"]):
             continue
         s = stamp.get(p) or {}
-        if s.get("size") == st.st_size and s.get("mtime_ns") == st.st_mtime_ns and s.get("sha256") == r["sha256"]:
-            continue  # hashed before, untouched since
-        if st.st_size > (1 << 28):
-            print(f"  verifying {p} ({st.st_size / 2**30:.1f} GiB) ...", flush=True)
-        got = sha256(f, st.st_size)
+        if s.get("size") == st.st_size and s.get("mtime_ns") == st.st_mtime_ns and s.get("sha256"):
+            got = s["sha256"]  # hashed before, untouched since: a file from an older revision is not re-hashed on every check either
+        else:
+            if st.st_size > (1 << 28):
+                print(f"  verifying {p} ({st.st_size / 2**30:.1f} GiB) ...", flush=True)
+            got = sha256(f, st.st_size)
+            stamp[p] = {"size": st.st_size, "mtime_ns": st.st_mtime_ns, "sha256": got}
         if got != r["sha256"]:
             problems.append(f"{p}: sha256 {got[:12]}... does not match the repo's {r['sha256'][:12]}... (corrupt: delete it and re-run the download)")
-            stamp.pop(p, None)
-        else:
-            stamp[p] = {"size": st.st_size, "mtime_ns": st.st_mtime_ns, "sha256": got}
     try:
         with open(os.path.join(dirpath, STAMP), "w") as fh:
             json.dump(stamp, fh)
