@@ -2372,3 +2372,16 @@ finally:
     h._hw.sidecar_up, h.tui.ask_yn = saved_sc
 assert len(prompts_seen) == 2 and "ling-tiny" not in prompts_seen[0] and "ling-tiny" in prompts_seen[1], prompts_seen
 print("ok: per-engine pack metadata, weight-reuse note, and StepTracker progress")
+
+# parallel streams: the probe stops at the first doubling that adds under 15%; the profile carries the count to the subagent tool
+asked = []
+rate = lambda table: lambda b: asked.append(b) or table[b]
+assert h.benchmarks.pick_streams(rate({1: 100, 2: 104})) == (1, 100) and asked == [1, 2]  # one slot: never tries 4
+assert h.benchmarks.pick_streams(rate({1: 95, 2: 150, 4: 190, 8: 200})) == (4, 190)
+assert h.benchmarks.pick_streams(rate({1: 95, 2: 150, 4: 190, 8: 240})) == (8, 240)
+h.jput(os.path.join(h.AGENT, "harness-profile.json"), {})
+h.apply("llamacpp", "Qwen3-8B", {"streams": 4})
+assert h.jget(os.path.join(h.AGENT, "harness-profile.json"))["streams"] == 4
+h.apply("llamacpp", "Qwen3-8B", {})
+assert "streams" not in h.jget(os.path.join(h.AGENT, "harness-profile.json"))
+print("ok: parallel stream probe and profile")

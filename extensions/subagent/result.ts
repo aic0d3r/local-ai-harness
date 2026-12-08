@@ -11,3 +11,10 @@ export const killedNote = (code: number | null, sig: string | null, timedOut: bo
 
 /** A chain step's task with every {previous} replaced by the prior step's output (a function: `$&` in the output stays text). */
 export const withPrevious = (task: string, previous: string): string => task.replace(/\{previous\}/g, () => previous);
+
+/** Parallel tasks run at once: the `./harness config -> parallel` number, else the streams `./harness tune` measured
+ *  minus one (the main session keeps its slot and prompt cache), else 4 when nothing was measured. */
+export const workersFor = (pref: unknown, streams: unknown): number => {
+	const n = (v: unknown) => (Number.isInteger(v) && (v as number) >= 1 ? (v as number) : 0);
+	return n(pref) || (n(streams) ? Math.max(1, n(streams) - 1) : 4);
+};

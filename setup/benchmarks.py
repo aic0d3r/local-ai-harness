@@ -50,6 +50,10 @@ def tune(engine, model_id, measured=None):
         res["prefill_tps"] = round(next((v for k, v in cells.items() if k.startswith("prefill_")), 0))
         res["decode_tps"] = cells["decode_code"]
         res["samples"], res["spread"], res["shared"] = b["runs"], b["spread"], b["shared"]
+    try:
+        res["streams"], res["streams_tps"] = pick_streams(lambda b: aggregate_tps(engine, model_id, b))
+    except Exception:
+        pass  # no stream count: subagents keep the default
     # derive settings from the window (not from the speed): answer room and compaction reserve
     if ctx:
         res["maxTokens"] = int(min(_hw.model_profile(model_id)["maxTokens"], max(1024, ctx // 8)))
@@ -59,6 +63,32 @@ def tune(engine, model_id, measured=None):
     c[_hw.hw_key(engine, model_id)] = res
     common.jput(cache, c)
     return res
+
+
+def aggregate_tps(engine, model_id, b, tokens=256):
+    """Decode t/s summed over b requests sent at once: completion tokens / wall time."""
+    from concurrent.futures import ThreadPoolExecutor
+    url = f"http://127.0.0.1:{common.PROFILES['engines'][engine]['port']}/v1/chat/completions"
+    def one(_):  # a salt line keeps every request off the prefix cache
+        body = {"model": model_id, "max_tokens": tokens, "temperature": 0,
+                "messages": [{"role": "user", "content": f"[{uuid.uuid4().hex}]\n{BENCH_CODE}"}]}
+        with common.http(url, body, timeout=common.TUNE_BUDGET_S) as r:
+            return json.load(r)["usage"]["completion_tokens"]
+    t = time.time()
+    with ThreadPoolExecutor(b) as ex:
+        n = sum(ex.map(one, range(b)))
+    return n / (time.time() - t)
+
+
+def pick_streams(agg, gain=1.15):
+    """-> (streams, aggregate t/s): the most of 1/2/4/8 streams where each doubling still added 15%. One-slot engines stop at 2."""
+    best, rate = 1, agg(1)
+    for b in (2, 4, 8):
+        r = agg(b)
+        if r < rate * gain:
+            break
+        best, rate = b, r
+    return best, round(rate, 1)
 
 
 BENCH_WORDS = ("river lamp stone market garden window paper engine silver coast bridge harvest ladder copper forest signal "

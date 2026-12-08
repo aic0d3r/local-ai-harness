@@ -5,6 +5,9 @@
 
 ## Unreleased
 
+### Added
+- `./harness tune` measures how many requests the engine serves at once: 1, 2, 4, then 8 streams, keeping the highest count whose total speed still rose 15% or more. Parallel subagents run that many minus one at a time, so the main session keeps its slot and its prompt cache. Before, it was always 4. `./harness config` -> parallel overrides the count (1 = one at a time). The row shows only on engines that serve more than one stream.
+
 ## 2.10.0 - 2026-12-08
 
 Qwen4-35B-A3B on CIRU through hrx-loom 0.3.0 (MASTERCLASS: 162.0 t/s decode on code, measured here) and on halogen 0.22.4 with its drafter-v2 head. The shared GGUF moves to Qwen's 2026-12-07 MTP update and existing copies are patched in place (0.6 GB, not 24.7). The model menu opens with Qwen4, ranks engines by what `./harness tune` measured and shows prefill beside decode. Abliterated Qwen4 and a vision toggle arrive in `./harness config`, plus a long list of fixes from an audit.

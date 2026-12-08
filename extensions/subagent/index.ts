@@ -28,10 +28,16 @@ import {
 import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { type AgentConfig, type AgentScope, discoverAgents } from "./agents.ts";
-import { exitCodeOf, killedNote, withPrevious } from "./result.ts";
+import { exitCodeOf, killedNote, withPrevious, workersFor } from "./result.ts";
 
 const MAX_PARALLEL_TASKS = 8;
-const MAX_CONCURRENCY = 4;
+/** Read per call: `./harness config` and `./harness tune` change it without a pi restart */
+const concurrency = (): number => {
+	const read = (f: string) => {
+		try { return JSON.parse(fs.readFileSync(path.join(getAgentDir(), f), "utf8")); } catch { return {}; }
+	};
+	return workersFor(read("harness-extras.json").parallel, read("harness-profile.json").streams);
+};
 const COLLAPSED_ITEM_COUNT = 10;
 const PER_TASK_OUTPUT_CAP = 50 * 1024;
 const MAX_STDERR_BYTES = 64 * 1024; // a child that spews errors must not grow the parent's memory or its tool result without bound
@@ -717,7 +723,7 @@ export default function (pi: ExtensionAPI) {
 					}
 				};
 
-				const results = await mapWithConcurrencyLimit(params.tasks, MAX_CONCURRENCY, async (t, index) => {
+				const results = await mapWithConcurrencyLimit(params.tasks, concurrency(), async (t, index) => {
 					try {
 						const result = await runSingleAgent(
 							ctx.cwd,

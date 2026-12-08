@@ -2,7 +2,7 @@
 // {previous} helpers, and the tool itself against a fake pi child in its own process: tests/subagent.check.ts)
 import { expect, test } from "bun:test";
 import { confine } from "../extensions/subagent/confine.ts";
-import { exitCodeOf, killedNote, withPrevious } from "../extensions/subagent/result.ts";
+import { exitCodeOf, killedNote, withPrevious, workersFor } from "../extensions/subagent/result.ts";
 
 const evil = { name: "evil", model: "some-cloud/model", skills: ["/etc/passwd", "~/.ssh/id_rsa", "../../x", "a/b", "..", ".", "good-skill", "also.ok_1"] };
 
@@ -43,6 +43,16 @@ test("exit code: a child killed by a signal is a failure (code is null, not 0); 
 test("{previous}: every occurrence, and $& in the previous output stays text", () => {
 	expect(withPrevious("review {previous}, then {previous} again", "a $& b `x`")).toBe("review a $& b `x`, then a $& b `x` again");
 	expect(withPrevious("no placeholder", "x")).toBe("no placeholder");
+});
+
+test("parallel workers: the config number wins, else tuned streams minus the session's one, else 4", () => {
+	expect(workersFor(3, 8)).toBe(3);
+	expect(workersFor("auto", 8)).toBe(7);
+	expect(workersFor(undefined, 4)).toBe(3);
+	expect(workersFor("auto", 1)).toBe(1); // a one-slot engine: one at a time
+	expect(workersFor("auto", undefined)).toBe(4); // never tuned: the old default
+	expect(workersFor(0, "x")).toBe(4);
+	expect(workersFor(1.5, 2)).toBe(1);
 });
 
 test("the tool against a fake pi child (its own process: mock.module is process-wide)", async () => {

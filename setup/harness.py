@@ -92,7 +92,8 @@ def apply(engine, model_id, tuned=None):
     comp.setdefault("enabled", True)  # a user who turned compaction off meant it
     # a /tune reserve that still fits is kept, as sync_ctx keeps it; the profile remembers only what we wrote (the marker of "ours")
     prof = {"engine": engine, "provider": prov, "model": new["models"][0]["id"], "npu": bool(e["npu"]) and common.engine_model(engine) == common.DEFAULT_MODEL if engine == "halogen" else bool(e["npu"]),
-            "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090"}
+            "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090",
+            **({"streams": tuned["streams"]} if tuned.get("streams") else {})}  # the subagent extension sizes its parallel runs by it
     if _hw.reserve_is_ours(comp.get("reserveTokens"), ctx, (common.active() or {}).get("reserveTokens")):
         comp["reserveTokens"] = reserve
         prof["reserveTokens"] = reserve
@@ -1152,6 +1153,8 @@ def finish(eng, mod, no_tune, launch=False, share=False):
             was = saved.get("decode_tps") if saved.get("protocol", common.BENCH_ID) == tuned.get("protocol", common.BENCH_ID) else None
             if not m:  # a community run prints its own summary below
                 print(f"  {tuned['prefill_tps']} t/s prefill ({tuned.get('prefill_depth', 8192) // 1024}K prompt), {f'{was} → ' if was else ''}{tuned['decode_tps']} t/s decode (short code{', ' + _hw.mtp_label(tuned['mtp']) if tuned.get('mtp') else ''}), median of {tuned['samples']}")
+            if tuned.get("streams", 1) > 1:
+                print(f"  {tuned['streams']} streams at once: {tuned['streams_tps']} t/s total (subagents: ./harness config -> parallel)")
             if was and tuned["decode_tps"] < 0.95 * was:
                 print(f"  ! decode is {round(100 - 100 * tuned['decode_tps'] / was)}% slower than the last probe"
                       + (": ./harness config → rollback restores the version before the upgrade" if upkeep.rollback_pins(eng) else ""))
@@ -1549,6 +1552,7 @@ def _config_menu():
         eng = p.get("engine")
         sc = common.sidecar_on(eng)
         voice = bool(common.jget(common.EXTRAS, {}).get("voice"))
+        streams, par = p.get("streams", 1), common.jget(common.EXTRAS, {}).get("parallel", "auto")  # streams: ./harness tune's count
         multi = bool(eng) and sum(eng in v["engines"] for v in common.catalog().values()) > 1  # loads the model answer: a model row
         own = eng and not multi and eng != common.CUSTOM  # serves its own model: the model answer is not its
         notes = []
@@ -1580,6 +1584,8 @@ def _config_menu():
             ("agent", "agent", "none" if common.no_pi() else "pi", "engine only" if common.no_pi() else "extensions, providers, MCP"),
             ("sidecar", "sidecar", "on" if sc else "off", "ling-tiny, ~8 GiB"),
             ("voice", "voice", "on" if voice else "off", "Lemonade STT/TTS"),
+            *([("parallel", "parallel", f"auto ({streams - 1})" if par == "auto" else "1 (off)" if par == 1 else str(par),
+                "subagents at once")] if streams > 1 else []),
             *([("vision", "vision", "on" if common.vision_on() else "off", "image input; off frees ~1 GB, next start")] if eng and common.vision_switch(eng) else []),
             ("update", "update check", "on" if upd == "1" else "off", "never installs"),
             ("share", "bench sharing", "off" if benchmarks.share_pref() == "0" else "ask", "offer to post speeds after a probe"),
@@ -1689,6 +1695,14 @@ def _config_menu():
                 if x.get("id") == p.get("model"):
                     x["input"] = ["text", "image"] if on else ["text"]
                     common.jput(mj, m)
+        elif k == "parallel":
+            got = tui.choose(f"Subagents at once? {common.ename(eng)} serves {streams} streams; auto leaves one to this session",
+                             [f"auto ({streams - 1})", "1 (off)", *map(str, range(2, streams + 1))], False, esc=tui.BACK)
+            if got is tui.BACK:
+                continue
+            st = common.jget(common.EXTRAS, {})
+            st["parallel"] = "auto" if got.startswith("auto") else int(got.split()[0])
+            common.jput(common.EXTRAS, st)
         elif k == "osmos-budget":
             os.makedirs(common.AGENT, exist_ok=True)
             remember = osmos_budget_mode() == "remember"
