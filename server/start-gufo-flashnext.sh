@@ -120,7 +120,8 @@ sys.exit(0 if m and all(c["installed"] for c in m["components"] if c["install"] 
     mkdir -p "$MDIR" && gufo_in model install inkling-2-mini; exit
   }
 elif [ "${QWEN4:-}" = 1 ]; then
-  Q4_REPO=unsloth/Qwen4-35B-A3B-GGUF Q4_REV=85a51187d937d87d799be9a10fa30732ee31432c
+  # 2026-12-07: Qwen's updated MTP (shard 1 blk.40 + sidecar). Older copies: unsloth's MTP/graft_mtp.py patches shard 1 in place
+  Q4_REPO=unsloth/Qwen4-35B-A3B-GGUF Q4_REV=252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c
   if [ "${1:-}" = --install ]; then
     . "$(dirname "$0")/../scripts/lib-hf.sh"
     hf_bin || exit 1

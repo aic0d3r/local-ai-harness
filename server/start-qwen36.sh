@@ -74,7 +74,7 @@ AGENT_DIR=${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}
 FAMILY=${LLAMACPP_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}  # no saved answer: Qwen3.6, this script's own model
 GGUF_SUBDIR=
 if [ "$FAMILY" = qwen4-q4 ] || [ "$FAMILY" = qwen4 ]; then
-  GGUF_NAME=Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf GGUF_SUBDIR=UD-Q4_K_XL MDIR=qwen4-35b-a3b SDIR=qwen4-35b-a3b DEF_NAME=qwen4-q4 HF_REPO=unsloth/Qwen4-35B-A3B-GGUF HF_REV=85a51187d937d87d799be9a10fa30732ee31432c
+  GGUF_NAME=Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf GGUF_SUBDIR=UD-Q4_K_XL MDIR=qwen4-35b-a3b SDIR=qwen4-35b-a3b DEF_NAME=qwen4-q4 HF_REPO=unsloth/Qwen4-35B-A3B-GGUF HF_REV=252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c
 elif [ "$FAMILY" = ornith-q4 ]; then
   GGUF_NAME=Ornith-1.5-35B-Q4_K_M.gguf MDIR=ornith-1.5-35b-a3b SDIR="ornith-1.5-35b-a3b-Q4_K_M ornith" DEF_NAME=ornith-q4 HF_REPO=ornith-ai/Ornith-1.5-35B-A3B-GGUF HF_REV=12393612fd4f730ff5aadc23e9b8f9648aa49ceb
 elif [ "$FAMILY" = flint-q4 ]; then
