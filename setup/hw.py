@@ -240,8 +240,8 @@ def has_weights(engine, model):
         return any(size.lower() in os.path.basename(f).lower() for f in done)
     if engine == "ciru" and model in ("qwen4-q4", "qwen4-ultra"):
         croot = os.environ.get("CIRU_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))
-        pkg = "Qwen4-35B-A3B-CiruHaloUltra" if model == "qwen4-ultra" else "Qwen4-35B-A3B-CiruHalo-Fast102"
-        return os.path.isfile(os.path.join(croot, pkg, "parameter", f"{pkg}.gguf"))
+        pkg, shard = ("Qwen4-35B-A3B-CiruHaloUltra", "Qwen4-35B-A3B-CiruHaloUltra") if model == "qwen4-ultra" else ("Qwen4-35B-A3B-Ciru-MASTERCLASS", "winner-v5e-core-00001-of-00002")  # folder, first shard
+        return os.path.isfile(os.path.join(croot, pkg, "parameter", f"{shard}.gguf"))
     if engine == "osmos":
         pack = cat.get(model, {}).get("osmos") or ("osmos-evo" if model == "deepseek" else "")
         return bool(pack and any(os.path.isfile(os.path.join(d, pack, "osmos.json")) for d in (os.path.join(home, "LLMBench", "models"), os.path.join(home, "models"))))

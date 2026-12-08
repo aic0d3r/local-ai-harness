@@ -12,7 +12,7 @@
 # SC117's 20 attention tensors patched in (scripts/download-abliterated.sh ciru), served under the same model id.
 # Other CIRU builds by the saved model answer (harness-model; CIRU_FAMILY overrides):
 #   tess-4.5               migtissera's Tess 4.5 (an Inkling fine-tune) on the v1.6.0 runtime its download bundles
-#   qwen4-q4 / qwen4-ultra Qwen4-35B-A3B CiruHalo-Fast102 / CiruHaloUltra on hrx-loom 0.3.0 (own venv, :18753, fixed pool)
+#   qwen4-q4 / qwen4-ultra Qwen4-35B-A3B Ciru MASTERCLASS / CiruHaloUltra on hrx-loom 0.3.0 (own venv, :18753, fixed pool; CIRU_LOOM_PRESET)
 set -u
 ENGINES=$([ -d "$HOME/LLMBench/engines" ] && echo "$HOME/LLMBench/engines" || echo "$HOME/coding")
 MODELS=${CIRU_MODELS:-$([ -d "$HOME/LLMBench/models" ] && echo "$HOME/LLMBench/models" || echo "$HOME/models")}
@@ -32,7 +32,7 @@ DRAFT=$MODELS/Inkling-2-Mini-DFlash2
 PORT=${CIRU_PORT:-18753}
 REPO=https://github.com/ciru-ai/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151.git
 # third-party repos, pinned to the commits installed and measured here (2026-11-28 / 11-24): a later push must not change what runs
-HF_REPO=jcbtc/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151 HF_REV=${CIRU_HF_REV:-48e65d56df9dcddd0de4b8500b67dfe81fe664b3} NAME=ciru-inkling-2-mini BUNDLED= LOOM= GGUF=
+HF_REPO=jcbtc/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151 HF_REV=${CIRU_HF_REV:-48e65d56df9dcddd0de4b8500b67dfe81fe664b3} NAME=ciru-inkling-2-mini BUNDLED= LOOM= GGUF= MTP= PRESET=
 DRAFT_REPO=incoai/Inkling-2-Mini-DFlash2 DRAFT_REV=${CIRU_DRAFT_REV:-4f9088ea66c21f2b99ed657d1941c306b03e84d2}
 FAMILY=${CIRU_FAMILY:-$(cat "$PI_DIR/harness-model" 2>/dev/null)}
 case "$FAMILY" in
@@ -40,21 +40,24 @@ case "$FAMILY" in
     HF_REPO=jcbtc/Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151 HF_REV=833dd7e97c5cfcae2b9e439cba46171364f58b95  # 2026-11-27
     MODEL=$MODELS/Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151
     SERVE=$MODEL NAME=ciru-tess-4.5 PREFIX=$HOME/.local/opt/tess-4.5-halo-v1.6.0 BUNDLED=1 ;;
-  qwen4-q4|qwen4)  # CiruHalo-Fast102 on hrx-loom 0.3.0 (42.5 GB target + 2.0 GB MTP-3 draft + 0.9 GB vision)
-    HF_REPO=ciruai/Qwen4-35B-A3B-CiruHalo-Fast102 HF_REV=${CIRU_HF_REV:-0745c00bd6685c262dd28d902d221c698d196064}  # 2026-12-06
-    MODEL=$MODELS/Qwen4-35B-A3B-CiruHalo-Fast102
-    SERVE=$MODEL GGUF=parameter/Qwen4-35B-A3B-CiruHalo-Fast102.gguf LOOM=1 ;;
+  qwen4-q4|qwen4)  # Ciru MASTERCLASS v5.2 on hrx-loom 0.3.0 (18.9 GB G4/G3 core + 21.8 GB Q8_0 PLE shards + 1.0 GB MTP-3 draft + 0.9 GB vision)
+    HF_REPO=ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS HF_REV=${CIRU_HF_REV:-6afb5820bab98345ab5a0db69c84ff0c073388b3}  # 2026-12-08
+    MODEL=$MODELS/Qwen4-35B-A3B-Ciru-MASTERCLASS
+    # its model.json has eight presets, so loom-serve needs one named (it only picks alone when there is one):
+    # vision-mtp-256k is the 262K / 8-row layout Fast102 and Ultra's single chat preset run
+    SERVE=$MODEL GGUF='parameter/winner-v5e-core-00001-of-00002.gguf parameter/ple-00002-of-00002.gguf' MTP=parameter/mtp-foundry-g4.gguf PRESET=${CIRU_LOOM_PRESET:-vision-mtp-256k} LOOM=1 ;;
   qwen4-ultra)  # CiruHaloUltra Q8_0 on hrx-loom 0.3.0 (59.1 GB target + 2.0 GB MTP-3 draft + 0.9 GB vision)
     HF_REPO=ciruai/Qwen4-35B-A3B-CiruHaloUltra HF_REV=${CIRU_HF_REV:-b433f85f723b9a7620fba0abffac88d265cffbdd}  # 2026-12-06
     MODEL=$MODELS/Qwen4-35B-A3B-CiruHaloUltra
-    SERVE=$MODEL GGUF=parameter/Qwen4-35B-A3B-CiruHaloUltra.gguf LOOM=1 ;;
+    SERVE=$MODEL GGUF=parameter/Qwen4-35B-A3B-CiruHaloUltra.gguf MTP=parameter/mtp-Qwen4-35B-A3B-Q8_0.gguf LOOM=1 ;;
 esac
 
 missing() {  # one path a line; exit 1 when any
   local m=()
   if [ -n "$LOOM" ]; then
     [ -x "$LOOM_VENV/bin/loom-serve" ] || m+=("$LOOM_VENV/bin/loom-serve")
-    [ -f "$MODEL/model.json" ] && [ -s "$MODEL/$GGUF" ] && [ -s "$MODEL/parameter/mtp-Qwen4-35B-A3B-Q8_0.gguf" ] && [ -s "$MODEL/parameter/mmproj-Qwen4-35B-A3B-BF16.gguf" ] || m+=("$MODEL")
+    [ -f "$MODEL/model.json" ] || m+=("$MODEL/model.json")
+    for f in $GGUF $MTP parameter/mmproj-Qwen4-35B-A3B-BF16.gguf; do [ -s "$MODEL/$f" ] || m+=("$MODEL/$f"); done  # GGUF: one file or the shards
     [ ${#m[@]} -eq 0 ] || { printf '%s\n' "${m[@]}"; return 1; }
     return 0
   fi
@@ -117,6 +120,7 @@ if [ -n "$LOOM" ]; then
   cd "$MODEL" || exit 1
   LOOM_ARGS=(--model=./model.json "--device=amdgpu://?completion_spin_ns=${CIRU_LOOM_SPIN_NS:-4294967295}" "--pool_backing=$LOOM_POOL" "--listen=127.0.0.1:$PORT" --heartbeat_ms=1000)
   [ "$LOOM_POOL" = elastic ] && [ -n "${CIRU_LOOM_MEM_BYTES:-}" ] && LOOM_ARGS+=("--memory_bytes=$CIRU_LOOM_MEM_BYTES")
+  [ -n "$PRESET" ] && LOOM_ARGS+=("--preset=$PRESET")
   exec "$LOOM_VENV/bin/loom-serve" "${LOOM_ARGS[@]}"
 fi
 exec "$PREFIX/serve.sh" --python "$VENV/bin/python" --model "$SERVE" --dflash2 "$DRAFT" --port "$PORT" \

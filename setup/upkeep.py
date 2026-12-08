@@ -432,7 +432,7 @@ def weight_sets():
              ("gufo", "Inkling 2 Mini", gufo(GUFO_FAMILY="inkling2-mini"), ("gufo",)),  # the launcher prints the folder here
              ("ciru", "Inkling 2 Mini stock", _set_dir(ciru(CIRU_FAMILY="inkling2-mini", CIRU_WEIGHTS="stock")), ("ciru",)),
              ("ciru", "Inkling 2 Mini abliterated", _set_dir(ciru(CIRU_FAMILY="inkling2-mini", CIRU_WEIGHTS="abliterated")), ("ciru",)),
-             ("ciru", "Qwen4-35B-A3B CiruHalo-Fast102", _set_dir(ciru(CIRU_FAMILY="qwen4-q4")), ("ciru",)),
+             ("ciru", "Qwen4-35B-A3B Ciru MASTERCLASS", _set_dir(ciru(CIRU_FAMILY="qwen4-q4")), ("ciru",)),
              ("ciru", "Qwen4-35B-A3B CiruHaloUltra", _set_dir(ciru(CIRU_FAMILY="qwen4-ultra")), ("ciru",)),
              ("kyojin", "GLM-5.3-Flash EXL3", common.launcher_out("server/start-kyojin.sh", "--print-model", KYOJIN_MODEL_DIR=""), ("kyojin",)),
              ("llamacpp", "Flash-Next abliterated LoRA", q36("flash-next", "--print-lora"), ("llamacpp",))]
