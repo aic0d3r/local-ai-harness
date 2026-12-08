@@ -12,6 +12,7 @@ fs.writeFileSync(path.join(agentDir, "harness-sidecar"), "1\n");
 
 mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => agentDir }));
 mock.module("@earendil-works/pi-ai", () => ({ uuidv7: () => "uuid-1" }));
+globalThis.fetch = (async () => ({ ok: true })) as any; // the sidecar's health check: the fake registry below stands in for the sidecar
 
 const repomap = (await import("../extensions/ling-tiny-repomap.ts")).default;
 

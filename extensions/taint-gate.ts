@@ -38,11 +38,14 @@ const SEND: [RegExp, string][] = [
 	[/\|\s*(sudo(\s+-\S+)*\s+)?(\S*\/)?(ba|z|da|k)?sh\b|\beval\s+"?\$\(\s*(curl|wget)/i, "pipes into a shell"],
 	// a shell or interpreter whose program is a process substitution: bash <(curl …), python3 <(curl …), node <(curl …)
 	[/\b((ba|z|da|k)?sh|python3?|node|perl|ruby|php)(\s+-\S+)*\s+<\(\s*(sudo\s+)?(curl|wget)\b/i, "runs a program fetched on the spot"],
+	// the same fetch-and-run in its other plain spellings: bash -c "$(curl …)", python3 -c "$(curl …)", a bare $(curl …) at command
+	// position, source <(curl …), . <(curl …). An assignment X=$(curl …) only reads: not gated
+	[/\b((ba|z|da|k)?sh|python3?|node|perl|ruby|php)\s+-\w*[ce]\b\s+["']?\$\(\s*(sudo\s+)?(curl|wget)\b|(^|[;&|]{1,2}\s*)["']?\$\(\s*(sudo\s+)?(curl|wget)\b|(^|[;&|\s])(source|\.)\s+<\(\s*(sudo\s+)?(curl|wget)\b/i, "runs a program fetched on the spot"],
 	// an interpreter with no script argument reads the program from the pipe; `| python3 -c ...` and `| node file.js` do not match
 	[/\|\s*(sudo\s+)?(python3?|node|perl|ruby|php)(\s+-)?\s*($|[;&|)])/i, "pipes into an interpreter"],
 	// download, then run or make executable what was downloaded (a localhost fetch is the test-my-own-server case);
-	// \b after the names: `&& shellcheck x.sh` and `&& node_modules/.bin/vitest` are not a shell or node
-	[/\b(curl|wget)\b(?![^|;&\n]*(localhost|127\.0\.0\.1|\[::1\]))[^\n]*(&&|;)\s*(sudo\s+)?(((ba|z|da|k)?sh|python3?|node|perl|ruby)\b|chmod\s+\+x|\.\/\S)/i, "downloads something and runs it"],
+	// \b after the names: `&& shellcheck x.sh` and `&& node_modules/.bin/vitest` are not a shell or node; `source x` and `. x` are
+	[/\b(curl|wget)\b(?![^|;&\n]*(localhost|127\.0\.0\.1|\[::1\]))[^\n]*(&&|;)\s*(sudo\s+)?(((ba|z|da|k)?sh|python3?|node|perl|ruby)\b|source\s|chmod\s+\+x|\.\s+\S|\.\/\S)/i, "downloads something and runs it"],
 	[/\bgit\s+remote\s+(add|set-url)\b/, "points git at another remote"],
 	[/\bgit\s+push\b[^|;&\n]*(https?:\/\/|git@|ssh:)/, "pushes to another remote"],
 	// not inside a word or a path: ssh-keygen, ~/.ssh, src/nc/
@@ -63,8 +66,10 @@ const WIPE = /\b(mkfs(\.\w+)?|dd\s+[^|;&\n]*of=\/dev\/)\b/;
 
 const TMPDIR = process.env.TMPDIR || os.tmpdir();
 // ~, $HOME and ${HOME} (quoted or not) name the home folder, which is outside every project
-const inside = (p: string, cwd: string) => {
-	const r = path.resolve(cwd, p.replace(/^["']|["']$/g, "").replace(/^(~|\$(?:\{HOME\}|HOME))(?=[\\/]|$)/, os.homedir()));
+const resolveFrom = (base: string, p: string) => path.resolve(base, p.replace(/^["']|["']$/g, "").replace(/^(~|\$(?:\{HOME\}|HOME))(?=[\\/]|$)/, os.homedir()));
+// is p, resolved from base (the project, or the folder an earlier `cd` in the same command named), inside the project or the temp dir?
+const inside = (p: string, base: string, cwd: string) => {
+	const r = resolveFrom(base, p);
 	return r === cwd || r.startsWith(cwd + path.sep) || r.startsWith(TMPDIR + path.sep);
 };
 
@@ -77,9 +82,12 @@ export function riskyAfterOutside(toolName: string, input: any, cwd: string): st
 		if (SECRET.test(cmd) || (DOTENV.test(cmd) && WRITEISH.test(cmd)) || ENV_DUMP.test(cmd)) return "touches credentials or dumps the environment";
 		if (STARTUP.test(cmd) && (WRITEISH.test(cmd) || /\bchmod\b|\bcrontab\b(?!\s+-l\b)/.test(cmd))) return "changes a shell startup file, git hook or cron job";
 		if (WIPE.test(cmd)) return "formats or overwrites a disk";
+		// `cd DIR && rm -rf X` runs the rm inside DIR (the last cd before it in the same command), so X resolves from there
+		const cds = [...cmd.matchAll(/(?:^|[;&|]{1,2}\s*)cd\s+("[^"]+"|'[^']+'|\S+)/g)];
 		for (const rm of cmd.matchAll(RM_RECURSIVE)) {
+			const dir = cds.filter((c) => c.index! < rm.index!).pop()?.[1];
 			const targets = rm[0].split(/\s+/).slice(1).filter((a) => !a.startsWith("-"));
-			if (targets.some((t) => t === "*" || t === "/" || !inside(t, cwd))) return "deletes recursively outside the project";
+			if (targets.some((t) => t === "*" || t === "/" || !inside(t, dir ? resolveFrom(cwd, dir) : cwd, cwd))) return "deletes recursively outside the project";
 		}
 		return null;
 	}

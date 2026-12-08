@@ -14,6 +14,7 @@ mock.module("@earendil-works/pi-coding-agent", () => ({
 	serializeConversation: (msgs: any[]) => msgs.map((m) => String(m.text ?? JSON.stringify(m.content))).join("\n"),
 }));
 mock.module("@earendil-works/pi-ai", () => ({ uuidv7: () => "uuid-1" }));
+globalThis.fetch = (async () => ({ ok: true })) as any; // the sidecar's health check: the fake registry below stands in for the sidecar
 
 const compactExt = (await import("../extensions/ling-tiny-compaction.ts")).default;
 const branchExt = (await import("../extensions/ling-tiny-branch-summary.ts")).default;

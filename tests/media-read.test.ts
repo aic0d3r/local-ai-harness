@@ -1,6 +1,6 @@
 // run: bun test tests/media-read.test.ts
 import { expect, test } from "bun:test";
-import { injectMediaIntoPayload, mediaSpecForPath, type MediaEntry } from "../extensions/media-read.ts";
+import { injectMediaIntoPayload, keepNewest, mediaSpecForPath, type MediaEntry } from "../extensions/media-read.ts";
 
 const mkStore = (...entries: MediaEntry[]) => new Map(entries.map((e) => [e.id, e]));
 
@@ -86,4 +86,12 @@ test("injects inlineData for Gemini contents payloads", () => {
 test("returns undefined when no active markers exist", () => {
 	const store = mkStore(vid("m1"));
 	expect(injectMediaIntoPayload({ messages: [{ role: "user", content: "hello" }] }, store)).toBeUndefined();
+});
+
+test("keeps only the newest max files in memory (insertion order is transcript order)", () => {
+	const store = mkStore(vid("m1"), vid("m2"), vid("m3"));
+	keepNewest(store, 2);
+	expect([...store.keys()]).toEqual(["m2", "m3"]);
+	keepNewest(store, 0);
+	expect(store.size).toBe(0);
 });

@@ -22,7 +22,7 @@ export default function (pi: ExtensionAPI) {
 		if (!userWantsSummary || !entriesToSummarize?.length) return;
 		const byId = new Map((ctx.sessionManager.getEntries() as any[]).map((x: any) => [x.id, x]));
 		const messages = entriesToSummarize.map((s: any) => (byId.get(s.id) ?? s).message).filter(Boolean); // stubs come content-stripped
-		const r = await tinySummary(ctx, {
+		const r = await tinySummary(pi, ctx, {
 			c: "branch_summary",
 			start: `Branch summary with ling3.0-tiny: ${entriesToSummarize.length} entries...`,
 			ours: `You are the branch-summarization service for a coding agent. The user is navigating back to an earlier point in the session (${targetId}), abandoning the branch that ended at ${oldLeafId}. Summarize what was attempted in the abandoned branch so future turns keep the context without re-reading it. Capture:

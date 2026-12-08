@@ -870,13 +870,15 @@ def speed_text(engine, model=None):
 
 
 def engine_containers(engine):
-    """Ids of the containers serving engine. halogen and gufo run in containers whose image name says so, so an unrelated
-    container on the same port is left alone; any other engine is matched by port alone."""
+    """Ids of the containers serving engine: those publishing its port whose image is the engine's own (its word or its repo's
+    name is in the image ref), so an unrelated container on the same port is left alone, as stop-all.sh leaves it.
+    osmos and CIRU run as plain processes: never a container, whatever publishes their port."""
+    if engine not in common.ENGINE_REPOS:
+        return []
     port = common.PROFILES["engines"][engine]["port"]
-    ids = common.tool("docker", "ps", "-q", "--filter", f"publish={port}").stdout.split()
-    if engine not in ("halogen", "gufo"):
-        return ids
-    return [i for i in ids if engine in common.tool("docker", "inspect", "-f", "{{.Config.Image}}", i).stdout.lower()]
+    names = (engine.lower(), common.ENGINE_REPOS[engine].rsplit("/", 1)[-1].lower())
+    return [i for i in common.tool("docker", "ps", "-q", "--filter", f"publish={port}").stdout.split()
+            if any(n in common.tool("docker", "inspect", "-f", "{{.Config.Image}}", i).stdout.lower() for n in names)]
 
 
 def engine_title(eng, mod):

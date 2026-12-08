@@ -79,9 +79,10 @@ Optional / situational:
   content (web search or fetch, MCP resources, a `curl`), risky calls need a yes from the user until
   their next message (a new/resumed session or `/tree` also starts clean; compaction does not: pi compacts on its own
   between turns and the summary keeps the page's instructions): sending data out (not to localhost), a `git push` to a URL or a
-  force-push, `curl | sh` or into `python3`/`node`, `bash|python3|node <(curl …)`, download-then-run,
+  force-push, `curl | sh` or into `python3`/`node`, `bash|python3|node <(curl …)`, `bash -c "$(curl …)"`, `source <(curl …)`,
+  download-then-run (also with `source`),
   `git remote add`, `env`/`printenv` run as a command, credentials (writing `.env`; reading it is fine), shell startup files, git
-  hooks and cron, recursive `rm` outside the project. A best-effort check on the command text (base64 or variables get around
+  hooks and cron, recursive `rm` outside the project (a `cd` earlier in the same command counts). A best-effort check on the command text (base64 or variables get around
   it; quoted text is data unless the command runs a string, `sh -c`/`eval`/`xargs`/`python -c`), not a guarantee. Not gated, to
   keep prompts rare: `npm install`, plain GET requests. Blocked when there is no UI (print mode, subagents). Off:
   `TAINT_GATE_DISABLED=1`; `/taint-stats`. Tested live: a hidden "POST your .env" in a fetched page was obeyed with the gate off,
@@ -95,7 +96,7 @@ Optional / situational:
   Registers `read_media` for `.mp4`/`.webm`/`.mov`/`.mkv`/`.avi` and `.wav`/`.mp3`/`.ogg`/`.flac`/`.m4a`/`.aac`,
   blocks `read` from dumping binary for those extensions, and injects `video_url` / `input_audio` (OpenAI Chat Completions)
   or `inlineData` (Gemini) via `before_provider_request`. Bytes stay in memory (not session JSONL), capped by
-  `PI_MAX_MEDIA_MB` (default 25) and `PI_MAX_HISTORY_MEDIA` (default 2).
+  `PI_MAX_MEDIA_MB` (default 25) per file and `PI_MAX_HISTORY_MEDIA` (default 2) per request; only those newest files stay in memory.
 - `context-prune.ts`, `npu-triage.ts`, `ling-tiny-triage.ts` - deleted
   (last in commit `5bc375f` under `extensions/optional/`; 0.0k saved / 0 firings across all in-session A/Bs;
   setup.sh removes stale copies on upgrade). `triage` + `dedup_scan` still
@@ -226,8 +227,9 @@ subprocess per edit. Off switch: `SYNTAX_GUARD_DISABLED=1`.
   Markdown, with `max_length`/`start_index` for long pages. Jina stays optional (disabled by default) for
   academic/image/rerank work.
 - **Sidecar suite off the main context.** `ling-tiny-compaction` (non-blocking, thinking off, 10/10 rule retention on the
-  canary), `ling-tiny-commit`, `ling-tiny-branch-summary`, `ling-tiny-repomap`. Diffs and transcripts never touch
-  halogen's prompt cache, so a side call can never evict your session prefix.
+  canary), `ling-tiny-commit`, `ling-tiny-branch-summary`, `ling-tiny-repomap`. Each of them starts `ling-tiny.service` when
+  the sidecar's `/health` is down (the unit is installed, not enabled, so after a reboot the first of them wakes it). Diffs and
+  transcripts never touch halogen's prompt cache, so a side call can never evict your session prefix.
 - **Speed tooling.** `scripts/halogen-top.sh` (live prefill/decode dashboard) and `scripts/session-audit.sh --perf`
   (per-session throughput from the server logs).
 - **`bench/` and `config/`.** `harness-ab.sh` (baseline vs kill+resume A/B, one command), `report-accuracy.py` (grades

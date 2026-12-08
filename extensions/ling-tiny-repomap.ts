@@ -14,6 +14,7 @@ import { uuidv7 } from "@earendil-works/pi-ai";
 import * as fs from "node:fs";
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { isMain, sidecarOn, ev } from "./harness-profile/index.ts";
+import { ensureSidecar } from "./harness-profile/tiny.ts";
 
 const TINY_PROVIDER = "llamacpp-tiny";
 const TINY_MODEL = "ling3.0-tiny";
@@ -32,6 +33,8 @@ const mapDir = () => {
 async function buildRepoMap(pi: ExtensionAPI, ctx: any): Promise<string | null> {
 	const model = ctx.modelRegistry.find(TINY_PROVIDER, TINY_MODEL);
 	if (!model) return null;
+	// the first use after a reboot finds the unit stopped: start it here too, as the commit tool does
+	if (!(await ensureSidecar(pi, (m, l) => ctx.ui.notify(m, l)))) throw new Error(`${TINY_MODEL} sidecar down and could not be started (journalctl --user -u ling-tiny)`);
 
 	const { stdout: ls } = await pi.exec("git", ["ls-files"]);
 	let files = ls.split("\n").filter(Boolean).slice(0, MAX_FILES);

@@ -3,7 +3,7 @@
 // garbage for those extensions, and injects the media into `before_provider_request` payloads
 // (OpenAI Chat Completions `video_url` / `input_audio`, and Gemini `inlineData`).
 // Media bytes stay in memory (not session JSONL) and only the newest PI_MAX_HISTORY_MEDIA (default 2)
-// items are sent per request; older ones remain as text stubs.
+// items are sent per request; older ones remain as text stubs, and only those newest ones stay in memory.
 // shortcut: in-memory store is cleared on session restart, so re-read a file after resuming a session.
 
 import { readFileSync, statSync } from "node:fs";
@@ -64,6 +64,11 @@ function selectActiveIds(idGroups: string[][], store: Map<string, MediaEntry>, m
 		}
 	}
 	return active;
+}
+
+/** The store keeps the newest max entries: every file read in a session used to stay in memory (base64) until pi exited. */
+export function keepNewest(store: Map<string, MediaEntry>, max = MAX_HISTORY_MEDIA) {
+	while (store.size > max) store.delete(store.keys().next().value!);
 }
 
 export function injectMediaIntoPayload(
@@ -192,6 +197,7 @@ export default function mediaRead(pi: ExtensionAPI) {
 			// the time keeps ids apart across restarts: a resumed session's old [media:m1] must not name a file read after it
 			const id = `m${Date.now().toString(36)}-${++seq}`;
 			store.set(id, { ...spec, id, path: rawPath, bytes: size, data });
+			keepNewest(store);
 			return {
 				content: [{
 					type: "text",

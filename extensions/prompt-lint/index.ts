@@ -132,7 +132,7 @@ export default function promptLint(pi: ExtensionAPI) {
 			const done: string[] = [];
 			for (const p of plans) {
 				if (read(p.file) !== p.before) { ctx.ui.notify(`${p.name} changed since the check: skipped, run /trim again`, "warning"); continue; }
-				fs.copyFileSync(p.file, `${p.file}.bak`);
+				if (!fs.existsSync(`${p.file}.bak`)) fs.copyFileSync(p.file, `${p.file}.bak`); // the first trim's copy is the text before any /trim: a second one keeps it
 				fs.writeFileSync(p.file, p.text);
 				done.push(p.name);
 			}

@@ -326,10 +326,7 @@ def pin_images(eng, pins):
     return tuple(f"{ENGINE_REPOS[eng]}@{d}" for d in pins[n][:2]) if n in pins else (None, None)
 
 
-# the image repos the harness pulls per engine: the only images ./harness prune ever deletes
-ENGINE_REPOS = {"halogen": "ghcr.io/peonist-ai/halogen-flash-server", "gufo": "ghcr.io/gufo-org/toolboxes/gufo-runtime",
-                "kyojin": "ghcr.io/yamz-labs/kyojin-glm", "strata": "ghcr.io/niko1221/strata",
-                "llamacpp": "ghcr.io/halo-box/strix-llama.cpp"}
+ENGINE_REPOS = common.ENGINE_REPOS  # the image repos per engine (common: hw.engine_containers matches containers by them too)
 
 
 PRUNE_ENGINES = [*ENGINE_REPOS, "ciru", "osmos", "sidecar"]  # ./harness prune with no engine: images where an engine has a repo, weights everywhere

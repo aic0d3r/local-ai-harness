@@ -22,7 +22,7 @@ export default function (pi: ExtensionAPI) {
 		const { preparation, signal, customInstructions } = event;
 		const { messagesToSummarize, turnPrefixMessages, tokensBefore, firstKeptEntryId, previousSummary } = preparation;
 		const allMessages = [...messagesToSummarize, ...turnPrefixMessages];
-		const r = await tinySummary(ctx, {
+		const r = await tinySummary(pi, ctx, {
 			c: "compaction",
 			start: `Compacting with ling3.0-tiny: ${allMessages.length} messages (~${tokensBefore.toLocaleString()} tokens)...`,
 			ours: `You are the context-compaction service for a coding agent. Summarize this session into a handoff document for the next turn. Capture:

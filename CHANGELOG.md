@@ -48,6 +48,13 @@
 - The abliterated gufo download took the MTP head and vision projector from Unsloth's moving `main` branch. It now uses the stock download's pinned revision.
 - Windows: after a winget install, `setup.ps1` dropped the window's own PATH entries, so a pi found through fnm or nvm went missing. `-NoPi` no longer installs uv and Serena.
 - The model menu showed "506.9 t/s prefill" as `~9 pp`.
+- `./harness use gufo` with Strata on :8080 wrote Strata's model id under provider gufo, and the next `./start.sh` opened pi on a model gufo does not serve. Another engine that `detect` names on the port now counts as "down": `use` asks to stop it and starts gufo, as for an engine that is not running. `./harness status` goes by the engine `detect` names, so it says gufo is down while Strata holds the port.
+- taint-gate asks before `bash -c "$(curl …)"`, `python3 -c "$(curl …)"`, a bare `$(curl …)`, `source <(curl …)`, `. <(curl …)` and a download followed by `source` or `.`, fetch-and-run spellings it did not know. `cd DIR && rm -rf X` resolves X against DIR, so `cd ~ && rm -rf Documents` is gated like `rm -rf ~/Documents`.
+- Stopping an engine stops only containers that run its own image (the engine's word or its repo name in the image ref). strata, strix-llama.cpp, Kyojin, osmos and CIRU were matched by port alone, so a container of yours on :8080 or :8091 that answered `/v1/models` was stopped as "Strata" or "osmos". osmos and CIRU never run in a container. `scripts/stop-all.sh` already had this rule.
+- A provider key written by `apply()` (Strata's) makes `models.json` owner-only, as `./harness endpoint` does. On a 0644 file the key stayed readable by every local user.
+- Compaction, `/tree` summaries and the repo map start `ling-tiny.service` when the sidecar's `/health` is down, as `commit` does. After a reboot they fell back to the main model or skipped until the first commit.
+- `read_media` keeps the newest `PI_MAX_HISTORY_MEDIA` files in memory. Every file read in a session stayed there until pi exited.
+- A second `/trim` no longer overwrites the `.bak` the first one wrote.
 
 ## 2.9.0 - 2026-12-04
 

@@ -46,6 +46,12 @@ def engine_key(engine):
 
 MODEL_DIRS = ["~/models", "~/.cache/huggingface/hub", "/models", "~/llm"]
 
+# the image repos the harness pulls per engine: the only images ./harness prune ever deletes (upkeep), and the name a container
+# of ours runs under (hw.engine_containers). osmos and CIRU run as plain processes and have none
+ENGINE_REPOS = {"halogen": "ghcr.io/peonist-ai/halogen-flash-server", "gufo": "ghcr.io/gufo-org/toolboxes/gufo-runtime",
+                "kyojin": "ghcr.io/yamz-labs/kyojin-glm", "strata": "ghcr.io/niko1221/strata",
+                "llamacpp": "ghcr.io/halo-box/strix-llama.cpp"}
+
 
 TUNE_BUDGET_S = 120
 

@@ -79,6 +79,8 @@ def apply(engine, model_id, tuned=None):
     # the halogen path, so without this every other engine silently fell back to main-model summaries
     m["providers"].setdefault("llamacpp-tiny", entries.tiny_provider(common.PROFILES))
     common.jput(mj, m)
+    if new.get("apiKey") not in (None, "", "dummy"):
+        os.chmod(mj, 0o600)  # the key is a secret: owner only, the rule ./harness endpoint applies
     ctx = new["models"][0]["contextWindow"]
     sj = os.path.join(common.AGENT, "settings.json")
     if os.path.exists(sj) and not os.path.exists(sj + ".pre-harness"):
@@ -249,6 +251,9 @@ def stop_engine(engine, running):
     cid = _hw.engine_containers(engine)
     if cid:
         common.tool("docker", "stop", "-t", "30", *cid)
+    elif common.tool("docker", "ps", "-q", "--filter", f"publish={port}").stdout.split():  # a container that is not ours holds the port
+        print(f"  a container that is not {common.ename(engine)}'s holds :{port}; stop it yourself")
+        return False
     elif not stop_process(port):  # Strata runs as a plain process, not a container
         print(f"  could not find what serves {common.ename(engine)} on :{port}; stop it yourself")
         return False
@@ -697,8 +702,9 @@ def pick_engine(d, yes, want=None, on_pick=None, esc=None, engine_first=False, a
                 return tui.BACK, None
             plan["stop"].append(eng)
             return eng, plan
-        if c.get("script") and not any(x["port"] == c["port"] for x in d["engines"]):
-            # named but down: ask what the wizard asks (stop the memory holder, download) and start it, instead of telling the user to do it by hand
+        if c.get("script") and not any(x["port"] == c["port"] and x["engine"] in (eng, "llama-server") for x in d["engines"]):
+            # named but down (another engine detect named holds the port: a Strata on :8080 is not a gufo that is up): ask what the
+            # wizard asks (stop the memory holder, download) and start it, instead of telling the user to do it by hand
             plan = plan_start(eng, running) or not_started(eng, esc)
             return (tui.BACK, None) if plan is tui.BACK else (eng, plan)
         return eng, None
@@ -1405,14 +1411,15 @@ def cmd_status(_):
     if ep:
         up = bool(_hw.served_models(0, base=ep["url"], key=ep["key"]))
         return print(f"engine custom {ep['url']} {'UP' if up else 'DOWN'}  model {p['model']}  provider {ep['provider']}  (a custom endpoint: not started, stopped or tuned by this harness)")
+    live = {e["engine"]: e["port"] for e in _hw.running_engines()}  # by the name detect gives, not the port: a Strata on :8080 is not a gufo that is up
     port = common.PROFILES["engines"][p["engine"]]["port"]
-    up = bool(_hw.served_models(port, p["engine"]))
+    up = p["engine"] in live
     print(f"engine {upkeep.versioned_title(p['engine'], p['model'])} :{port} {'UP' if up else 'DOWN'}  npu {p['npu']}")
     print("speed:", _hw.speed_text(p["engine"], p["model"]) or "not measured yet (./harness tune)")
     if head := _hw.mtp_head(p["engine"], p["model"]):
         print(f"draft:   {_hw.mtp_label(head)} ({'Qwen\'s 2026-12-07 update' if head == '1207' else 'from before Qwen\'s 2026-12-07 update'}), "
               f"in the files gufo, strix-llama.cpp and Strata share")
-    print(f"memory: {_hw.mem_line({e['engine']: e['port'] for e in _hw.running_engines()}, _hw.sidecar_up())})")
+    print(f"memory: {_hw.mem_line(live, _hw.sidecar_up())})")
     if not common.sidecar_on(p["engine"]):
         return print("sidecar: off (./harness config turns it on)")
     try:

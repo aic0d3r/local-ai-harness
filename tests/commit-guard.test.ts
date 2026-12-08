@@ -11,6 +11,7 @@ import path from "node:path";
 const AGENT = fs.mkdtempSync(path.join(os.tmpdir(), "commit-guard-"));
 fs.writeFileSync(path.join(AGENT, "harness-sidecar"), "1\n");
 mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => AGENT }));
+mock.module("@earendil-works/pi-ai", () => ({ uuidv7: () => "uuid-1" })); // harness-profile/tiny.ts (the shared sidecar start) imports it
 const { default: commitExt, isDirectCommit, tidyMessage, CLOUD_NO_SIDECAR, SIDECAR_DOWN } = await import("../extensions/ling-tiny-commit.ts");
 const { profile } = await import("../extensions/harness-profile/index.ts");
 

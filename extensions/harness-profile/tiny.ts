@@ -3,14 +3,26 @@
  * -> { summary, usage }, or undefined on any failure: pi then runs its own summarizer with the main model.
  */
 import { uuidv7 } from "@earendil-works/pi-ai";
-import { ev } from "./index.ts";
+import { ev, profile } from "./index.ts";
 
 const MODEL = "ling3.0-tiny";
 // the sidecar window is 131k tokens (~3.9 chars/tok); an oversized prompt 400s llama.cpp and falls back to the slow main
 // model, which is exactly what long sessions must not pay: keep the head and the tail instead
 const CAP = 420_000;
 
-export async function tinySummary(ctx: any, o: {
+/** Does the sidecar answer /health? When not, start its user unit through pi (the unit is installed, not enabled: nothing
+ *  starts it at boot) and wait up to 30 s. start=false only looks. -> false when it still does not answer. */
+export async function ensureSidecar(pi: any, notify: (m: string, l?: string) => any, start = true): Promise<boolean> {
+	const up = async () => { try { return (await fetch(`${profile().sidecarUrl}/health`, { signal: AbortSignal.timeout(2000) })).ok; } catch { return false; } };
+	if (await up()) return true;
+	if (!start || typeof pi?.exec !== "function") return false;
+	notify("Sidecar down, starting ling-tiny.service...", "info");
+	try { if ((await pi.exec("systemctl", ["--user", "start", "ling-tiny.service"])).code !== 0) return false; } catch { return false; }
+	for (let i = 0; i < 60; i++) { if (await up()) return true; await new Promise((r) => setTimeout(r, 500)); }
+	return false;
+}
+
+export async function tinySummary(pi: any, ctx: any, o: {
 	c: string; // the event's name in harness-events.jsonl, and the word in the notices
 	start: string; // the notice once the sidecar is found
 	ours: string; // our instructions
@@ -25,6 +37,12 @@ export async function tinySummary(ctx: any, o: {
 	if (!model) {
 		ev({ c: o.c, ok: false, why: "no-provider" });
 		ctx.ui.notify(`[${MODEL}] provider not found, using default ${what}`, "warning");
+		return;
+	}
+	// the first use after a reboot finds the unit stopped: start it here too, as the commit tool does
+	if (!(await ensureSidecar(pi, (m, l) => ctx.ui.notify(m, l)))) {
+		ev({ c: o.c, ok: false, why: "sidecar-down" });
+		ctx.ui.notify(`[${MODEL}] sidecar down and could not be started (journalctl --user -u ling-tiny), using default ${what}`, "warning");
 		return;
 	}
 	ctx.ui.notify(o.start, "info");

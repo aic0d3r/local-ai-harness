@@ -119,15 +119,31 @@ h.apply("halogen", h.entries.HALOGEN_MODEL, {})
 _p = json.load(open(f"{AGENT}/models.json"))["providers"]["halogen"]
 assert [x["id"] for x in _p["models"]] == [h.entries.HALOGEN_MODEL, "halogen-flint"] and json.load(open(f"{AGENT}/harness-profile.json"))["npu"] is True
 os.remove(h.MODEL_FILE) if _saved_model is None else open(h.MODEL_FILE, "w").write(_saved_model)
+# a provider key makes models.json owner-only, as ./harness endpoint does: Strata's key on a 0644 file used to stay readable by every local user
+kroot = tempfile.mkdtemp(); old_sd = os.environ.get("STRATA_DATA")
+os.environ["STRATA_DATA"] = kroot
+open(os.path.join(kroot, "harness-key"), "w").write("k" * 32 + "\n")
+os.chmod(f"{AGENT}/models.json", 0o644)
+_ec, _si = h.engine_ctx, h.server_input
+h.engine_ctx, h.server_input = lambda e: 131072, lambda port: ["text"]
+try:
+    h.apply("strata", "qwen3.6-35b-a3b-ud-q4_k_xl", {})
+    assert json.load(open(f"{AGENT}/models.json"))["providers"]["strata"]["apiKey"] == "k" * 32 and os.stat(f"{AGENT}/models.json").st_mode & 0o077 == 0
+finally:
+    h.engine_ctx, h.server_input = _ec, _si
+    if old_sd is None: os.environ.pop("STRATA_DATA")
+    else: os.environ["STRATA_DATA"] = old_sd
 h.apply("llamacpp", "Qwen3-8B", {"maxTokens": 4096})  # the tests below expect llamacpp as the saved engine
 # Strata shares :8080 and also serves /props (seen on Strata 0.1.44) but no owned_by=llamacpp
 STRATA = True
 h.PROFILES["engines"]["strata"]["port"] = srv.server_port
 up = [e["engine"] for e in h.detect()["engines"] if e["port"] == srv.server_port]  # real engines on this box may also be up
 assert up == ["strata"], up
-# gufo shares :8080: selectable by name once something answers there
+# gufo shares :8080: selectable by name once gufo itself answers there
 h.PROFILES["engines"]["gufo"]["port"] = srv.server_port
+STRATA, GUFO = False, True
 assert h.pick_target(h.detect(), True, "gufo")[0] == "gufo"
+STRATA, GUFO = True, False
 # `use gufo` while gufo is down plans the start (stop the holder, download, start) instead of printing "stop halogen first"
 gport = h.PROFILES["engines"]["gufo"]["port"]
 h.PROFILES["engines"]["gufo"]["port"] = 1  # nothing answers there
@@ -144,6 +160,12 @@ assert h.pick_engine({"engines": []}, True, "gufo", esc=h.BACK) == (h.BACK, None
 h.plan_start = real_plan
 assert h.pick_engine({"engines": []}, True, "vllm") == ("vllm", None)  # no launcher: bring_up prints how to start it
 h.PROFILES["engines"]["gufo"]["port"] = gport
+# a Strata that detect names on :8080 is not gufo: `use gufo` plans the switch (stop Strata, start gufo); it used to wire pi to
+# Strata's model under gufo's name, and the next ./start.sh opened pi on a model gufo does not serve
+h.plan_start = lambda e, r, ask_start=True, **kw: {"stop": sorted(r), "download": False, "weights": None, "for": e}
+eng, plan = h.pick_engine(h.detect(), True, "gufo")
+assert eng == "gufo" and "strata" in plan["stop"] and "gufo" not in plan["stop"], (eng, plan)
+h.plan_start = real_plan
 # start_engine waits for the engine it launched, not for whatever answers the port: a llama-server of your own on :8080
 # used to pass for Strata ("up after 0s"), pi was wired to it, and the Strata container died on the busy port
 LOGDIR, S_SCRIPT = h.LOGDIR, h.PROFILES["engines"]["strata"]["script"]
@@ -1601,11 +1623,12 @@ open(f"{h.AGENT}/harness-sidecar", "w").write("0\n"); open(f"{h.AGENT}/harness-w
 h.restore_answers(snap)
 assert open(f"{h.AGENT}/harness-sidecar").read() == "1\n" and not os.path.exists(f"{h.AGENT}/harness-weights")
 h.AGENT = real_agent
-# halogen and gufo containers are matched by image name, not port alone (docker is stubbed)
+# containers are matched by port and image (the engine's word or its repo's name), not port alone; osmos and CIRU never run in one (docker is stubbed)
 real_run = h.subprocess.run
-img = {"a1": "ghcr.io/peonist-ai/halogen-flash-server:0.19.1@sha256:x", "b2": "nginx:latest"}
-h.subprocess.run = lambda c, **k: types.SimpleNamespace(returncode=0, stdout="a1\nb2\n" if c[1] == "ps" else img[c[-1]] + "\n")
-assert h.engine_containers("halogen") == ["a1"] and h.engine_containers("gufo") == [] and h.engine_containers("llamacpp") == ["a1", "b2"]
+img = {"a1": "ghcr.io/peonist-ai/halogen-flash-server:0.19.1@sha256:x", "b2": "ghcr.io/halo-box/strix-llama.cpp@sha256:y", "c3": "nginx:latest"}
+h.subprocess.run = lambda c, **k: types.SimpleNamespace(returncode=0, stdout="a1\nb2\nc3\n" if c[1] == "ps" else img[c[-1]] + "\n")
+assert h.engine_containers("halogen") == ["a1"] and h.engine_containers("gufo") == [] and h.engine_containers("llamacpp") == ["b2"] and h.engine_containers("strata") == []
+assert h.engine_containers("osmos") == [] and h.engine_containers("ciru") == []  # plain processes: whatever publishes their port is not ours
 h.subprocess.run = real_run
 # sidecar default follows the engine and card: off on halogen or under 24 GB of GPU memory, on elsewhere; --yes saves "off"
 real_cap = h.capacity
@@ -1814,6 +1837,10 @@ try:
     assert cli("refresh", saved_engine=lambda: "gufo", install_extensions=lambda *a, **k: False)[0] == 1
     code, out = cli("status", mem_line=lambda *a: "gufo :8080 1 GiB", speed_text=lambda *a: "fast", custom_endpoint=lambda: None)
     assert code == 0 and re.search(r"^engine gufo .*:.* UP", out, re.M) and "speed: fast" in out and "memory: gufo :8080 1 GiB)" in out, out
+    GUFO = False  # the mock answers without owned_by=gufo: detect names it strata, and status says DOWN for gufo though the port answers
+    code, out = cli("status", mem_line=lambda *a: "strata :8080 1 GiB", speed_text=lambda *a: "fast", custom_endpoint=lambda: None)
+    assert code == 0 and re.search(r"^engine gufo .*:.* DOWN", out, re.M), out
+    GUFO = True
     code, out = cli("monitor", "--once", monitor_cmd=lambda *a: ["halogen-top.sh", "--once"])
     assert code == 0 and execs == [("halogen-top.sh", ["halogen-top.sh", "--once"])], (code, out, execs)
     code, out = cli("up", install_extensions=lambda *a, **k: True, update_pref=lambda: "0", no_pi=lambda: False)

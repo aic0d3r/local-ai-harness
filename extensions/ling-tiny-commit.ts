@@ -10,6 +10,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isMain, profile, sidecarOn, ev } from "./harness-profile/index.ts";
+import { ensureSidecar } from "./harness-profile/tiny.ts";
 
 const TINY_MODEL = "ling3.0-tiny";
 // one JSON line per sidecar/NPU call; summarized by scripts/session-audit.sh --harness
@@ -57,16 +58,6 @@ export const SIDECAR_DOWN = "commit failed: ling-tiny sidecar is down and could 
 
 export default function (pi: ExtensionAPI) {
 	if (!sidecarOn()) return; // opted out (./setup.sh --no-sidecar): the main model does this work
-	// nothing-at-boot policy leaves the sidecar down after a reboot: start the unit on demand
-	const ensureSidecar = async (notify: (m: string, l?: string) => string, start = true): Promise<boolean> => {
-		const up = () => fetch(`${SIDECAR}/health`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
-		if (await up()) return true;
-		if (!start) return false;
-		notify("Sidecar down, starting ling-tiny.service...", "info");
-		if ((await pi.exec("systemctl", ["--user", "start", "ling-tiny.service"])).code !== 0) return false;
-		for (let i = 0; i < 60; i++) { if (await up()) return true; await new Promise((r) => setTimeout(r, 500)); }
-		return false;
-	};
 
 	const generate = async (prompt: string, t0: number): Promise<string> => {
 		// direct sidecar call: the tool ctx has no modelRegistry, and the
@@ -131,7 +122,7 @@ export default function (pi: ExtensionAPI) {
 		const fullDiff = [stat, untrackedBlock, diff].join("\n").slice(0, 24000);
 		if (!fullDiff.trim()) return notify("Nothing to commit: no diff, staged changes, or untracked files.", "warning");
 		// cloud tool call: use the sidecar only if already up, never start it; else the calling model writes the message
-		if (!message && !(await ensureSidecar(notify, fromUser || isMain(ctx))))
+		if (!message && !(await ensureSidecar(pi, notify, fromUser || isMain(ctx))))
 			return isMain(ctx) || fromUser ? notify(SIDECAR_DOWN, "error") : notify(CLOUD_NO_SIDECAR, "warning");
 
 		if (!message) notify(`Generating commit message with ${TINY_MODEL}...`, "info");
