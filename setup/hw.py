@@ -813,7 +813,26 @@ def hw_key(engine, model_id, weights=None, model=None):
         w = "|" + m + w  # another model is another speed
     elif engine == "gufo" and not w and common.saved_quant() != common.DEFAULT_QUANT:
         w = "|" + common.saved_quant()  # another quant is another speed; the default quant keeps its old key
+    if head := mtp_head(engine, m):
+        w += "|mtp-" + head  # another draft head is another speed (Qwen's 2026-12-07 MTP update)
     return hashlib.sha1(f"{engine}|{model_id}|{h['gpu']}|{h['ram_gb']}{w}".encode()).hexdigest()[:12]
+
+
+MTP_SHARED = ("gufo", "llamacpp", "strata")  # run the stock Qwen4 GGUF: Qwen's 2026-12-07 MTP head reaches them with the files
+_mtp = {}
+
+
+def mtp_head(engine, model):
+    """Which MTP head the stock Qwen4-35B-A3B copy carries: '1204' (before Qwen's 2026-12-07 update) or '1207', for the engines
+    that read the shared GGUF; '' for own packs and until the copy has been hashed once. Tune keys and results carry it.
+    shortcut: it names the stock files only (llama.cpp's abliterated run drafts with the stock sidecar, gufo's with its own new
+    head), label those apart if that misleads anyone."""
+    if engine not in MTP_SHARED or common.catalog_id(model) != "qwen4-q4":
+        return ""
+    if "mtp" not in _mtp:
+        out = subprocess.run(["bash", os.path.join(common.REPO, "scripts", "update-qwen4-mtp.sh"), "--mtp"], capture_output=True, text=True).stdout.strip()
+        _mtp["mtp"] = out if re.fullmatch(r"\d{4}", out) else ""
+    return _mtp["mtp"]
 
 
 def speeds(engine, model=None):
@@ -825,6 +844,8 @@ def speeds(engine, model=None):
     for k, v in sorted(common.jget(os.path.join(common.AGENT, "harness-tuned.json"), {}).items(), key=lambda kv: kv[1].get("when", "")):
         if v.get("engine") != engine or not v.get("decode_tps") or (model and common.catalog_id(v.get("model")) != common.catalog_id(model)):
             continue
+        if (head := mtp_head(engine, v.get("model"))) and (v.get("mtp") or "1204") != head:
+            continue  # another draft head is another speed: a result without the label was measured before the update
         w = v.get("weights")
         if not common.has_abl(engine, common.catalog_id(v.get("model"))):
             w = ""  # no abliterated build of the other models: older results labelled one by the saved answer

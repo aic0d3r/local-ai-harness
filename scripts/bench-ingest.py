@@ -55,14 +55,19 @@ def validate(body):
     row["weights"] = d.get("weights", "?")  # absent in posts before it existed
     if row["weights"] not in ("stock", "abliterated", "?"):
         return None, "weights: one of stock, abliterated, ?"
+    row["mtp"] = d.get("mtp", "?")  # Qwen4-35B-A3B's MTP draft head: MMDD of Qwen's release; absent in posts before it existed
+    if not re.fullmatch(r"\d{4}|\?", row["mtp"]):
+        return None, "mtp: four digits (MMDD of Qwen's MTP release) or ?"
     if min(row["prefill"], row["decode"]) <= 0:  # decode 0 (runs of [0.05]) would divide by zero in flagged()
         return None, "prefill and decode must be above 0"
     return row, ""
 
 
 def name(r):
-    """The model as the tables show it: abliterated weights share the stock model id, so they get their own line."""
-    return r["model"] + (" (abliterated)" if r.get("weights") == "abliterated" else "")
+    """The model as the tables show it: abliterated weights share the stock model id, so they get their own line; so does
+    Qwen4's other MTP draft head (2026-12-07), which decodes at another speed."""
+    mtp = r.get("mtp", "?")
+    return r["model"] + (" (abliterated)" if r.get("weights") == "abliterated" else "") + (f" (MTP {mtp[:2]}-{mtp[2:]})" if mtp != "?" else "")
 
 
 def key(r):

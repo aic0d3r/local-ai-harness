@@ -48,10 +48,11 @@ Decode = output t/s. Short prompts read faster than long context; both are liste
 | Strix Halo (128 GB unified) | halogen v0.21.0 | halogen-qwen4-35b-a3b | 124.2 / 110.4 t/s | 3071.8 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | gufo v0.40.0 | qwen4-q4 | 114.6 / 101.3 t/s | 2624.3 t/s | 60W | 1 |
 | Strix Halo (128 GB unified) | CIRU v1.7.0 | Qwen4-35B-A3B-CiruHalo-Fast102 | 114.5 / 108.6 t/s | 3111.4 t/s | 60W | 1 |
+| Strix Halo (128 GB unified) | gufo v0.40.0 | qwen4-q4 (MTP 12-04) | 96.6 / 91.6 t/s | 2567.4 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | CIRU v1.7.0 | ciru-inkling-2-mini | 88.7 / 70.8 t/s | 2019.8 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | halogen v0.21.0 | halogen-qwen3.8-flash-next | 82.0 / 71.1 t/s | 1779.1 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | osmos v0.25.2 | osmos-qwen4-35b-a3b-q4 | 72.8 / 67.4 t/s | 1530.9 t/s | 60W | 1 |
-| Strix Halo (128 GB unified) | strix-llama.cpp b13672 | qwen4-q4 | 58.4 / 49.1 t/s | 1863.6 t/s | 70W | 1 |
+| Strix Halo (128 GB unified) | strix-llama.cpp b13672 | qwen4-q4 (MTP 12-04) | 58.4 / 49.1 t/s | 1863.6 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | osmos v0.22.1 | osmos-inkling-2-mini | 52.4 / 49.6 t/s | 1237.3 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | osmos v0.21.2 | osmos-inkling-2-mini | 52.0 / 44.5 t/s | 1263.4 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | gufo v0.38.1 | inkling-2-mini | 50.1 / 41.5 t/s | 1928.8 t/s | 70W | 1 |

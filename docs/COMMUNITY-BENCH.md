@@ -55,7 +55,7 @@ GPU name and memory, CPU name, RAM rounded to the usual size, OS with the kernel
 limit in watts (when readable without root, else the Linux ACPI power profile), engine and version as the server reports them, model id (a file path keeps only the file name), the
 quant as the server reports it (llama.cpp-style `/props`, a vLLM model's `config.json`, Ollama, LM Studio; else from
 the model id; for osmos and halogen, whose files name none, the pack or checkpoint instead), stock or abliterated weights (on engines the harness starts; abliterated builds share the stock model id, so the matrix
-lists them as their own model), context window, depth, the speeds with each decode run, and the harness commit. No
+lists them as their own model), for Qwen4-35B-A3B the MTP draft head (`mtp`, the date of Qwen's release as MMDD: `1204` is the head from before the 2026-12-07 update, `1207` the one from it; a row without it counts as not reported, and the harness fills it in for gufo, strix-llama.cpp and Strata), context window, depth, the speeds with each decode run, and the harness commit. No
 hostname, user name, path or serial number.
 
 Each row also carries a status:

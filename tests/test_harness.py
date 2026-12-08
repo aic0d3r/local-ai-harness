@@ -1193,6 +1193,24 @@ said = []
 assert h.prepare_start(plan, {}, said.append) and said == ["qwen4_mtp"] and ran[-1][0].endswith("update-qwen4-mtp.sh") and ran[-1][-1] == "--yes", (said, ran)
 h.subprocess.run = lambda a, **k: types.SimpleNamespace(returncode=0, stdout="")
 assert not h.plan_start("llamacpp", {}).get("qwen4_mtp")  # current (or offline): nothing asked
+# the draft head is part of a Qwen4 speed: tune records it, it is in the result's key, and a result with another head is neither shown nor found
+real_head, h._hw._mtp = h._hw.mtp_head, {}
+h._hw.mtp_head = lambda e, m: ""
+k_old = h.hw_key("llamacpp", "qwen4-q4")  # the key a result had before the head was in it (the 1204 head)
+h._hw.mtp_head = lambda e, m: "1207" if e in h._hw.MTP_SHARED and m == "qwen4-q4" else ""
+old = {"engine": "llamacpp", "model": "qwen4-q4", "decode_tps": 58.4, "prefill_tps": 1864, "when": "2026-12-04"}
+tuned_file = os.path.join(h.AGENT, "harness-tuned.json")
+h.jput(tuned_file, {k_old: old})
+assert h.jget(tuned_file, {}).get(h.hw_key("llamacpp", "qwen4-q4"), {}).get("decode_tps") is None and h._hw.speeds("llamacpp", "qwen4-q4") == {}  # unmeasured: the probe is offered again
+real_bench, h.benchmarks.bench = h.benchmarks.bench, lambda engine, model_id, runs=5, quick=True: {"median": {"decode_code": 70.0, "prefill_8192": 2000}, "runs": 5, "spread": {"decode_code": 1.0}, "shared": False}
+new = h.tune("llamacpp", "qwen4-q4")
+h.benchmarks.bench = real_bench
+assert new["mtp"] == "1207" and h.jget(tuned_file, {})[h.hw_key("llamacpp", "qwen4-q4")] == new, new
+assert {w: v["decode_tps"] for w, v in h._hw.speeds("llamacpp", "qwen4-q4").items()} == {"stock": 70.0} and h._hw.measured("llamacpp", "qwen4-q4")[1]["decode_tps"] == 70.0
+h._hw.mtp_head = lambda e, m: "1204" if e in h._hw.MTP_SHARED and m == "qwen4-q4" else ""  # a box still on the old head: the 1207 result is the stale one
+assert {w: v["decode_tps"] for w, v in h._hw.speeds("llamacpp", "qwen4-q4").items()} == {"?": 58.4}
+h.jput(tuned_file, {})
+h._hw.mtp_head, h._hw._mtp = real_head, {}
 h.upkeep.engine_have = real_have
 h.subprocess.run = real_run
 for n, f in saved.items(): setattr(h, n, f)
@@ -1920,6 +1938,7 @@ assert (h.engine_weights("osmos", "NVFP4"), h.engine_weights("ciru", "?")) == ("
 h.run_out = real_run_out
 assert "| 100 | 70 |" in h.share_row(r, fp, "Ollama", "q", 0)
 assert h.share_payload(r, fp, "x", "q", 0)["weights"] == "?" and h.share_payload({**r, "weights": "abliterated"}, fp, "x", "q", 0)["weights"] == "abliterated"
+assert h.share_payload({**r, "mtp": "1207"}, fp, "gufo v0.40.0", "qwen4-q4", 0)["mtp"] == "1207" and "mtp" not in h.share_payload(r, fp, "x", "q", 0)
 open(h.WEIGHTS, "w").write("abliterated\n")  # the saved answer: has_abl (no build for that model) is the only thing that still says stock
 assert h.weights_of("halogen", "qwen38-flash-next-v2.hgn") == "abliterated" and h.weights_of("llamacpp", "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf") == "stock" and \
     h.weights_of("halogen", "halogen-flint") == "stock"  # Flint on halogen is always stock: the catalog's served id keeps it off the default model
@@ -1961,6 +1980,10 @@ assert "@carol" not in open(f"{wd}/docs/COMMUNITY-RESULTS.md").read() and len(op
 assert ingest(9, {**fast, "weights": "abliterated"})[0] == 0 and ingest(10, {**pay, "weights": "tuned"})[0] == 3
 res = open(f"{wd}/docs/COMMUNITY-RESULTS.md").read()
 assert "| qwen-Q4_K_M (abliterated) | Q4_K_M | 90 |" in res and "[#1]" in res, res
+# another MTP draft head is another model line: its own median row, never pooled with the other head's runs
+assert ingest(11, {**fast, "mtp": "1204"})[0] == 0 and ingest(12, {**pay, "mtp": "12047"}) == (3, "mtp: four digits (MMDD of Qwen's MTP release) or ?")
+res = open(f"{wd}/docs/COMMUNITY-RESULTS.md").read()
+assert "| qwen-Q4_K_M (MTP 12-04) | Q4_K_M | 90 | 70 | 3000.5 | 80 | ? | 1 |" in res and "| qwen-Q4_K_M | Q4_K_M | 100.0 |" in res, res
 print("ok: share payload and the community ingest (validate, flag, medians, README, /remove)")
 
 # Regression checks for harness/scripts bug fixes:

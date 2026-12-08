@@ -34,7 +34,8 @@ def tune(engine, model_id, measured=None):
     measured: a share_bench() result to use instead (one run feeds the probe and the community post; its prefill is at 16K)."""
     ctx = _hw.engine_ctx(engine)
     res = {"engine": engine, "model": model_id, "ctx": ctx, "when": time.strftime("%Y-%m-%d"), "protocol": common.BENCH_ID,
-           **({"weights": common.weights_pref()} if common.has_abl(engine, common.catalog_id(model_id)) else {})}  # only these have an abliterated build
+           **({"weights": common.weights_pref()} if common.has_abl(engine, common.catalog_id(model_id)) else {}),  # only these have an abliterated build
+           **({"mtp": mtp} if (mtp := _hw.mtp_head(engine, model_id)) else {})}  # Qwen4: the draft head the speed was measured with
     if measured:
         d = measured["runs"]["decode"]
         res.update(protocol=SHARE_ID, prefill_tps=round(measured["prefill"]), prefill_depth=measured["depth"], decode_tps=measured["decode"],
@@ -428,7 +429,7 @@ def share_measure(eng, mod):
     print(f"== probing {_hw.engine_title(eng, mod)} for the speed line and the community matrix (~45 s) ==")
     try:
         r = share_bench(f"http://127.0.0.1:{port}", common.engine_key(eng), mid, ctx)
-        return {**r, "quant": engine_weights(eng, r["quant"]), "weights": weights_of(eng, mid)}, label, mid, ctx
+        return {**r, "quant": engine_weights(eng, r["quant"]), "weights": weights_of(eng, mid), **({"mtp": m} if (m := _hw.mtp_head(eng, mid)) else {})}, label, mid, ctx
     except OSError as e:
         return print(f"  the run stopped ({e}); probing without it")
 

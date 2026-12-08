@@ -2,19 +2,33 @@
 # Bring the stock Qwen4-35B-A3B UD-Q4_K_XL files (shared by strix-llama.cpp, gufo and Strata) to the pinned Unsloth revision
 # after an MTP-only update (Qwen's 2026-12-07 one): shard 1's built-in MTP layer (blk.40) is patched in place with Unsloth's
 # MTP/graft_mtp.py (~1 GB fetched instead of 24.7 GB), the Q8_0 MTP file is downloaded again (2 GB). Asks first unless --yes.
-#   scripts/update-qwen4-mtp.sh [--check|--yes]   --check: exit 1 when an update is due, 0 when current, absent or offline
+#   scripts/update-qwen4-mtp.sh [--check|--mtp|--yes]   --check: exit 1 when an update is due, 0 when current, absent or offline
+#                                        --mtp: print the head shard 1 carries (1204 or 1207; nothing when not hashed yet)
 # Never writes while an engine that reads these files runs. Files in the HF cache (models--*) or Strata's own data dir are left alone.
-# shortcut: the sizes and waits in the messages are this update's (0.59 GB MTP range in a 23 GiB shard 1), reword when REV moves
+# shortcut: the sizes and waits in the messages are this update's (0.59 GB MTP range in a 23 GiB shard 1); reword them, and move NEW_SHA, when REV moves
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 . "$REPO/scripts/lib-hf.sh"
 . "$REPO/scripts/lib-prompt.sh"
 R=unsloth/Qwen4-35B-A3B-GGUF
 REV=252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c  # = HF_REV in server/start-qwen36.sh and Q4_REV in server/start-gufo-flashnext.sh
+OLD_SHA=c70ce391c1a6bb464837e52c5c5648292cb48b7ab38fb01b2238ed0676b97cb8  # shard 1 at 85a51187: the MTP head from before Qwen's update
+NEW_SHA=df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6  # shard 1 at REV
 SHARD=$(LLAMACPP_FAMILY=qwen4-q4 bash "$REPO/server/start-qwen36.sh" --print-model 2>/dev/null)
 [ -n "$SHARD" ] && [ -f "$SHARD" ] && [[ "$SHARD" != */models--*/snapshots/* && "$SHARD" != */Strata-data/* ]] && [ "$(basename "$(dirname "$SHARD")")" = UD-Q4_K_XL ] || exit 0
 ROOT=$(dirname "$(dirname "$SHARD")")
 S1=UD-Q4_K_XL/$(basename "$SHARD") MTP=MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf
+if [ "${1:-}" = --mtp ]; then  # from the last hash's memo (scripts/verify-hf.py): no network, no read
+  python3 - "$ROOT/.hf-verified.json" "$S1" "$OLD_SHA=1204" "$NEW_SHA=1207" <<'PY'
+import json, sys
+try:
+    sha = json.load(open(sys.argv[1])).get(sys.argv[2], {}).get("sha256")
+except (OSError, ValueError):
+    sha = None
+print(next((a.split("=")[1] for a in sys.argv[3:] if a.split("=")[0] == sha), ""))
+PY
+  exit 0
+fi
 WANT=("$S1"); [ -f "$ROOT/$MTP" ] && WANT+=("$MTP")  # the MTP file only where it was downloaded (gufo uses shard 1's own layer)
 # the first check hashes shard 1 (23 GiB, under a minute): its "verifying" line is passed through, nothing else
 hf_verify "$R" "$REV" "$ROOT" --require "${WANT[@]}" 2>/dev/null | grep --line-buffered '^  verifying'
