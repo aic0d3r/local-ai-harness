@@ -539,6 +539,13 @@ if _old_cm is None:
     os.environ.pop("CIRU_MODELS", None)
 else:
     os.environ["CIRU_MODELS"] = _old_cm
+# the Fast102 folder MASTERCLASS replaced: the not-installed note names it for qwen4-q4 on --check and on a bare run (prune lists it too), not for Ultra
+fm = tempfile.mkdtemp()
+os.makedirs(os.path.join(fm, "Qwen4-35B-A3B-CiruHalo-Fast102"))
+chk = lambda fam, *a: subprocess.run(["bash", cl, *a], capture_output=True, text=True, env=dict(os.environ, CIRU_FAMILY=fam, CIRU_MODELS=fm, PI_CODING_AGENT_DIR=fm, CIRU_LOOM_VENV=lvenv)).stderr  # noqa: E731
+assert all("Qwen4-35B-A3B-CiruHalo-Fast102" in s and "harness prune" in s for s in (chk("qwen4-q4", "--check"), chk("qwen4-q4"))) and "Fast102" not in chk("qwen4-ultra", "--check"), chk("qwen4-q4", "--check")
+assert subprocess.run(["bash", cl, "--check"], capture_output=True, env=dict(os.environ, CIRU_FAMILY="qwen4-q4", CIRU_MODELS=fm, CIRU_LOOM_VENV=lvenv)).returncode == 1  # the note does not turn a missing install into exit 0
+shutil.rmtree(fm)
 shutil.rmtree(cm)
 assert h.has_abl("ciru", "inkling2-mini") and not h.has_abl("strata", "inkling2-mini") and not h.has_abl("osmos", "inkling2-mini")
 assert h.hw_key("ciru", "ciru-inkling-2-mini", "stock") != h.hw_key("ciru", "ciru-inkling-2-mini", "abliterated")  # tune keeps them apart
@@ -1559,6 +1566,11 @@ assert h.prune(h.PRUNE_ENGINES, yes=True) == 4000
 left = {os.path.relpath(os.path.join(r, f), W) for r, _, fs in os.walk(W) for f in fs}
 assert left == {"models/halogen-qwen3.8-flash-next/x.hgn", "models/qwen38-flash-next/UD-Q4_K_XL/a-00001-of-00004.gguf", ".models/ling3.0-tiny/Ling.gguf",
                 "local-ai-harness/strata-data/Strata-data/packs/unsloth-ud-q4_k_xl/x"}, left
+# the Fast102 folder MASTERCLASS replaced: no launcher resolves it, so prune lists it even with CIRU saved and running
+os.makedirs(f"{W}/models/Qwen4-35B-A3B-CiruHalo-Fast102"); open(f"{W}/models/Qwen4-35B-A3B-CiruHalo-Fast102/x.gguf", "w").write("x" * 1000)
+h.launcher_out = lambda lf, *a, **env: f"{W}/models/Qwen4-35B-A3B-Ciru-MASTERCLASS/model.json" if "ciru" in lf else fake_out(lf, *a, **env)  # ciru answers MASTERCLASS's path inside the fake models folder
+assert labels(h.weight_plan(["ciru"], live={"ciru"})) == [("ciru", "Qwen4-35B-A3B CiruHalo-Fast102, replaced by MASTERCLASS")]
+os.remove(f"{W}/models/Qwen4-35B-A3B-CiruHalo-Fast102/x.gguf"); os.rmdir(f"{W}/models/Qwen4-35B-A3B-CiruHalo-Fast102")
 for n, f in real_w.items():
     setattr(h, n, f)
 os.remove(h.WEIGHTS); os.environ.pop("XDG_CACHE_HOME"); os.environ.pop("STRATA_DATA"); shutil.rmtree(W)

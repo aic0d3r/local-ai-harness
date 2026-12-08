@@ -68,11 +68,14 @@ missing() {  # one path a line; exit 1 when any
   [ "$SERVE" = "$MODEL" ] || [ -s "$SERVE/model-00001-of-00001.safetensors" ] || m+=("$SERVE")
   [ ${#m[@]} -eq 0 ] || { printf '%s\n' "${m[@]}"; return 1; }
 }
+fast102_note() {  # the package qwen4-q4 served before MASTERCLASS: --install puts the new one beside it and removes nothing, so name the old one
+  case "$FAMILY" in qwen4-q4|qwen4) [ -d "$MODELS/Qwen4-35B-A3B-CiruHalo-Fast102" ] && echo "ciru: $MODELS/Qwen4-35B-A3B-CiruHalo-Fast102 is the package qwen4-q4 served before MASTERCLASS; nothing loads it now, ./harness prune deletes it" >&2 ;; esac
+}
 
 case "${1:-}" in
   --print-dir) echo "$SRC"; exit 0 ;;
   --print-model) echo "$([ -n "$LOOM" ] && echo "$MODEL/model.json" || echo "$SERVE/model-00001-of-00001.safetensors")"; exit 0 ;;
-  --check) missing; exit ;;
+  --check) missing; rc=$?; fast102_note; exit $rc ;;
   --install)
     set -e
     . "$(dirname "$0")/../scripts/lib-hf.sh"
@@ -114,6 +117,7 @@ esac
 
 if ! miss=$(missing); then
   echo "ciru: not installed, missing: $(echo "$miss" | tr '\n' ' ')(run $0 --install; abliterated: scripts/download-abliterated.sh ciru)" >&2
+  fast102_note
   exit 1
 fi
 if [ -n "$LOOM" ]; then

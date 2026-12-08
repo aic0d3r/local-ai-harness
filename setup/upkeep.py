@@ -420,6 +420,7 @@ def weight_sets():
     # a file or folder you pointed at (~/Downloads/x.gguf, your gufo models) would become a "set" to delete
     gufo = lambda **env: common.launcher_out("server/start-gufo-flashnext.sh", "--print-model", GUFO_MODEL="", GUFO_MODELS_DIR="", GUFO_27B_DIR="", **env)
     ciru = lambda **env: common.launcher_out("server/start-ciru.sh", "--print-model", **env)
+    masterclass = _set_dir(ciru(CIRU_FAMILY="qwen4-q4"))  # its parent is the models folder start-ciru.sh resolves (CIRU_MODELS, ~/LLMBench/models, ~/models)
     q36 = lambda fam, *a: common.launcher_out("server/start-qwen36.sh", *a, LLAMACPP_FAMILY=fam, QWEN36_GGUF="", QWEN36_DIR="")
     stock = common.halogen_ckpt()
     home = os.path.expanduser("~")
@@ -432,7 +433,7 @@ def weight_sets():
              ("gufo", "Inkling 2 Mini", gufo(GUFO_FAMILY="inkling2-mini"), ("gufo",)),  # the launcher prints the folder here
              ("ciru", "Inkling 2 Mini stock", _set_dir(ciru(CIRU_FAMILY="inkling2-mini", CIRU_WEIGHTS="stock")), ("ciru",)),
              ("ciru", "Inkling 2 Mini abliterated", _set_dir(ciru(CIRU_FAMILY="inkling2-mini", CIRU_WEIGHTS="abliterated")), ("ciru",)),
-             ("ciru", "Qwen4-35B-A3B Ciru MASTERCLASS", _set_dir(ciru(CIRU_FAMILY="qwen4-q4")), ("ciru",)),
+             ("ciru", "Qwen4-35B-A3B Ciru MASTERCLASS", masterclass, ("ciru",)),
              ("ciru", "Qwen4-35B-A3B CiruHaloUltra", _set_dir(ciru(CIRU_FAMILY="qwen4-ultra")), ("ciru",)),
              ("kyojin", "GLM-5.3-Flash EXL3", common.launcher_out("server/start-kyojin.sh", "--print-model", KYOJIN_MODEL_DIR=""), ("kyojin",)),
              ("llamacpp", "Flash-Next abliterated LoRA", q36("flash-next", "--print-lora"), ("llamacpp",))]
@@ -443,6 +444,8 @@ def weight_sets():
     q4d = os.path.dirname(q4d) if os.path.basename(q4d) == "UD-Q4_K_XL" else q4d  # keep MTP/ and mmproj-BF16.gguf in the same weight set
     if q4d and q4d not in roots:
         sets.append(("llamacpp", f"{os.path.basename(q4d)} GGUF", q4d, ("llamacpp", "gufo", "strata")))
+    if masterclass:  # the package qwen4-q4 served before 2026-12-08: --install put the new one beside it and removes nothing; no launcher resolves it
+        sets.append(("ciru", "Qwen4-35B-A3B CiruHalo-Fast102, replaced by MASTERCLASS", os.path.join(os.path.dirname(masterclass), "Qwen4-35B-A3B-CiruHalo-Fast102"), ("ciru",)))
     sets += [("strata", f"pack {os.path.basename(d.rstrip('/'))}", d, ("strata",)) for d in glob.glob(os.path.join(glob.escape(common.strata_data_dir()), "Strata-data/packs/*")) if os.path.isdir(d)]
     sets += [("osmos", f"pack {os.path.basename(d)}", d, ("osmos",)) for d in glob.glob(os.path.join(glob.escape(osmos_models_dir()), "*")) if os.path.isfile(os.path.join(d, "osmos.json"))]
     sets += [("sidecar", "Ling-3.0-tiny GGUF", f, ("sidecar",)) for f in sidecar_ggufs()]
