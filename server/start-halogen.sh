@@ -54,10 +54,10 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = flint-
     -e HALOGEN_SERVE_MODEL=flint -e HALOGEN_MODEL_ID=halogen-flint \
     -v "$FW":/models/flint-int4 -p 127.0.0.1:8731:8731 "$FLINT_IMAGE"
 fi
-# Qwen4-35B-A3B (ht4 + vision) when it is the saved model: pinned 0.22.2 image, its own HF repo (peonist-ai/halogen-qwen4-35b-a3b-ht4).
+# Qwen4-35B-A3B (ht4 + vision) when it is the saved model: pinned 0.22.4 image (drafter-v2: Qwen's 2026-12-07 draft head, further trained), its own HF repo (peonist-ai/halogen-qwen4-35b-a3b-ht4).
 if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = qwen4-q4 ] && [ -z "${HALOGEN_CHECKPOINT:-}" ] &&
    case "${1:-}" in ""|--print-image|--print-ckpt|--check|--install) true ;; *) false ;; esac; then
-  QWEN4_IMAGE=ghcr.io/peonist-ai/halogen-flash-server:0.22.2@sha256:7800397906fde801d5c7ff94ed39f5368250552754d6f8cf2bdafe50e62a3767
+  QWEN4_IMAGE=ghcr.io/peonist-ai/halogen-flash-server:0.22.4@sha256:c91a93e828ea74f319bb2cab0906e50f9dc757508bb3fb88c2efaf67fc766090
   QW=${HALOGEN_QWEN4_DIR:-${HALOGEN_MODELS:-$(cat "$AGENT_DIR/harness-models-dir" 2>/dev/null || echo "$HOME/models")}/halogen-qwen4-35b-a3b-ht4}
   VISION="${VISION:-$VISION_PREF}"
   # abliterated (the saved weights answer; HALOGEN_WEIGHTS overrides): Quat3rnion's ht4 + its n-gram table and drafter beside
@@ -68,7 +68,7 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = qwen4-
     --print-image) echo "$QWEN4_IMAGE"; exit 0 ;;
     --print-ckpt) echo "$QW/qwen4-35b-a3b-ht4${QABL:+-abliterated}.hgn"; exit 0 ;;
     --check)
-      for f in qwen4-35b-a3b-ht4.hgn qwen4-35b-a3b-ht4-ngram.hgn qwen4-35b-a3b-drafter-v1.hgn; do
+      for f in qwen4-35b-a3b-ht4.hgn qwen4-35b-a3b-ht4-ngram.hgn qwen4-35b-a3b-drafter-v2.hgn; do  # v2 missing: --install fetches only it (510 MB)
         [ -f "$QW/$f" ] || { echo "$QW/$f"; exit 1; }
       done
       [ "$VISION" = 1 ] && [ ! -f "$QW/qwen4-35b-a3b-vision.hgn" ] && { echo "$QW/qwen4-35b-a3b-vision.hgn"; exit 1; }
