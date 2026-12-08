@@ -13,8 +13,8 @@ Complete runs only, one run per machine (its latest), sorted fastest-first by co
 | CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-MASTERCLASS | ? | 162.0 | 126.5 | 3433.0 | 146.5 | 60W | 1 |
 | halogen v0.22.4 | halogen-qwen4-35b-a3b | qwen4-35b-a3b-ht4.hgn | 140.2 | 106.1 | 3055.7 | 128.8 | 60W | 1 |
 | halogen v0.21.0 | halogen-qwen4-35b-a3b | qwen4-35b-a3b-ht4.hgn | 124.2 | 101.4 | 3071.8 | 110.4 | 70W | 1 |
+| gufo v0.40.0 | qwen4-q4 | UD-Q4_K_XL | 114.6 | 87.4 | 2624.3 | 101.3 | 60W | 1 |
 | CIRU v1.7.0 | Qwen4-35B-A3B-CiruHalo-Fast102 | ? | 114.5 | 99.8 | 3111.4 | 108.6 | 60W | 1 |
-| gufo v0.40.0 | qwen4-q4 | UD-Q4_K_XL | 96.6 | 84.9 | 2567.4 | 91.6 | 70W | 1 |
 | CIRU v1.7.0 | ciru-inkling-2-mini | NVFP4 | 88.7 | 63.9 | 2019.8 | 70.8 | 70W | 1 |
 | halogen v0.21.0 | halogen-qwen3.8-flash-next | qwen38-flash-next-v2.hgn | 82.0 | 64.0 | 1779.1 | 71.1 | 70W | 1 |
 | osmos v0.25.2 | osmos-qwen4-35b-a3b-q4 | Q5_K+Q4_K+IQ4_XS+Q8_0+Q6_K+BF16+F32+F16 | 72.8 | 67.1 | 1530.9 | 67.4 | 60W | 1 |
@@ -38,8 +38,8 @@ Each machine's latest run; earlier re-posts stay in `data/community-bench.jsonl`
 | CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-MASTERCLASS | 162.0 | 126.5 | 3433.0 | 60W | client | @aic0d3r | [#20](https://github.com/aic0d3r/local-ai-harness/issues/20) | 2026-12-08 |
 | halogen v0.22.4 | halogen-qwen4-35b-a3b | 140.2 | 106.1 | 3055.7 | 60W | engine | @aic0d3r | [#21](https://github.com/aic0d3r/local-ai-harness/issues/21) | 2026-12-08 |
 | halogen v0.21.0 | halogen-qwen4-35b-a3b | 124.2 | 101.4 | 3071.8 | 70W | engine | @aic0d3r | [#16](https://github.com/aic0d3r/local-ai-harness/issues/16) | 2026-12-07 |
+| gufo v0.40.0 | qwen4-q4 | 114.6 | 87.4 | 2624.3 | 60W | engine | @aic0d3r | [#22](https://github.com/aic0d3r/local-ai-harness/issues/22) | 2026-12-08 |
 | CIRU v1.7.0 | Qwen4-35B-A3B-CiruHalo-Fast102 | 114.5 | 99.8 | 3111.4 | 60W | client | @aic0d3r | [#19](https://github.com/aic0d3r/local-ai-harness/issues/19) | 2026-12-07 |
-| gufo v0.40.0 | qwen4-q4 | 96.6 | 84.9 | 2567.4 | 70W | engine | @aic0d3r | [#14](https://github.com/aic0d3r/local-ai-harness/issues/14) | 2026-12-04 |
 | CIRU v1.7.0 | ciru-inkling-2-mini | 88.7 | 63.9 | 2019.8 | 70W | client | @aic0d3r | [#13](https://github.com/aic0d3r/local-ai-harness/issues/13) | 2026-12-03 |
 | halogen v0.21.0 | halogen-qwen3.8-flash-next | 82.0 | 64.0 | 1779.1 | 70W | engine | @aic0d3r | [#8](https://github.com/aic0d3r/local-ai-harness/issues/8) | 2026-12-02 |
 | osmos v0.25.2 | osmos-qwen4-35b-a3b-q4 | 72.8 | 67.1 | 1530.9 | 60W | engine | @aic0d3r | [#18](https://github.com/aic0d3r/local-ai-harness/issues/18) | 2026-12-07 |
