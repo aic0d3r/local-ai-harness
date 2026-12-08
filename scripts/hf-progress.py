@@ -85,7 +85,7 @@ def fit(text):
 
 def gb(s):
     """hf's '36.2G' / '902.8M' (decimal units) -> bytes; None when it is not one."""
-    m = re.fullmatch(r"([\d.]+)\s*([KMGT]?)B?", s.strip())
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([KMGT]?)B?", s.strip())
     return m and float(m.group(1)) * 1000 ** " KMGT".index(m.group(2) or " ")
 
 
