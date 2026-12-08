@@ -46,7 +46,7 @@ Decode = output t/s. Short prompts read faster than long context; both are liste
 | Strix Halo (128 GB unified) | CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-MASTERCLASS | 162.0 / 146.5 t/s | 3433.0 t/s | 60W | 1 |
 | Strix Halo (128 GB unified) | halogen v0.22.4 | halogen-qwen4-35b-a3b | 140.2 / 128.8 t/s | 3055.7 t/s | 60W | 1 |
 | Strix Halo (128 GB unified) | halogen v0.21.0 | halogen-qwen4-35b-a3b | 124.2 / 110.4 t/s | 3071.8 t/s | 70W | 1 |
-| Strix Halo (128 GB unified) | gufo v0.40.0 | qwen4-q4 | 114.6 / 101.3 t/s | 2624.3 t/s | 60W | 1 |
+| Strix Halo (128 GB unified) | gufo v0.40.0 | qwen4-q4 (MTP 12-07) | 114.6 / 101.3 t/s | 2624.3 t/s | 60W | 1 |
 | Strix Halo (128 GB unified) | CIRU v1.7.0 | Qwen4-35B-A3B-CiruHalo-Fast102 | 114.5 / 108.6 t/s | 3111.4 t/s | 60W | 1 |
 | Strix Halo (128 GB unified) | gufo v0.40.0 | qwen4-q4 (MTP 12-04) | 96.6 / 91.6 t/s | 2567.4 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | CIRU v1.7.0 | ciru-inkling-2-mini | 88.7 / 70.8 t/s | 2019.8 t/s | 70W | 1 |
