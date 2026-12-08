@@ -1211,6 +1211,7 @@ h._hw.mtp_head = lambda e, m: "1204" if e in h._hw.MTP_SHARED and m == "qwen4-q4
 assert {w: v["decode_tps"] for w, v in h._hw.speeds("llamacpp", "qwen4-q4").items()} == {"?": 58.4}
 h.jput(tuned_file, {})
 h._hw.mtp_head, h._hw._mtp = real_head, {}
+assert h._hw.mtp_label("1207") == "MTP 12-07" and h._hw.mtp_label("") == ""
 h.upkeep.engine_have = real_have
 h.subprocess.run = real_run
 for n, f in saved.items(): setattr(h, n, f)

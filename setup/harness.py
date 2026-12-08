@@ -1145,7 +1145,7 @@ def finish(eng, mod, no_tune, launch=False, share=False):
             # same engine, model, hardware and method: after an upgrade, the version before it
             was = saved.get("decode_tps") if saved.get("protocol", common.BENCH_ID) == tuned.get("protocol", common.BENCH_ID) else None
             if not m:  # a community run prints its own summary below
-                print(f"  {tuned['prefill_tps']} t/s prefill ({tuned.get('prefill_depth', 8192) // 1024}K prompt), {f'{was} → ' if was else ''}{tuned['decode_tps']} t/s decode (short code), median of {tuned['samples']}")
+                print(f"  {tuned['prefill_tps']} t/s prefill ({tuned.get('prefill_depth', 8192) // 1024}K prompt), {f'{was} → ' if was else ''}{tuned['decode_tps']} t/s decode (short code{', ' + _hw.mtp_label(tuned['mtp']) if tuned.get('mtp') else ''}), median of {tuned['samples']}")
             if was and tuned["decode_tps"] < 0.95 * was:
                 print(f"  ! decode is {round(100 - 100 * tuned['decode_tps'] / was)}% slower than the last probe"
                       + (": ./harness config → rollback restores the version before the upgrade" if upkeep.rollback_pins(eng) else ""))
@@ -1409,6 +1409,9 @@ def cmd_status(_):
     up = bool(_hw.served_models(port, p["engine"]))
     print(f"engine {upkeep.versioned_title(p['engine'], p['model'])} :{port} {'UP' if up else 'DOWN'}  npu {p['npu']}")
     print("speed:", _hw.speed_text(p["engine"], p["model"]) or "not measured yet (./harness tune)")
+    if head := _hw.mtp_head(p["engine"], p["model"]):
+        print(f"draft:   {_hw.mtp_label(head)} ({'Qwen\'s 2026-12-07 update' if head == '1207' else 'from before Qwen\'s 2026-12-07 update'}), "
+              f"in the files gufo, strix-llama.cpp and Strata share")
     print(f"memory: {_hw.mem_line({e['engine']: e['port'] for e in _hw.running_engines()}, _hw.sidecar_up())})")
     if not common.sidecar_on(p["engine"]):
         return print("sidecar: off (./harness config turns it on)")

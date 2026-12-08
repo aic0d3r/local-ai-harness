@@ -835,6 +835,11 @@ def mtp_head(engine, model):
     return _mtp["mtp"]
 
 
+def mtp_label(head):
+    """'1207' -> 'MTP 12-07', as the community tables write a draft head; '' for none."""
+    return f"MTP {head[:2]}-{head[2:]}" if head else ""
+
+
 def speeds(engine, model=None):
     """{weights: newest ./harness tune result} for engine, stock and abliterated apart ("?" when an old result's key cannot
     tell). model: a served or catalog id; only results of that model."""

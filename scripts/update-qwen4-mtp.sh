@@ -63,3 +63,5 @@ if [ -n "${WANT[1]:-}" ] && ! hf_verify "$R" "$REV" "$ROOT" --require "$MTP" >/d
 fi
 echo "  checking the result against the repo (one more read of 25 GB, about a minute)"
 hf_verify "$R" "$REV" "$ROOT" --require "${WANT[@]}" >/dev/null || exit 1
+echo "  gufo, strix-llama.cpp and Strata read these same files:"
+echo "  each drafts with the new head from its next start"
