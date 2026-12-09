@@ -5,7 +5,7 @@ import { expect, mock, test } from "bun:test";
 
 mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => "/tmp", FooterComponent: class { render() { return []; } } }));
 mock.module("@earendil-works/pi-tui", () => ({ truncateToWidth: (s: string) => s, visibleWidth: (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "").length }));
-const { footerLabel, updateHint, orderStatuses, packStatuses } = await import("../extensions/harness-status/index.ts");
+const { footerLabel, updateHint, lengthHint, orderStatuses, packStatuses } = await import("../extensions/harness-status/index.ts");
 
 test("engine update hint: the saved line's versions, only for the engine in use, none when current", () => {
 	const saved = { engine: "strata", line: "strata v0.2.22 → v0.2.23 · notes: https://x" };
@@ -31,4 +31,12 @@ test("footer statuses: quota first, lint/sidecar hidden until /footer, whole ite
 	expect(orderStatuses(st, true).shown).toEqual(["q", "s", "h", "lint", "sc"]);
 	const plain = (l: string[]) => l.map((x) => x.replace(/\x1b\[[0-9;]*m/g, ""));
 	expect(plain(packStatuses(["aaaa", "bbbb", "cccc"], 12))).toEqual(["aaaa │ bbbb", "cccc"]);
+});
+
+test("output-cap notice: says the turn was cut off mid-thought and how to fix it, Flash-Next without /tune", () => {
+	const m = { usage: { output: 8192 }, content: [{ type: "thinking", thinking: "..." }] };
+	expect(lengthHint(m)).toBe('Reply cut off at the 8192-token output cap while still thinking. Raise it with /tune maxTokens <n> or lower the thinking level, then say "continue".');
+	expect(lengthHint({ ...m, content: [{ type: "text", text: "partial" }] })).not.toContain("thinking.");
+	expect(lengthHint({ ...m, model: "halogen-qwen3.8-flash-next" })).toContain("Flash-Next caps output at 8192");
+	expect(lengthHint({ ...m, model: "halogen-qwen4-35b-a3b" })).toContain("/tune maxTokens");
 });

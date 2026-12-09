@@ -38,6 +38,12 @@ export const footerLabel = (m: { id: string; name: string }, e: { model_label: s
 const ENGINE_UPDATE = path.join(getAgentDir(), "harness-engine-update.json");
 export const updateHint = (saved: { engine?: string; line?: string } | undefined, engine: string) =>
 	saved?.line && saved.engine === engine ? `↑ ${saved.line.split(" · ")[0]}` : undefined;
+// a reply cut off by its output cap ends the turn with no error and no retry: say why and what to change
+export const lengthHint = (m: { model?: string; usage?: { output?: number }; content?: any[] }) => {
+	const thinking = !(m.content ?? []).some((c) => c.type === "toolCall" || (c.type === "text" && c.text?.trim()));
+	return `Reply cut off at the ${m.usage?.output ?? "?"}-token output cap${thinking ? " while still thinking" : ""}. ` +
+		(m.model === "halogen-qwen3.8-flash-next" ? "halogen Flash-Next caps output at 8192: lower the thinking level" : "Raise it with /tune maxTokens <n> or lower the thinking level") + ', then say "continue".';
+};
 // Compact footer: token/cache counters and the housekeeping statuses are hidden until /footer; the rest is ordered by use
 // and packed into whole items per line instead of one alphabetical run that truncates mid-item.
 const FOOTER_FULL = Symbol.for("harness-status.footer-full");
@@ -188,6 +194,9 @@ export default function harnessStatus(pi: ExtensionAPI) {
 		if (!t0 || !String(e.assistantMessageEvent?.type).endsWith("_delta")) return;
 		deltas++;
 		t1 ||= Date.now();
+	});
+	pi.on("message_end", async (e: any, ctx: any) => {
+		if (e.message?.role === "assistant" && e.message.stopReason === "length") ctx.ui.notify(lengthHint(e.message), "warning");
 	});
 	pi.on("message_end", async (e: any, ctx: any) => {
 		const m = e.message;

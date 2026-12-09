@@ -771,8 +771,7 @@ def build_entry(engine, model_id, ctx, tuned):
     inp = e.get("input") or server_input(e["port"])  # vLLM does not report it
     if common.vision_switch(engine) and not common.vision_on():
         inp = ["text"]  # the launcher left the vision part out; a server started before the toggle still reports image
-    p = entries.build_provider(f"http://127.0.0.1:{e['port']}/v1", engine, model_id, ctx, inp, common.PROFILES,
-                               max_tokens=tuned.get("maxTokens"))
+    p = entries.build_provider(f"http://127.0.0.1:{e['port']}/v1", engine, model_id, ctx, inp, common.PROFILES)
     if common.engine_key(engine):
         p["apiKey"] = common.engine_key(engine)  # Strata's Docker image rejects anything else; pi sends it as the bearer token
     return p

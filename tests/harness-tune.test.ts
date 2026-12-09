@@ -11,8 +11,8 @@ process.on("exit", () => fs.rmSync(agent, { recursive: true, force: true }));
 const SETTINGS = path.join(agent, "settings.json"), MODELS = path.join(agent, "models.json"), UBATCH = path.join(agent, "harness-ubatch");
 /** an install for engine on a window of ctx, with a /tune-touched reserve, maxTokens and temperature */
 const install = (engine: string, ctx: number) => {
-	fs.writeFileSync(path.join(agent, "harness-profile.json"), JSON.stringify({ engine, provider: engine, model: "m", sidecarUrl: "http://127.0.0.1:8090", npu: engine === "halogen", npuUrl: "http://127.0.0.1:8731" }));
-	fs.writeFileSync(MODELS, JSON.stringify({ providers: { [engine]: { baseUrl: "http://127.0.0.1:1/v1", models: [{ id: "m", contextWindow: ctx, maxTokens: 4096, samplingParams: { temperature: 0.3, top_p: 0.9, min_p: 0.05 } }] } } }));
+	fs.writeFileSync(path.join(agent, "harness-profile.json"), JSON.stringify({ engine, provider: engine, model: engine === "halogen" ? "halogen-qwen3.8-flash-next" : "m", sidecarUrl: "http://127.0.0.1:8090", npu: engine === "halogen", npuUrl: "http://127.0.0.1:8731" }));
+	fs.writeFileSync(MODELS, JSON.stringify({ providers: { [engine]: { baseUrl: "http://127.0.0.1:1/v1", models: [{ id: engine === "halogen" ? "halogen-qwen3.8-flash-next" : "m", contextWindow: ctx, maxTokens: 4096, samplingParams: { temperature: 0.3, top_p: 0.9, min_p: 0.05 } }] } } }));
 	fs.writeFileSync(SETTINGS, JSON.stringify({ compaction: { enabled: true, reserveTokens: 5000 } }));
 	fs.writeFileSync(UBATCH, "2048");
 };

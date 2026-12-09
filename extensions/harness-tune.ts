@@ -47,7 +47,8 @@ const ctxWindow = (): number => mainEntry(readJson(MODELS))?.contextWindow || 26
 // (halogen's 202 moved it to ~202k, 5x earlier than the installer's own setting)
 const reserveOf = (ctx: number) => Math.min(60000, Math.round(ctx / 4));
 const defaultCompactAt = () => Math.round((ctxWindow() - reserveOf(ctxWindow())) / 1000);
-const isHalogen = () => profile().engine === "halogen";
+// only Flash-Next keeps the 8192 cap: halogen Qwen4 generated 12k tokens on 0.22.4 (2026-12-09)
+const isHalogen = () => profile().model === "halogen-qwen3.8-flash-next";
 
 function current(): Record<string, number> {
 	const s = readJson(SETTINGS);

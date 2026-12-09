@@ -28,11 +28,21 @@ def model_profile(model_id, profiles=None):
     return out
 
 
+REASONING_MAX_TOKENS = 32768  # Qwen4 at xhigh spent 4-8k tokens thinking per turn and got cut off mid-thought at 8192 (2026-12-08)
+
+
+def default_max_tokens(engine, model_id, ctx, profiles=None):
+    """Per-turn output budget nobody set: an eighth of the window, at most REASONING_MAX_TOKENS for a thinking model (the
+    family's maxTokens otherwise)."""
+    mp = model_profile(model_id, profiles)
+    return min(REASONING_MAX_TOKENS if mp["reasoning"] else mp["maxTokens"], max(1024, ctx // 8))
+
+
 def build_provider(base_url, engine, model_id, ctx, inputs=("text",), profiles=None, max_tokens=None, name=None):
     """-> {baseUrl, api, apiKey, models: [entry]} for one served model. max_tokens: a measured value (./harness tune) beats the
     default of a fraction of the window. name: overrides the profile's or the generated display name."""
     mp = model_profile(model_id, profiles)
-    max_tokens = max_tokens or min(mp["maxTokens"], max(1024, ctx // 8))
+    max_tokens = max_tokens or default_max_tokens(engine, model_id, ctx, profiles)
     # servers that prefix their ids with the engine (osmos-osmos-evo-a) need not repeat it in the name
     shown = model_id[len(engine) + 1:] if model_id.lower().startswith(engine.lower() + "-") else model_id
     entry = {"id": model_id, "name": name or mp.get("name") or f"{shown} ({engine})", "reasoning": mp["reasoning"],
@@ -49,7 +59,8 @@ TINY_MODEL = "ling3.0-tiny"
 
 def halogen_provider(profiles=None):
     """halogen on :8731 with its vision tower on (server/start-halogen.sh sets HALOGEN_VISION_TOWER=1), at its native 262144 window."""
-    return build_provider("http://127.0.0.1:8731/v1", "halogen", HALOGEN_MODEL, 262144, ("text", "image"), profiles, name="halogen Qwen3.8-Flash-Next")
+    return build_provider("http://127.0.0.1:8731/v1", "halogen", HALOGEN_MODEL, 262144, ("text", "image"), profiles, name="halogen Qwen3.8-Flash-Next",
+                          max_tokens=8192)  # shortcut: 8192 is the 65k-window-era reject limit, unverified on 0.19.1 at 262k; probe it like Qwen4 (12k ok on 0.22.4) before lifting
 
 
 def tiny_provider(profiles=None):

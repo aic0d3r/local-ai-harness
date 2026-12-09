@@ -32,7 +32,11 @@ u = entries.build_provider("http://x/v1", "ollama", "mystery-7b", 8192, ["text"]
 assert not u["reasoning"] and "compat" not in u and u["maxTokens"] == 1024  # max(1024, 8192 // 8)
 assert entries.build_provider("http://x/v1", "vllm", "vllm-m1", 4096)["models"][0]["name"] == "m1 (vllm)"
 assert entries.build_provider("http://x/v1", "vllm", "m1", 4096, name="Mine")["models"][0]["name"] == "Mine"
-assert entries.build_provider("http://x/v1", "gufo", "m", 65536, max_tokens=4096)["models"][0]["maxTokens"] == 4096  # a measured value wins
+assert entries.build_provider("http://x/v1", "gufo", "m", 65536, max_tokens=4096)["models"][0]["maxTokens"] == 4096  # an explicit value wins
+# thinking models get room to think (32k); halogen Qwen4 generated 12k on 0.22.4 (2026-12-09), only Flash-Next keeps 8192
+assert entries.default_max_tokens("ciru", "Qwen4-35B-A3B-Ciru-MASTERCLASS", 262144) == 32768
+assert entries.default_max_tokens("halogen", "halogen-qwen4-35b-a3b", 262144) == 32768
+assert entries.halogen_provider()["models"][0]["maxTokens"] == 8192
 
 # the flag/Windows installer (adopt.provider) now gives a served model the same entry the wizard would
 class H(http.server.BaseHTTPRequestHandler):
@@ -52,12 +56,12 @@ assert got["models"][0]["compat"] == QWEN3_COMPAT  # the settings the old adopt.
 
 # Hy4-Flash (must match models.hy4 rather than models.osmos-deepseek) and GLM-5.3-Flash on Kyojin
 hy4 = entries.build_provider("http://x/v1", "osmos", "osmos-hy4-flash", 1048576, ["text"])["models"][0]
-assert hy4["samplingParams"] == {"temperature": 0.9, "top_p": 1.0} and hy4["maxTokens"] == 4096, hy4
+assert hy4["samplingParams"] == {"temperature": 0.9, "top_p": 1.0} and hy4["maxTokens"] == 32768, hy4
 assert hy4["thinkingLevelMap"] == {"off": "none", "minimal": None, "low": "low", "medium": None, "high": "high", "xhigh": None, "max": "max"}, hy4
 hy4_s = entries.build_provider("http://x/v1", "strata", "hy4-flash-sq-64", 131072, ["text", "image"])["models"][0]
 assert hy4_s["samplingParams"] == {"temperature": 0.9, "top_p": 1.0} and hy4_s["input"] == ["text", "image"], hy4_s
 glm = entries.build_provider("http://x/v1", "kyojin", "glm-5.3-exl3", 131072, ["text", "image"])["models"][0]
-assert glm["samplingParams"] == {"temperature": 1.0, "top_p": 0.95} and glm["maxTokens"] == 4096, glm
+assert glm["samplingParams"] == {"temperature": 1.0, "top_p": 0.95} and glm["maxTokens"] == 16384, glm  # 131072 // 8
 assert glm["thinkingLevelMap"] == {"off": None, "minimal": None, "low": "low", "medium": "medium", "high": "high", "xhigh": None, "max": "max"}, glm
 assert glm["input"] == ["text", "image"], glm
 q4 = entries.build_provider("http://x/v1", "gufo", "qwen4-q4", 262144, ["text", "image"])["models"][0]

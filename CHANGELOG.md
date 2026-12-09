@@ -8,6 +8,9 @@
 ### Added
 - `./harness tune` measures how many requests the engine serves at once: 1, 2, 4, then 8 streams, keeping the highest count whose total speed still rose 15% or more. Parallel subagents run that many minus one at a time, so the main session keeps its slot and its prompt cache. Before, it was always 4. `./harness config` -> parallel overrides the count (1 = one at a time). The row shows only on engines that serve more than one stream.
 
+### Fixed
+- Thinking models no longer stop mid-thought at an 8,192-token output cap. Qwen4 on CIRU at xhigh thinking spent 4-8k tokens thinking per turn, hit the cap on a codebase audit and ended the session with no message. Setup now gives every reasoning model an eighth of its window, at most 32,768 tokens; Only halogen Flash-Next keeps 8,192, still unverified at 262k; halogen 0.22.4 with Qwen4 accepted 32,768 at a 71k-token prompt and generated 12,000 tokens. `./harness tune` no longer caches maxTokens, so an old 8,192 in `harness-tuned.json` stops overriding the new default. The undocumented 4,096 caps on Inkling 2, Hy4, GLM-5.3 and DeepSeek are gone too. A reply that still hits its cap shows a warning with the fix (`/tune maxTokens` or a lower thinking level).
+
 ## 2.10.0 - 2026-12-08
 
 Qwen4-35B-A3B on CIRU through hrx-loom 0.3.0 (MASTERCLASS: 162.0 t/s decode on code, measured here) and on halogen 0.22.4 with its drafter-v2 head. The shared GGUF moves to Qwen's 2026-12-07 MTP update and existing copies are patched in place (0.6 GB, not 24.7). The model menu opens with Qwen4, ranks engines by what `./harness tune` measured and shows prefill beside decode. Abliterated Qwen4 and a vision toggle arrive in `./harness config`, plus a long list of fixes from an audit.

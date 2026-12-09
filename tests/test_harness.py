@@ -78,7 +78,7 @@ b = h.bench("llamacpp", "Qwen3-8B", runs=2, depths=(2048, 65536))
 assert b["protocol"] == "bench-v1" and set(b["median"]) == {"decode_code", "decode_prose", "prefill_2048", "decode_code_at_2048"}, b
 assert b["median"]["prefill_2048"] > 0 and b["runs"] == 2
 assert h.bench_text(100, "x") == h.bench_text(100, "x") != h.bench_text(100, "y")  # same text on every engine, new text per seed
-prov, mid, ctx = h.apply("llamacpp", "Qwen3-8B", {"maxTokens": 4096})
+prov, mid, ctx = h.apply("llamacpp", "Qwen3-8B", {"maxTokens": 8192})  # a stale cached maxTokens no longer sticks
 m = json.load(open(f"{AGENT}/models.json"))["providers"]["llamacpp"]["models"][0]
 assert (prov, mid, ctx) == ("llamacpp", "Qwen3-8B", 32768) and m["maxTokens"] == 4096 and "chatTemplateKwargs" in m["compat"]
 assert json.load(open(f"{AGENT}/harness-profile.json"))["npu"] is False

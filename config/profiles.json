@@ -258,7 +258,6 @@
     "inkling2": {
       "match": "inkling|tess",
       "reasoning": true,
-      "maxTokens": 4096,
       "compat": { "thinkingFormat": "openai" },
       "thinkingLevelMap": { "off": "none", "minimal": "minimal", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max" },
       "samplingParams": { "temperature": 1.0 }
@@ -266,7 +265,6 @@
     "hy4": {
       "match": "hy4|hy_v4",
       "reasoning": true,
-      "maxTokens": 4096,
       "compat": { "thinkingFormat": "openai" },
       "thinkingLevelMap": { "off": "none", "minimal": null, "low": "low", "medium": null, "high": "high", "xhigh": null, "max": "max" },
       "samplingParams": { "temperature": 0.9, "top_p": 1.0 }
@@ -274,7 +272,6 @@
     "glm-5.3": {
       "match": "glm-5\\.3|glm_5\\.3|glm53",
       "reasoning": true,
-      "maxTokens": 4096,
       "compat": { "thinkingFormat": "openai" },
       "thinkingLevelMap": { "off": null, "minimal": null, "low": "low", "medium": "medium", "high": "high", "xhigh": null, "max": "max" },
       "samplingParams": { "temperature": 1.0, "top_p": 0.95 }
@@ -283,7 +280,6 @@
    "match": "osmos-",
    "name": "DeepSeek-V4.1-Flash (osmos-evo)",
    "reasoning": true,
-   "maxTokens": 4096,
    "samplingParams": {
     "temperature": 1.0,
     "top_p": 0.95

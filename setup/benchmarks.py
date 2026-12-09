@@ -1,6 +1,6 @@
 """Benchmarks, ./harness tune, community --share rows, speed logs, and live monitoring."""
 import json, os, re, shutil, subprocess, sys, time, urllib.parse, urllib.request, uuid
-import common, hw as _hw, upkeep
+import common, entries, hw as _hw, upkeep
 
 def stream_once(port, model_id, prompt, max_tokens, timeout=None, base=None, key=None, timings=None):
     """-> (prompt_tokens, ttft_s, decode_tps) for one streamed chat completion. Decode counts tokens, not chunks: an
@@ -54,9 +54,8 @@ def tune(engine, model_id, measured=None):
         res["streams"], res["streams_tps"] = pick_streams(lambda b: aggregate_tps(engine, model_id, b))
     except Exception:
         pass  # no stream count: subagents keep the default
-    # derive settings from the window (not from the speed): answer room and compaction reserve
+    # derive the compaction reserve from the window (not from the speed); maxTokens is not cached, apply() derives it
     if ctx:
-        res["maxTokens"] = int(min(_hw.model_profile(model_id)["maxTokens"], max(1024, ctx // 8)))
         res["reserveTokens"] = _hw.reserve_for(ctx)
     cache = os.path.join(common.AGENT, "harness-tuned.json")
     c = common.jget(cache, {})
@@ -663,7 +662,7 @@ def budget(eng, mid):
                 if x.get("id") == mid), {})
     ep = common.custom_endpoint() if eng == common.CUSTOM else None
     ctx = (_hw.server_ctx(0, ep["url"], ep["key"]) if ep else _hw.engine_ctx(eng) if eng in common.PROFILES["engines"] else 0) or ent.get("contextWindow") or 0
-    out = ent.get("maxTokens") or (int(min(_hw.model_profile(mid)["maxTokens"], max(1024, ctx // 8))) if ctx else 0)
+    out = ent.get("maxTokens") or (entries.default_max_tokens(eng, mid, ctx, common.PROFILES) if ctx else 0)
     return ctx, out, _hw.reserve_for(ctx) if ctx else 0
 
 
