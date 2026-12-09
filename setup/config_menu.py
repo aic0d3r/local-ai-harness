@@ -83,7 +83,8 @@ def _config_menu():
         eng = p.get("engine")
         sc = common.sidecar_on(eng)
         voice = bool(common.jget(common.EXTRAS, {}).get("voice"))
-        streams, par = p.get("streams", 1), common.jget(common.EXTRAS, {}).get("parallel", "auto")  # streams: ./harness tune's count
+        streams, par = p.get("streams"), common.jget(common.EXTRAS, {}).get("parallel", "auto")  # streams: ./harness tune's count
+        auto_n = max(1, streams - 1) if type(streams) is int and streams >= 1 else 4
         multi = bool(eng) and sum(eng in v["engines"] for v in common.catalog().values()) > 1  # loads the model answer: a model row
         own = eng and not multi and eng != common.CUSTOM  # serves its own model: the model answer is not its
         notes = []
@@ -115,8 +116,8 @@ def _config_menu():
             ("agent", "agent", "none" if common.no_pi() else "pi", "engine only" if common.no_pi() else "extensions, providers, MCP"),
             ("sidecar", "sidecar", "on" if sc else "off", "ling-tiny, ~8 GiB"),
             ("voice", "voice", "on" if voice else "off", "Lemonade STT/TTS"),
-            *([("parallel", "parallel", f"auto ({streams - 1})" if par == "auto" else "1 (off)" if par == 1 else str(par),
-                "subagents at once")] if streams > 1 else []),
+            ("parallel", "parallel", f"auto ({auto_n})" if par == "auto" else "1 (off)" if par == 1 else str(par),
+                "subagents at once"),
             *([("vision", "vision", "on" if common.vision_on() else "off", "image input; off frees ~1 GB, next start")] if eng and common.vision_switch(eng) else []),
             ("update", "update check", "on" if upd == "1" else "off", "never installs"),
             ("share", "bench sharing", "off" if benchmarks.share_pref() == "0" else "ask", "offer to post speeds after a probe"),
@@ -229,8 +230,10 @@ def _config_menu():
                     x["input"] = ["text", "image"] if on else ["text"]
                     common.jput(mj, m)
         elif k == "parallel":
-            got = tui.choose(f"Subagents at once? {common.ename(eng)} serves {streams} streams; auto leaves one to this session",
-                             [f"auto ({streams - 1})", "1 (off)", *map(str, range(2, streams + 1))], False, esc=tui.BACK)
+            hint = (f"{common.ename(eng)} measured {streams} stream{'s' if streams != 1 else ''}; auto leaves one to this session"
+                    if type(streams) is int and streams >= 1 and eng else "unprobed (./harness tune measures your engine); auto uses 4")
+            got = tui.choose(f"Subagents at once? {hint}",
+                             [f"auto ({auto_n})", "1 (off)", *map(str, range(2, 9))], False, esc=tui.BACK)
             if got is tui.BACK:
                 continue
             st = common.jget(common.EXTRAS, {})

@@ -2174,6 +2174,30 @@ try:
     assert open(h.common.VISION).read() == "0\n" and h.jget(f"{h.AGENT}/models.json") == mj
     os.remove(h.common.VISION)
     os.remove(h.MODEL_FILE) if saved_mf is None else open(h.MODEL_FILE, "w").write(saved_mf)
+    # 4d. parallel row is always shown (unprobed -> auto (4), probed -> auto (N-1)) and offers 1..8
+    cur.clear(); cur.update(engine="ciru", model="Qwen4-35B-A3B-Ciru-MASTERCLASS")
+    if os.path.exists(h.common.EXTRAS): os.remove(h.common.EXTRAS)
+    menus.clear()
+    picks = iter(["parallel", "6", None])
+    def _pick_par(q, o, y, esc=None, notes=(), headers=(), start=None):
+        menus.append((q, o))
+        want = next(picks)
+        return esc if want is None else next(x for x in o if x.startswith(want))
+    h.choose = _pick_par
+    with contextlib.redirect_stdout(io.StringIO()):
+        h.cmd_config(None)
+    assert any(x.startswith("parallel") and "auto (4)" in x for x in menus[0][1]), menus[0][1]
+    assert menus[1][1] == ["auto (4)", "1 (off)", "2", "3", "4", "5", "6", "7", "8"], menus[1][1]
+    assert h.jget(h.common.EXTRAS)["parallel"] == 6
+    cur["streams"] = 4
+    h.jput(h.common.EXTRAS, {})
+    menus.clear()
+    picks = iter(["parallel", "8", None])
+    with contextlib.redirect_stdout(io.StringIO()):
+        h.cmd_config(None)
+    assert any(x.startswith("parallel") and "auto (3)" in x for x in menus[0][1]), menus[0][1]
+    assert menus[1][1] == ["auto (3)", "1 (off)", "2", "3", "4", "5", "6", "7", "8"], menus[1][1]
+    assert h.jget(h.common.EXTRAS)["parallel"] == 8
 finally:
     for mod, n, f in real_m:
         setattr(mod, n, f)
