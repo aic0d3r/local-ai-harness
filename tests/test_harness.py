@@ -983,6 +983,11 @@ for e in ("strata", "gufo", "osmos", "llamacpp", "ciru"):
 h.fits = real_fits
 ink = lambda e: next(r for r in h.model_rows(["inkling2-mini"], e, "")[0])  # noqa: E731
 assert "text, 128K" in ink("strata") and "RAM" in ink("strata") and "vision" in ink("osmos") and "RAM" not in ink("osmos")
+assert not any("t/s" in t for m in h.catalog().values() for t in m.get("tags", {}).values())
+assert h.model_speed("ciru", "qwen4-ultra") == "~77.7 t/s"
+q4_rows, q4_notes = h.model_rows(["qwen4-q4", "qwen4-ultra"], "ciru", "qwen4-q4",
+                                 lambda m: h.engine_model_label("ciru", m).partition(", ")[2] or h.engine_model_label("ciru", m))
+assert all(r.count("t/s") == 1 for r in q4_rows) and any("~ = published" in n for n in q4_notes), (q4_rows, q4_notes)
 assert h.quant_of("qwen38-27b-q8") == "UD-Q8_K_XL" and h.quant_of("nope") == ""
 h.fits = lambda o: all(len(x) + 2 <= 80 for x in o)  # an 80-column window: the rows fit with their tags
 h.choose = lambda q, o, y, esc=None, notes=(): routes_seen.append((q, o, notes)) or h.BACK

@@ -429,9 +429,11 @@ def published(why):
 
 
 def model_speed(engine, m):
-    """A model menu row's t/s: measured here, else the route's published figure for exactly this model on engine, else ''."""
+    """A model menu row's t/s: measured here, else the route's published figure for this model on engine (or its catalog label when single-engine), else ''."""
     why = next((e.get("why") for k, r in common.PROFILES["routes"].items() if not k.startswith("_")
                 for e in r["engines"] if e["engine"] == engine and e.get("model", r.get("model")) == m), None)
+    if not why and (c := common.catalog().get(m)) and c.get("engines") == [engine]:
+        why = c.get("label")
     return decode_text(engine, m) or published(why)
 
 
