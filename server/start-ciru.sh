@@ -40,12 +40,17 @@ case "$FAMILY" in
     HF_REPO=jcbtc/Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151 HF_REV=833dd7e97c5cfcae2b9e439cba46171364f58b95  # 2026-11-27
     MODEL=$MODELS/Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151
     SERVE=$MODEL NAME=ciru-tess-4.5 PREFIX=$HOME/.local/opt/tess-4.5-halo-v1.6.0 BUNDLED=1 ;;
-  qwen4-q4|qwen4)  # Ciru MASTERCLASS v5.2 on hrx-loom 0.3.0 (18.9 GB G4/G3 core + 21.8 GB Q8_0 PLE shards + 1.0 GB MTP-3 draft + 0.9 GB vision)
-    HF_REPO=ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS HF_REV=${CIRU_HF_REV:-6afb5820bab98345ab5a0db69c84ff0c073388b3}  # 2026-12-08
+  qwen4-q4|qwen4)  # Ciru MASTERCLASS v6.0 on hrx-loom 0.3.0 (18.9 GB G4/G3 core + 21.8 GB Q8_0 PLE shards + 1.0 GB MTP-3 + 0.3 GB DFlash2 + 0.9 GB vision)
+    HF_REPO=ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS HF_REV=${CIRU_HF_REV:-c73767c24778e5fc823a8f7071a034061012755b}  # 2026-12-09
     MODEL=$MODELS/Qwen4-35B-A3B-Ciru-MASTERCLASS
-    # its model.json has eight presets, so loom-serve needs one named (it only picks alone when there is one):
-    # vision-mtp-256k is the 262K / 8-row layout Fast102 and Ultra's single chat preset run
-    SERVE=$MODEL GGUF='parameter/winner-v5e-core-00001-of-00002.gguf parameter/ple-00002-of-00002.gguf' MTP=parameter/mtp-foundry-g4.gguf PRESET=${CIRU_LOOM_PRESET:-vision-mtp-256k} LOOM=1 ;;
+    DEF_PRESET=vision-mtp-256k
+    if [ -z "${CIRU_LOOM_PRESET:-}" ]; then  # ./harness config -> preset; explicit CIRU_LOOM_PRESET wins
+      case "$(sed -n 's/.*"ciru_preset"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$PI_DIR/harness-extras.json" 2>/dev/null | head -n1)" in
+        interactive) DEF_PRESET=vision-dflash-256k ;;
+        long-1m)     DEF_PRESET=vision-dflash-1m-c8; LOOM_POOL=${CIRU_LOOM_POOL:-elastic}; CIRU_LOOM_MEM_BYTES=${CIRU_LOOM_MEM_BYTES:-100000000000} ;;
+      esac
+    fi
+    SERVE=$MODEL GGUF='parameter/winner-v5e-core-00001-of-00002.gguf parameter/ple-00002-of-00002.gguf' MTP='parameter/mtp-foundry-g4.gguf parameter/dflash2-qwen4-q4_k.gguf' PRESET=${CIRU_LOOM_PRESET:-$DEF_PRESET} LOOM=1 ;;
   qwen4-ultra)  # CiruHaloUltra Q8_0 on hrx-loom 0.3.0 (59.1 GB target + 2.0 GB MTP-3 draft + 0.9 GB vision)
     HF_REPO=ciruai/Qwen4-35B-A3B-CiruHaloUltra HF_REV=${CIRU_HF_REV:-b433f85f723b9a7620fba0abffac88d265cffbdd}  # 2026-12-06
     MODEL=$MODELS/Qwen4-35B-A3B-CiruHaloUltra

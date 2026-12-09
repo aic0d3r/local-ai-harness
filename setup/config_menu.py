@@ -84,7 +84,8 @@ def _config_menu():
         sc = common.sidecar_on(eng)
         voice = bool(common.jget(common.EXTRAS, {}).get("voice"))
         streams, par = p.get("streams"), common.jget(common.EXTRAS, {}).get("parallel", "auto")  # streams: ./harness tune's count
-        auto_n = max(1, streams - 1) if type(streams) is int and streams >= 1 else 4
+        cpre = common.ciru_preset() if common.ciru_preset_switch(eng) else None
+        auto_n = common.CIRU_PRESETS[cpre][3] if cpre else (max(1, streams - 1) if type(streams) is int and streams >= 1 else 4)
         multi = bool(eng) and sum(eng in v["engines"] for v in common.catalog().values()) > 1  # loads the model answer: a model row
         own = eng and not multi and eng != common.CUSTOM  # serves its own model: the model answer is not its
         notes = []
@@ -118,6 +119,7 @@ def _config_menu():
             ("voice", "voice", "on" if voice else "off", "Lemonade STT/TTS"),
             ("parallel", "parallel", f"auto ({auto_n})" if par == "auto" else "1 (off)" if par == 1 else str(par),
                 "subagents at once"),
+            *([("ciru-preset", "preset", cpre, common.CIRU_PRESETS[cpre][4])] if cpre else []),
             *([("vision", "vision", "on" if common.vision_on() else "off", "image input; off frees ~1 GB, next start")] if eng and common.vision_switch(eng) else []),
             ("update", "update check", "on" if upd == "1" else "off", "never installs"),
             ("share", "bench sharing", "off" if benchmarks.share_pref() == "0" else "ask", "offer to post speeds after a probe"),
@@ -229,8 +231,33 @@ def _config_menu():
                 if x.get("id") == p.get("model"):
                     x["input"] = ["text", "image"] if on else ["text"]
                     common.jput(mj, m)
+        elif k == "ciru-preset":
+            opts = [f"{name:<12} {cfg[4]}" for name, cfg in common.CIRU_PRESETS.items()]
+            got = tui.choose("CIRU MASTERCLASS preset?", opts, False, esc=tui.BACK)
+            if got is tui.BACK:
+                continue
+            chosen = got.split()[0]
+            if chosen == cpre:
+                continue
+            st = common.jget(common.EXTRAS, {})
+            prev = st.get("ciru_preset")
+            st["ciru_preset"] = chosen
+            common.jput(common.EXTRAS, st)
+            running = {x["engine"]: x for x in _hw.detect()["engines"]}
+            if eng in running and tui.ask_yn(f"Restart {common.ename(eng)} now for preset {chosen}?", True):
+                others = {x: v for x, v in running.items() if x != eng}
+                plan = _h.plan_start(eng, others, ask_start=False)
+                if plan is not None and _h.stop_engine(eng, running) and _h.start_engine(eng, others, plan):
+                    _, tuned = _hw.measured(eng, p.get("model")) or (None, {})
+                    _h.apply(eng, p.get("model"), tuned)
+                else:
+                    if prev is None: st.pop("ciru_preset", None)
+                    else: st["ciru_preset"] = prev
+                    common.jput(common.EXTRAS, st)
+                    print("  ! restart failed; preset unchanged")
         elif k == "parallel":
-            hint = (f"{common.ename(eng)} measured {streams} stream{'s' if streams != 1 else ''}; auto leaves one to this session"
+            hint = (f"CIRU preset {cpre} defaults auto to {auto_n}" if cpre else
+                    f"{common.ename(eng)} measured {streams} stream{'s' if streams != 1 else ''}; auto leaves one to this session"
                     if type(streams) is int and streams >= 1 and eng else "unprobed (./harness tune measures your engine); auto uses 4")
             got = tui.choose(f"Subagents at once? {hint}",
                              [f"auto ({auto_n})", "1 (off)", *map(str, range(2, 9))], False, esc=tui.BACK)

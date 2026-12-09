@@ -36,7 +36,9 @@ const concurrency = (): number => {
 	const read = (f: string) => {
 		try { return JSON.parse(fs.readFileSync(path.join(getAgentDir(), f), "utf8")); } catch { return {}; }
 	};
-	return workersFor(read("harness-extras.json").parallel, read("harness-profile.json").streams);
+	const ex = read("harness-extras.json"), prof = read("harness-profile.json");
+	const preset = prof.engine === "ciru" && prof.model === "Qwen4-35B-A3B-Ciru-MASTERCLASS" ? (ex.ciru_preset || "balanced") : undefined;
+	return workersFor(ex.parallel, prof.streams, preset);
 };
 const COLLAPSED_ITEM_COUNT = 10;
 const PER_TASK_OUTPUT_CAP = 50 * 1024;

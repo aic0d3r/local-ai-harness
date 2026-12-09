@@ -274,6 +274,22 @@ def engine_log(engine):
 # ---------- extras (asked once, answers saved) ----------
 EXTRAS = os.path.join(AGENT, "harness-extras.json")
 
+# CIRU MASTERCLASS v6.0 coding presets: name -> (loom preset, pool, mem_bytes, auto parallel, description)
+CIRU_PRESETS = {
+    "balanced": ("vision-mtp-256k", "fixed", "", 4, "vision-mtp-256k, 256K fixed, auto 4 subagents"),
+    "interactive": ("vision-dflash-256k", "fixed", "", 2, "vision-dflash-256k, 256K fixed, fastest 1-stream, auto 2"),
+    "long-1m": ("vision-dflash-1m-c8", "elastic", "100000000000", 2, "vision-dflash-1m-c8, 1M elastic 100 GB, auto 2"),
+}
+
+
+def ciru_preset():
+    v = jget(EXTRAS, {}).get("ciru_preset", "balanced")
+    return v if v in CIRU_PRESETS else "balanced"
+
+
+def ciru_preset_switch(engine):
+    return engine == "ciru" and engine_model(engine) == "qwen4-q4"
+
 
 # file extension -> serena language_servers name
 LANGS = {".py": "python", ".ts": "typescript", ".tsx": "typescript", ".js": "typescript", ".jsx": "typescript",

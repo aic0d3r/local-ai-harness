@@ -524,7 +524,7 @@ os.makedirs(os.path.join(lvenv, "bin"))
 with open(os.path.join(lvenv, "bin", "loom-serve"), "w") as _f:
     _f.write("#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$*\"\n")
 os.chmod(os.path.join(lvenv, "bin", "loom-serve"), 0o755)
-for fam, pkg, files, preset in (("qwen4-q4", "Qwen4-35B-A3B-Ciru-MASTERCLASS", ("winner-v5e-core-00001-of-00002.gguf", "ple-00002-of-00002.gguf", "mtp-foundry-g4.gguf"), "vision-mtp-256k"),
+for fam, pkg, files, preset in (("qwen4-q4", "Qwen4-35B-A3B-Ciru-MASTERCLASS", ("winner-v5e-core-00001-of-00002.gguf", "ple-00002-of-00002.gguf", "mtp-foundry-g4.gguf", "dflash2-qwen4-q4_k.gguf"), "vision-mtp-256k"),
                                 ("qwen4-ultra", "Qwen4-35B-A3B-CiruHaloUltra", ("Qwen4-35B-A3B-CiruHaloUltra.gguf", "mtp-Qwen4-35B-A3B-Q8_0.gguf"), "")):
     assert subprocess.run(["bash", cl, "--print-model"], capture_output=True, text=True, env=ce(fam)).stdout.strip() == f"{cm}/{pkg}/model.json"
     assert subprocess.run(["bash", cl, "--check"], capture_output=True, text=True, env=ce(fam, CIRU_LOOM_VENV=lvenv)).returncode == 1
@@ -543,6 +543,17 @@ for fam, pkg, files, preset in (("qwen4-q4", "Qwen4-35B-A3B-Ciru-MASTERCLASS", (
 out_el = subprocess.run(["bash", cl], capture_output=True, text=True,
                         env=ce("qwen4-q4", CIRU_LOOM_VENV=lvenv, CIRU_LOOM_POOL="elastic", CIRU_LOOM_MEM_BYTES="98000000000", CIRU_LOOM_PRESET="vision-mtp-1m-c8")).stdout
 assert "--pool_backing=elastic" in out_el and "--memory_bytes=98000000000" in out_el and "--preset=vision-mtp-1m-c8" in out_el, out_el
+# saved ciru_preset in harness-extras.json maps balanced/interactive/long-1m; explicit CIRU_LOOM_PRESET overrides it
+_ex_f = os.path.join(cm, "harness-extras.json")
+open(_ex_f, "w").write('{"ciru_preset": "interactive"}')
+out_int = subprocess.run(["bash", cl], capture_output=True, text=True, env=ce("qwen4-q4", CIRU_LOOM_VENV=lvenv)).stdout
+assert "--preset=vision-dflash-256k" in out_int and "--pool_backing=fixed" in out_int, out_int
+open(_ex_f, "w").write('{"ciru_preset": "long-1m"}')
+out_1m = subprocess.run(["bash", cl], capture_output=True, text=True, env=ce("qwen4-q4", CIRU_LOOM_VENV=lvenv)).stdout
+assert "--preset=vision-dflash-1m-c8" in out_1m and "--pool_backing=elastic" in out_1m and "--memory_bytes=100000000000" in out_1m, out_1m
+out_ov = subprocess.run(["bash", cl], capture_output=True, text=True, env=ce("qwen4-q4", CIRU_LOOM_VENV=lvenv, CIRU_LOOM_PRESET="he-fast-c32")).stdout
+assert "--preset=he-fast-c32" in out_ov and "--pool_backing=fixed" in out_ov, out_ov
+os.remove(_ex_f)
 _old_cm = os.environ.get("CIRU_MODELS")
 os.environ["CIRU_MODELS"] = cm
 assert h.has_weights("ciru", "qwen4-q4") and h.has_weights("ciru", "qwen4-ultra")

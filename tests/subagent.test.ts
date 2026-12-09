@@ -53,6 +53,12 @@ test("parallel workers: the config number wins, else tuned streams minus the ses
 	expect(workersFor("auto", undefined)).toBe(4); // never tuned: the old default
 	expect(workersFor(0, "x")).toBe(4);
 	expect(workersFor(1.5, 2)).toBe(1);
+	// CIRU MASTERCLASS preset drives "auto" even when tune measured 8 streams; explicit numeric parallel still wins
+	expect(workersFor("auto", 8, "balanced")).toBe(4);
+	expect(workersFor("auto", 8, "interactive")).toBe(2);
+	expect(workersFor("auto", 8, "long-1m")).toBe(2);
+	expect(workersFor(6, 8, "interactive")).toBe(6);
+	expect(workersFor("auto", 8, "unknown")).toBe(7);
 });
 
 test("the tool against a fake pi child (its own process: mock.module is process-wide)", async () => {
