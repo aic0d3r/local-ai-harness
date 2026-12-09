@@ -193,7 +193,7 @@ quantization details.
 <!-- community-bench:start -->
 Community-reported, not verified here ([all results](docs/COMMUNITY-RESULTS.md); `./harness bench --share` adds yours):
 
-- Strix Halo, 128 GB unified: 162.0 t/s decode on code, CIRU hrx-loom v0.3.0 · Qwen4-35B-A3B-Ciru-MASTERCLASS (n=1)
+- Strix Halo, 128 GB unified: 165.0 t/s decode on code, CIRU hrx-loom v0.3.0 · Qwen4-35B-A3B-Ciru-MASTERCLASS (n=1)
 <!-- community-bench:end -->
 
 Measured and reported models on Strix Halo 128 GB ([all benchmarks](docs/BENCHMARKS.md#engines-on-strix-halo)):

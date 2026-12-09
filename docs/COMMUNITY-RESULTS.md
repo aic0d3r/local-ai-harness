@@ -10,7 +10,7 @@ Complete runs only, one run per machine (its latest), sorted fastest-first by co
 
 | Engine | Model | Quant | Code t/s | Prose t/s | Prefill t/s | @depth t/s | Power | n |
 |---|---|---|---:|---:|---:|---:|---:|---:|
-| CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-MASTERCLASS | ? | 162.0 | 126.5 | 3433.0 | 146.5 | 60W | 1 |
+| CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-MASTERCLASS | ? | 165.0 | 130.0 | 3424.0 | 147.2 | 60W | 1 |
 | halogen v0.22.4 | halogen-qwen4-35b-a3b | qwen4-35b-a3b-ht4.hgn | 140.2 | 106.1 | 3055.7 | 128.8 | 60W | 1 |
 | halogen v0.21.0 | halogen-qwen4-35b-a3b | qwen4-35b-a3b-ht4.hgn | 124.2 | 101.4 | 3071.8 | 110.4 | 70W | 1 |
 | gufo v0.40.0 | qwen4-q4 (MTP 12-07) | UD-Q4_K_XL | 114.6 | 87.4 | 2624.3 | 101.3 | 60W | 1 |
@@ -36,7 +36,7 @@ Each machine's latest run; earlier re-posts stay in `data/community-bench.jsonl`
 
 | Engine | Model | Code t/s | Prose t/s | Prefill t/s | Power | Timing | Reporter | Issue | Date |
 |---|---|---:|---:|---:|---:|---|---|---|---|
-| CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-MASTERCLASS | 162.0 | 126.5 | 3433.0 | 60W | client | @aic0d3r | [#20](https://github.com/aic0d3r/local-ai-harness/issues/20) | 2026-12-08 |
+| CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-MASTERCLASS | 165.0 | 130.0 | 3424.0 | 60W | client | @aic0d3r | [#23](https://github.com/aic0d3r/local-ai-harness/issues/23) | 2026-12-10 |
 | halogen v0.22.4 | halogen-qwen4-35b-a3b | 140.2 | 106.1 | 3055.7 | 60W | engine | @aic0d3r | [#21](https://github.com/aic0d3r/local-ai-harness/issues/21) | 2026-12-08 |
 | halogen v0.21.0 | halogen-qwen4-35b-a3b | 124.2 | 101.4 | 3071.8 | 70W | engine | @aic0d3r | [#16](https://github.com/aic0d3r/local-ai-harness/issues/16) | 2026-12-07 |
 | gufo v0.40.0 | qwen4-q4 (MTP 12-07) | 114.6 | 87.4 | 2624.3 | 60W | engine | @aic0d3r | [#22](https://github.com/aic0d3r/local-ai-harness/issues/22) | 2026-12-08 |
