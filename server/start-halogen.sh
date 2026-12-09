@@ -213,7 +213,7 @@ fi
 python3 - "$CTX" "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../setup" <<'PY' || true
 import json, os, sys
 ctx = int(sys.argv[1])
-sys.path.insert(0, sys.argv[2]); import jsonio  # atomic, keeps a 0600 models.json at 0600
+sys.path.insert(0, sys.argv[2]); import jsonio, hw  # jsonio: atomic, keeps a 0600 models.json at 0600
 base = os.environ.get("PI_CODING_AGENT_DIR") or os.path.join(os.environ.get("PI_HOME") or os.path.expanduser("~/.pi"), "agent")
 mp = os.path.join(base, "models.json")
 try:
@@ -226,13 +226,11 @@ try:
     sp = os.path.join(os.path.dirname(mp), "settings.json")
     s = json.load(open(sp))
     comp = s.setdefault("compaction", {})
-    # only overwrite launcher-owned values; a /tune compactAt survives a restart
-    # ...unless it no longer fits this window: a 262k-day /tune value on a 65k day
-    # (e.g. 60144 from /tune reset) left ~5k of room and compacted every turn
-    # same rule as sync_ctx/reserve_for in setup/harness.py: a quarter of the window, at most 60k
-    if comp.get("reserveTokens") in (None, 10240, 16384, 60000) or comp["reserveTokens"] >= ctx // 2:
-        comp["reserveTokens"] = min(60000, ctx // 4)
-    jsonio.put(sp, s, 2)
+    # only overwrite a reserve we own; a /tune compactAt survives a restart. Same rule as sync_ctx/apply(): hw reads
+    # the marker harness-profile.json remembers, so a stale value from another window moves and a /tune value stays
+    if hw.reserve_is_ours(comp.get("reserveTokens"), ctx, (hw.common.active() or {}).get("reserveTokens")) and comp.get("reserveTokens") != hw.reserve_for(ctx):
+        comp["reserveTokens"] = hw.reserve_for(ctx)
+        jsonio.put(sp, s, 2)
 except FileNotFoundError:
     pass  # no pi wiring (--no-pi) or not set up yet: nothing to sync
 except (OSError, ValueError) as e:

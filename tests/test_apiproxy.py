@@ -112,4 +112,8 @@ try:
     post("/v1/messages", {"messages": []}, ("x-api-key", "wrong")); raise AssertionError("a wrong key must be refused")
 except urllib.error.HTTPError as e:
     assert e.code == 401 and json.load(e)["type"] == "error"
+# events(): a torn or empty data: line from the engine is skipped, the rest of the stream and the end event still come through
+assert list(p.events(iter([b'data: {"choices":[{"delta":{"content":"hi"}}]}\n', b'data: {"choices": [{"delta":{"con\n',
+                                b"data: \n", b'data: {"choices":[{"delta":{"content":"!"},"finish_reason":"stop"}]}\n', b"data: [DONE]\n"]))) \
+    == [("text", "hi"), ("text", "!"), ("end", "stop", {})]
 print("ok")

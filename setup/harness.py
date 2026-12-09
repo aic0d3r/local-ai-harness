@@ -232,7 +232,7 @@ def engine_menu(running, esc=None):
 
 def stop_process(port):
     """SIGTERM the process listening on port (ours only: ss shows pids of the current user), wait until it lets go."""
-    pids = set(re.findall(r"pid=(\d+)", subprocess.run(["ss", "-ltnpH", f"sport = :{port}"], capture_output=True, text=True).stdout))
+    pids = set(re.findall(r"pid=(\d+)", common.tool("ss", "-ltnpH", f"sport = :{port}").stdout))
     if not pids:
         return False
     for p in pids:
@@ -241,7 +241,7 @@ def stop_process(port):
         except OSError:
             return False
     for _ in range(30):
-        if not subprocess.run(["ss", "-ltnH", f"sport = :{port}"], capture_output=True, text=True).stdout.strip():
+        if not common.tool("ss", "-ltnH", f"sport = :{port}").stdout.strip():
             return True
         time.sleep(2)
     return False

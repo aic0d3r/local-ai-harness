@@ -207,6 +207,17 @@ assert json.load(open(f"{AGENT}/settings.json"))["compaction"]["reserveTokens"] 
 h.jput(f"{AGENT}/settings.json", {"compaction": {"reserveTokens": 12345}})
 h.sync_ctx("gufo")
 assert json.load(open(f"{AGENT}/settings.json"))["compaction"]["reserveTokens"] == 12345
+# the halogen launcher's sync runs this same rule (it imports hw.reserve_is_ours): run its block as the launcher does, on a
+# 131072-day marker now served at 262144: the stale reserve moves (the inline copy used to keep it, and rewrite /tune values by a literal list)
+h.jput(f"{AGENT}/models.json", {"providers": {"halogen": {"models": [{"id": "halogen-qwen3.8-flash-next", "contextWindow": 131072}]}}})
+sh = open(os.path.join(h.REPO, "server", "start-halogen.sh")).read()
+sync = sh[sh.index("import json, os, sys\nctx = int(sys.argv[1])"):]; sync = sync[:sync.index("\nPY\n")]
+for reserve, marker, want in ((32768, 32768, 60000), (50000, 60000, 50000)):
+    h.jput(f"{AGENT}/settings.json", {"compaction": {"enabled": True, "reserveTokens": reserve}})
+    h.jput(f"{AGENT}/harness-profile.json", {"engine": "halogen", "reserveTokens": marker})
+    r = subprocess.run([sys.executable, "-", "262144", os.path.join(h.REPO, "setup")], input=sync, text=True, capture_output=True)
+    assert r.returncode == 0 and not r.stderr, (r.returncode, r.stderr)
+    assert json.load(open(f"{AGENT}/settings.json"))["compaction"]["reserveTokens"] == want, (reserve, marker)
 h.jput(f"{AGENT}/harness-profile.json", saved_profile)
 # started gufo but detect names the port something else: keep the engine we started
 d = {"engines": [{"engine": "strata", "port": srv.server_port, "models": ["m"]}]}

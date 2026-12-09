@@ -232,7 +232,12 @@ def events(resp):
         line = line.decode(errors="replace").strip()
         if not line.startswith("data:") or line.endswith("[DONE]"):
             continue
-        d = json.loads(line[5:])
+        try:
+            d = json.loads(line[5:])
+        except ValueError:
+            continue  # a torn or malformed line from the engine: skip it, the stream goes on
+        if not isinstance(d, dict):
+            continue
         usage = d.get("usage") or usage
         for c in d.get("choices") or []:
             dl = c.get("delta") or {}
