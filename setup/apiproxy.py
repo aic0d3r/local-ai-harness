@@ -283,12 +283,16 @@ class Bridge(BaseHTTPRequestHandler):
             r = e
         except OSError as e:
             return self._err(False, 502, f"engine unreachable: {e}")
-        self.send_response(r.status)
-        self.send_header("Content-Type", r.headers.get("Content-Type", "application/json"))
-        self.end_headers()
-        while chunk := r.read1(65536) if hasattr(r, "read1") else r.read(65536):
-            self.wfile.write(chunk)
-            self.wfile.flush()
+        with r:
+            self.send_response(r.status)
+            self.send_header("Content-Type", r.headers.get("Content-Type", "application/json"))
+            self.end_headers()
+            try:
+                while chunk := r.read1(65536) if hasattr(r, "read1") else r.read(65536):
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # client hung up mid-response: with-block closes upstream socket right away
 
     def do_GET(self):
         if not self._authorized():
@@ -315,28 +319,30 @@ class Bridge(BaseHTTPRequestHandler):
         try:
             up = self._up("POST", "/v1/chat/completions", json.dumps(req).encode())
         except urllib.error.HTTPError as e:
-            return self._err(anth, e.code, e.read().decode(errors="replace")[:2000])
+            with e:
+                return self._err(anth, e.code, e.read().decode(errors="replace")[:2000])
         except OSError as e:
             return self._err(anth, 502, f"engine unreachable: {e}")
         name, custom = b.get("model") or self.model, custom_tools(b)
-        if not req["stream"]:
-            r = json.load(up)
-            return self._json(200, chat_to_anthropic(r, name) if anth else chat_to_response(r, name, custom))
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-cache")
-        self.end_headers()
+        with up:
+            if not req["stream"]:
+                r = json.load(up)
+                return self._json(200, chat_to_anthropic(r, name) if anth else chat_to_response(r, name, custom))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
 
-        def send(ev, data):
-            self.wfile.write(f"event: {ev}\ndata: {json.dumps(data)}\n\n".encode())
-            self.wfile.flush()
-        try:
-            if anth:
-                anthropic_stream(events(up), name, send)
-            else:
-                responses_stream(events(up), name, custom, send)
-        except (BrokenPipeError, ConnectionResetError):
-            pass  # the client hung up (Esc in Claude Code): nothing left to tell it
+            def send(ev, data):
+                self.wfile.write(f"event: {ev}\ndata: {json.dumps(data)}\n\n".encode())
+                self.wfile.flush()
+            try:
+                if anth:
+                    anthropic_stream(events(up), name, send)
+                else:
+                    responses_stream(events(up), name, custom, send)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # the client hung up (Esc in Claude Code): with-block closes upstream socket right away
 
 
 def server(upstream, key, model, port):

@@ -115,10 +115,7 @@ def provider(url, eng):
     # every file read before the first write: a parse error stops here, with nothing half written
     m, st, have_prof = read_json(path, {}), read_json(sp, {}), read_json(prof, {})
     ctx, inp = 131072, ["text"]  # when the answer names neither
-    key = None
-    if eng == "strata":  # Strata's Docker image serves only with its key: the same file the wizard reads
-        from harness import strata_key
-        key = strata_key()
+    key = common.strata_key() if eng == "strata" else None  # Strata's Docker image serves only with its key
     try:
         req = urllib.request.Request(url + "/v1/models", headers={"Authorization": f"Bearer {key}"} if key else {})
         d = json.load(urllib.request.urlopen(req, timeout=3))["data"][0]
@@ -129,8 +126,15 @@ def provider(url, eng):
         print(f"  {eng} not answering - provider not added; re-run once it is up")
         return False
     P = m.setdefault("providers", {})
-    if eng in P:
+    if eng in P and any(x.get("id") == mid for x in P[eng].get("models", [])):
         print(f"  {eng} provider exists - left untouched")
+    elif eng in P:
+        # Strata/gufo switched models: prepend the served model id while keeping the user's apiKey and other entries
+        fresh = entries.build_provider(url + "/v1", eng, mid, int(ctx), inp)["models"]
+        P[eng]["models"] = fresh + [x for x in P[eng].get("models", []) if x.get("id") != mid]
+        print(f"  updated {eng} provider with model {mid}")
+        if st.get("defaultProvider") == eng:
+            st["defaultModel"] = mid
     else:
         # the same builder as the wizard: reasoning, chat-template, sampling and thinking levels come from config/profiles.json
         P[eng] = entries.build_provider(url + "/v1", eng, mid, int(ctx), inp)  # set the apiKey by hand if the engine runs with one
@@ -205,8 +209,9 @@ def halogen_providers():
         changed = True
     # the pi-llama-cpp package (if pre-installed) does the same autodetecting; we use the models.json providers
     pkgs = s.get("packages", [])
-    if any("pi-llama-cpp" in p for p in pkgs):
-        s["packages"] = [p for p in pkgs if "pi-llama-cpp" not in p]
+    pkg_src = lambda p: p if isinstance(p, str) else p.get("source", "")  # pi allows {"source": ...} entries
+    if any("pi-llama-cpp" in pkg_src(p) for p in pkgs):
+        s["packages"] = [p for p in pkgs if "pi-llama-cpp" not in pkg_src(p)]
         changed = True
         print("  removed npm:pi-llama-cpp package (duplicates harness model list)")
     if changed:

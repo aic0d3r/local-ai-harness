@@ -2396,3 +2396,85 @@ assert h.jget(os.path.join(h.AGENT, "harness-profile.json"))["streams"] == 4
 h.apply("llamacpp", "Qwen3-8B", {})
 assert "streams" not in h.jget(os.path.join(h.AGENT, "harness-profile.json"))
 print("ok: parallel stream probe and profile")
+
+# osmos DeepSeek-V4.1-Flash abliterated support and consistent hw_key
+assert h.common.has_abl("osmos", "deepseek") is True
+assert h._hw.hw_key("osmos", "osmos-osmos-evo", "abliterated", "deepseek") == h._hw.hw_key("osmos", "osmos-osmos-evo", "abliterated", "flash-next")
+
+# --no-pi finish() writes harness-profile.json before calling verified(eng)
+order = []
+prof_path = os.path.join(h.AGENT, "harness-profile.json")
+if os.path.exists(prof_path): os.remove(prof_path)
+saved_fin = (h.common.no_pi, h.verified)
+try:
+    h.common.no_pi = lambda: True
+    def fake_verified(eng):
+        order.append(("verified", os.path.exists(prof_path), h.jget(prof_path).get("engine")))
+        return True
+    h.verified = fake_verified
+    h.finish("osmos", "osmos-model", True)
+finally:
+    h.common.no_pi, h.verified = saved_fin
+assert order == [("verified", True, "osmos")], order
+
+# has_weights() covers ciru inkling2-mini/tess-4.5, gufo inkling2-mini, and kyojin glm-5.3-flash
+hw_tmp = tempfile.mkdtemp()
+try:
+    saved_env3 = {k: os.environ.get(k) for k in ("CIRU_MODELS", "GUFO_MODELS_DIR", "KYOJIN_MODEL_DIR")}
+    try:
+        os.environ["CIRU_MODELS"] = os.path.join(hw_tmp, "ciru")
+        os.environ["GUFO_MODELS_DIR"] = os.path.join(hw_tmp, "gufo")
+        os.environ["KYOJIN_MODEL_DIR"] = os.path.join(hw_tmp, "kyojin")
+        assert h._hw.has_weights("ciru", "inkling2-mini") is False
+        assert h._hw.has_weights("ciru", "tess-4.5") is False
+        assert h._hw.has_weights("gufo", "inkling2-mini") is False
+        assert h._hw.has_weights("kyojin", "glm-5.3-flash") is False
+        os.makedirs(os.path.join(hw_tmp, "ciru", "Inkling-2-Mini-CIRU-Halo-Agent-gfx1151"), exist_ok=True)
+        open(os.path.join(hw_tmp, "ciru", "Inkling-2-Mini-CIRU-Halo-Agent-gfx1151", "model-00001-of-00001.safetensors"), "w").write("x")
+        os.makedirs(os.path.join(hw_tmp, "ciru", "Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151"), exist_ok=True)
+        open(os.path.join(hw_tmp, "ciru", "Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151", "model-00001-of-00001.safetensors"), "w").write("x")
+        os.makedirs(os.path.join(hw_tmp, "gufo", "inkling2"), exist_ok=True)
+        open(os.path.join(hw_tmp, "gufo", "inkling2", "inkling2-mini.gguf"), "w").write("x")
+        os.makedirs(os.path.join(hw_tmp, "kyojin"), exist_ok=True)
+        open(os.path.join(hw_tmp, "kyojin", "config.json"), "w").write("{}")
+        open(os.path.join(hw_tmp, "kyojin", "model.safetensors.index.json"), "w").write("{}")
+        assert h._hw.has_weights("ciru", "inkling2-mini") is True
+        assert h._hw.has_weights("ciru", "tess-4.5") is True
+        assert h._hw.has_weights("gufo", "inkling2-mini") is True
+        assert h._hw.has_weights("kyojin", "glm-5.3-flash") is True
+    finally:
+        for k, v in saved_env3.items():
+            if v is None: os.environ.pop(k, None)
+            else: os.environ[k] = v
+
+    # find-gguf CLI resolves shared GGUF with --allow-incomplete and --dir
+    fg_dir = os.path.join(hw_tmp, "fg")
+    os.makedirs(fg_dir, exist_ok=True)
+    fg_file = os.path.join(fg_dir, "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf")
+    open(fg_file, "w").write("gguf")
+    fg_env = dict(os.environ, HOME=hw_tmp, HF_HUB_CACHE=os.path.join(hw_tmp, "hf"), STRATA_DATA=os.path.join(hw_tmp, "strata"))
+    r_fg = subprocess.run([sys.executable, os.path.join(h.REPO, "setup", "harness.py"), "find-gguf", "qwen4-q4", "--dir", fg_dir, "--allow-incomplete"],
+                          env=fg_env, capture_output=True, text=True, check=True)
+    assert r_fg.stdout.strip() == fg_file, r_fg.stdout
+    r_fg_strict = subprocess.run([sys.executable, os.path.join(h.REPO, "setup", "harness.py"), "find-gguf", "qwen4-q4", "--dir", fg_dir],
+                                 env=fg_env, capture_output=True, text=True)
+    assert r_fg_strict.stdout.strip() == "", r_fg_strict.stdout  # shard 2 missing without --allow-incomplete
+
+    # update-qwen4-mtp.sh splits a `#!/usr/bin/env python3` shebang cleanly instead of execing it as one filename
+    fake_bin = os.path.join(hw_tmp, "bin")
+    os.makedirs(fake_bin, exist_ok=True)
+    fake_hf = os.path.join(fake_bin, "hf")
+    open(fake_hf, "w").write("#!/usr/bin/env python3\nimport sys\nprint('FAKE_HF', sys.argv[1:])\n")
+    os.chmod(fake_hf, 0o755)
+    # Create a tiny fake shard so update-qwen4-mtp.sh reaches the python3 step (and fails on missing gguf_new_metadata, NOT `No such file or directory` on `/usr/bin/env python3`)
+    mtp_dir = os.path.join(hw_tmp, "qwen4")
+    os.makedirs(os.path.join(mtp_dir, "UD-Q4_K_XL"), exist_ok=True)
+    open(os.path.join(mtp_dir, "UD-Q4_K_XL", "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"), "wb").write(b"GGUF")
+    open(os.path.join(mtp_dir, "UD-Q4_K_XL", "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"), "wb").write(b"GGUF")
+    env_mtp = dict(os.environ, PATH=fake_bin + ":" + os.environ.get("PATH", ""), HF_BIN=fake_hf)
+    r_mtp = subprocess.run(["bash", os.path.join(h.REPO, "scripts", "update-qwen4-mtp.sh"), mtp_dir],
+                           env=env_mtp, capture_output=True, text=True)
+    assert "/usr/bin/env python3: No such file or directory" not in r_mtp.stderr, r_mtp.stderr
+finally:
+    shutil.rmtree(hw_tmp, ignore_errors=True)
+print("ok: audit regression checks")

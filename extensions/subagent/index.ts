@@ -363,7 +363,7 @@ async function runSingleAgent(
 		agent: agentName,
 		agentSource: agent.source,
 		task,
-		exitCode: 0,
+		exitCode: -1, // -1 = still running (parallel progress counts done as exitCode !== -1)
 		messages: [],
 		stderr: "",
 		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 },
@@ -477,9 +477,11 @@ async function runSingleAgent(
 				if (currentResult.stderr.length < MAX_STDERR_BYTES) currentResult.stderr += data;
 			});
 
+			let killProc: (() => void) | undefined;
 			const done = () => {
 				if (limitTimer) clearTimeout(limitTimer);
 				if (hardKill) clearTimeout(hardKill);
+				if (signal && killProc) signal.removeEventListener("abort", killProc);
 			};
 			proc.on("close", (code, sig) => {
 				done();
@@ -496,7 +498,7 @@ async function runSingleAgent(
 			});
 
 			if (signal) {
-				const killProc = () => {
+				killProc = () => {
 					wasAborted = true;
 					stop();
 				};

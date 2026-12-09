@@ -68,6 +68,14 @@ m["apiKey"] = "secret"
 json.dump({"providers": {"strata": m}}, open(os.path.join(AGENT, "models.json"), "w"))
 assert "left untouched" in run(adopt.provider, url, "strata")
 assert json.load(open(os.path.join(AGENT, "models.json")))["providers"]["strata"]["apiKey"] == "secret"
+# provider() updates an existing provider when the served model id changes, keeping apiKey and updating defaultModel
+m_old = dict(m, models=[{"id": "old-model"}])
+json.dump({"providers": {"strata": m_old}}, open(os.path.join(AGENT, "models.json"), "w"))
+json.dump({"defaultProvider": "strata", "defaultModel": "old-model"}, open(os.path.join(AGENT, "settings.json"), "w"))
+out_upd = run(adopt.provider, url, "strata")
+m_new = json.load(open(os.path.join(AGENT, "models.json")))["providers"]["strata"]
+assert "updated strata provider with model m1" in out_upd and m_new["apiKey"] == "secret" and [x["id"] for x in m_new["models"]] == ["m1", "old-model"], (out_upd, m_new)
+assert json.load(open(os.path.join(AGENT, "settings.json")))["defaultModel"] == "m1"
 # Strata in Docker serves only with its key: the probe sends it and the new provider stores it
 NEED = "k1"
 os.environ["STRATA_DATA"] = tempfile.mkdtemp()
@@ -182,5 +190,13 @@ assert "reviewed version" not in run(adopt.packages)
 open(adopt.PIN_DECLINED, "w").write(f"{P[0][1]}\n")
 assert "reviewed version" in run(adopt.packages)
 os.remove(adopt.PIN_DECLINED)
+
+# halogen_providers() handles dict-form package entries when stripping pi-llama-cpp
+json.dump({}, open(os.path.join(AGENT, "models.json"), "w"))
+settings_p = os.path.join(AGENT, "settings.json")
+json.dump({"packages": [{"source": "npm:pi-llama-cpp"}, {"source": "npm:keep-me"}, "git:foo"]}, open(settings_p, "w"))
+run(adopt.halogen_providers)
+pkgs = json.load(open(settings_p))["packages"]
+assert pkgs == [{"source": "npm:keep-me"}, "git:foo"], pkgs
 
 print("ok")

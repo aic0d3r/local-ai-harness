@@ -107,6 +107,7 @@ export default function (pi: ExtensionAPI) {
 	// the main model starts with the map instead of exploratory reads
 	let autoFired = false;
 	let section: string | null = null; // pi rebuilds sections every run: re-set it each turn or turn 2 drops the map and the whole prompt cache
+	pi.on("session_start", async () => { autoFired = false; section = null; });
 	pi.on("before_agent_start", async (event, ctx) => {
 		const opts = (event as { systemPromptOptions?: { sections?: Record<string, string> } }).systemPromptOptions;
 		if (autoFired) { if (section && opts?.sections && isMain(ctx)) opts.sections.repo_map = section; return; }

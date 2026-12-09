@@ -79,6 +79,8 @@ done
 [ -d "$AG/progress" ] && rm -rf "${AG:?}/progress"  # progress-tracker checkpoints
 [ -d "$AG/session-locks" ] && rm -rf "${AG:?}/session-locks"
 [ -d "$AG/pi-out" ] && rm -rf "${AG:?}/pi-out"
+[ -d "$AG/repomaps" ] && rm -rf "${AG:?}/repomaps"
+[ -d "$AG/extensions/pi-rtk-optimizer" ] && rm -rf "${AG:?}/extensions/pi-rtk-optimizer"
 for f in "${STATE[@]}"; do rm -f "${AG:?}/$f"; done  # wizard answers, tuning, markers, logs (all in the backup)
 [ -d "$AG/extensions/optional" ] && rm -rf "$AG/extensions/optional"
 [ -f "$AG/rag-index.py" ] && rm -f "$AG/rag-index.py" && echo "      rag-index.py removed (installed by setup)"

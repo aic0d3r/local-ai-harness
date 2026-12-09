@@ -30,7 +30,7 @@ elif [ "$FAMILY" = qwen4-q4 ] || [ "$FAMILY" = qwen4 ]; then
   MDIR="${GUFO_QWEN4_DIR:-$([ -d "$HOME/LLMBench/models/qwen4-35b-a3b" ] && echo "$HOME/LLMBench/models/qwen4-35b-a3b" || echo "$(dirname "$ENGINE_DIR")/qwen4-35b-a3b")}"
   MODEL_REL=UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
   if [ -z "${GUFO_QWEN4_DIR:-}" ] && [ ! -f "$MDIR/$MODEL_REL" ] && [ ! -f "$MDIR/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf" ]; then
-    FOUND=$(LLAMACPP_FAMILY=qwen4-q4 bash "$(cd "$(dirname "$0")" && pwd)/start-qwen36.sh" --print-model 2>/dev/null)
+    FOUND=$(python3 "$(cd "$(dirname "$0")" && pwd)/../setup/harness.py" find-gguf qwen4-q4 2>/dev/null)
     if [ -n "$FOUND" ] && [ -f "$FOUND" ]; then
       if [[ "$FOUND" == */models--*/snapshots/* ]]; then
         MDIR=${FOUND%%/snapshots/*}; MODEL_REL=${FOUND#"$MDIR"/}

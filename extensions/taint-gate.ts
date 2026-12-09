@@ -82,10 +82,12 @@ export function riskyAfterOutside(toolName: string, input: any, cwd: string): st
 		if (SECRET.test(cmd) || (DOTENV.test(cmd) && WRITEISH.test(cmd)) || ENV_DUMP.test(cmd)) return "touches credentials or dumps the environment";
 		if (STARTUP.test(cmd) && (WRITEISH.test(cmd) || /\bchmod\b|\bcrontab\b(?!\s+-l\b)/.test(cmd))) return "changes a shell startup file, git hook or cron job";
 		if (WIPE.test(cmd)) return "formats or overwrites a disk";
-		// `cd DIR && rm -rf X` runs the rm inside DIR (the last cd before it in the same command), so X resolves from there
-		const cds = [...cmd.matchAll(/(?:^|[;&|]{1,2}\s*)cd\s+("[^"]+"|'[^']+'|\S+)/g)];
+		// `cd DIR && rm -rf X` runs the rm inside DIR (the last cd before it in the same command), so X resolves from there;
+		// bare `cd` (no path, e.g. `cd && rm -rf .` or `cd; rm -rf .`) moves to $HOME
+		const cds = [...cmd.matchAll(/(?:^|[;&|]{1,2}\s*)cd(?:\s+-[LP]+)*(?:\s+--)?(?:\s+("[^"]+"|'[^']+'|[^;&|\s]+))?(?=\s*(?:$|[;&|\n]))/g)];
 		for (const rm of cmd.matchAll(RM_RECURSIVE)) {
-			const dir = cds.filter((c) => c.index! < rm.index!).pop()?.[1];
+			const hit = cds.filter((c) => c.index! < rm.index!).pop();
+			const dir = hit ? (hit[1] ?? "~") : undefined;
 			const targets = rm[0].split(/\s+/).slice(1).filter((a) => !a.startsWith("-"));
 			if (targets.some((t) => t === "*" || t === "/" || !inside(t, dir ? resolveFrom(cwd, dir) : cwd, cwd))) return "deletes recursively outside the project";
 		}

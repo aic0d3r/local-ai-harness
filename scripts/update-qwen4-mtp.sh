@@ -44,14 +44,16 @@ if [ "${1:-}" != --yes ]; then  # by hand: what is due and what it costs, then t
 fi
 
 hf_bin || exit 1
-# the hub library lives in the interpreter hf's shebang names (a uv/venv install), not necessarily python3's
-PY=$(sed -n '1s/^#!//p' "$(readlink -f "$HF_BIN")"); PY=${PY:-python3}
+# the hub library lives in the interpreter hf's shebang names (a uv/venv install), not necessarily python3's;
+# split into words so `#!/usr/bin/env python3` runs `/usr/bin/env` with `python3` instead of a single path with a space
+read -ra PY <<< "$(sed -n '1s/^#!//p' "$(readlink -f "$HF_BIN")")"
+[ "${#PY[@]}" -gt 0 ] || PY=(python3)
 if ! hf_verify "$R" "$REV" "$ROOT" --require "$S1" >/dev/null 2>&1; then
   echo "  patching shard 1 (1-3 min: 0.6 GB download, two reads of the 23 GiB file)"
   G=$(mktemp --suffix=.py); trap 'rm -f "$G"' EXIT
   curl -fsSL "https://huggingface.co/$R/resolve/$REV/MTP/graft_mtp.py" -o "$G" || { echo "  could not fetch graft_mtp.py" >&2; exit 1; }
   # shortcut: graft_mtp.py patches toward the repo's main, not REV; the hf_verify below catches a main that moved on
-  OUT=$("$PY" "$G" "$SHARD" 2>&1) || { printf '%s\n' "$OUT" | sed 's/^/  /' >&2
+  OUT=$("${PY[@]}" "$G" "$SHARD" 2>&1) || { printf '%s\n' "$OUT" | sed 's/^/  /' >&2
     echo "  shard 1 is not the previous release, so nothing was written. Fetch it whole (24.7 GB):" >&2
     echo "    hf download $R $S1 --revision $REV --local-dir $ROOT" >&2; exit 1; }
 fi

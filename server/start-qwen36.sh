@@ -28,7 +28,6 @@
 # scripts/download-abliterated.sh llamacpp) instead of a second ~112 GB model. Not measured here yet: ./harness tune.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
-XDG=${XDG_CACHE_HOME:-$HOME/.cache}
 PORT=${QWEN36_PORT:-8080}  # not plain PORT: an exported PORT=3000 would move it off the port the harness waits on
 CTX=${QWEN36_CTX:-131072}
 SPEC=${QWEN36_SPEC:-2}
@@ -40,35 +39,10 @@ ROCM_IMAGE=ghcr.io/halo-box/strix-llama.cpp@sha256:e5a9396b14e2662a393e77be038af
 [ "${LLAMACPP_BACKEND:-vulkan}" = rocm ] && IMAGE=${QWEN36_IMAGE:-$(pin_value LLAMACPP_ROCM_IMAGE "$ROCM_IMAGE")} \
   || IMAGE=${QWEN36_IMAGE:-$(pin_value LLAMACPP_VULKAN_IMAGE "$VULKAN_IMAGE")}
 
-all_shards() {
-  local f=$1 n i
-  [ -f "$f" ] || return 1
-  if [[ "$f" =~ -00001-of-0*([0-9]+)\.gguf$ ]]; then
-    n=${BASH_REMATCH[1]}
-    for ((i = 2; i <= n; i++)); do
-      [ -f "${f/-00001-of-/-$(printf %05d "$i")-of-}" ] || return 1
-    done
-  fi
-  return 0
-}
 find_gguf() {
   [ -n "${QWEN36_GGUF:-}" ] && { echo "$QWEN36_GGUF"; return; }
-  local d dirs=("${QWEN36_DIR:-}" "$HOME/LLMBench/models/$MDIR" "$HOME/models/$MDIR")
-  local sd="$XDG/local-ai-harness/strata-data/Strata-data/models"
-  local hub="${HF_HUB_CACHE:-${HF_HOME:-$HOME/.cache/huggingface}/hub}"
-  [ -n "${SDIR:-}" ] && for d in $SDIR; do dirs+=("$sd/$d"); done
-  if [ -n "${HF_REPO:-}" ]; then
-    for d in "$hub/models--${HF_REPO/\//--}"/snapshots/*; do [ -d "$d" ] && dirs+=("$d"); done
-  fi
-  local first=
-  for d in "${dirs[@]}"; do
-    for cand in ${GGUF_SUBDIR:+"$d/$GGUF_SUBDIR/$GGUF_NAME"} "$d/$GGUF_NAME"; do
-      [ -n "$d" ] && [ -f "$cand" ] || continue
-      all_shards "$cand" && { echo "$cand"; return; }
-      [ -z "$first" ] && first=$cand
-    done
-  done
-  [ -n "$first" ] && echo "$first"
+  python3 "$HERE/../setup/harness.py" find-gguf "$DEF_NAME" --allow-incomplete \
+    ${QWEN36_DIR:+--dir "$QWEN36_DIR"} ${QWEN36_ALT_MODEL:+--name "$QWEN36_ALT_MODEL"} 2>/dev/null
 }
 AGENT_DIR=${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}
 FAMILY=${LLAMACPP_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}  # no saved answer: Qwen3.6, this script's own model

@@ -1,0 +1,265 @@
+"""Interactive ./harness config menu and saved-choice helpers split out of harness.py."""
+import os, sys
+import benchmarks, common, hw as _hw, tui, upkeep
+
+_h = None  # bound by harness.py to itself (works under both __main__ and `import harness`)
+
+
+def choices_items(eng=None):
+    """Every saved answer as its own item. An engine that serves one model only (osmos: DeepSeek-V4.1-Flash) names it, so the
+    saved preference for the Qwen engines is not shown as what osmos runs."""
+    ink = eng == "ciru" or eng == "osmos" and _hw.osmos_own() or eng == "halogen" and common.engine_model(eng) != common.DEFAULT_MODEL
+    model = common.engine_model_label(eng, common.engine_model(eng)) if ink else common.PROFILES["engines"].get(eng or "", {}).get("model_label") or common.model_pref()
+    # the weights answer means nothing to a model without an abliterated build (Qwen3.6, Inkling off CIRU)
+    weights = [] if ink and not common.has_abl(eng, common.engine_model(eng)) or eng in ("halogen", "gufo", "strata", "llamacpp") and not common.has_abl(eng, common.engine_model(eng)) else [f"weights {common.weights_pref()}"]
+    return [f"model {model}", *weights, f"sidecar {'on' if common.sidecar_on(eng) else 'off'}",
+            f"voice {'on' if common.jget(common.EXTRAS, {}).get('voice') else 'off'}", f"update check {'on' if common.update_pref() == '1' else 'off'}", f"bench sharing {'off' if benchmarks.share_pref() == '0' else 'ask'}"]
+
+
+def choices_line(eng=None):
+    """One line with every saved answer, for the config menu and the wizard's steps list."""
+    return " · ".join(choices_items(eng))
+
+
+def osmos_budget_mode():
+    try:
+        return open(common.OSMOS_BUDGET_MODE).read().strip() or "remember"
+    except OSError:
+        return "remember"
+
+
+def osmos_budget_row():
+    """The config row's (value, what it means): the mode, and the newest remembered budget (server/osmos-budget.py keeps one per config)."""
+    if osmos_budget_mode() != "remember":
+        return "size every start", "~3 min, adapts to what else runs"
+    saved = sorted(common.jget(os.path.join(common.LOGDIR, "osmos-budget.json"), {}).values(), key=lambda v: v.get("when", ""))
+    size = f", {saved[-1]['budget_gib']:.0f} GiB" if saved else ""
+    return f"reuse last sizing{size}", "saves ~3 min per start"
+
+
+def switch_now(eng):
+    """After a model change in ./harness config: download what is missing, (re)start eng on the new model, then rewire pi."""
+    if not tui.ask_yn(f"Switch {common.ename(eng)} to {common.model_name(common.engine_model(eng))} now? downloads what is missing, then (re)starts it", True):
+        return print("  saved; ./setup.sh downloads what is missing and (re)starts it")
+    running = {x["engine"]: x for x in _hw.detect()["engines"]}
+    others = {k: v for k, v in running.items() if k != eng}
+    plan = _h.plan_start(eng, others, ask_start=False)  # download questions before anything stops; starting needs no question here
+    if plan is None:
+        return
+    served = None
+    if eng in running:        # strata: its served ids are not ours to map, so a changed model always restarts it
+        if eng == "gufo" and not _hw.serves_other(eng, running):
+            print(f"  {common.ename(eng)} already serves {common.engine_model(eng)}")
+        elif not _h.stop_engine(eng, running) or not _h.start_engine(eng, others, plan):
+            return
+    elif not _h.start_engine(eng, others, plan):
+        return
+    served = (_hw.served_models(common.PROFILES["engines"][eng]["port"], eng) or [""])[0]
+    _h.install_extensions(eng, verbose=False)
+    _h.finish(eng, served, bool(common.jget(os.path.join(common.AGENT, "harness-tuned.json"), {}).get(_hw.hw_key(eng, served))))
+    unused = upkeep.weight_plan([eng], live=upkeep.in_use_engines() | {eng})
+    if unused:
+        print(f"  kept: {common.ename(eng)} weights nothing loads now, {sum(x[3] for x in unused) / 1e9:.0f} GB - ./harness prune deletes them")
+
+
+def cmd_config(a):
+    """Menu of every saved answer; change one, applied right away."""
+    if not sys.stdin.isatty():
+        return print(choices_line((common.active() or {}).get("engine")))
+    tui.IN_MENU = True
+    try:
+        _config_menu()
+    finally:
+        tui.IN_MENU = False
+
+
+def _config_menu():
+    hints = os.path.join(common.AGENT, "harness-hints-shown")
+    last = None  # (key, row) picked last round: its row changed = say so above the redrawn menu
+    newer = None  # the engine update line, checked once (network) and again after an upgrade
+    while True:
+        p = common.active() or {}
+        upd = common.update_pref()
+        eng = p.get("engine")
+        sc = common.sidecar_on(eng)
+        voice = bool(common.jget(common.EXTRAS, {}).get("voice"))
+        streams, par = p.get("streams", 1), common.jget(common.EXTRAS, {}).get("parallel", "auto")  # streams: ./harness tune's count
+        multi = bool(eng) and sum(eng in v["engines"] for v in common.catalog().values()) > 1  # loads the model answer: a model row
+        own = eng and not multi and eng != common.CUSTOM  # serves its own model: the model answer is not its
+        notes = []
+        if eng and eng != common.CUSTOM:  # a row stays short (80 columns); the numbers go under the question
+            w, tuned = _hw.measured(eng, p.get("model")) or (None, {})
+            notes.append(f"{common.ename(eng)}: {benchmarks.speed_line(eng, p.get('model'), tuned, w)}")
+        if eng == "osmos" and not _hw.osmos_own() and (common.weights_file("osmos") != "stock") != (common.weights_pref() == "abliterated"):  # osmos.json = its last start
+            notes.append("! osmos runs the other weights until its next start")
+        elif own:
+            notes.append(f"{common.ename(eng)} runs {_hw.engine_title(eng, p.get('model')).split(' · ', 1)[1]} only; other engines offer other models")
+        no_abl = eng in ("halogen", "gufo", "strata", "llamacpp") and not common.has_abl(eng, common.engine_model(eng)) or eng == "osmos" and _hw.osmos_own() \
+            or eng == "ciru" and not common.has_abl(eng, common.engine_model(eng))
+        live = {e["engine"]: e["port"] for e in _hw.running_engines()}
+        ours = [e for e in live if common.PROFILES["engines"][e].get("script")]  # vllm, ollama, lmstudio, your own llama-server: not ours to stop
+        tiny = _hw.sidecar_up()
+        rb = next(iter(upkeep.rollback_pins(eng).values()), None)
+        if newer is None:
+            newer = upkeep.engine_update(eng) if eng and upd == "1" and upkeep.upgrader(eng) else ""
+        old = upkeep.prune_plans(upkeep.ENGINE_REPOS)[1] + sum(x[3] for x in upkeep.weight_plan(upkeep.PRUNE_ENGINES))  # ~1 s: docker inspects, the launchers' --print-image and --print-model
+        # (key, name, value, what it means), grouped under a title row each; Esc or q closes, so there is no done row
+        groups = {"what runs": [
+            # gufo, Strata, strix-llama.cpp: the model row below names the model
+            ("engine", "engine", (f"{common.ename(eng)} {upkeep.installed_version(eng)}".rstrip() if multi else upkeep.versioned_title(eng, p["model"])) if eng else "-", ""),
+            *([("model", "model", common.engine_model_label(eng, _hw.menu_model(eng)), "")] if multi else []),
+            # vllm, ollama, lmstudio, a custom endpoint: their weights are not ours; a model without an abliterated build has one
+            *([("weights", "weights", common.weights_pref(), "every engine, next start")] if (not eng or eng in common.WEIGHTS_ASK) and not no_abl else []),
+            ("running", "running", _hw.mem_line(live, tiny, ports=False), "")],
+            "extras": [
+            ("agent", "agent", "none" if common.no_pi() else "pi", "engine only" if common.no_pi() else "extensions, providers, MCP"),
+            ("sidecar", "sidecar", "on" if sc else "off", "ling-tiny, ~8 GiB"),
+            ("voice", "voice", "on" if voice else "off", "Lemonade STT/TTS"),
+            *([("parallel", "parallel", f"auto ({streams - 1})" if par == "auto" else "1 (off)" if par == 1 else str(par),
+                "subagents at once")] if streams > 1 else []),
+            *([("vision", "vision", "on" if common.vision_on() else "off", "image input; off frees ~1 GB, next start")] if eng and common.vision_switch(eng) else []),
+            ("update", "update check", "on" if upd == "1" else "off", "never installs"),
+            ("share", "bench sharing", "off" if benchmarks.share_pref() == "0" else "ask", "offer to post speeds after a probe"),
+            *([("osmos-budget", "osmos memory", *osmos_budget_row())] if eng == "osmos" else [])],
+            "upkeep": [
+            *([("upgrade", "upgrade", newer.split(" · ")[0], "restarts, rolls back on failure")] if newer else []),
+            *([("rollback", "rollback", f"{common.ename(eng)} {upkeep.pin_label(rb[0])} -> {upkeep.pin_label(rb[1])}", "undoes the last upgrade")] if rb else []),
+            *([("prune", "reclaim", f"{old / 1e9:.1f} GB", "old engine versions, weights nothing loads")] if old else []),
+            *([("hints", "sudo hints", "shown", "one-time system tips")] if os.path.exists(hints) else [])]}
+        cells = [c for g in groups.values() for c in g]
+        # what a value means lines up over the rows that have one: running's long memory line goes past it
+        w = [max(len(c[1]) for c in cells), max((len(c[2]) for c in cells if c[3]), default=0)]
+        build = lambda desc: {k: f"{n:<{w[0]}}  " + (f"{v:<{w[1]}}  {d}" if desc and d else v) for k, n, v, d in cells}  # noqa: E731
+        row = build(True)
+        if not tui.fits(list(row.values())):  # an 80-column window: the values stay, what they mean goes
+            row = build(False)
+        titles = [f"── {t}" for t, g in groups.items() if g]
+        options = [o for t, g in groups.items() if g for o in (f"── {t}", *(row[c[0]] for c in g))]
+        if last and last[0] != "running" and row.get(last[0], last[1]) != last[1]:  # running: memory moves by itself; its step says what it did
+            print(tui.paint("32", "✓ " + " ".join(next(c for c in cells if c[0] == last[0])[1:3])))  # 'sidecar on': the row's value, not its help
+        pick = tui.choose("Change which setting?", options, False, esc="done", notes=notes[:2], headers=titles,  # Esc at the top closes quietly
+                      start=last and row.get(last[0]))
+        if pick == "done":
+            return
+        k = next(key for key, r in row.items() if r == pick)
+        last = (k, row[k])
+        if k == "running":
+            names = [common.ename(e) for e in ours] + (["the ling-tiny sidecar"] if tiny else [])
+            if not names:
+                print("  nothing the harness started is running")
+            elif tui.ask_yn(f"Stop {', '.join(names)}? frees the GPU memory; a pi session using it loses its engine until ./start.sh", True):
+                for e in ours:
+                    _h.stop_engine(e, live)
+                _hw.stop_sidecar()
+                print(f"  stopped; {_hw.mem_after_stop()}")
+        elif k == "engine":
+            eng, mod = _h.pick_target(_hw.detect(), False, esc=tui.BACK, engine_first=True)  # the row says engine: the engine menu, not the model one
+            if eng is tui.BACK:
+                continue  # Esc in a submenu: back to "Change which setting?", nothing changed
+            _h.install_extensions(eng, verbose=False)
+            _h.finish(eng, mod, bool(common.jget(os.path.join(common.AGENT, "harness-tuned.json"), {}).get(_hw.hw_key(eng, mod))))
+            newer = None  # the update line named the engine before: check the new one
+        elif k == "model":
+            changed = _hw.ask_model(eng, back=True)
+            if changed is tui.BACK:
+                continue
+            if changed:
+                switch_now(eng)
+                newer = None  # halogen's update check depends on the model
+        elif k == "weights":
+            eng = p.get("engine", "halogen")
+            changed = _h.ask_weights(eng if eng in common.WEIGHTS_ASK else "halogen", back=True)
+            if changed is tui.BACK or not changed or eng not in common.WEIGHTS_ASK:
+                continue
+            running = {x["engine"]: x for x in _hw.detect()["engines"]}
+            if tui.ask_yn(f"{'Restart' if eng in running else 'Start'} {common.ename(eng)} on the {common.weights_pref()} weights now? downloads them first if missing", True):
+                others = {k: v for k, v in running.items() if k != eng}
+                plan = _h.plan_start(eng, others, ask_start=False)  # download questions before anything stops
+                if plan is None or (eng in running and not _h.stop_engine(eng, running)):
+                    continue
+                _h.start_engine(eng, others, plan)
+        elif k == "agent":
+            was_off = common.no_pi()  # read before open("w") truncates the file
+            os.makedirs(common.AGENT, exist_ok=True)
+            open(os.path.join(common.AGENT, "harness-agent"), "w").write("pi\n" if was_off else "none\n")
+            if was_off:
+                _h.install_extensions(p.get("engine", "halogen"), verbose=False, launch=False)  # never start an engine from a toggle
+                print("  pi wired; ./harness setup finishes the provider setup")
+            else:
+                print("  pi wiring off (nothing uninstalled; ./start.sh now only brings the engine up)")
+        elif k == "sidecar":
+            os.makedirs(common.AGENT, exist_ok=True)
+            open(os.path.join(common.AGENT, "harness-sidecar"), "w").write("0\n" if sc else "1\n")
+            if sc:
+                _hw.stop_sidecar()
+                print("  sidecar off, stopped" if not _hw.sidecar_up() else
+                      "  saved; stop failed - run ./setup.sh to stop it")
+            else:
+                r = common.tool("systemctl", "--user", "start", "ling-tiny.service")
+                print("  sidecar on, started" if not r.returncode else
+                      "  saved; start failed - run ./setup.sh to install it")
+        elif k == "voice":
+            st = common.jget(common.EXTRAS, {})
+            st["voice"] = not voice
+            common.jput(common.EXTRAS, st)
+            if voice:
+                print("  voice off (nothing uninstalled; /speak and /talk stay available)")
+            else:
+                _h.install_extensions((common.active() or {}).get("engine", "halogen"), ["--voice"], verbose=False, launch=False)  # never start an engine from a toggle
+        elif k == "vision":
+            on = not common.vision_on()
+            running = {x["engine"]: x for x in _hw.detect()["engines"]}
+            restart = eng in running and tui.ask_yn(f"Restart {common.ename(eng)} now so vision is {'on' if on else 'off'}?", True)
+            if on and eng in running and not restart:  # the running server has no vision part: pi must not send it images
+                print(f"  vision stays off: it loads with a restart of {common.ename(eng)}")
+                continue
+            os.makedirs(common.AGENT, exist_ok=True)
+            open(common.VISION, "w").write("1\n" if on else "0\n")
+            if restart:
+                others = {k: v for k, v in running.items() if k != eng}
+                plan = _h.plan_start(eng, others, ask_start=False)
+                if not (plan is not None and _h.stop_engine(eng, running) and _h.start_engine(eng, others, plan)) and on:
+                    open(common.VISION, "w").write("0\n")
+                    print("  ! restart failed; vision stays off")
+                    continue
+            mj = os.path.join(common.AGENT, "models.json")  # pi's entry follows, so it never sends screenshots a server cannot read
+            m = common.jget(mj, {})
+            for x in m.get("providers", {}).get(common.PROFILES["engines"][eng]["provider"], {}).get("models", []):
+                if x.get("id") == p.get("model"):
+                    x["input"] = ["text", "image"] if on else ["text"]
+                    common.jput(mj, m)
+        elif k == "parallel":
+            got = tui.choose(f"Subagents at once? {common.ename(eng)} serves {streams} streams; auto leaves one to this session",
+                             [f"auto ({streams - 1})", "1 (off)", *map(str, range(2, streams + 1))], False, esc=tui.BACK)
+            if got is tui.BACK:
+                continue
+            st = common.jget(common.EXTRAS, {})
+            st["parallel"] = "auto" if got.startswith("auto") else int(got.split()[0])
+            common.jput(common.EXTRAS, st)
+        elif k == "osmos-budget":
+            os.makedirs(common.AGENT, exist_ok=True)
+            remember = osmos_budget_mode() == "remember"
+            open(common.OSMOS_BUDGET_MODE, "w").write("auto\n" if remember else "remember\n")
+            print("  osmos sizes its memory on every start (~3 min, adapts to what else runs)" if remember else
+                  "  osmos reuses the last sized memory when as much is free (one build; sizes again when less is)")
+        elif k == "update":
+            os.makedirs(common.AGENT, exist_ok=True)
+            open(common.UPDATE_PREF, "w").write("0\n" if upd == "1" else "1\n")
+        elif k == "share":
+            os.makedirs(common.AGENT, exist_ok=True)
+            on = benchmarks.share_pref() == "0"  # read before open("w") empties the file
+            open(os.path.join(common.AGENT, "harness-share-pref"), "w").write("1\n" if on else "0\n")
+            if on:  # back to ask: earlier no's are forgotten, so the next probe asks again
+                f = os.path.join(common.AGENT, "harness-share.json")
+                common.jput(f, {k: v for k, v in common.jget(f, {}).items() if v.get("a") != "declined"})
+        elif k == "upgrade":
+            if upkeep.offer_upgrade(eng, newer) and not upkeep.run_upgrade(eng):
+                print("! upgrade failed; still on the previous version")
+            newer = None
+        elif k == "rollback":
+            _h.rollback_engine(eng)
+        elif k == "prune":
+            upkeep.prune(upkeep.PRUNE_ENGINES)
+        elif k == "hints" and os.path.exists(hints):
+            os.remove(hints)
+            print("  sudo hints will show on the next ./setup.sh run")

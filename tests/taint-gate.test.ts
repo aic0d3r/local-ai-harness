@@ -241,3 +241,14 @@ test("a subagent that only read local files, or returned nothing usable, leaves 
 		expect(await h.tool_call(bad, { cwd: CWD, hasUI: false })).toBeUndefined();
 	}
 });
+
+test("bare cd and cd with flags escape the project and are blocked when tainted", async () => {
+	for (const cmd of ["cd && rm -rf .", "cd; rm -rf .", "cd -P /etc && rm -rf .", "cd -- ~ && rm -rf ."]) {
+		const h = wire();
+		await h.tool_result({ toolName: "webfetch", input: {}, content: [] });
+		expect((await h.tool_call({ toolName: "bash", input: { command: cmd } }, { cwd: CWD, hasUI: false }))?.block, cmd).toBe(true);
+	}
+	const h = wire();
+	await h.tool_result({ toolName: "webfetch", input: {}, content: [] });
+	expect(await h.tool_call({ toolName: "bash", input: { command: "cd sub && rm -rf ." } }, { cwd: CWD, hasUI: false })).toBeUndefined();
+});

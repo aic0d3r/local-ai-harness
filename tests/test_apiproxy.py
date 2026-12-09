@@ -116,4 +116,23 @@ except urllib.error.HTTPError as e:
 assert list(p.events(iter([b'data: {"choices":[{"delta":{"content":"hi"}}]}\n', b'data: {"choices": [{"delta":{"con\n',
                                 b"data: \n", b'data: {"choices":[{"delta":{"content":"!"},"finish_reason":"stop"}]}\n', b"data: [DONE]\n"]))) \
     == [("text", "hi"), ("text", "!"), ("end", "stop", {})]
+
+# _pass() swallows client disconnect and still closes the upstream response
+closed = []
+class FakeUp:
+    status = 200
+    headers = {"Content-Type": "application/json"}
+    def read(self, n=-1): return b'{"ok":true}'
+    def __enter__(self): return self
+    def __exit__(self, *a): closed.append(True)
+class FakeWFile:
+    def write(self, _): raise BrokenPipeError()
+h = object.__new__(p.Bridge)
+h.path, h.headers, h.wfile = "/v1/models", {}, FakeWFile()
+h._up = lambda *a, **k: FakeUp()
+h.send_response = lambda code: None
+h.send_header = lambda k, v: None
+h.end_headers = lambda: None
+h._pass("GET")
+assert closed == [True]
 print("ok")

@@ -156,3 +156,25 @@ test("project agents are refused when the project is not trusted and there is no
 	expect(spawns).toHaveLength(0);
 	expect(text(await run({ agent: "worker" }))).toContain("Invalid parameters");
 });
+
+test("streaming update keeps exitCode -1 while running and cleans up abort listener on close", async () => {
+	const ac = new AbortController();
+	let added = 0, removed = 0;
+	const origAdd = ac.signal.addEventListener.bind(ac.signal);
+	const origRem = ac.signal.removeEventListener.bind(ac.signal);
+	ac.signal.addEventListener = ((...a: any[]) => { added++; return (origAdd as any)(...a); }) as any;
+	ac.signal.removeEventListener = ((...a: any[]) => { removed++; return (origRem as any)(...a); }) as any;
+	const midExitCodes: number[] = [];
+	nextSpawn = child((c) => {
+		c.say("working...");
+		setTimeout(() => c.end(0), 10);
+	});
+	const r = await tool.execute("call", { agent: "worker", task: "t" }, ac.signal, (u: any) => {
+		midExitCodes.push(u.details.results[0].exitCode);
+	}, ctx);
+	expect(r.details.results[0].exitCode).toBe(0);
+	expect(midExitCodes.length).toBeGreaterThan(0);
+	expect(midExitCodes.every((code) => code === -1)).toBe(true);
+	expect(added).toBeGreaterThan(0);
+	expect(removed).toBe(added);
+});

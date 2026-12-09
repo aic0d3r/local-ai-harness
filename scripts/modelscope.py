@@ -8,7 +8,7 @@ trusted for bytes, never for hashes. They go into hf's own partial file (either 
 again, and are moved into place with hf's metadata, so hf counts them as done and fetches only what ModelScope lacks.
 Exit 0: every requested file is in place; 3: ModelScope fetched some files, hf must fetch the rest;
 2: ModelScope has none of the needed files; 1: a download or hash failure. Stdlib only."""
-import base64, fnmatch, hashlib, importlib.util, json, os, sys, time, urllib.parse, urllib.request
+import base64, fnmatch, hashlib, http.client, importlib.util, json, os, sys, time, urllib.parse, urllib.request
 
 MS = "https://www.modelscope.ai"
 HF = "https://huggingface.co"  # not HF_ENDPOINT: the hashes come from Hugging Face itself, whatever mirror is set
@@ -65,15 +65,18 @@ def fetch(url, dst, size, show):
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     for _ in range(8):
         have = os.path.getsize(dst) if os.path.exists(dst) else 0
-        if have >= size:
-            return have == size
+        if have == size:
+            return True
+        if have > size:  # oversized/corrupt partial: start this file over instead of failing with HTTP 416
+            os.remove(dst)
+            have = 0
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "local-ai-harness", "Range": f"bytes={have}-"})
             with urllib.request.urlopen(req, timeout=30) as r, open(dst, "ab" if r.status == 206 else "wb") as f:
                 while chunk := r.read(1 << 20):
                     f.write(chunk)
                     show()
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:
             sys.stderr.write(f"\r\033[K  ! [ModelScope] {e}; resuming\n")
             sys.stderr.flush()
             time.sleep(3)

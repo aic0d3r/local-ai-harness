@@ -16,10 +16,10 @@ globalThis.fetch = (async () => ({ ok: true })) as any; // the sidecar's health 
 
 const repomap = (await import("../extensions/ling-tiny-repomap.ts")).default;
 
-const setupHandler = (lsOutput: () => string) => {
-	let before: any;
+const setupHandlers = (lsOutput: () => string) => {
+	const handlers: Record<string, any> = {};
 	repomap({
-		on: (e: string, fn: any) => { if (e === "before_agent_start") before = fn; },
+		on: (e: string, fn: any) => { handlers[e] = fn; },
 		registerCommand: () => {},
 		exec: async (cmd: string, args: string[]) => {
 			if (cmd === "git" && args[0] === "ls-files") return { code: 0, stdout: lsOutput() };
@@ -27,8 +27,9 @@ const setupHandler = (lsOutput: () => string) => {
 			return { code: 0, stdout: "" };
 		},
 	} as any);
-	return before;
+	return handlers;
 };
+const setupHandler = (lsOutput: () => string) => setupHandlers(lsOutput).before_agent_start;
 
 test("resumed session keeps cached repo_map even when new files changed git ls-files", async () => {
 	const repo = path.join(fakeHome, "proj-a");
@@ -109,6 +110,40 @@ test("long repo paths past 64 chars do not collide in cache", async () => {
 			ui: { notify: () => {} },
 		});
 		expect(opts1b.sections.repo_map).toContain("map one");
+	} finally {
+		process.chdir(origCwd);
+	}
+});
+
+test("session_start clears cached in-memory map so switching sessions starts fresh", async () => {
+	const repo = path.join(fakeHome, "proj-switch");
+	fs.mkdirSync(repo, { recursive: true });
+	fs.writeFileSync(path.join(repo, "s.ts"), "export const v = 1;\n");
+	const origCwd = process.cwd();
+	process.chdir(repo);
+	try {
+		let files = "s.ts\n";
+		let builds = 0;
+		const h = setupHandlers(() => files);
+		const mkCtx = () => ({
+			model: { provider: "halogen" },
+			sessionManager: { getBranch: () => [] },
+			modelRegistry: {
+				find: () => ({ id: "ling3.0-tiny" }),
+				complete: async () => ({ content: [{ type: "text", text: `map-${++builds}` }], usage: {} }),
+			},
+			ui: { notify: () => {} },
+		});
+		const opts1: any = { sections: {} };
+		await h.before_agent_start({ systemPromptOptions: opts1 }, mkCtx());
+		expect(opts1.sections.repo_map).toContain("map-1");
+		// Switch session with changed files: session_start resets autoFired & section so a fresh map is built
+		files = "s.ts\nt.ts\n";
+		await h.session_start();
+		const opts2: any = { sections: {} };
+		await h.before_agent_start({ systemPromptOptions: opts2 }, mkCtx());
+		expect(opts2.sections.repo_map).toContain("map-2");
+		expect(builds).toBe(2);
 	} finally {
 		process.chdir(origCwd);
 	}

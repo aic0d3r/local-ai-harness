@@ -78,6 +78,40 @@ try:
 finally:
     ms.time.sleep = orig_sleep
 
+# fetch() retries http.client.IncompleteRead and deletes an oversized partial (have > size)
+import http.client as hc
+orig_open, orig_sleep = ms.urllib.request.urlopen, ms.time.sleep
+ms.time.sleep = lambda *_: None
+try:
+    calls = [0]
+    class FakeResp:
+        status = 200
+        def __init__(self, data, fail): self.data, self.fail, self.sent = data, fail, False
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read(self, n=-1):
+            if self.fail:
+                self.fail = False
+                raise hc.IncompleteRead(b"ab", 4)
+            if self.sent: return b""
+            self.sent = True
+            return self.data
+    def fake_open(req, timeout=None):
+        calls[0] += 1
+        return FakeResp(b"abcd", fail=(calls[0] == 1))
+    ms.urllib.request.urlopen = fake_open
+    dst_ir = os.path.join(d, "ir.part")
+    assert ms.fetch("http://127.0.0.1:1/x", dst_ir, 4, lambda: None) is True
+    assert open(dst_ir, "rb").read() == b"abcd" and calls[0] == 2
+    dst_big = os.path.join(d, "big.part")
+    open(dst_big, "wb").write(b"x" * 20)
+    calls[0] = 0
+    ms.urllib.request.urlopen = lambda req, timeout=None: FakeResp(b"abcd", fail=False)
+    assert ms.fetch("http://127.0.0.1:1/x", dst_big, 4, lambda: None) is True
+    assert open(dst_big, "rb").read() == b"abcd"
+finally:
+    ms.urllib.request.urlopen, ms.time.sleep = orig_open, orig_sleep
+
 # hf_dl: hf that sends nothing for the window is stopped once, modelscope.py runs (a repo it cannot list, or offline: back to hf),
 # then hf runs again and finishes; no "attempt n of 5" for the switch; and HF_PREFER_MS=1 carries to the second hf_dl in the same shell
 T = tempfile.mkdtemp()

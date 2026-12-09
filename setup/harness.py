@@ -23,13 +23,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import adopt
 import apiproxy
 import benchmarks
+import commands
 import common
+import config_menu
 import entries
 import jsonio
 import hw as _hw
 import strata_doctor
 import tui
 import upkeep
+
+commands._h = config_menu._h = sys.modules[__name__]
 
 def sync_ctx(engine):
     """Keep pi's contextWindow and compaction reserve in step with the window the server really serves (GUFO_CTX, a Strata
@@ -155,6 +159,14 @@ def cmd_model_info(a):
     if v is None:
         sys.exit(1)
     print(" ".join(v) if isinstance(v, list) else v)
+
+
+def cmd_find_gguf(a):
+    """Locate a shared GGUF on disk (server/start-{qwen36,gufo-flashnext,strata}.sh call this)."""
+    p = _hw.find_shared_gguf(a.model, extra_dir=a.dir or "", alt_name=a.name or "",
+                             allow_incomplete=a.allow_incomplete, exclude_strata=a.exclude_strata)
+    if p:
+        print(p)
 
 
 def cmd_ctx_info(a):
@@ -296,7 +308,7 @@ def ask_weights(engine, back=False):
     labels = {"stock": "stock ht4 (Peonist)" if q4h else f"stock {common.quant_of(m)} (Unsloth)",
               "abliterated": "abliterated ht4 (Quat3rnion; refusals removed, no vision)" if q4h else
               f"abliterated {common.quant_of(m)} ({'SC117' if m in common.ABL_MORE else 'huihui-ai'}; refusals removed)"} \
-        if m != common.DEFAULT_MODEL and engine != "ciru" else common.weights_labels(engine)
+        if m != common.DEFAULT_MODEL and engine not in ("ciru", "osmos") else common.weights_labels(engine)
     opts = sorted(labels, key=lambda k: k != cur)
     measured = _hw.speeds(engine, m)  # this model only: another model's speed is not what these weights give
     got = " · ".join(f"{w + ' ' if w else ''}{_hw.tps(v['decode_tps'])}" for w, v in measured.items() if w != "?")
@@ -941,22 +953,6 @@ def cmd_up(_):
             print("! upgrade failed; continuing on the pinned version", file=sys.stderr)
 
 
-def choices_items(eng=None):
-    """Every saved answer as its own item. An engine that serves one model only (osmos: DeepSeek-V4.1-Flash) names it, so the
-    saved preference for the Qwen engines is not shown as what osmos runs."""
-    ink = eng == "ciru" or eng == "osmos" and _hw.osmos_own() or eng == "halogen" and common.engine_model(eng) != common.DEFAULT_MODEL
-    model = common.engine_model_label(eng, common.engine_model(eng)) if ink else common.PROFILES["engines"].get(eng or "", {}).get("model_label") or common.model_pref()
-    # the weights answer means nothing to a model without an abliterated build (Qwen3.6, Inkling off CIRU)
-    weights = [] if ink and not common.has_abl(eng, common.engine_model(eng)) or eng in ("halogen", "gufo", "strata", "llamacpp") and not common.has_abl(eng, common.engine_model(eng)) else [f"weights {common.weights_pref()}"]
-    return [f"model {model}", *weights, f"sidecar {'on' if common.sidecar_on(eng) else 'off'}",
-            f"voice {'on' if common.jget(common.EXTRAS, {}).get('voice') else 'off'}", f"update check {'on' if common.update_pref() == '1' else 'off'}", f"bench sharing {'off' if benchmarks.share_pref() == '0' else 'ask'}"]
-
-
-def choices_line(eng=None):
-    """One line with every saved answer, for the config menu and the wizard's steps list."""
-    return " · ".join(choices_items(eng))
-
-
 def launch_offer(eng, prov, mid):
     """End of the wizard: start pi right here instead of printing a command to copy."""
     if not (sys.stdin.isatty() and shutil.which("pi")):
@@ -978,148 +974,6 @@ def cmd_verify(a):
     ok, msg = benchmarks.live_reply(eng, mod)
     print(msg)
     sys.exit(0 if ok else 1)
-
-
-BRIDGE_PORT = 8788  # ./harness serve's Anthropic/Responses bridge (setup/apiproxy.py)
-
-
-def cmd_serve(a):
-    """./harness serve [--export-env] [--port N]: the saved engine up and answering, then what other agents need: the engine's
-    OpenAI-compatible URL (OpenCode, Aider, Continue), and in the foreground a bridge that speaks Anthropic Messages (Claude Code)
-    and the Responses API (Codex CLI) on 127.0.0.1. Never installs; the engine keeps running after it exits."""
-    import contextlib, shlex
-    p, eng = common.active() or {}, common.saved_engine()
-    if not eng or not p.get("model"):
-        sys.exit("not set up yet: run ./harness setup and pick no agent (or ./setup.sh --no-pi) to choose the engine and model. Nothing was started.")
-    mid, ep = p["model"], common.custom_endpoint()
-    with contextlib.redirect_stdout(sys.stderr if a.export_env else sys.stdout):  # --export-env: stdout is for eval, progress goes to stderr
-        if not ep:
-            running = {x["engine"]: x for x in _hw.detect()["engines"]}
-            if eng not in running:
-                plan = plan_start(eng, running, ask_start=False)
-                if plan is None or not start_engine(eng, running, plan):
-                    sys.exit(not_answering(eng))
-        ok, msg = benchmarks.live_reply(eng, mid)
-        print(msg)
-        if not ok:
-            sys.exit(1)
-    base, key = (ep["url"], ep["key"]) if ep else (f"http://127.0.0.1:{common.PROFILES['engines'][eng]['port']}", common.engine_key(eng))
-    ctx, out, reserve = benchmarks.budget(eng, mid)
-    bridge = f"http://127.0.0.1:{a.port}"
-    if a.export_env:
-        for k, v in (("OPENAI_BASE_URL", f"{base}/v1"), ("OPENAI_API_BASE", f"{base}/v1"), ("OPENAI_API_KEY", key or "local"),
-                     ("ANTHROPIC_BASE_URL", bridge), ("ANTHROPIC_AUTH_TOKEN", key or "local"), ("ANTHROPIC_MODEL", mid),
-                     ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", ctx), ("CLAUDE_CODE_MAX_OUTPUT_TOKENS", out),  # Claude Code assumes 1M for a model it does not know
-                     ("HARNESS_MODEL", mid), ("HARNESS_CTX", ctx), ("HARNESS_MAX_OUTPUT", out)):
-            if v:  # unknown window: leave the client's own default
-                print(f"export {k}={shlex.quote(str(v))}")
-        return
-    try:
-        srv = apiproxy.server(base, key, mid, a.port)
-    except OSError as e:
-        sys.exit(f"the bridge cannot listen on 127.0.0.1:{a.port} ({e.strerror}): another serve is running, or pick a port with --port")
-    rows = (("engine", f"custom endpoint · {mid}" if ep else upkeep.versioned_title(eng, mid)),
-            ("base URL", f"{base}/v1  (OpenAI-compatible)"), ("model", mid),
-            ("API key", "set; ./harness serve --export-env prints it" if key else "none (a client that insists on one: any value)"),
-            ("context", f"{ctx} tokens; compact or trim before ~{ctx - reserve}, replies up to {out} tokens" if ctx else
-             "the server does not report its window: use what you started it with"))
-    for k, v in rows:
-        print(f"  {k:9s}{v}")
-    print(f"""
-  OpenCode, Aider, Continue: the base URL above.
-  Claude Code: eval "$(./harness serve --export-env)" in its shell, then claude (ANTHROPIC_BASE_URL={bridge}).
-  Codex CLI, in ~/.codex/config.toml:
-    model = "{mid}"
-    model_provider = "harness"{f"{chr(10)}    model_context_window = {ctx}" if ctx else ""}
-    [model_providers.harness]
-    name = "local-ai-harness"
-    base_url = "{bridge}/v1"
-    wire_api = "responses"
-    env_key = "OPENAI_API_KEY"
-
-  Bridge for Claude Code and Codex: {bridge} (Ctrl-C stops it; the engine keeps running)""", flush=True)
-    try:
-        srv.serve_forever()
-    except KeyboardInterrupt:
-        print("\n  bridge stopped; the engine keeps running")
-
-
-def probe_endpoint(url, key):
-    """GET <url>/v1/models -> ([model dicts], '') or ([], why)."""
-    try:
-        return json.load(common.http(url + "/v1/models", timeout=10, key=key))["data"], ""
-    except urllib.error.HTTPError as e:
-        return [], f"HTTP {e.code}" + (" - this server wants a key: --key, or HARNESS_ENDPOINT_KEY in the environment" if e.code in (401, 403) else "")
-    except (OSError, ValueError, LookupError) as e:
-        return [], str(e)
-
-
-def cmd_endpoint(a):
-    """./harness endpoint URL [--name N] [--key K] [--model ID] [--ctx N]: use any OpenAI-compatible server (another machine, a
-    non-default port, LM Studio/Ollama/vLLM elsewhere) as the main engine. Nothing is started or stopped; pi gets a provider with
-    the URL, key and context window, and the saved profile remembers the URL so status, verify and the doctor can reach it."""
-    import getpass
-    url = a.url.strip().rstrip("/")
-    url = url[:-3] if url.endswith("/v1") else url
-    if not re.fullmatch(r"https?://[^/\s]+(/\S*)?", url):
-        sys.exit(f"not a URL: {a.url!r} (want http://host:port or https://host/prefix; /v1 is added for you)")
-    name = a.name or common.CUSTOM
-    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", name):
-        sys.exit(f"--name {name!r}: lower-case letters, digits, - and _ (it names the pi provider)")
-    if name in common.PROFILES["engines"] or name == "llamacpp-tiny":
-        sys.exit(f"--name {name}: that is one of this harness' own engines/providers; pick another (default: {common.CUSTOM})")
-    key = a.key or os.environ.get("HARNESS_ENDPOINT_KEY") or None
-    models, why = probe_endpoint(url, key)
-    if why.startswith("HTTP 40") and not key and sys.stdin.isatty():
-        key = getpass.getpass("  this server wants an API key (not echoed): ").strip() or None
-        models, why = probe_endpoint(url, key)
-    if not models and not (a.model and a.ctx):
-        sys.exit(f"{url}/v1/models did not answer ({why or 'no models listed'}). Fix that, or give both --model and --ctx to configure it anyway.")
-    ids = [m["id"] for m in models]
-    mid = a.model or (tui.choose("Which model?", ids, False) if len(ids) > 1 and sys.stdin.isatty() else ids[0])
-    if len(ids) > 1 and not a.model and not sys.stdin.isatty():
-        print(f"  {len(ids)} models listed ({', '.join(ids[:6])}{', ...' if len(ids) > 6 else ''}); using {mid} - pick another with --model")
-    mdl = next((m for m in models if m["id"] == mid), {})
-    ctx = a.ctx or next((int(x) for x in (mdl.get("meta", {}).get("n_ctx"), mdl.get("context_length"), mdl.get("max_model_len"), mdl.get("max_context_length")) if x), 0) \
-        or (_hw.server_ctx(0, url, key) if models else 0)
-    if not ctx and sys.stdin.isatty():
-        ans = input("  the server does not report its context window. Tokens? [32768]: ").strip()
-        ctx = int(ans) if ans.isdigit() else 0
-    if not ctx:
-        print(f"  ! the context window is unknown; assuming 32768. Set it with --ctx N (or contextWindow for {mid} in models.json)")
-        ctx = 32768
-    inputs = mdl.get("architecture", {}).get("input_modalities") or ["text"]
-    mj = os.path.join(common.AGENT, "models.json")
-    m = common.jget(mj, {})
-    if os.path.exists(mj) and not os.path.exists(mj + ".pre-harness"):
-        shutil.copy(mj, mj + ".pre-harness")
-    prov = entries.build_provider(url + "/v1", name, mid, ctx, inputs, common.PROFILES, name=f"{mid} ({name})")
-    prov["apiKey"] = key or "dummy"  # pi sends this as the bearer token
-    m.setdefault("providers", {})[name] = prov  # an explicit command replaces an earlier entry of the same name
-    m["providers"].setdefault("llamacpp-tiny", entries.tiny_provider(common.PROFILES))
-    common.jput(mj, m)
-    if key:
-        os.chmod(mj, 0o600)  # the key is a secret: owner only, like pi's auth.json
-    sj = os.path.join(common.AGENT, "settings.json")
-    if os.path.exists(sj) and not os.path.exists(sj + ".pre-harness"):
-        shutil.copy(sj, sj + ".pre-harness")
-    s = common.jget(sj, {})
-    s["defaultProvider"], s["defaultModel"] = name, mid
-    comp = s.setdefault("compaction", {})
-    comp.setdefault("enabled", True)  # the rule apply() and sync_ctx follow: off stays off, a /tune reserve that fits stays
-    if _hw.reserve_is_ours(comp.get("reserveTokens"), ctx):
-        comp["reserveTokens"] = _hw.reserve_for(ctx)
-    common.jput(sj, s)
-    common.jput(os.path.join(common.AGENT, "harness-profile.json"), {"engine": common.CUSTOM, "provider": name, "model": mid, "url": url, "npu": False,
-                                                     "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090"})
-    print(f"  endpoint {url}/v1 -> pi provider '{name}', model {mid}, context {ctx}{', key saved in models.json' if key else ''}")
-    if not install_extensions(common.CUSTOM, verbose=False, show_ok=False, launch=False):
-        print(f"! setup.sh reported problems (details: {common.SETUP_LOG})")
-    ok, msg = benchmarks.live_reply(common.CUSTOM, mid, timeout=120)
-    print(("  ✓ " if ok else "  ✗ ") + msg)
-    if not ok:
-        sys.exit(1)
-    print("  ready: start pi in a project with ./start.sh (the sidecar and the NPU tools are not part of a custom endpoint)")
 
 
 def run_doctor():
@@ -1169,11 +1023,12 @@ def finish(eng, mod, no_tune, launch=False, share=False):
             _step_tracker.done()
     if common.no_pi():
         e = common.PROFILES["engines"][eng]
+        # write the profile before verified(eng): setup.sh --doctor reads harness-profile.json to know which engine to check
+        common.jput(os.path.join(common.AGENT, "harness-profile.json"), {"engine": eng, "provider": e["provider"], "model": mod,
+                                                           "npu": bool(e["npu"]), "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090"})  # so start.sh knows the engine
         passed = verified(eng)
         print("\n" + tui.paint("1;32" if passed else "1;31", f"{'ready' if passed else 'NOT ready'} (pi not wired)") + f"\n  engine   {common.ename(eng)}: http://127.0.0.1:{e['port']}/v1  (OpenAI-compatible, key: any)\n  sidecar  http://127.0.0.1:8090/v1")
         print("  re-enable pi: ./setup.sh --pi   (then ./setup.sh)")
-        common.jput(os.path.join(common.AGENT, "harness-profile.json"), {"engine": eng, "provider": e["provider"], "model": mod,
-                                                           "npu": bool(e["npu"]), "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090"})  # so start.sh knows the engine
         if not passed:
             sys.exit(1)
         return
@@ -1315,7 +1170,7 @@ def cmd_setup(a):
             ("start", (f"restart {common.ename(eng)} on {common.engine_model_label(eng, common.engine_model(eng))}" if eng in plan["stop"] else f"start {common.ename(eng)}")
              if plan else f"use the running {common.ename(eng)}"),
             ("tune", not (a.no_tune or tuned) and "measure speed (<2 min)")) if s]
-        items = choices_items(eng)
+        items = config_menu.choices_items(eng)
         mine = [i for i in items if i.startswith(("model ", "weights "))]
         width = tui.term_width() + 2
         print("\n" + tui.paint("1", "your choices") + "\n" + tui.summary_row("engine", [f"{it} ·" for it in [common.ename(eng), *mine][:-1]] + [mine[-1]], width)
@@ -1432,311 +1287,11 @@ def cmd_status(_):
         print("sidecar: down (starts on demand via ling-tiny.service)")
 
 
-def redact(s):
-    """A report is pasted into a public issue: the home folder becomes ~ and the user name goes."""
-    home = os.path.expanduser("~")
-    s = s.replace(home, "~") if len(home) > 1 else s
-    user = os.environ.get("USER") or os.path.basename(home)
-    return re.sub(rf"\b{re.escape(user)}\b", "<user>", s) if len(user) > 2 else s
-
-
-def report_text(doctor=True):
-    """What a bug report needs, as plain lines: versions, hardware, engine, model, context, measured speed, the doctor's failures.
-    No prompts, no keys, no paths; the home folder and user name are redacted."""
-    import platform
-    p = common.active() or {}
-    eng = p.get("engine")
-    hw, cap = _hw.hardware(), _hw.capacity()
-
-    def out(*cmd):
-        try:
-            return subprocess.run(cmd, capture_output=True, text=True, timeout=15).stdout.strip()
-        except (OSError, subprocess.SubprocessError):
-            return ""
-    cpu = next((l.split(":", 1)[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), "") if os.path.exists("/proc/cpuinfo") else platform.processor()
-    try:
-        have = upkeep.engine_have(eng) if eng else ""
-    except Exception:
-        have = ""
-    port = common.PROFILES["engines"][eng]["port"] if eng in common.PROFILES["engines"] else 0
-    tuned = common.jget(os.path.join(common.AGENT, "harness-tuned.json"), {}).get(_hw.hw_key(eng, p.get("model", "")), {}) if eng else {}
-    up = [e["engine"] for e in _hw.detect()["engines"]]
-    ep = common.custom_endpoint()
-    if ep:  # remote: say it is one, never where (the host may be private)
-        is_up = bool(_hw.served_models(0, base=ep["url"], key=ep["key"]))
-        where, ctx = f"custom endpoint, {ep['url'].split('://')[0]}://<host>, {'up' if is_up else 'DOWN'}", (_hw.server_ctx(0, ep["url"], ep["key"]) if is_up else 0)
-    else:
-        where, ctx = f"port {port}, {'up' if eng in up else 'DOWN'}", (_hw.engine_ctx(eng) if eng in up else 0)
-    L = ["local-ai-harness report (./harness report: no prompts, keys or paths; home folder and user name redacted)", "",
-         f"harness:  {out('git', '-C', common.REPO, 'describe', '--tags', '--always', '--dirty') or 'unknown (not a git checkout)'}",
-         f"OS:       {platform.platform()} / python {platform.python_version()}",
-         f"CPU:      {cpu or 'unknown'} ({hw['cpus']} threads)",
-         f"RAM:      {hw['ram_gb']} GB",
-         f"GPU:      {cap['gpu_name'] or hw['gpu']}, {cap['vram_gb']:g} GB VRAM, {cap['fast_gb']:g} GB GPU-addressable",
-         f"NPU:      {'yes' if hw['npu'] else 'no'}    disk free: {cap['disk_free_gb']} GB",
-         f"engine:   {eng or 'not set up'}{' ' + have if have else ''} ({where}); local engines answering: {', '.join(up) or 'none'}",
-         f"model:    {p.get('model', '-')}    context: {ctx or 'unknown'}    weights: {common.weights_pref() if eng in common.WEIGHTS_ENGINES else '-'}",
-         f"speed:    {tuned.get('prefill_tps', '?')} t/s prefill, {tuned.get('decode_tps', '?')} t/s decode on short code (./harness tune, a quick probe; ./harness bench for comparable numbers, {tuned.get('when', 'not measured')})",
-         f"pi:       {out('pi', '--version') or 'not found'}"]
-    if doctor:
-        passed, bad = run_doctor()
-        L += [f"doctor:   {'all checks passed' if passed else str(len(bad) or 1) + ' problem(s)'}", *[f"            {b}" for b in bad]]
-    s = "\n".join(L)
-    return redact(s.replace(ep["url"], "<endpoint>") if ep else s)  # the doctor's ready check names the URL (a host, maybe a password)
-
-
-def cmd_report(a):
-    """Print a report to paste into a GitHub issue (.github/ISSUE_TEMPLATE/bug_report.yml asks for it)."""
-    print(report_text(not a.no_doctor))
-
-
-def osmos_budget_mode():
-    try:
-        return open(common.OSMOS_BUDGET_MODE).read().strip() or "remember"
-    except OSError:
-        return "remember"
-
-
-def osmos_budget_row():
-    """The config row's (value, what it means): the mode, and the newest remembered budget (server/osmos-budget.py keeps one per config)."""
-    if osmos_budget_mode() != "remember":
-        return "size every start", "~3 min, adapts to what else runs"
-    saved = sorted(common.jget(os.path.join(common.LOGDIR, "osmos-budget.json"), {}).values(), key=lambda v: v.get("when", ""))
-    size = f", {saved[-1]['budget_gib']:.0f} GiB" if saved else ""
-    return f"reuse last sizing{size}", "saves ~3 min per start"
-
-
-def switch_now(eng):
-    """After a model change in ./harness config: download what is missing, (re)start eng on the new model, then rewire pi."""
-    if not tui.ask_yn(f"Switch {common.ename(eng)} to {common.model_name(common.engine_model(eng))} now? downloads what is missing, then (re)starts it", True):
-        return print("  saved; ./setup.sh downloads what is missing and (re)starts it")
-    running = {x["engine"]: x for x in _hw.detect()["engines"]}
-    others = {k: v for k, v in running.items() if k != eng}
-    plan = plan_start(eng, others, ask_start=False)  # download questions before anything stops; starting needs no question here
-    if plan is None:
-        return
-    served = None
-    if eng in running:        # strata: its served ids are not ours to map, so a changed model always restarts it
-        if eng == "gufo" and not _hw.serves_other(eng, running):
-            print(f"  {common.ename(eng)} already serves {common.engine_model(eng)}")
-        elif not stop_engine(eng, running) or not start_engine(eng, others, plan):
-            return
-    elif not start_engine(eng, others, plan):
-        return
-    served = (_hw.served_models(common.PROFILES["engines"][eng]["port"], eng) or [""])[0]
-    install_extensions(eng, verbose=False)
-    finish(eng, served, bool(common.jget(os.path.join(common.AGENT, "harness-tuned.json"), {}).get(_hw.hw_key(eng, served))))
-    unused = upkeep.weight_plan([eng], live=upkeep.in_use_engines() | {eng})
-    if unused:
-        print(f"  kept: {common.ename(eng)} weights nothing loads now, {sum(x[3] for x in unused) / 1e9:.0f} GB - ./harness prune deletes them")
-
-
-def cmd_config(a):
-    """Menu of every saved answer; change one, applied right away."""
-    if not sys.stdin.isatty():
-        return print(choices_line((common.active() or {}).get("engine")))
-    tui.IN_MENU = True
-    try:
-        _config_menu()
-    finally:
-        tui.IN_MENU = False
-
-
-def _config_menu():
-    hints = os.path.join(common.AGENT, "harness-hints-shown")
-    last = None  # (key, row) picked last round: its row changed = say so above the redrawn menu
-    newer = None  # the engine update line, checked once (network) and again after an upgrade
-    while True:
-        p = common.active() or {}
-        upd = common.update_pref()
-        eng = p.get("engine")
-        sc = common.sidecar_on(eng)
-        voice = bool(common.jget(common.EXTRAS, {}).get("voice"))
-        streams, par = p.get("streams", 1), common.jget(common.EXTRAS, {}).get("parallel", "auto")  # streams: ./harness tune's count
-        multi = bool(eng) and sum(eng in v["engines"] for v in common.catalog().values()) > 1  # loads the model answer: a model row
-        own = eng and not multi and eng != common.CUSTOM  # serves its own model: the model answer is not its
-        notes = []
-        if eng and eng != common.CUSTOM:  # a row stays short (80 columns); the numbers go under the question
-            w, tuned = _hw.measured(eng, p.get("model")) or (None, {})
-            notes.append(f"{common.ename(eng)}: {benchmarks.speed_line(eng, p.get('model'), tuned, w)}")
-        if eng == "osmos" and not _hw.osmos_own() and (common.weights_file("osmos") != "stock") != (common.weights_pref() == "abliterated"):  # osmos.json = its last start
-            notes.append("! osmos runs the other weights until its next start")
-        elif own:
-            notes.append(f"{common.ename(eng)} runs {_hw.engine_title(eng, p.get('model')).split(' · ', 1)[1]} only; other engines offer other models")
-        no_abl = eng in ("halogen", "gufo", "strata", "llamacpp") and not common.has_abl(eng, common.engine_model(eng)) or eng == "osmos" and _hw.osmos_own() \
-            or eng == "ciru" and not common.has_abl(eng, common.engine_model(eng))
-        live = {e["engine"]: e["port"] for e in _hw.running_engines()}
-        ours = [e for e in live if common.PROFILES["engines"][e].get("script")]  # vllm, ollama, lmstudio, your own llama-server: not ours to stop
-        tiny = _hw.sidecar_up()
-        rb = next(iter(upkeep.rollback_pins(eng).values()), None)
-        if newer is None:
-            newer = upkeep.engine_update(eng) if eng and upd == "1" and upkeep.upgrader(eng) else ""
-        old = upkeep.prune_plans(upkeep.ENGINE_REPOS)[1] + sum(x[3] for x in upkeep.weight_plan(upkeep.PRUNE_ENGINES))  # ~1 s: docker inspects, the launchers' --print-image and --print-model
-        # (key, name, value, what it means), grouped under a title row each; Esc or q closes, so there is no done row
-        groups = {"what runs": [
-            # gufo, Strata, strix-llama.cpp: the model row below names the model
-            ("engine", "engine", (f"{common.ename(eng)} {upkeep.installed_version(eng)}".rstrip() if multi else upkeep.versioned_title(eng, p["model"])) if eng else "-", ""),
-            *([("model", "model", common.engine_model_label(eng, _hw.menu_model(eng)), "")] if multi else []),
-            # vllm, ollama, lmstudio, a custom endpoint: their weights are not ours; a model without an abliterated build has one
-            *([("weights", "weights", common.weights_pref(), "every engine, next start")] if (not eng or eng in common.WEIGHTS_ASK) and not no_abl else []),
-            ("running", "running", _hw.mem_line(live, tiny, ports=False), "")],
-            "extras": [
-            ("agent", "agent", "none" if common.no_pi() else "pi", "engine only" if common.no_pi() else "extensions, providers, MCP"),
-            ("sidecar", "sidecar", "on" if sc else "off", "ling-tiny, ~8 GiB"),
-            ("voice", "voice", "on" if voice else "off", "Lemonade STT/TTS"),
-            *([("parallel", "parallel", f"auto ({streams - 1})" if par == "auto" else "1 (off)" if par == 1 else str(par),
-                "subagents at once")] if streams > 1 else []),
-            *([("vision", "vision", "on" if common.vision_on() else "off", "image input; off frees ~1 GB, next start")] if eng and common.vision_switch(eng) else []),
-            ("update", "update check", "on" if upd == "1" else "off", "never installs"),
-            ("share", "bench sharing", "off" if benchmarks.share_pref() == "0" else "ask", "offer to post speeds after a probe"),
-            *([("osmos-budget", "osmos memory", *osmos_budget_row())] if eng == "osmos" else [])],
-            "upkeep": [
-            *([("upgrade", "upgrade", newer.split(" · ")[0], "restarts, rolls back on failure")] if newer else []),
-            *([("rollback", "rollback", f"{common.ename(eng)} {upkeep.pin_label(rb[0])} -> {upkeep.pin_label(rb[1])}", "undoes the last upgrade")] if rb else []),
-            *([("prune", "reclaim", f"{old / 1e9:.1f} GB", "old engine versions, weights nothing loads")] if old else []),
-            *([("hints", "sudo hints", "shown", "one-time system tips")] if os.path.exists(hints) else [])]}
-        cells = [c for g in groups.values() for c in g]
-        # what a value means lines up over the rows that have one: running's long memory line goes past it
-        w = [max(len(c[1]) for c in cells), max((len(c[2]) for c in cells if c[3]), default=0)]
-        build = lambda desc: {k: f"{n:<{w[0]}}  " + (f"{v:<{w[1]}}  {d}" if desc and d else v) for k, n, v, d in cells}  # noqa: E731
-        row = build(True)
-        if not tui.fits(list(row.values())):  # an 80-column window: the values stay, what they mean goes
-            row = build(False)
-        titles = [f"── {t}" for t, g in groups.items() if g]
-        options = [o for t, g in groups.items() if g for o in (f"── {t}", *(row[c[0]] for c in g))]
-        if last and last[0] != "running" and row.get(last[0], last[1]) != last[1]:  # running: memory moves by itself; its step says what it did
-            print(tui.paint("32", "✓ " + " ".join(next(c for c in cells if c[0] == last[0])[1:3])))  # 'sidecar on': the row's value, not its help
-        pick = tui.choose("Change which setting?", options, False, esc="done", notes=notes[:2], headers=titles,  # Esc at the top closes quietly
-                      start=last and row.get(last[0]))
-        if pick == "done":
-            return
-        k = next(key for key, r in row.items() if r == pick)
-        last = (k, row[k])
-        if k == "running":
-            names = [common.ename(e) for e in ours] + (["the ling-tiny sidecar"] if tiny else [])
-            if not names:
-                print("  nothing the harness started is running")
-            elif tui.ask_yn(f"Stop {', '.join(names)}? frees the GPU memory; a pi session using it loses its engine until ./start.sh", True):
-                for e in ours:
-                    stop_engine(e, live)
-                _hw.stop_sidecar()
-                print(f"  stopped; {_hw.mem_after_stop()}")
-        elif k == "engine":
-            eng, mod = pick_target(_hw.detect(), False, esc=tui.BACK, engine_first=True)  # the row says engine: the engine menu, not the model one
-            if eng is tui.BACK:
-                continue  # Esc in a submenu: back to "Change which setting?", nothing changed
-            install_extensions(eng, verbose=False)
-            finish(eng, mod, bool(common.jget(os.path.join(common.AGENT, "harness-tuned.json"), {}).get(_hw.hw_key(eng, mod))))
-            newer = None  # the update line named the engine before: check the new one
-        elif k == "model":
-            changed = _hw.ask_model(eng, back=True)
-            if changed is tui.BACK:
-                continue
-            if changed:
-                switch_now(eng)
-                newer = None  # halogen's update check depends on the model
-        elif k == "weights":
-            eng = p.get("engine", "halogen")
-            changed = ask_weights(eng if eng in common.WEIGHTS_ASK else "halogen", back=True)
-            if changed is tui.BACK or not changed or eng not in common.WEIGHTS_ASK:
-                continue
-            running = {x["engine"]: x for x in _hw.detect()["engines"]}
-            if tui.ask_yn(f"{'Restart' if eng in running else 'Start'} {common.ename(eng)} on the {common.weights_pref()} weights now? downloads them first if missing", True):
-                others = {k: v for k, v in running.items() if k != eng}
-                plan = plan_start(eng, others, ask_start=False)  # download questions before anything stops
-                if plan is None or (eng in running and not stop_engine(eng, running)):
-                    continue
-                start_engine(eng, others, plan)
-        elif k == "agent":
-            was_off = common.no_pi()  # read before open("w") truncates the file
-            open(os.path.join(common.AGENT, "harness-agent"), "w").write("pi\n" if was_off else "none\n")
-            if was_off:
-                install_extensions(p.get("engine", "halogen"), verbose=False, launch=False)  # never start an engine from a toggle
-                print("  pi wired; ./harness setup finishes the provider setup")
-            else:
-                print("  pi wiring off (nothing uninstalled; ./start.sh now only brings the engine up)")
-        elif k == "sidecar":
-            open(os.path.join(common.AGENT, "harness-sidecar"), "w").write("0\n" if sc else "1\n")
-            if sc:
-                _hw.stop_sidecar()
-                print("  sidecar off, stopped" if not _hw.sidecar_up() else
-                      "  saved; stop failed - run ./setup.sh to stop it")
-            else:
-                r = common.tool("systemctl", "--user", "start", "ling-tiny.service")
-                print("  sidecar on, started" if not r.returncode else
-                      "  saved; start failed - run ./setup.sh to install it")
-        elif k == "voice":
-            st = common.jget(common.EXTRAS, {})
-            st["voice"] = not voice
-            common.jput(common.EXTRAS, st)
-            if voice:
-                print("  voice off (nothing uninstalled; /speak and /talk stay available)")
-            else:
-                install_extensions((common.active() or {}).get("engine", "halogen"), ["--voice"], verbose=False, launch=False)  # never start an engine from a toggle
-        elif k == "vision":
-            on = not common.vision_on()
-            running = {x["engine"]: x for x in _hw.detect()["engines"]}
-            restart = eng in running and tui.ask_yn(f"Restart {common.ename(eng)} now so vision is {'on' if on else 'off'}?", True)
-            if on and eng in running and not restart:  # the running server has no vision part: pi must not send it images
-                print(f"  vision stays off: it loads with a restart of {common.ename(eng)}")
-                continue
-            os.makedirs(common.AGENT, exist_ok=True)
-            open(common.VISION, "w").write("1\n" if on else "0\n")
-            if restart:
-                others = {k: v for k, v in running.items() if k != eng}
-                plan = plan_start(eng, others, ask_start=False)
-                if not (plan is not None and stop_engine(eng, running) and start_engine(eng, others, plan)) and on:
-                    open(common.VISION, "w").write("0\n")
-                    print("  ! restart failed; vision stays off")
-                    continue
-            mj = os.path.join(common.AGENT, "models.json")  # pi's entry follows, so it never sends screenshots a server cannot read
-            m = common.jget(mj, {})
-            for x in m.get("providers", {}).get(common.PROFILES["engines"][eng]["provider"], {}).get("models", []):
-                if x.get("id") == p.get("model"):
-                    x["input"] = ["text", "image"] if on else ["text"]
-                    common.jput(mj, m)
-        elif k == "parallel":
-            got = tui.choose(f"Subagents at once? {common.ename(eng)} serves {streams} streams; auto leaves one to this session",
-                             [f"auto ({streams - 1})", "1 (off)", *map(str, range(2, streams + 1))], False, esc=tui.BACK)
-            if got is tui.BACK:
-                continue
-            st = common.jget(common.EXTRAS, {})
-            st["parallel"] = "auto" if got.startswith("auto") else int(got.split()[0])
-            common.jput(common.EXTRAS, st)
-        elif k == "osmos-budget":
-            os.makedirs(common.AGENT, exist_ok=True)
-            remember = osmos_budget_mode() == "remember"
-            open(common.OSMOS_BUDGET_MODE, "w").write("auto\n" if remember else "remember\n")
-            print("  osmos sizes its memory on every start (~3 min, adapts to what else runs)" if remember else
-                  "  osmos reuses the last sized memory when as much is free (one build; sizes again when less is)")
-        elif k == "update":
-            os.makedirs(common.AGENT, exist_ok=True)
-            open(common.UPDATE_PREF, "w").write("0\n" if upd == "1" else "1\n")
-        elif k == "share":
-            os.makedirs(common.AGENT, exist_ok=True)
-            on = benchmarks.share_pref() == "0"  # read before open("w") empties the file
-            open(os.path.join(common.AGENT, "harness-share-pref"), "w").write("1\n" if on else "0\n")
-            if on:  # back to ask: earlier no's are forgotten, so the next probe asks again
-                f = os.path.join(common.AGENT, "harness-share.json")
-                common.jput(f, {k: v for k, v in common.jget(f, {}).items() if v.get("a") != "declined"})
-        elif k == "upgrade":
-            if upkeep.offer_upgrade(eng, newer) and not upkeep.run_upgrade(eng):
-                print("! upgrade failed; still on the previous version")
-            newer = None
-        elif k == "rollback":
-            rollback_engine(eng)
-        elif k == "prune":
-            upkeep.prune(upkeep.PRUNE_ENGINES)
-        elif k == "hints" and os.path.exists(hints):
-            os.remove(hints)
-            print("  sudo hints will show on the next ./setup.sh run")
-
-
 def main():
     import argparse
     ap = argparse.ArgumentParser(prog="harness")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for n, f in (("detect", cmd_detect), ("setup", cmd_setup), ("use", cmd_use), ("tune", cmd_tune), ("bench", benchmarks.cmd_bench), ("status", cmd_status), ("config", cmd_config), ("update-check", upkeep.cmd_update_check), ("up", cmd_up), ("recommend", cmd_recommend), ("quant-info", cmd_quant_info), ("ctx-info", cmd_ctx_info), ("model-info", cmd_model_info), ("monitor", benchmarks.cmd_monitor), ("verify", cmd_verify), ("refresh", cmd_refresh), ("report", cmd_report), ("endpoint", cmd_endpoint), ("prune", upkeep.cmd_prune), ("serve", cmd_serve)):
+    for n, f in (("detect", cmd_detect), ("setup", cmd_setup), ("use", cmd_use), ("tune", cmd_tune), ("bench", benchmarks.cmd_bench), ("status", cmd_status), ("config", config_menu.cmd_config), ("update-check", upkeep.cmd_update_check), ("up", cmd_up), ("recommend", cmd_recommend), ("quant-info", cmd_quant_info), ("ctx-info", cmd_ctx_info), ("model-info", cmd_model_info), ("find-gguf", cmd_find_gguf), ("monitor", benchmarks.cmd_monitor), ("verify", cmd_verify), ("refresh", cmd_refresh), ("report", commands.cmd_report), ("endpoint", commands.cmd_endpoint), ("prune", upkeep.cmd_prune), ("serve", commands.cmd_serve)):
         p = sub.add_parser(n)
         p.set_defaults(fn=f)
         if n in ("setup", "use"):
@@ -1757,7 +1312,7 @@ def main():
             p.add_argument("--json", action="store_true")
         if n == "serve":
             p.add_argument("--export-env", action="store_true", help="print only export lines (OPENAI_*, ANTHROPIC_*, HARNESS_MODEL, ...) for eval, then exit")
-            p.add_argument("--port", type=int, default=BRIDGE_PORT, help=f"the Claude Code / Codex bridge's port on 127.0.0.1 (default {BRIDGE_PORT})")
+            p.add_argument("--port", type=int, default=commands.BRIDGE_PORT, help=f"the Claude Code / Codex bridge's port on 127.0.0.1 (default {commands.BRIDGE_PORT})")
         if n == "monitor":
             p.add_argument("engine", nargs="?", help="default: the active engine")
             p.add_argument("--url", help="server root, e.g. a remote Strata (default: this box)")
@@ -1780,6 +1335,12 @@ def main():
         if n == "model-info":
             p.add_argument("id")
             p.add_argument("field")
+        if n == "find-gguf":
+            p.add_argument("model")
+            p.add_argument("--dir")
+            p.add_argument("--name")
+            p.add_argument("--allow-incomplete", action="store_true")
+            p.add_argument("--exclude-strata", action="store_true")
         if n in ("quant-info", "ctx-info"):
             p.add_argument("name")
         if n == "update-check":
@@ -1794,9 +1355,11 @@ def main():
             restore_answers(UNDO)
 
 
-_SUBMODS = (benchmarks, upkeep, _hw, tui, common)
+_SUBMODS = (commands, config_menu, benchmarks, upkeep, _hw, tui, common)
 
 
+# shortcut: forwards legacy `h.<sym>` reads/monkey-patches in tests/test_harness.py (146 symbols) to submodules;
+# remove when test_harness.py is split to import each submodule directly.
 class _HarnessModule(types.ModuleType):
     def __getattr__(self, name):
         for m in _SUBMODS:

@@ -106,7 +106,11 @@ fail(){ FAILS=$((FAILS+1)); printf '  %s✗%s %s\n' "$C_FAIL" "$C_OFF" "$1"; }
 trap '[ "$FAILS" -gt 0 ] && exit 1' EXIT
 tiny_up(){ curl -sf -m 3 "localhost:$TINY_PORT/health" >/dev/null 2>&1; }
 hal_up(){  curl -sf -m 3 "localhost:$HAL_PORT/health"  >/dev/null 2>&1; }
-eng_up(){ curl -sf -m 3 ${STRATA_KEY:+-H "Authorization: Bearer $STRATA_KEY"} "$ENG_URL/v1/models" >/dev/null 2>&1; }
+eng_up(){
+  local auth=()
+  case "$ENG:$ENG_URL" in strata:http://127.0.0.1:*|strata:http://localhost:*) [ -n "$STRATA_KEY" ] && auth=(-H "Authorization: Bearer $STRATA_KEY") ;; esac
+  curl -sf -m 3 "${auth[@]}" "$ENG_URL/v1/models" >/dev/null 2>&1
+}
 lem_up(){  curl -sf -m 3 "localhost:13305/api/v1/models" >/dev/null 2>&1 || curl -sf -m 3 "localhost:13305/health" >/dev/null 2>&1; }
 # fabric clock held? GPU+NPU together on Strix Halo are only safe with it held
 # (halogen NPU docs). The container holds it while it runs via /sys; nothing else
@@ -507,7 +511,7 @@ if [ "$VOICE" = 1 ]; then
     warn "  Ubuntu: snap install lemonade-server; or docker: see lemonade-server.ai docs), then re-run ./setup.sh --voice"
   fi
   if command -v pi >/dev/null; then
-    if ! python3 -c "import json,sys; sys.exit(0 if any('privateer-speak' in p for p in json.load(open('$AGENT_DIR/settings.json')).get('packages',[])) else 1)" 2>/dev/null; then
+    if ! python3 -c "import json,sys; sys.exit(0 if any('privateer-speak' in (p if isinstance(p,str) else p.get('source','')) for p in json.load(open('$AGENT_DIR/settings.json')).get('packages',[])) else 1)" 2>/dev/null; then
       pi install npm:privateer-speak >/dev/null 2>&1 && ok "installed privateer-speak (pi package)" || warn "privateer-speak install failed - run: pi install npm:privateer-speak"
     else ok "privateer-speak present"; fi
     if [ ! -f "$PI_HOME/speak.json" ]; then

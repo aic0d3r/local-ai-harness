@@ -220,8 +220,8 @@ WEIGHTS_LABELS = {"stock": "stock Qwen3.8-Flash-Next (default)",
 
 
 def has_abl(engine, m):
-    """engine loads an abliterated build of catalog model m: the Qwen rows on the engines that ask, Inkling on CIRU only."""
-    return engine == "ciru" and m == "inkling2-mini" or engine in WEIGHTS_ASK and m in ABLITERATED or engine in ABL_MORE.get(m, {})
+    """engine loads an abliterated build of catalog model m: the Qwen rows on the engines that ask, DeepSeek on osmos, Inkling on CIRU."""
+    return engine == "ciru" and m == "inkling2-mini" or engine == "osmos" and m == "deepseek" or engine in WEIGHTS_ASK and m in ABLITERATED or engine in ABL_MORE.get(m, {})
 
 
 def weights_pref():

@@ -6,7 +6,7 @@ import json, os, re, sys, urllib.error, urllib.request
 
 FEED = "https://github.com/Niko1221/Strata/releases/latest/download/install.sh"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import AGENT
+from common import AGENT, strata_key
 LOGS = (os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "local-ai-harness", "strata.log"), os.path.join(os.environ.get("LOCALAPPDATA", ""), "Strata", "components", ".updates", "state.json"))
 
 RULES = [
@@ -60,12 +60,8 @@ def feed_status(url=FEED):
 
 def served(url):
     headers = {}
-    try:  # Strata in Docker serves only with its key (a request without it is a 401): the same file harness.py and setup.sh read
-        from harness import strata_key  # lazy: harness imports this module
-        if strata_key():
-            headers["Authorization"] = f"Bearer {strata_key()}"
-    except ImportError:
-        pass
+    if key := strata_key():  # Strata in Docker serves only with its key (a request without it is a 401)
+        headers["Authorization"] = f"Bearer {key}"
     return json.load(urllib.request.urlopen(urllib.request.Request(url.rstrip("/") + "/v1/models", headers=headers), timeout=3))["data"]
 
 

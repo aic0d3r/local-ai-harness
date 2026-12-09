@@ -186,23 +186,29 @@ def _all_shards(path):
     return not m or all(os.path.isfile(path.replace("-00001-of-", f"-{i:05d}-of-")) for i in range(2, int(m.group(1)) + 1))
 
 
-def find_shared_gguf(model):
+def find_shared_gguf(model, extra_dir="", alt_name="", allow_incomplete=False, exclude_strata=False):
     """Find a complete compatible GGUF on disk across harness dirs, Strata's data dir, and HF cache snapshots."""
     spec = SHARED_GGUFS.get(model)
     if not spec:
         return ""
     mdir, sub, fname, sdirs, hf_repo = spec
+    fname = alt_name or fname
     home = os.path.expanduser("~")
     sroot = os.path.join(common.strata_data_dir(), "Strata-data", "models")
     hub = os.environ.get("HF_HUB_CACHE") or os.path.join(os.environ.get("HF_HOME") or os.path.join(home, ".cache", "huggingface"), "hub")
-    dirs = [os.path.join(home, "LLMBench", "models", mdir), os.path.join(home, "models", mdir),
-            *(os.path.join(sroot, sd) for sd in sdirs),
-            *(glob.glob(os.path.join(hub, f"models--{hf_repo.replace('/', '--')}", "snapshots", "*")) if hf_repo else ())]
+    dirs = [*([extra_dir] if extra_dir else ()), os.path.join(home, "LLMBench", "models", mdir), os.path.join(home, "models", mdir),
+            *([] if exclude_strata else [os.path.join(sroot, sd) for sd in sdirs]),
+            *(sorted(glob.glob(os.path.join(hub, f"models--{hf_repo.replace('/', '--')}", "snapshots", "*"))) if hf_repo else ())]
+    first = ""
     for d in dirs:
         for cand in ([os.path.join(d, sub, fname)] if sub else []) + [os.path.join(d, fname)]:
+            if not os.path.isfile(cand):
+                continue
             if _all_shards(cand):
                 return cand
-    return ""
+            if allow_incomplete and not first:
+                first = cand
+    return first
 
 
 def has_weights(engine, model):
@@ -242,6 +248,17 @@ def has_weights(engine, model):
         croot = os.environ.get("CIRU_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))
         pkg, shard = ("Qwen4-35B-A3B-CiruHaloUltra", "Qwen4-35B-A3B-CiruHaloUltra") if model == "qwen4-ultra" else ("Qwen4-35B-A3B-Ciru-MASTERCLASS", "winner-v5e-core-00001-of-00002")  # folder, first shard
         return os.path.isfile(os.path.join(croot, pkg, "parameter", f"{shard}.gguf"))
+    if engine == "ciru" and model in ("inkling2-mini", "tess-4.5"):
+        croot = os.environ.get("CIRU_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))
+        pkg = "Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151" if model == "tess-4.5" else "Inkling-2-Mini-CIRU-Halo-Agent-gfx1151"
+        return os.path.isfile(os.path.join(croot, pkg, "model-00001-of-00001.safetensors"))
+    if engine == "gufo" and model == "inkling2-mini":
+        groot = os.environ.get("GUFO_MODELS_DIR") or os.path.join(home, "LLMBench" if os.path.isdir(os.path.join(home, "LLMBench", "models")) else "", "models", "gufo-models")
+        return os.path.isdir(groot) and bool(glob.glob(os.path.join(glob.escape(groot), "**", "*inkling*"), recursive=True))
+    if engine == "kyojin" and model == "glm-5.3-flash":
+        kbase = os.environ.get("KYOJIN_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))
+        kdir = os.environ.get("KYOJIN_MODEL_DIR") or os.path.join(kbase, "glm-5.3-flash")
+        return os.path.isfile(os.path.join(kdir, "config.json")) and os.path.isfile(os.path.join(kdir, "model.safetensors.index.json"))
     if engine == "osmos":
         pack = cat.get(model, {}).get("osmos") or ("osmos-evo" if model == "deepseek" else "")
         return bool(pack and any(os.path.isfile(os.path.join(d, pack, "osmos.json")) for d in (os.path.join(home, "LLMBench", "models"), os.path.join(home, "models"))))
@@ -806,6 +823,8 @@ def hw_key(engine, model_id, weights=None, model=None):
     """weights/model: the key a result had under other answers (speeds() reads old results back); default the saved ones."""
     h = hardware()
     m = model or common.engine_model(engine)
+    if engine == "osmos" and m == "deepseek":  # osmos-evo's default key matches empty/flash-next saved model
+        m = common.DEFAULT_MODEL
     abl = engine in common.WEIGHTS_ENGINES and common.has_abl(engine, m) and (weights or common.weights_pref()) == "abliterated"
     w = "|abliterated" if abl else ""  # stock keeps its old key
     if m != common.DEFAULT_MODEL:
