@@ -63,8 +63,8 @@ else echo "  skip: commit guard check needs bun"; fi
 # [8] sidecar launchers all carry the tuned batch size; launcher respects /tune reserveTokens
 [ "$(grep -c -- 'UBBATCH=$UB_TINY' setup.sh)" -ge 2 ] \
   && grep -q -- '-b $UBBATCH -ub $UBBATCH' server/start-ling-tiny.sh \
-  && grep -q 'launcher-owned values' server/start-halogen.sh \
-  && grep -q 'maxTokens: \[1024, 8192\]' extensions/harness-tune.ts \
+  && grep -q 'hw.reserve_is_ours(' server/start-halogen.sh \
+  && grep -q 'maxTokens: \[1024, isHalogen() ? 8192' extensions/harness-tune.ts \
   && ok "ubatch baked into unit+spawn; reserveTokens guard; maxTokens bound = documented cap" \
   || bad "ubatch/reserve/maxTokens guards were removed"
 

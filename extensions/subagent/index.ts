@@ -28,7 +28,7 @@ import {
 import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { type AgentConfig, type AgentScope, discoverAgents } from "./agents.ts";
-import { exitCodeOf, killedNote, withPrevious, workersFor } from "./result.ts";
+import { exitCodeOf, formatParallelPerf, isEmptyOrFailed, killedNote, withPrevious, workersFor } from "./result.ts";
 
 const MAX_PARALLEL_TASKS = 8;
 /** Read per call: `./harness config` and `./harness tune` change it without a pi restart */
@@ -201,6 +201,8 @@ interface SubagentDetails {
 	agentScope: AgentScope;
 	projectAgentsDir: string | null;
 	results: SingleResult[];
+	wallMs?: number;
+	workers?: number;
 }
 
 function getFinalOutput(messages: Message[]): string {
@@ -216,12 +218,18 @@ function getFinalOutput(messages: Message[]): string {
 }
 
 function isFailedResult(result: SingleResult): boolean {
-	return result.exitCode !== 0 || result.stopReason === "error" || result.stopReason === "aborted";
+	return isEmptyOrFailed(
+		result.exitCode,
+		result.stopReason,
+		result.usage.turns,
+		result.usage.output,
+		getFinalOutput(result.messages),
+	);
 }
 
 function getResultOutput(result: SingleResult): string {
 	if (isFailedResult(result)) {
-		return result.errorMessage || result.stderr || getFinalOutput(result.messages) || "(no output)";
+		return result.errorMessage || result.stderr || getFinalOutput(result.messages) || "(empty response: 0 output tokens)";
 	}
 	return getFinalOutput(result.messages) || "(no output)";
 }
@@ -727,7 +735,9 @@ export default function (pi: ExtensionAPI) {
 					}
 				};
 
-				const results = await mapWithConcurrencyLimit(params.tasks, concurrency(), async (t, index) => {
+				const workerLimit = concurrency();
+				const parallelStart = Date.now();
+				const results = await mapWithConcurrencyLimit(params.tasks, workerLimit, async (t, index) => {
 					try {
 						const result = await runSingleAgent(
 							ctx.cwd,
@@ -759,6 +769,8 @@ export default function (pi: ExtensionAPI) {
 						return allResults[index];
 					}
 				});
+				const wallMs = Date.now() - parallelStart;
+				const usedWorkers = Math.min(workerLimit, params.tasks.length);
 
 				const successCount = results.filter((r) => !isFailedResult(r)).length;
 				const summaries = results.map((r) => {
@@ -775,7 +787,7 @@ export default function (pi: ExtensionAPI) {
 							text: `Parallel: ${successCount}/${results.length} succeeded\n\n${summaries.join("\n\n---\n\n")}`,
 						},
 					],
-					details: makeDetails("parallel")(results),
+					details: { ...makeDetails("parallel")(results), wallMs, workers: usedWorkers },
 				};
 			}
 
@@ -1096,10 +1108,11 @@ export default function (pi: ExtensionAPI) {
 						if (taskUsage) container.addChild(new Text(theme.fg("dim", taskUsage), 0, 0));
 					}
 
-					const usageStr = formatUsageStats(aggregateUsage(details.results));
-					if (usageStr) {
+					const agg = aggregateUsage(details.results);
+					const totalLine = [formatParallelPerf(agg, details.wallMs, details.workers), formatUsageStats(agg)].filter(Boolean).join(" · ");
+					if (totalLine) {
 						container.addChild(new Spacer(1));
-						container.addChild(new Text(theme.fg("dim", `Total: ${usageStr}`), 0, 0));
+						container.addChild(new Text(theme.fg("dim", `Total: ${totalLine}`), 0, 0));
 					}
 					return container;
 				}
@@ -1120,8 +1133,9 @@ export default function (pi: ExtensionAPI) {
 					else text += `\n${renderDisplayItems(displayItems, 5)}`;
 				}
 				if (!isRunning) {
-					const usageStr = formatUsageStats(aggregateUsage(details.results));
-					if (usageStr) text += `\n\n${theme.fg("dim", `Total: ${usageStr}`)}`;
+					const agg = aggregateUsage(details.results);
+					const totalLine = [formatParallelPerf(agg, details.wallMs, details.workers), formatUsageStats(agg)].filter(Boolean).join(" · ");
+					if (totalLine) text += `\n\n${theme.fg("dim", `Total: ${totalLine}`)}`;
 				}
 				if (!expanded) text += `\n${theme.fg("muted", "(Ctrl+O to expand)")}`;
 				return new Text(text, 0, 0);

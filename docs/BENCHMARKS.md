@@ -68,12 +68,13 @@ it. Full numbers: [ENGINES.md](ENGINES.md#what-breaks-on-another-engine).
 CIRU is the route's first engine. Its decode varies more between runs (DFlash 2's acceptance depends on the text). Details
 and quant notes: [ENGINES.md](ENGINES.md#ciru-inkling-2-mini-and-qwen4-35b-a3b).
 
-**Qwen4-35B-A3B: which engine (2026-12-04 to 12-08).** `./harness bench --share` (`share-v1`: decode is the mean of three fixed prompts,
-prefill one cold 16K prompt; 262K ctx, stock weights) on this box, one engine at a time. The rows are in [COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md).
+**Qwen4-35B-A3B: which engine (2026-12-04 to 12-10).** `./harness bench --share` (`share-v1`: decode is the mean of three fixed prompts,
+prefill one cold 16K prompt; 262K ctx except where noted, stock weights) on this box, one engine at a time. The rows are in [COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md).
 
 | engine | decode, code | decode, prose | prefill at 16K | decode at 16K | power |
 |---|---|---|---|---|---|
-| **CIRU hrx-loom 0.3.0 (MASTERCLASS v5.2)** | **162.0 t/s** | **126.5** | **3,433** | **146.5** | 70 W |
+| **CIRU hrx-loom 0.3.0 (MASTERCLASS v6.0, DFlash2, 1M ctx)** | **204.7 t/s** | **123.0** | **3,412** | **173.4** | 60 W |
+| CIRU hrx-loom 0.3.0 (MASTERCLASS v5.2, MTP-3) | 162.0 | 126.5 | 3,433 | 146.5 | 70 W |
 | halogen 0.22.4 (ht4, drafter-v2) | 140.2 | 106.1 | 3,056 | 128.8 | 70 W |
 | halogen 0.21.0 (ht4) | 124.2 | 101.4 | 3,072 | 110.4 | 70 W |
 | gufo 0.40.0 (UD-Q4_K_XL, MTP 12-07) | 114.6 | 87.4 | 2,624 | 101.3 | 70 W |

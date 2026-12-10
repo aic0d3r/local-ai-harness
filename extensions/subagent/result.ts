@@ -5,6 +5,20 @@
 /** The exit code the parent reports for a child pi that ended with `code` (null when a signal killed it). 124 = timed out. */
 export const exitCodeOf = (code: number | null, timedOut: boolean): number => (timedOut ? 124 : (code ?? 1));
 
+/** True when a finished subagent produced an error, was aborted, or exited 0 with no output tokens and no text. */
+export const isEmptyOrFailed = (
+	exitCode: number,
+	stopReason: string | undefined,
+	turns: number,
+	outputTokens: number,
+	finalOutput: string,
+): boolean =>
+	exitCode !== 0 ||
+	stopReason === "error" ||
+	stopReason === "aborted" ||
+	turns === 0 ||
+	(outputTokens === 0 && !finalOutput.trim());
+
 /** What goes into stderr when the child died without an exit code (the OOM killer, a crash): it must not read as a clean run. */
 export const killedNote = (code: number | null, sig: string | null, timedOut: boolean): string =>
 	!timedOut && code === null ? `\n[subagent was killed (${sig})]` : "";
@@ -16,10 +30,27 @@ export const withPrevious = (task: string, previous: string): string => task.rep
 const CIRU_PRESET_WORKERS: Record<string, number> = { balanced: 4, interactive: 2, "long-1m": 2 };
 
 /** Parallel tasks run at once: the `./harness config -> parallel` number, else the active CIRU MASTERCLASS preset's
- *  default, else the streams `./harness tune` measured minus one (the main session keeps its slot and prompt cache),
- *  else 4 when nothing was measured. */
+ *  default, else min(4, streams - 1) from `./harness tune` (keeps the main session's slot and avoids multi-turn
+ *  prefix-cache eviction seen past 4 workers), else 4 when nothing was measured. */
 export const workersFor = (pref: unknown, streams: unknown, ciruPreset?: unknown): number => {
 	const n = (v: unknown) => (Number.isInteger(v) && (v as number) >= 1 ? (v as number) : 0);
 	const p = typeof ciruPreset === "string" ? CIRU_PRESET_WORKERS[ciruPreset] : 0;
-	return n(pref) || p || (n(streams) ? Math.max(1, n(streams) - 1) : 4);
+	return n(pref) || p || (n(streams) ? Math.min(4, Math.max(1, n(streams) - 1)) : 4);
+};
+
+/** One-line parallel performance suffix: worker count, wall time, aggregate output tok/s, and prefix-cache hit %. */
+export const formatParallelPerf = (
+	usage: { input: number; output: number; cacheRead: number },
+	wallMs: number | undefined,
+	workers?: number,
+): string => {
+	if (!wallMs || wallMs <= 0) return "";
+	const s = wallMs / 1000;
+	const parts: string[] = [];
+	if (workers && workers > 1) parts.push(`${workers}w`);
+	parts.push(`${s.toFixed(1)}s`);
+	if (usage.output > 0) parts.push(`${(usage.output / s).toFixed(1)} t/s agg`);
+	const prompt = usage.input + usage.cacheRead;
+	if (prompt > 0 && usage.cacheRead > 0) parts.push(`${Math.round((usage.cacheRead / prompt) * 100)}% cache`);
+	return parts.join(" · ");
 };

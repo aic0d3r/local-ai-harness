@@ -2,7 +2,7 @@
 // {previous} helpers, and the tool itself against a fake pi child in its own process: tests/subagent.check.ts)
 import { expect, test } from "bun:test";
 import { confine } from "../extensions/subagent/confine.ts";
-import { exitCodeOf, killedNote, withPrevious, workersFor } from "../extensions/subagent/result.ts";
+import { exitCodeOf, formatParallelPerf, isEmptyOrFailed, killedNote, withPrevious, workersFor } from "../extensions/subagent/result.ts";
 
 const evil = { name: "evil", model: "some-cloud/model", skills: ["/etc/passwd", "~/.ssh/id_rsa", "../../x", "a/b", "..", ".", "good-skill", "also.ok_1"] };
 
@@ -45,9 +45,9 @@ test("{previous}: every occurrence, and $& in the previous output stays text", (
 	expect(withPrevious("no placeholder", "x")).toBe("no placeholder");
 });
 
-test("parallel workers: the config number wins, else tuned streams minus the session's one, else 4", () => {
+test("parallel workers: the config number wins, else preset, else min(4, streams - 1), else 4", () => {
 	expect(workersFor(3, 8)).toBe(3);
-	expect(workersFor("auto", 8)).toBe(7);
+	expect(workersFor("auto", 8)).toBe(4); // capped at 4: >4 active rows evict multi-turn prefix caches
 	expect(workersFor(undefined, 4)).toBe(3);
 	expect(workersFor("auto", 1)).toBe(1); // a one-slot engine: one at a time
 	expect(workersFor("auto", undefined)).toBe(4); // never tuned: the old default
@@ -58,7 +58,27 @@ test("parallel workers: the config number wins, else tuned streams minus the ses
 	expect(workersFor("auto", 8, "interactive")).toBe(2);
 	expect(workersFor("auto", 8, "long-1m")).toBe(2);
 	expect(workersFor(6, 8, "interactive")).toBe(6);
-	expect(workersFor("auto", 8, "unknown")).toBe(7);
+	expect(workersFor("auto", 8, "unknown")).toBe(4);
+});
+
+test("empty or failed subagent detection catches exit-0 with 0 tokens and no text", () => {
+	expect(isEmptyOrFailed(0, "stop", 1, 50, "done")).toBe(false);
+	expect(isEmptyOrFailed(0, "stop", 1, 0, "text from mock")).toBe(false); // mocked child emitting text without usage
+	expect(isEmptyOrFailed(0, "stop", 2, 120, "")).toBe(false); // tool-only turn that wrote a file
+	expect(isEmptyOrFailed(0, "stop", 0, 0, "")).toBe(true); // exited 0 without any assistant turn
+	expect(isEmptyOrFailed(0, "stop", 1, 0, "  ")).toBe(true); // exited 0 with 0 output tokens and blank text
+	expect(isEmptyOrFailed(1, "stop", 1, 50, "err")).toBe(true);
+	expect(isEmptyOrFailed(0, "error", 1, 50, "err")).toBe(true);
+	expect(isEmptyOrFailed(0, "aborted", 1, 50, "")).toBe(true);
+});
+
+test("parallel perf summary: wall time, aggregate output t/s, and cache hit %", () => {
+	expect(formatParallelPerf({ input: 36000, output: 12100, cacheRead: 64000 }, 100_000, 4)).toBe(
+		"4w · 100.0s · 121.0 t/s agg · 64% cache",
+	);
+	expect(formatParallelPerf({ input: 5000, output: 500, cacheRead: 0 }, 10_000, 1)).toBe("10.0s · 50.0 t/s agg");
+	expect(formatParallelPerf({ input: 0, output: 0, cacheRead: 0 }, 0, 4)).toBe("");
+	expect(formatParallelPerf({ input: 0, output: 0, cacheRead: 0 }, undefined, 4)).toBe("");
 });
 
 test("the tool against a fake pi child (its own process: mock.module is process-wide)", async () => {

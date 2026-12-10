@@ -200,7 +200,7 @@ Measured and reported models on Strix Halo 128 GB ([all benchmarks](docs/BENCHMA
 
 | Model | Engine & Strix Halo numbers | Abliterated |
 |---|---|---|
-| Qwen4-35B-A3B (35B MoE, 3B active, vision) | CIRU (hrx-loom 0.3.0, MASTERCLASS): **162.0 t/s** decode on code, 3,433 t/s prefill at 16K; halogen 0.22.4: 140.2 / 3,056; gufo 114.6 / 2,624; osmos 72.8 / 1,531; strix-llama.cpp 58.4 / 1,864 (`share-v1`, measured 2026-12-04 to 12-08) | Yes (halogen, gufo, strix-llama.cpp) |
+| Qwen4-35B-A3B (35B MoE, 3B active, vision) | CIRU (hrx-loom 0.3.0, MASTERCLASS v6.0 DFlash2): **204.7 t/s** decode on code, 3,412 t/s prefill at 16K (MTP-3: 162.0 / 3,433; 4-stream: 270.7 t/s); halogen 0.22.4: 140.2 / 3,056; gufo 114.6 / 2,624; osmos 72.8 / 1,531; strix-llama.cpp 58.4 / 1,864 (`share-v1`, measured 2026-12-04 to 12-10) | Yes (halogen, gufo, strix-llama.cpp) |
 | Inkling 2 Mini (default) | CIRU: **95.6 t/s** decode, 2,168 t/s prefill, 1M ctx (measured); osmos 48.2 / 1,157; gufo ~47-59 (reported) | Yes (CIRU, osmos) |
 | Qwen3.8 Flash-Next 125B (keeps NPU tools) | halogen (0.21.0): **71.6 t/s**, 256K ctx (measured); Strata decodes faster, gufo prefills faster; osmos 512K pack ~51.5 t/s (reported) | Yes |
 | DeepSeek-V4.1-Flash (~768B, SSD) | osmos: **36.9 t/s**, 1M ctx from SSD (~520 GB free) (measured) | Yes |

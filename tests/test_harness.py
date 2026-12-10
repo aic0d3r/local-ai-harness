@@ -2220,11 +2220,25 @@ try:
     assert any(x.startswith("parallel") and "auto (3)" in x for x in menus[0][1]), menus[0][1]
     assert menus[1][1] == ["auto (3)", "1 (off)", "2", "3", "4", "5", "6", "7", "8"], menus[1][1]
     assert h.jget(h.common.EXTRAS)["parallel"] == 8
+    # 4e. 8-stream engine still caps auto at 4 (prevents multi-turn prefix-cache eviction)
+    cur["streams"] = 8
+    h.jput(h.common.EXTRAS, {})
+    menus.clear()
+    picks = iter([None])
+    with contextlib.redirect_stdout(io.StringIO()):
+        h.cmd_config(None)
+    assert any(x.startswith("parallel") and "auto (4)" in x for x in menus[0][1]), menus[0][1]
 finally:
     for mod, n, f in real_m:
         setattr(mod, n, f)
     for n, f in real_own.items():
         setattr(h, n, f)
+
+# 4f. gufo -j and strix-llama.cpp -np slot defaults & env overrides
+assert '-j "$SESSIONS"' in open(f"{repo}/server/start-gufo-flashnext.sh").read()
+assert 'GUFO_SESSIONS:-$DEF_SESS' in open(f"{repo}/server/start-gufo-flashnext.sh").read()
+for _lf in ("server/start-qwen36.sh", "server/start-qwen38.sh", "server/start-flashnext.sh"):
+    assert 'LLAMA_SLOTS:-' in open(f"{repo}/{_lf}").read(), _lf
 
 # 5. STRATA_SOURCE=1 with no checkout cleanly returns empty from --print-run and --print-dir
 se_dir = tempfile.mkdtemp()

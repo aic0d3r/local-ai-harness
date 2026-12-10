@@ -48,7 +48,7 @@ exec $ENGINE_DIR/llama-server \
   ${MMPROJ_GGUF:+-mm $MODEL_DIR/$MMPROJ_GGUF --mmproj-offload} \
   --spec-draft-n-max $N_MAX \
   -ngl all -fa on -ctk q8_0 -ctv q8_0 \
-  -c $CTX -np 1 -b 2048 -ub 2048 \
+  -c $CTX -np "${LLAMA_SLOTS:-$([ "$CTX" -ge 262144 ] && echo 2 || echo 1)}" -b 2048 -ub 2048 \
   -t 16 -tb 32 \
   --reasoning-effort medium --reasoning-budget $RB \
   --jinja \

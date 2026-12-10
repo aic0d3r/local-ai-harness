@@ -183,6 +183,11 @@ if [ "$CTX" -gt 65536 ] && [ -n "$O9" ] && [ "$O9" -lt "$MIN_UNITS" ]; then
     exit 1
   fi
 fi
+# sessions: GUFO_SESSIONS, else 4 for Qwen4 on >=96 GiB RAM (each session reserves KV), else 2
+MEM_GIB=$(awk '/MemTotal:/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)
+DEF_SESS=2
+[ "${QWEN4:-}" = 1 ] && [ "${MEM_GIB:-0}" -ge 96 ] && DEF_SESS=4
+SESSIONS="${GUFO_SESSIONS:-$DEF_SESS}"
 PORT=${GUFO_PORT:-8080}  # not plain PORT: an exported PORT=3000 from web work would move gufo off the port the harness waits on
 RENDER_GID=$(getent group render | cut -d: -f3); VIDEO_GID=$(getent group video | cut -d: -f3)
 exec docker run --rm -i \
@@ -197,6 +202,6 @@ exec docker run --rm -i \
     --served-model-name "$NAME" \
     "${SPEC[@]}" \
     --think auto \
-    -c "$CTX" -j 2 \
+    -c "$CTX" -j "$SESSIONS" \
     --log-progress \
     -i 0.0.0.0 -p $PORT

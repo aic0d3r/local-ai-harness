@@ -171,7 +171,7 @@ exec docker run --rm -i --name "llamacpp-$PORT" \
   -p "127.0.0.1:$PORT:$PORT" \
   "$IMAGE" \
     -m "/models/$GGUF_NAME" --alias "$NAME" \
-    -c "$CTX" -np 1 -fa on -ctk q8_0 -ctv q8_0 \
+    -c "$CTX" -np "${LLAMA_SLOTS:-$([ "$CTX" -ge 262144 ] && echo 2 || echo 1)}" -fa on -ctk q8_0 -ctv q8_0 \
     "${SPEC_ARGS[@]}" "${EXTRA[@]}" \
     -b "$BATCH" -ub "$BATCH" \
     --host 0.0.0.0 --port "$PORT" --jinja
