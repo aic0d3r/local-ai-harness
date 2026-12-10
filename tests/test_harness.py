@@ -1988,6 +1988,17 @@ r = {"protocol": "share-v1", "status": "complete", "timing": "engine", "depth": 
 assert h.share_payload(r, fp, "Ollama 0.12", "/m/Qwen3-8B-UD-Q4_K_XL.gguf", 32768)["quant"] == "UD-Q4_K_XL"
 assert h.share_payload(r, fp, "CIRU", "ciru-inkling-2-mini", 0)["quant"] == "?"
 assert [h.quant_in(n) for n in ("inkling-2-mini-sq-20", "x-gsq-rco-iq3_s", "qwen2.5:7b-q4_K_M", "m-NVFP4", "Qwen4-35B-A3B-Ciru-MASTERCLASS", "Qwen4-35B-A3B-Ciru-CROWN", "Qwen4-35B-A3B-CiruHalo-Fast102")] == ["SQ-20", "IQ3_S", "Q4_K_M", "NVFP4", "G4/G3+Q8_0", "G7U/G6U+Q8_0", "H32+IQ4_NL+Q8_0"]
+# power_profile: xe/i915 hwmon, lenovo firmware, intel-rapl-mmio before intel-rapl, amdgpu before xe
+ps = tempfile.mkdtemp()
+def pw(rel, val):
+    p = os.path.join(ps, rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "w").write(val)
+assert h.benchmarks.power_profile(ps) == ""
+pw("firmware/acpi/platform_profile", "balanced\n"); assert h.benchmarks.power_profile(ps) == "balanced"
+pw("class/powercap/intel-rapl:0/constraint_0_power_limit_uw", "45000000\n"); assert h.benchmarks.power_profile(ps) == "45W"
+pw("class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw", "28000000\n"); assert h.benchmarks.power_profile(ps) == "28W"
+pw("class/firmware-attributes/lenovo-wmi-other/attributes/ppt_pl1_spl/current_value", "65\n"); assert h.benchmarks.power_profile(ps) == "65W"
+pw("class/hwmon/hwmon0/name", "xe\n"); pw("class/hwmon/hwmon0/power1_max", "190000000\n"); assert h.benchmarks.power_profile(ps) == "190W"
+pw("class/hwmon/hwmon1/name", "amdgpu\n"); pw("class/hwmon/hwmon1/power1_cap", "300000000\n"); assert h.benchmarks.power_profile(ps) == "300W"
 # the server's own answer: a vLLM weights folder (CIRU: NVFP4), Ollama's /api/show, a llama.cpp-style model_path
 qd = tempfile.mkdtemp(); json.dump({"quantization_config": {"quant_method": "modelopt", "quant_algo": "NVFP4"}}, open(f"{qd}/config.json", "w"))
 real_http = h.http

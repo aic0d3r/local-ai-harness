@@ -107,9 +107,9 @@ def bench_text(tokens, seed):
     return " ".join(r.choice(BENCH_WORDS) + str(r.randrange(100)) for _ in range(int(tokens / 1.8)))
 
 
-def power_profile():
-    """GPU/APU power limit in watts when readable without root (NVIDIA, desktop amdgpu, ASUS firmware), else Linux ACPI profile."""
-    if shutil.which("nvidia-smi"):
+def power_profile(_sys="/sys"):
+    """GPU/APU power limit in watts when readable without root (NVIDIA, amdgpu/xe/i915 hwmon, ASUS/Lenovo firmware, Intel RAPL PL1), else Linux ACPI profile."""
+    if _sys == "/sys" and shutil.which("nvidia-smi"):
         w = common.run_out("nvidia-smi", "--query-gpu=power.limit", "--format=csv,noheader,nounits").splitlines()
         try:
             if w and float(w[0]) > 0:
@@ -117,23 +117,39 @@ def power_profile():
         except ValueError:
             pass
     import glob
-    for name_path in sorted(glob.glob("/sys/class/hwmon/hwmon*/name")):
+    hwmons = {}
+    for name_path in sorted(glob.glob(f"{_sys}/class/hwmon/hwmon*/name")):
         try:
-            if open(name_path).read().strip() == "amdgpu":
-                uw = int(open(os.path.join(os.path.dirname(name_path), "power1_cap")).read().strip())
-                if uw > 0:
-                    return f"{round(uw / 1e6)}W"
-        except (OSError, ValueError):
+            hwmons.setdefault(open(name_path).read().strip(), []).append(os.path.dirname(name_path))
+        except OSError:
             pass
-    for p in ("/sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/current_value",):
+    for drv, files in (("amdgpu", ("power1_cap",)), ("xe", ("power1_cap", "power1_max")), ("i915", ("power1_cap", "power1_max"))):
+        for d in hwmons.get(drv, ()):
+            for f in files:
+                try:
+                    uw = int(open(os.path.join(d, f)).read().strip())
+                    if uw > 0:
+                        return f"{round(uw / 1e6)}W"
+                except (OSError, ValueError):
+                    pass
+    for p in (f"{_sys}/class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/current_value",
+              f"{_sys}/class/firmware-attributes/lenovo-wmi-other/attributes/ppt_pl1_spl/current_value"):
         try:
             w = int(open(p).read().strip())
             if w > 0:
                 return f"{w}W"
         except (OSError, ValueError):
             pass
+    for p in (f"{_sys}/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw",
+              f"{_sys}/class/powercap/intel-rapl:0/constraint_0_power_limit_uw"):
+        try:
+            uw = int(open(p).read().strip())
+            if uw > 0:
+                return f"{round(uw / 1e6)}W"
+        except (OSError, ValueError):
+            pass
     try:
-        return open("/sys/firmware/acpi/platform_profile").read().strip()
+        return open(f"{_sys}/firmware/acpi/platform_profile").read().strip()
     except OSError:
         return ""
 

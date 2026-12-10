@@ -1272,7 +1272,8 @@ def cmd_status(_):
     live = {e["engine"]: e["port"] for e in _hw.running_engines()}  # by the name detect gives, not the port: a Strata on :8080 is not a gufo that is up
     port = common.PROFILES["engines"][p["engine"]]["port"]
     up = p["engine"] in live
-    print(f"engine {upkeep.versioned_title(p['engine'], p['model'])} :{port} {'UP' if up else 'DOWN'}  npu {p['npu']}")
+    pwr = f"  power {w}" if (w := benchmarks.power_profile()) else ""
+    print(f"engine {upkeep.versioned_title(p['engine'], p['model'])} :{port} {'UP' if up else 'DOWN'}  npu {p['npu']}{pwr}")
     print("speed:", _hw.speed_text(p["engine"], p["model"]) or "not measured yet (./harness tune)")
     if head := _hw.mtp_head(p["engine"], p["model"]):
         print(f"draft:   {_hw.mtp_label(head)} ({'Qwen\'s 2026-12-07 update' if head == '1207' else 'from before Qwen\'s 2026-12-07 update'}), "
