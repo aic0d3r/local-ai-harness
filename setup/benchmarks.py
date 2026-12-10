@@ -265,7 +265,13 @@ SHARE_PROSE = (BENCH_PROSE, "Explain in plain words how a hash table handles col
 def quant_in(name):
     """The quant a file or model name carries (UD-Q4_K_XL, IQ3_S, SQ-20, NVFP4, ...), upper-cased, else '?'."""
     q = re.search(r"(?i)(?<![a-z0-9])((?:UD-)?I?Q\d(?:_[A-Z0-9]+)*|G?SQ-\d+|EXL\d+|[BF]F?16|FP8|INT[48]|AWQ|GPTQ|MXFP[48]|NVFP4)(?![a-z0-9])", name or "")
-    return q.group(1).upper() if q else "?"
+    if q:
+        return q.group(1).upper()
+    s = (name or "").lower()
+    for tag, val in (("ciru-masterclass", "G4/G3+Q8_0"), ("ciruhalo-fast102", "H32+IQ4_NL+Q8_0"), ("ciruhaloultra", "Q8_0")):
+        if tag in s:
+            return val
+    return "?"
 
 
 def weights_of(eng, mid):

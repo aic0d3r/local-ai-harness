@@ -1987,7 +1987,7 @@ r = {"protocol": "share-v1", "status": "complete", "timing": "engine", "depth": 
      "decode_at_depth": 80, "decode": 100, "decode_prose": 70, "runs": {"decode": [96, 100, 104], "decode_prose": [70, 66, 74]}, "when": "2026-12-01"}
 assert h.share_payload(r, fp, "Ollama 0.12", "/m/Qwen3-8B-UD-Q4_K_XL.gguf", 32768)["quant"] == "UD-Q4_K_XL"
 assert h.share_payload(r, fp, "CIRU", "ciru-inkling-2-mini", 0)["quant"] == "?"
-assert [h.quant_in(n) for n in ("inkling-2-mini-sq-20", "x-gsq-rco-iq3_s", "qwen2.5:7b-q4_K_M", "m-NVFP4")] == ["SQ-20", "IQ3_S", "Q4_K_M", "NVFP4"]
+assert [h.quant_in(n) for n in ("inkling-2-mini-sq-20", "x-gsq-rco-iq3_s", "qwen2.5:7b-q4_K_M", "m-NVFP4", "Qwen4-35B-A3B-Ciru-MASTERCLASS", "Qwen4-35B-A3B-CiruHalo-Fast102")] == ["SQ-20", "IQ3_S", "Q4_K_M", "NVFP4", "G4/G3+Q8_0", "H32+IQ4_NL+Q8_0"]
 # the server's own answer: a vLLM weights folder (CIRU: NVFP4), Ollama's /api/show, a llama.cpp-style model_path
 qd = tempfile.mkdtemp(); json.dump({"quantization_config": {"quant_method": "modelopt", "quant_algo": "NVFP4"}}, open(f"{qd}/config.json", "w"))
 real_http = h.http

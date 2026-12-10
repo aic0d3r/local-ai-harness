@@ -10,16 +10,16 @@ Complete runs only, one run per machine (its latest), sorted fastest-first by co
 
 | Engine | Model | Quant | Code t/s | Prose t/s | Prefill t/s | @depth t/s | Power | n |
 |---|---|---|---:|---:|---:|---:|---:|---:|
-| CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-MASTERCLASS | ? | 165.0 | 130.0 | 3424.0 | 147.2 | 60W | 1 |
-| halogen v0.22.4 | halogen-qwen4-35b-a3b | qwen4-35b-a3b-ht4.hgn | 140.2 | 106.1 | 3055.7 | 128.8 | 60W | 1 |
+| CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-MASTERCLASS | G4/G3+Q8_0 | 165.0 | 130.0 | 3424.0 | 147.2 | 70W | 1 |
+| halogen v0.22.4 | halogen-qwen4-35b-a3b | qwen4-35b-a3b-ht4.hgn | 140.2 | 106.1 | 3055.7 | 128.8 | 70W | 1 |
 | halogen v0.21.0 | halogen-qwen4-35b-a3b | qwen4-35b-a3b-ht4.hgn | 124.2 | 101.4 | 3071.8 | 110.4 | 70W | 1 |
-| gufo v0.41.0 | qwen4-q4 (MTP 12-07) | UD-Q4_K_XL | 120.8 | 86.8 | 2721.6 | 103.8 | 60W | 1 |
-| gufo v0.40.0 | qwen4-q4 (MTP 12-07) | UD-Q4_K_XL | 114.6 | 87.4 | 2624.3 | 101.3 | 60W | 1 |
-| CIRU v1.7.0 | Qwen4-35B-A3B-CiruHalo-Fast102 | ? | 114.5 | 99.8 | 3111.4 | 108.6 | 60W | 1 |
+| gufo v0.41.0 | qwen4-q4 (MTP 12-07) | UD-Q4_K_XL | 120.8 | 86.8 | 2721.6 | 103.8 | 70W | 1 |
+| gufo v0.40.0 | qwen4-q4 (MTP 12-07) | UD-Q4_K_XL | 114.6 | 87.4 | 2624.3 | 101.3 | 70W | 1 |
+| CIRU v1.7.0 | Qwen4-35B-A3B-CiruHalo-Fast102 | H32+IQ4_NL+Q8_0 | 114.5 | 99.8 | 3111.4 | 108.6 | 70W | 1 |
 | gufo v0.40.0 | qwen4-q4 (MTP 12-04) | UD-Q4_K_XL | 96.6 | 84.9 | 2567.4 | 91.6 | 70W | 1 |
 | CIRU v1.7.0 | ciru-inkling-2-mini | NVFP4 | 88.7 | 63.9 | 2019.8 | 70.8 | 70W | 1 |
 | halogen v0.21.0 | halogen-qwen3.8-flash-next | qwen38-flash-next-v2.hgn | 82.0 | 64.0 | 1779.1 | 71.1 | 70W | 1 |
-| osmos v0.25.2 | osmos-qwen4-35b-a3b-q4 | Q5_K+Q4_K+IQ4_XS+Q8_0+Q6_K+BF16+F32+F16 | 72.8 | 67.1 | 1530.9 | 67.4 | 60W | 1 |
+| osmos v0.25.2 | osmos-qwen4-35b-a3b-q4 | Q5_K+Q4_K+IQ4_XS+Q8_0+Q6_K+BF16+F32+F16 | 72.8 | 67.1 | 1530.9 | 67.4 | 70W | 1 |
 | strix-llama.cpp b13672 | qwen4-q4 (MTP 12-04) | UD-Q4_K_XL | 58.4 | 51.3 | 1863.6 | 49.1 | 70W | 1 |
 | osmos v0.22.1 | osmos-inkling-2-mini | NVFP4+MXFP8+BF16+F32 | 52.4 | 39.2 | 1237.3 | 49.6 | 70W | 1 |
 | osmos v0.21.2 | osmos-inkling-2-mini | NVFP4+MXFP8+BF16+F32 | 52.0 | 38.8 | 1263.4 | 44.5 | 70W | 1 |
@@ -37,16 +37,16 @@ Each machine's latest run; earlier re-posts stay in `data/community-bench.jsonl`
 
 | Engine | Model | Code t/s | Prose t/s | Prefill t/s | Power | Timing | Reporter | Issue | Date |
 |---|---|---:|---:|---:|---:|---|---|---|---|
-| CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-MASTERCLASS | 165.0 | 130.0 | 3424.0 | 60W | client | @aic0d3r | [#23](https://github.com/aic0d3r/local-ai-harness/issues/23) | 2026-12-10 |
-| halogen v0.22.4 | halogen-qwen4-35b-a3b | 140.2 | 106.1 | 3055.7 | 60W | engine | @aic0d3r | [#21](https://github.com/aic0d3r/local-ai-harness/issues/21) | 2026-12-08 |
+| CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-MASTERCLASS | 165.0 | 130.0 | 3424.0 | 70W | client | @aic0d3r | [#23](https://github.com/aic0d3r/local-ai-harness/issues/23) | 2026-12-10 |
+| halogen v0.22.4 | halogen-qwen4-35b-a3b | 140.2 | 106.1 | 3055.7 | 70W | engine | @aic0d3r | [#21](https://github.com/aic0d3r/local-ai-harness/issues/21) | 2026-12-08 |
 | halogen v0.21.0 | halogen-qwen4-35b-a3b | 124.2 | 101.4 | 3071.8 | 70W | engine | @aic0d3r | [#16](https://github.com/aic0d3r/local-ai-harness/issues/16) | 2026-12-07 |
-| gufo v0.41.0 | qwen4-q4 (MTP 12-07) | 120.8 | 86.8 | 2721.6 | 60W | engine | @aic0d3r | [#24](https://github.com/aic0d3r/local-ai-harness/issues/24) | 2026-12-10 |
-| gufo v0.40.0 | qwen4-q4 (MTP 12-07) | 114.6 | 87.4 | 2624.3 | 60W | engine | @aic0d3r | [#22](https://github.com/aic0d3r/local-ai-harness/issues/22) | 2026-12-08 |
-| CIRU v1.7.0 | Qwen4-35B-A3B-CiruHalo-Fast102 | 114.5 | 99.8 | 3111.4 | 60W | client | @aic0d3r | [#19](https://github.com/aic0d3r/local-ai-harness/issues/19) | 2026-12-07 |
+| gufo v0.41.0 | qwen4-q4 (MTP 12-07) | 120.8 | 86.8 | 2721.6 | 70W | engine | @aic0d3r | [#24](https://github.com/aic0d3r/local-ai-harness/issues/24) | 2026-12-10 |
+| gufo v0.40.0 | qwen4-q4 (MTP 12-07) | 114.6 | 87.4 | 2624.3 | 70W | engine | @aic0d3r | [#22](https://github.com/aic0d3r/local-ai-harness/issues/22) | 2026-12-08 |
+| CIRU v1.7.0 | Qwen4-35B-A3B-CiruHalo-Fast102 | 114.5 | 99.8 | 3111.4 | 70W | client | @aic0d3r | [#19](https://github.com/aic0d3r/local-ai-harness/issues/19) | 2026-12-07 |
 | gufo v0.40.0 | qwen4-q4 (MTP 12-04) | 96.6 | 84.9 | 2567.4 | 70W | engine | @aic0d3r | [#14](https://github.com/aic0d3r/local-ai-harness/issues/14) | 2026-12-04 |
 | CIRU v1.7.0 | ciru-inkling-2-mini | 88.7 | 63.9 | 2019.8 | 70W | client | @aic0d3r | [#13](https://github.com/aic0d3r/local-ai-harness/issues/13) | 2026-12-03 |
 | halogen v0.21.0 | halogen-qwen3.8-flash-next | 82.0 | 64.0 | 1779.1 | 70W | engine | @aic0d3r | [#8](https://github.com/aic0d3r/local-ai-harness/issues/8) | 2026-12-02 |
-| osmos v0.25.2 | osmos-qwen4-35b-a3b-q4 | 72.8 | 67.1 | 1530.9 | 60W | engine | @aic0d3r | [#18](https://github.com/aic0d3r/local-ai-harness/issues/18) | 2026-12-07 |
+| osmos v0.25.2 | osmos-qwen4-35b-a3b-q4 | 72.8 | 67.1 | 1530.9 | 70W | engine | @aic0d3r | [#18](https://github.com/aic0d3r/local-ai-harness/issues/18) | 2026-12-07 |
 | strix-llama.cpp b13672 | qwen4-q4 (MTP 12-04) | 58.4 | 51.3 | 1863.6 | 70W | engine | @aic0d3r | [#15](https://github.com/aic0d3r/local-ai-harness/issues/15) | 2026-12-04 |
 | osmos v0.22.1 | osmos-inkling-2-mini | 52.4 | 39.2 | 1237.3 | 70W | engine | @aic0d3r | [#12](https://github.com/aic0d3r/local-ai-harness/issues/12) | 2026-12-03 |
 | osmos v0.21.2 | osmos-inkling-2-mini | 52.0 | 38.8 | 1263.4 | 70W | engine | @aic0d3r | [#6](https://github.com/aic0d3r/local-ai-harness/issues/6) | 2026-12-01 |
@@ -62,6 +62,6 @@ Partial runs fell back to a 4k prompt, had it cut, or shared the server with ano
 
 | GPU | Engine | Model | Code t/s | Prose t/s | Prefill t/s | Power | Timing | Reporter | Issue | Date |
 |---|---|---|---:|---:|---:|---:|---|---|---|---|
-| Strix Halo | strata v0.2.28 | qwen4-35b-a3b-ud-q4_k_xl (MTP 12-04) *(partial)* | 46.4 | 43.3 | 454.0 | 60W | engine | @aic0d3r | [#17](https://github.com/aic0d3r/local-ai-harness/issues/17) | 2026-12-07 |
+| Strix Halo | strata v0.2.28 | qwen4-35b-a3b-ud-q4_k_xl (MTP 12-04) *(partial)* | 46.4 | 43.3 | 454.0 | 70W | engine | @aic0d3r | [#17](https://github.com/aic0d3r/local-ai-harness/issues/17) | 2026-12-07 |
 
 </details>

@@ -73,12 +73,12 @@ prefill one cold 16K prompt; 262K ctx, stock weights) on this box, one engine at
 
 | engine | decode, code | decode, prose | prefill at 16K | decode at 16K | power |
 |---|---|---|---|---|---|
-| **CIRU hrx-loom 0.3.0 (MASTERCLASS v5.2)** | **162.0 t/s** | **126.5** | **3,433** | **146.5** | 60 W |
-| halogen 0.22.4 (ht4, drafter-v2) | 140.2 | 106.1 | 3,056 | 128.8 | 60 W |
+| **CIRU hrx-loom 0.3.0 (MASTERCLASS v5.2)** | **162.0 t/s** | **126.5** | **3,433** | **146.5** | 70 W |
+| halogen 0.22.4 (ht4, drafter-v2) | 140.2 | 106.1 | 3,056 | 128.8 | 70 W |
 | halogen 0.21.0 (ht4) | 124.2 | 101.4 | 3,072 | 110.4 | 70 W |
-| gufo 0.40.0 (UD-Q4_K_XL, MTP 12-07) | 114.6 | 87.4 | 2,624 | 101.3 | 60 W |
+| gufo 0.40.0 (UD-Q4_K_XL, MTP 12-07) | 114.6 | 87.4 | 2,624 | 101.3 | 70 W |
 | gufo 0.40.0 (UD-Q4_K_XL, MTP 12-04) | 96.6 | 84.9 | 2,567 | 91.6 | 70 W |
-| osmos 0.25.2 (`qwen4-35b-a3b-q4` pack, 1M ctx) | 72.8 | 67.1 | 1,531 | 67.4 | 60 W |
+| osmos 0.25.2 (`qwen4-35b-a3b-q4` pack, 1M ctx) | 72.8 | 67.1 | 1,531 | 67.4 | 70 W |
 | strix-llama.cpp b13672 (UD-Q4_K_XL, MTP 12-04) | 58.4 | 51.3 | 1,864 | 49.1 | 70 W |
 
 CIRU's figures are client wall time; the others are the engine's own timings. Strata 0.2.28 ran at 32K ctx and a 4K
