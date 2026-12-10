@@ -47,7 +47,7 @@ case "$FAMILY" in
     if [ -z "${CIRU_LOOM_PRESET:-}" ]; then  # ./harness config -> preset; explicit CIRU_LOOM_PRESET wins
       case "$(sed -n 's/.*"ciru_preset"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$PI_DIR/harness-extras.json" 2>/dev/null | head -n1)" in
         interactive) DEF_PRESET=vision-dflash-256k ;;
-        long-1m)     DEF_PRESET=vision-dflash-1m-c8; LOOM_POOL=${CIRU_LOOM_POOL:-elastic}; CIRU_LOOM_MEM_BYTES=${CIRU_LOOM_MEM_BYTES:-100000000000} ;;
+        long-1m)     [ "$(awk '/MemTotal:/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)" -ge 96 ] && { DEF_PRESET=vision-dflash-1m-c8; LOOM_POOL=${CIRU_LOOM_POOL:-elastic}; CIRU_LOOM_MEM_BYTES=${CIRU_LOOM_MEM_BYTES:-100000000000}; } ;;
       esac
     fi
     SERVE=$MODEL GGUF='parameter/winner-v5e-core-00001-of-00002.gguf parameter/ple-00002-of-00002.gguf' MTP='parameter/mtp-foundry-g4.gguf parameter/dflash2-qwen4-q4_k.gguf' PRESET=${CIRU_LOOM_PRESET:-$DEF_PRESET} LOOM=1 ;;

@@ -55,7 +55,7 @@ exec $ENGINE_DIR/llama-server \
   ${MMPROJ_GGUF:+-mm $MODEL_DIR/$MMPROJ_GGUF --mmproj-offload} \
   -ngl all -ngld all -fa on \
   -ctk f16 -ctv f16 -ctkd q8_0 -ctvd q8_0 \
-  -c 262144 -np "${LLAMA_SLOTS:-2}" -b 4096 -ub $UBBATCH \
+  -c 262144 -np "${LLAMA_SLOTS:-1}" -b 4096 -ub $UBBATCH \
   -t 16 -tb 32 \
   --spec-type draft-dflash --spec-draft-n-max 4 \
   $REASONING_PRESERVE_FLAGS \

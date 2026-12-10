@@ -232,7 +232,9 @@ def _config_menu():
                     x["input"] = ["text", "image"] if on else ["text"]
                     common.jput(mj, m)
         elif k == "ciru-preset":
-            opts = [f"{name:<12} {cfg[4]}" for name, cfg in common.CIRU_PRESETS.items()]
+            ram_gb = _hw.detect().get("ram_gb", 0)
+            avail = {n: cfg for n, cfg in common.CIRU_PRESETS.items() if n != "long-1m" or ram_gb >= 96}
+            opts = [f"{name:<12} {cfg[4]}" for name, cfg in avail.items()]
             got = tui.choose("CIRU MASTERCLASS preset?", opts, False, esc=tui.BACK)
             if got is tui.BACK:
                 continue

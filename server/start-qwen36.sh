@@ -161,6 +161,8 @@ if [ -n "$(docker ps -q --filter "publish=$PORT")" ]; then
   echo "  something already serves :$PORT in docker (stop it first: ./harness config, running; or docker stop <name>)" >&2
   exit 1
 fi
+DEF_SLOTS=1
+{ [ "$FAMILY" = qwen4-q4 ] || [ "$FAMILY" = qwen4 ]; } && [ "$CTX" -ge 262144 ] && DEF_SLOTS=2
 RENDER_GID=$(stat -c %g /dev/dri/renderD128 2>/dev/null || echo 44)
 VIDEO_GID=$(stat -c %g /dev/dri/card0 2>/dev/null || echo 44)
 exec docker run --rm -i --name "llamacpp-$PORT" \
@@ -171,7 +173,7 @@ exec docker run --rm -i --name "llamacpp-$PORT" \
   -p "127.0.0.1:$PORT:$PORT" \
   "$IMAGE" \
     -m "/models/$GGUF_NAME" --alias "$NAME" \
-    -c "$CTX" -np "${LLAMA_SLOTS:-$([ "$CTX" -ge 262144 ] && echo 2 || echo 1)}" -fa on -ctk q8_0 -ctv q8_0 \
+    -c "$CTX" -np "${LLAMA_SLOTS:-$DEF_SLOTS}" -fa on -ctk q8_0 -ctv q8_0 \
     "${SPEC_ARGS[@]}" "${EXTRA[@]}" \
     -b "$BATCH" -ub "$BATCH" \
     --host 0.0.0.0 --port "$PORT" --jinja
