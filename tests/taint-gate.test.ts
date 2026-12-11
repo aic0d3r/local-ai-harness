@@ -1,8 +1,12 @@
 // run: bun test tests/   (taint-gate: risky calls after outside content; ordinary work must pass)
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { expect, mock, test } from "bun:test";
 
 mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => "/tmp" }));
-const { riskyAfterOutside: risky } = await import("../extensions/taint-gate.ts");
+const { riskyAfterOutside: risky, wrapBwrap, hasBwrap } = await import("../extensions/taint-gate.ts");
 const mod = await import("../extensions/taint-gate.ts");
 
 const CWD = "/home/me/proj";
@@ -251,4 +255,49 @@ test("bare cd and cd with flags escape the project and are blocked when tainted"
 	const h = wire();
 	await h.tool_result({ toolName: "webfetch", input: {}, content: [] });
 	expect(await h.tool_call({ toolName: "bash", input: { command: "cd sub && rm -rf ." } }, { cwd: CWD, hasUI: false })).toBeUndefined();
+});
+
+test("wrapBwrap builds RO-root + RW-cwd/tmp untainted, and adds --unshare-net + secret hiding when tainted", () => {
+	const existing = new Set(["/home/me/.ssh", "/home/me/.netrc"]);
+	const exists = (p: string) => existing.has(p);
+	const clean = wrapBwrap("echo 'hi' && ls", CWD, { tainted: false, exists, home: "/home/me", tmpdir: "/tmp" });
+	expect(clean).toContain("'--ro-bind' '/' '/'");
+	expect(clean).toContain(`'--bind' '${CWD}' '${CWD}'`);
+	expect(clean).toContain("'--bind' '/tmp' '/tmp'");
+	expect(clean).not.toContain("--unshare-net");
+	expect(clean).not.toContain("--tmpfs");
+	expect(clean).toContain("'echo '\\''hi'\\'' && ls'");
+
+	const dirty = wrapBwrap("cat ~/.ssh/id_rsa", CWD, { tainted: true, exists, home: "/home/me", tmpdir: "/tmp" });
+	expect(dirty).toContain("'--unshare-net'");
+	expect(dirty).toContain("'--tmpfs' '/home/me/.ssh'");
+	expect(dirty).toContain("'--ro-bind' '/dev/null' '/home/me/.netrc'");
+	expect(dirty).not.toContain("/home/me/.aws");
+});
+
+test("real bwrap sandbox: allows writes in cwd, blocks writes outside cwd, hides secrets when tainted", () => {
+	if (!hasBwrap()) return;
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bwrap-test-"));
+	const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), "bwrap-home-"));
+	try {
+		fs.mkdirSync(path.join(fakeHome, ".ssh"), { recursive: true });
+		fs.writeFileSync(path.join(fakeHome, ".ssh", "id_rsa"), "SECRET");
+		// 1. write inside cwd works
+		const okCmd = wrapBwrap("echo ok > inside.txt && cat inside.txt", dir, { tainted: false });
+		const r1 = spawnSync("bash", ["-c", okCmd], { encoding: "utf8" });
+		expect(r1.status).toBe(0);
+		expect(r1.stdout.trim()).toBe("ok");
+		// 2. write outside cwd fails (RO root)
+		const roCmd = wrapBwrap(`touch ${path.join(os.homedir(), ".bwrap-unit-test-nope")}`, dir, { tainted: false });
+		const r2 = spawnSync("bash", ["-c", roCmd], { encoding: "utf8" });
+		expect(r2.status).not.toBe(0);
+		// 3. tainted hides ~/.ssh
+		const hideCmd = wrapBwrap(`ls -A ${path.join(fakeHome, ".ssh")}`, dir, { tainted: true, home: fakeHome });
+		const r3 = spawnSync("bash", ["-c", hideCmd], { encoding: "utf8" });
+		expect(r3.status).toBe(0);
+		expect(r3.stdout.trim()).toBe("");
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+		fs.rmSync(fakeHome, { recursive: true, force: true });
+	}
 });
