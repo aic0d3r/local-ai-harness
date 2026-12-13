@@ -35,6 +35,9 @@ if [ "$LOOM" = 1 ]; then
   CUR=${CUR:-$(pin_value CIRU_LOOM_VERSION "$DEF")}
   PIN=CIRU_LOOM_VERSION
   read -r HF_REPO CUR_REV < <(CIRU_FAMILY="$FAMILY" bash "$START" --print-hf)
+  MDIR=$(dirname "$(CIRU_FAMILY="$FAMILY" bash "$START" --print-model)")
+  DISK_REV=$(cat "$MDIR/.hf-rev" 2>/dev/null || true)
+  [ -n "$DISK_REV" ] && CUR_REV="$DISK_REV"
   if [ "$FAMILY" = qwen4-ultra ]; then
     REV_PIN=CIRU_ULTRA_REV; DEF_REV=$(grep -oE '^DEFAULT_ULTRA_REV=[0-9a-f]+' "$START" | cut -d= -f2)
   elif [ "$FAMILY" = qwen4-crown ]; then
@@ -53,7 +56,10 @@ if [ "$LOOM" = 1 ]; then
     [ -n "$TAG" ] || [ -n "$NEW_REV" ] || { echo "FAIL: could not reach PyPI or Hugging Face (offline?)"; exit 1; }
     TAG="${TAG:-$CUR}"; NEW_REV="${NEW_REV:-$CUR_REV}"
   fi
-  [ "$TAG" = "$CUR" ] && [ "$NEW_REV" = "$CUR_REV" ] && { echo "already on hrx-loom $CUR (${CUR_REV:0:7}) - nothing to do"; exit 0; }
+  # pre-.hf-rev install: if the launcher default was already bumped to $NEW_REV, force a sync so disk catches up
+  NEED_REV=0
+  [ "$NEW_REV" != "$CUR_REV" ] || { [ -z "$DISK_REV" ] && [ -d "$MDIR" ] && [ -z "$ARG" ]; } && NEED_REV=1
+  [ "$TAG" = "$CUR" ] && [ "$NEED_REV" = 0 ] && { echo "already on hrx-loom $CUR (${CUR_REV:0:7}) - nothing to do"; exit 0; }
   LABEL="hrx-loom $TAG (${NEW_REV:0:7})"; OLD_LABEL="hrx-loom $CUR (${CUR_REV:0:7})"
 else
   DEF=$(grep -oE '^DEFAULT_TAG=[^ ]+' "$START" | cut -d= -f2)
@@ -128,7 +134,7 @@ if [ "$LOOM" = 1 ]; then
     fi
     INSTALLED_LOOM=1
   fi
-  if [ "$NEW_REV" != "$CUR_REV" ]; then
+  if [ "$NEED_REV" = 1 ]; then
     CIRU_LOOM_VERSION="$TAG" CIRU_HF_REV="$NEW_REV" bash "$START" --install || rollback "install HF ${NEW_REV:0:7}"
     INSTALLED_REV=1
   fi

@@ -186,9 +186,16 @@ def engine_update(engine):
             if len(hf) == 2:
                 hf_repo, have_rev = hf
                 new_rev = json.load(common.http(f"https://huggingface.co/api/models/{hf_repo}")).get("sha", "")
-                if new_rev and new_rev != have_rev:
-                    mdir = os.path.dirname(common.launcher_out("server/start-ciru.sh", "--print-model", CIRU_FAMILY=common.engine_model(engine)))
-                    a_lbl, b_lbl = _hf_ver(hf_repo, have_rev, mdir), _hf_ver(hf_repo, new_rev)
+                mdir = os.path.dirname(common.launcher_out("server/start-ciru.sh", "--print-model", CIRU_FAMILY=common.engine_model(engine)))
+                rev_file = os.path.join(mdir, ".hf-rev")
+                disk_rev = open(rev_file).read().strip() if os.path.isfile(rev_file) else ""
+                if disk_rev:
+                    have_rev = disk_rev
+                a_lbl = _local_ciru_ver(common.engine_model(engine))
+                b_lbl = _hf_ver(hf_repo, new_rev) if new_rev else ""
+                # Detect both SHA drift (tracked via .hf-rev / pin) and pre-.hf-rev installs whose README title lags behind remote
+                if new_rev and (new_rev != have_rev or (not disk_rev and a_lbl and b_lbl and a_lbl != b_lbl and b_lbl.startswith("v"))):
+                    a_lbl = a_lbl or _hf_ver(hf_repo, have_rev, mdir)
                     if a_lbl == b_lbl:
                         a_lbl, b_lbl = have_rev[:7], new_rev[:7]
                     return remember_update(engine, f"CIRU {hf_repo.split('/', 1)[1]} {a_lbl} → {b_lbl} · notes: https://huggingface.co/{hf_repo}/commits/main")

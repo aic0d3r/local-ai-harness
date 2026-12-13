@@ -112,6 +112,7 @@ case "${1:-}" in
       # || exit, not &&: set -e ignores a failure left of && (a failed download exited 0); left of || keeps hf_dl's retries working
       hf_dl "$HF_REPO" --revision "$HF_REV" --local-dir "$MODEL" || exit 1
       hf_verify "$HF_REPO" "$HF_REV" "$MODEL"
+      echo "$HF_REV" > "$MODEL/.hf-rev"
       exit 0
     fi
     [ -d "$SRC/.git" ] || git clone -q "$REPO" "$SRC"

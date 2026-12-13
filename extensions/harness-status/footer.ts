@@ -2,7 +2,7 @@
 // Layout:
 //   Row 1: cwd (branch)                         Model Name  Thinking
 //   Row 2: warm amber -> orange -> red gradient hairline
-//   Row 3: [~62.3k/81.9k [████████░░] ~76%] [⧉ 93%] [⚡ 108 t/s] [Focused for 13:54]
+//   Row 3: [~62.3k/81.9k [████████░░] ~76%] [cache 93%] [108 t/s · pf 1.4k/s] [17s]
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 export interface FooterState {
@@ -34,12 +34,12 @@ const UNBOLD = "\x1b[22m";
 const PILL_BG = "\x1b[48;2;28;31;38m";
 const ALERT_BG = "\x1b[48;2;64;36;24m";
 const FG_PRIMARY = "\x1b[38;2;232;236;242m";
-const FG_MUTED = "\x1b[38;2;142;150;166m";
-const FG_DIM = "\x1b[38;2;104;112;128m";
+const FG_MUTED = "\x1b[38;2;154;162;178m";
+const FG_DIM = "\x1b[38;2;114;122;138m";
 const FG_AMBER = "\x1b[38;2;234;179;78m";
 const FG_RED = "\x1b[38;2;235;98;88m";
-const FG_BAR_OK = "\x1b[38;2;156;166;180m";
-const FG_BAR_TRACK = "\x1b[38;2;62;68;80m";
+const FG_BAR_OK = "\x1b[38;2;168;178;194m";
+const FG_BAR_TRACK = "\x1b[38;2;88;96;114m";
 
 // Strip ANSI from external extension status strings so they never reset a pill's background.
 export const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
@@ -65,12 +65,12 @@ const fitLeftPath = (pathStr: string, branch: string | undefined, maxW: number):
 	const suffix = branch ? ` (${branch})` : "";
 	const full = pathStr + suffix;
 	if (full.length <= maxW) {
-		return branch ? `${FG_MUTED}${pathStr}${FG_DIM} (${branch})${RESET}` : `${FG_MUTED}${pathStr}${RESET}`;
+		return branch ? `${FG_MUTED}${pathStr} (${branch})${RESET}` : `${FG_MUTED}${pathStr}${RESET}`;
 	}
 	if (suffix.length + 2 < maxW) {
 		const keep = maxW - suffix.length - 1;
 		const tail = `…${pathStr.slice(-keep)}`;
-		return `${FG_MUTED}${tail}${FG_DIM}${suffix}${RESET}`;
+		return `${FG_MUTED}${tail}${suffix}${RESET}`;
 	}
 	return `${FG_MUTED}${truncateToWidth(full, maxW, "…")}${RESET}`;
 };
@@ -134,42 +134,43 @@ const renderContextPill = (state: FooterState, width: number): string => {
 // Keys already rendered as dedicated pills or handled explicitly so we never duplicate them.
 const HANDLED_KEYS = new Set(["speed", "halogen", "turn-timer", "prompt-lint", "engine-update", "sidecar"]);
 
-export const buildPills = (state: FooterState, width: number): { primary: string[]; secondary: string[]; fullOnlyCount: number } => {
+export const buildPills = (state: FooterState, width: number): { primary: string[]; secondary: string[] } => {
 	const primary: string[] = [renderContextPill(state, width)];
 	const secondary: string[] = [];
-	let fullOnlyCount = 0;
 
 	// Urgent alerts always surface right after context.
 	const lint = state.statuses.get("prompt-lint");
 	if (lint) {
 		const m = cleanText(lint).match(/(\d+)\s+new finding/i);
-		const label = m ? `⚠ ${m[1]} lint (/trim)` : `⚠ ${cleanText(lint)}`;
+		const label = m ? `lint ${m[1]} (/trim)` : cleanText(lint);
 		primary.push(pill(`${FG_AMBER}${label}`, true));
 	}
 	const upd = state.statuses.get("engine-update");
 	if (upd) primary.push(pill(`${FG_AMBER}${cleanText(upd)}`, true));
 
-	// Cache hit % pill.
+	// Cache hit % pill (amber below 50% so cache-miss regressions stand out).
 	if (state.cacheHitPercent != null && Number.isFinite(state.cacheHitPercent)) {
-		primary.push(pill(`${FG_MUTED}⧉ ${FG_PRIMARY}${Math.round(state.cacheHitPercent)}%`));
+		const pct = Math.round(state.cacheHitPercent);
+		const valColor = pct < 50 ? FG_AMBER : FG_PRIMARY;
+		primary.push(pill(`${FG_MUTED}cache ${valColor}${pct}%`));
 	}
 
 	// Speed pill: decode + prefill (drops prefill below 90 cols in compact mode).
 	const showPf = state.pfTps && (state.full || width >= 90);
 	if (state.tps != null && state.tps > 0) {
-		const pf = showPf ? `${FG_DIM} · pf ${FG_PRIMARY}${fmtK(state.pfTps!)}/s` : "";
-		primary.push(pill(`${FG_MUTED}⚡ ${FG_PRIMARY}${fmtK(state.tps)} t/s${pf}`));
+		const pf = showPf ? `${FG_DIM} · ${FG_MUTED}pf ${FG_PRIMARY}${fmtK(state.pfTps!)}/s` : "";
+		primary.push(pill(`${FG_PRIMARY}${fmtK(state.tps)} ${FG_MUTED}t/s${pf}`));
 	} else if (showPf) {
-		primary.push(pill(`${FG_MUTED}⚡ pf ${FG_PRIMARY}${fmtK(state.pfTps!)}/s`));
+		primary.push(pill(`${FG_MUTED}pf ${FG_PRIMARY}${fmtK(state.pfTps!)}/s`));
 	}
 
-	// Task timer pill: live elapsed duration while working, frozen final duration once settled.
+	// Task timer pill: amber while running, muted-to-primary once settled.
 	const extTimer = state.statuses.get("turn-timer");
 	const settledTurn = state.lastTurn || (extTimer ? cleanText(extTimer).replace(/^⏱\s*/, "") : undefined);
 	if (state.turnSeconds != null) {
-		primary.push(pill(`${FG_AMBER}⏱ ${fmtTurn(state.turnSeconds)}`));
+		primary.push(pill(`${FG_AMBER}${fmtTurn(state.turnSeconds)}`));
 	} else if (settledTurn) {
-		primary.push(pill(`${FG_MUTED}⏱ ${FG_PRIMARY}${settledTurn}`));
+		primary.push(pill(`${FG_PRIMARY}${settledTurn}`));
 	}
 
 	// Halogen KV/queue pill (secondary in compact, always shown in full).
@@ -192,30 +193,25 @@ export const buildPills = (state: FooterState, width: number): { primary: string
 	}
 
 	// Full-only housekeeping pills.
-	const fullExtras: string[] = [];
-	if (state.inputTokens || state.outputTokens || state.cost) {
-		const parts = [
-			state.inputTokens ? `↑${fmtK(state.inputTokens)}` : "",
-			state.outputTokens ? `↓${fmtK(state.outputTokens)}` : "",
-			state.cost ? `$${state.cost.toFixed(2)}` : "",
-		].filter(Boolean);
-		if (parts.length) fullExtras.push(pill(`${FG_MUTED}${parts.join(" ")}`));
-	}
-	const sidecar = state.statuses.get("sidecar");
-	if (sidecar) fullExtras.push(pill(`${FG_MUTED}${cleanText(sidecar)}`));
-
 	if (state.full) {
-		secondary.push(...fullExtras);
-	} else {
-		fullOnlyCount = fullExtras.length;
+		if (state.inputTokens || state.outputTokens || state.cost) {
+			const parts = [
+				state.inputTokens ? `↑${fmtK(state.inputTokens)}` : "",
+				state.outputTokens ? `↓${fmtK(state.outputTokens)}` : "",
+				state.cost ? `$${state.cost.toFixed(2)}` : "",
+			].filter(Boolean);
+			if (parts.length) secondary.push(pill(`${FG_MUTED}${parts.join(" ")}`));
+		}
+		const sidecar = state.statuses.get("sidecar");
+		if (sidecar) secondary.push(pill(`${FG_MUTED}${cleanText(sidecar)}`));
 	}
 
-	return { primary, secondary, fullOnlyCount };
+	return { primary, secondary };
 };
 
 export const renderPillRows = (state: FooterState, width: number): string[] => {
 	if (width <= 0) return [""];
-	const { primary, secondary, fullOnlyCount } = buildPills(state, width);
+	const { primary, secondary } = buildPills(state, width);
 	const all = [...primary, ...secondary];
 
 	if (state.full) {
@@ -234,29 +230,15 @@ export const renderPillRows = (state: FooterState, width: number): string[] => {
 		return rows.map((r) => truncateToWidth(r, width, "…") + RESET);
 	}
 
-	// Compact mode: single fixed row, priority-fit pills, optional +N (/footer) hint if room.
+	// Compact mode: single fixed row, priority-fit pills, no /footer nag pill.
 	const placed: string[] = [];
 	let used = 0;
-	let dropped = fullOnlyCount;
 	for (const p of all) {
 		const pw = visibleWidth(p);
 		const add = placed.length ? pw + 1 : pw;
 		if (used + add <= width) {
 			placed.push(p);
 			used += add;
-		} else {
-			dropped++;
-		}
-	}
-	if (dropped > 0) {
-		const longHint = pill(`${FG_DIM}+${dropped} (/footer)`);
-		const shortHint = pill(`${FG_DIM}+${dropped}`);
-		for (const hint of [longHint, shortHint]) {
-			const hw = visibleWidth(hint);
-			if (used + (placed.length ? 1 : 0) + hw <= width) {
-				placed.push(hint);
-				break;
-			}
 		}
 	}
 	return [truncateToWidth(placed.join(" "), width, "…") + RESET];

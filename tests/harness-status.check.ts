@@ -69,22 +69,22 @@ test("custom footer: 3-row pill layout, gradient rule, alerts, live turn timer, 
 	expect(plain[1]).toBe("─".repeat(120));
 	expect(lines[1]).toContain("\x1b[38;2;");
 	expect(plain[2]).toContain("~62.3k/81.9k [████████░░] ~76%");
-	expect(plain[2]).toContain("⚠ 2 lint (/trim)");
-	expect(plain[2]).toContain("⧉ 93%");
-	expect(plain[2]).toContain("⚡ 108 t/s · pf 1.4k/s");
-	expect(plain[2]).toContain("⏱ 14s");
+	expect(plain[2]).toContain("lint 2 (/trim)");
+	expect(plain[2]).toContain("cache 93%");
+	expect(plain[2]).toContain("108 t/s · pf 1.4k/s");
+	expect(plain[2]).toContain(" 14s ");
+	expect(plain[2]).not.toContain("/footer");
 	expect(plain[2]).not.toContain("Focused for");
-	expect(plain[2]).toContain("+2 (/footer)");
 	expect(plain[2].length).toBeLessThanOrEqual(120);
 
 	// Narrow compact drops prefill from speed pill
 	const narrow = renderCustomFooter({ ...base, statuses: new Map() }, 80).map(stripAnsi);
-	expect(narrow[2]).toContain("⚡ 108 t/s");
+	expect(narrow[2]).toContain("108 t/s");
 	expect(narrow[2]).not.toContain("pf 1.4k/s");
 
 	// Live turn timer ticks while running
 	const working = renderCustomFooter({ ...base, turnSeconds: 75, statuses: new Map() }, 100).map(stripAnsi);
-	expect(working[2]).toContain("⏱ 1m15s");
+	expect(working[2]).toContain(" 1m15s ");
 
 	// Full mode expands pf, tokens/cost, sidecar and wraps across rows at narrow width
 	const full = renderCustomFooter({ ...base, full: true }, 64).map(stripAnsi);
