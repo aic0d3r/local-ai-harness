@@ -166,9 +166,31 @@ def choose(question, options, yes, esc=None, notes=(), headers=(), start=None):
         print(paint("2", f"  type 1-{len(options)}, Enter for 1, or {back2}"))
 
 
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _clip(text, width):
+    """Truncate text to visible width with '…', keeping ANSI escapes intact and closed."""
+    if len(_ANSI.sub("", text)) <= width:
+        return text
+    out, vis, styled = [], 0, False
+    for tok in re.split(r"(\x1b\[[0-9;]*m)", text):
+        if tok.startswith("\x1b["):
+            out.append(tok)
+            styled = True
+        else:
+            take = tok[:max(0, width - 1 - vis)]
+            out.append(take)
+            vis += len(take)
+            if vis >= width - 1:
+                break
+    out.append("\u2026" + ("\033[0m" if styled else ""))
+    return "".join(out)
+
+
 def pick_rows(question, rows, esc=None, notes=()):
-    """Tick any number of rows (./harness prune): interactive checkbox list when every row fits, else the numbered list with
-    the numbers typed. -> the ticked rows, in the order listed ([] when nothing was ticked: Enter deletes nothing), or esc.
+    """Tick any number of rows (./harness prune): interactive checkbox list on a terminal (wide rows clip with '…' instead of
+    dropping to numbered input). -> the ticked rows, in the order listed ([] when nothing was ticked: Enter deletes nothing), or esc.
     rows[0] is the 'everything' row when the caller adds one; this helper does not know."""
     if not rows:
         return []
@@ -176,7 +198,7 @@ def pick_rows(question, rows, esc=None, notes=()):
         no_terminal(question, "none")
         return []
     # gum 2.0.x broke Space in `gum choose --no-limit` (Bubble Tea v2 space key change), so draw the checkboxes ourselves
-    if sys.stdout.isatty() and fits(["   " + o for o in rows]):
+    if sys.stdout.isatty():
         print(question_text(question, notes))
         print(paint("2", f"  \u2191\u2193 move \u00b7 space ticks \u00b7 Enter takes the ticked ones \u00b7 {esc_label(esc)}"))
         h = min(len(rows), max(5, shutil.get_terminal_size().lines - 6))
@@ -193,10 +215,14 @@ def pick_rows(question, rows, esc=None, notes=()):
         def render():
             nonlocal drawn, top
             top = cur if cur < top else max(top, cur - h + 1)
+            w = max(10, shutil.get_terminal_size().columns - 4)
             lines = []
             for i in range(top, top + h):
-                mark = paint(orange(), f"\u2713 {rows[i]}") if i in ticked else (
-                    paint(orange(), "\u2022 ") + rows[i] if i == cur else f"\u2022 {rows[i]}")
+                if i in ticked:
+                    mark = paint(orange(), f"\u2713 {_clip(_ANSI.sub('', rows[i]), w)}")
+                else:
+                    row = _clip(rows[i], w)
+                    mark = paint(orange(), "\u2022 ") + row if i == cur else f"\u2022 {row}"
                 lines.append((paint(orange(), "> ") if i == cur else "  ") + mark)
             if len(rows) > h:
                 lines.append(paint("2", f"  {top + 1}-{top + h} of {len(rows)}"))

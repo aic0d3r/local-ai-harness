@@ -264,4 +264,8 @@ rc, out = pty_run([sys.executable, "-c", PY_PICK, os.path.join(ROOT, "setup"), "
 assert rc == 0 and "PICKED BACK" in out, (rc, out)
 rc, out = pty_run([sys.executable, "-c", PY_PICK, os.path.join(ROOT, "setup"), "", rows_json], 80, keys=(b"\x1b[B \x1b[B \r",))
 assert rc == 0 and 'PICKED ["gufo: set A (6 GB)", "osmos: set B (4 GB)"]' in out, (rc, out)
-print("ok: pick_rows ticks/unticks with space, handles empty Enter, Esc back, and batched keys")
+# wide + ANSI-colored rows stay in checkbox mode (clipped with '…'), never falling back to numbered input
+wide_json = __import__("json").dumps(["everything \033[1;31m(200.0 GB)\033[0m", "gufo: " + "x" * 95 + " \033[33m(40.0 GB)\033[0m"])
+rc, out = pty_run([sys.executable, "-c", PY_PICK, os.path.join(ROOT, "setup"), "", wide_json], 80, keys=(b"\x1b[B \r",))
+assert rc == 0 and "pick numbers" not in out and "\u2026" in out and 'PICKED ["gufo: ' in out, (rc, out)
+print("ok: pick_rows ticks/unticks with space, handles empty Enter, Esc back, batched keys, and wide/colored rows")

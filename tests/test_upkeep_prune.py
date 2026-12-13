@@ -142,8 +142,8 @@ try:
     full_plan = {(e, l): b for e, l, _, b, _ in upkeep.weight_plan(upkeep.PRUNE_ENGINES, live={"ciru"})}
     assert ("halogen", "Qwen4-35B-A3B ht4 folder") in full_plan
     assert ("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)") in full_plan
-    assert ("gufo", "Flash-Next mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf") in full_plan
-    assert ("gufo", "Flash-Next mmproj-BF16.gguf") in full_plan
+    assert ("gufo", "Flash-Next MTP") in full_plan
+    assert ("gufo", "Flash-Next mmproj") in full_plan
     assert ("strata", "model qwen4-35b-a3b") in full_plan
     # qwen4-q4 osmos pack includes its 5000B .hf/qwen4-repo/shard1.gguf target
     assert full_plan[("osmos", "pack qwen4-q4")] >= 5000
@@ -153,22 +153,46 @@ try:
     ds_sum = full_plan[("osmos", "pack osmos-evo")] + full_plan[("osmos", "pack osmos-evo-1017")]
     assert 14000 <= ds_sum < 20000, ds_sum
 
-    # Case E: Deleting only osmos-evo interactively preserves shared targets needed by osmos-evo-1017
-    import builtins, types
+    # Case E: Deleting only osmos-evo interactively preserves shared targets needed by osmos-evo-1017;
+    # also verify menu is sorted largest-first and color-grades size tags by 4-tier heat scale on a TTY.
+    import types
     upkeep.prune_plans = lambda engs: ({}, 0)
-    real_stdin, real_fits, real_input = sys.stdin, upkeep.tui.fits, builtins.input
-    sys.stdin, upkeep.tui.fits = types.SimpleNamespace(isatty=lambda: True), (lambda o: False)
-    evo_idx = next(i + 1 for i, (_, l, *_) in enumerate(upkeep.weight_plan(["osmos"], live={"ciru"})) if l == "pack osmos-evo")
-    answers = iter([str(evo_idx)])
-    builtins.input = lambda prompt="": next(answers)
+    real_stdin, real_stdout, real_pick = sys.stdin, sys.stdout, upkeep.tui.pick_rows
+    seen_menu = []
+    def fake_pick(q, menu, **_):
+        seen_menu.extend(menu)
+        return [m for m in menu if "pack osmos-evo " in m]
+    sys.stdin = types.SimpleNamespace(isatty=lambda: True)
+    upkeep.tui.pick_rows = fake_pick
     try:
         upkeep.prune(["osmos"])
     finally:
-        sys.stdin, upkeep.tui.fits, builtins.input = real_stdin, real_fits, real_input
+        sys.stdin, upkeep.tui.pick_rows = real_stdin, real_pick
     assert not os.path.exists(os.path.join(oroot, "osmos-evo"))
     assert os.path.exists(os.path.join(oroot, "osmos-evo-1017"))
     assert os.path.exists(os.path.join(oroot, ".hf/ds-repo/engram.gguf"))
     assert os.path.exists(os.path.join(oroot, "derived/ds-A-00001.gguf"))
+    # Verify largest-first ordering + 4-tier color grading (red >=100G, yellow 20-100G, normal 5-20G, dim <5G)
+    real_wp = upkeep.weight_plan
+    graded = []
+    upkeep.weight_plan = lambda engs, live=None: [
+        ("gufo", "tiny", "/tmp/t", 2 * 10**9, ("gufo",)),
+        ("osmos", "huge", "/tmp/h", 150 * 10**9, ("osmos",)),
+        ("ciru", "mid", "/tmp/m", 10 * 10**9, ("ciru",)),
+        ("halogen", "big", "/tmp/b", 40 * 10**9, ("halogen",)),
+    ]
+    sys.stdin = types.SimpleNamespace(isatty=lambda: True)
+    sys.stdout = types.SimpleNamespace(isatty=lambda: True, write=lambda s: None, flush=lambda: None)
+    upkeep.tui.pick_rows = lambda q, menu, **_: (graded.extend(menu), [])[1]
+    try:
+        upkeep.prune(["gufo", "osmos", "ciru", "halogen"])
+    finally:
+        sys.stdin, sys.stdout, upkeep.tui.pick_rows, upkeep.weight_plan = real_stdin, real_stdout, real_pick, real_wp
+    assert graded[0].startswith("everything \033[1;31m(202.0 GB)\033[0m"), graded
+    assert graded[1] == "osmos: huge \033[1;31m(150.0 GB)\033[0m", graded[1]
+    assert graded[2] == "halogen: big \033[33m(40.0 GB)\033[0m", graded[2]
+    assert graded[3] == "CIRU: mid (10.0 GB)", graded[3]
+    assert graded[4] == "gufo: tiny \033[2m(2.0 GB)\033[0m", graded[4]
 
     # Case F: Deleting the remaining osmos packs removes all shared/exclusive targets + orphan, leaving external drive untouched
     upkeep.prune(["osmos"], yes=True)
@@ -177,6 +201,28 @@ try:
     assert not os.path.exists(os.path.join(oroot, ".hf/orphan-repo"))
     assert not os.path.exists(os.path.join(oroot, "derived/ds-A-00001.gguf"))
     assert os.path.exists(os.path.join(ext_root, "hy4/part.gguf"))
+
+    # Case G: _docker_rm_strata rejects paths outside strata_data_dir() and deletes inside ones via docker run
+    docker_calls = []
+    real_tool = common.tool
+    def fake_tool(*args, **kw):
+        docker_calls.append(args)
+        if args[:3] == ("docker", "images", "-q"):
+            return types.SimpleNamespace(stdout="abc123\n", stderr="", returncode=0)
+        if args[:2] == ("docker", "run"):
+            shutil.rmtree(os.path.join(sroot, "Strata-data/models/qwen4-35b-a3b"), ignore_errors=True)
+            return types.SimpleNamespace(stdout="", stderr="", returncode=0)
+        return real_tool(*args, **kw)
+    common.tool = fake_tool
+    try:
+        assert upkeep._docker_rm_strata(W) is False and not docker_calls
+        assert upkeep._docker_rm_strata(sroot) is False and not docker_calls
+        target = os.path.join(sroot, "Strata-data/models/qwen4-35b-a3b")
+        assert upkeep._docker_rm_strata(target) is True
+        assert not os.path.exists(target)
+        assert any(c[:6] == ("docker", "run", "--rm", "--user", "0:0", "--entrypoint") and c[-1] == "/target/qwen4-35b-a3b" for c in docker_calls), docker_calls
+    finally:
+        common.tool = real_tool
 
     print("ok: test_upkeep_prune passed!")
 finally:

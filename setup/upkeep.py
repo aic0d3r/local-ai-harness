@@ -548,7 +548,10 @@ def weight_sets():
     sets += [("gufo", f"Flash-Next stock {q}", _set_dir(gufo(GUFO_WEIGHTS="stock", GUFO_QUANT=q)), SHARED_Q4 if q == common.DEFAULT_QUANT else ("gufo",)) for q in GUFO_QUANTS]
     fn_base = os.path.dirname(_set_dir(gufo(GUFO_WEIGHTS="stock", GUFO_QUANT=common.DEFAULT_QUANT)))
     if fn_base and fn_base not in roots:
-        sets += [("gufo", f"Flash-Next {f}", os.path.join(fn_base, f), SHARED_Q4) for f in ("mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf", "mmproj-BF16.gguf")]
+        sets += [("gufo", lbl, os.path.join(fn_base, f), SHARED_Q4) for lbl, f in (
+            ("Flash-Next MTP", "mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf"),
+            ("Flash-Next mmproj", "mmproj-BF16.gguf"),
+        )]
     sets += [("gufo", "Flash-Next abliterated", _set_dir(gufo(GUFO_WEIGHTS="abliterated")), ("gufo", "strata")),  # Strata's abliterated pack = gufo's abliterated shards
              ("gufo", "27B (Q4, Q8, abliterated, draft, projector)", _set_dir(gufo(GUFO_FAMILY="qwen38-27b")), ("gufo",)),
              ("gufo", "Inkling 2 Mini", gufo(GUFO_FAMILY="inkling2-mini"), ("gufo",)),  # the launcher prints the folder here
@@ -640,11 +643,34 @@ def weight_plan(engs, live=None):
     return sized
 
 
+def _docker_rm_strata(path):
+    """Remove a root-owned path strictly inside strata_data_dir() via a local Docker image (no pull, no sudo)."""
+    sroot = os.path.realpath(common.strata_data_dir())
+    rp = os.path.realpath(path)
+    rel = os.path.relpath(rp, sroot)
+    if rel == "." or rel.startswith(".."):
+        return False
+    img = next((ids[0] for repo in (ENGINE_REPOS.get("strata", ""), "alpine", "busybox", "ubuntu", "debian", "archlinux")
+                if repo and (ids := common.tool("docker", "images", "-q", repo).stdout.split())), "")
+    if not img:
+        return False
+    common.tool("docker", "run", "--rm", "--user", "0:0", "--entrypoint", "rm",
+                "-v", f"{os.path.dirname(rp)}:/target", img, "-rf", "--", f"/target/{os.path.basename(rp)}")
+    return not os.path.lexists(path)
+
+
 def prune(engs, yes=False, weights=True):
     """Delete the engines' old images and NPU backups and, with weights, the downloaded weight sets nothing in use loads (weight_plan).
     A terminal ticks the rows to delete (pick_rows: Enter on nothing deletes nothing); no terminal only lists them. yes: every row, no
     question (after a passing upgrade, images only). -> bytes freed."""
     size = lambda b: f"{b / 1e9:.1f} GB" if b >= 10**9 else f"{b / 10**6:.0f} MB"
+    def _size_tag(b):
+        s = f"({size(b)})"
+        if b >= 100 * 10**9:
+            return tui.paint("1;31", s)
+        if b >= 20 * 10**9:
+            return tui.paint("33", s)
+        return s if b >= 5 * 10**9 else tui.paint("2", s)
     saved, running = common.saved_engine(), {x["engine"] for x in _hw.running_engines()}
     live = {saved} | (running - {None})
     plans, _ = prune_plans(engs)
@@ -654,9 +680,10 @@ def prune(engs, yes=False, weights=True):
     rows = [(e, f"{lbl} [{i.split(':')[-1][:12]}], old version", s, "image", i, (e,)) for e, (imgs, _) in plans.items() for i, lbl, s in imgs]
     rows += [(e, f"NPU backup {os.path.basename(d)}", s, "dir", d, (e,)) for e, (_, dirs) in plans.items() for d, s in dirs.items()]
     rows += [(e, l, s, "weights", p, r) for e, l, p, s, r in unused]
+    rows.sort(key=lambda r: r[2], reverse=True)
     if not rows:
         return 0 if yes else print("  nothing old to delete") or 0
-    item = lambda l, s, r: f"{l} ({size(s)})" + (f" · also read by {', '.join(map(common.ename, r[1:]))}" if len(r) > 1 else "")  # a row: the set, then who else loads it
+    item = lambda l, s, r: f"{l} {_size_tag(s)}" + (f" · also read by {', '.join(map(common.ename, r[1:]))}" if len(r) > 1 else "")  # a row: the set, then who else loads it
     ours = {e for e in live if common.PROFILES["engines"].get(e, {}).get("script")}  # vllm, ollama, your own llama-server run weights that are not ours
     who = lambda e: f"{common.ename(e)} ({', '.join(t for t, ok in (('saved', e == saved), ('running', e in running)) if ok)})"
     in_use = f"in use now: {', '.join(map(who, sorted(ours)))}; {'its' if len(ours) == 1 else 'their'} weights and every engine's version in force and rollback stay" if ours \
@@ -668,7 +695,7 @@ def prune(engs, yes=False, weights=True):
             for e in dict.fromkeys(r[0] for r in rows):
                 print(f"    {common.ename(e)}: " + "; ".join(item(l, s, r) for x, l, s, _, _, r in rows if x == e))
             return print("  ./harness prune --yes deletes them") or 0
-        menu = [f"everything ({size(sum(r[2] for r in rows))})"] + [f"{common.ename(e)}: {item(l, s, r)}" for e, l, s, _, _, r in rows]
+        menu = [f"everything {_size_tag(sum(r[2] for r in rows))}"] + [f"{common.ename(e)}: {item(l, s, r)}" for e, l, s, _, _, r in rows]
         picked = tui.pick_rows("Delete which? only the ticked rows go; Enter on nothing deletes nothing", menu, esc=tui.BACK if tui.IN_MENU else None,
                            notes=[in_use] + (["a deleted weight set is a fresh download again; gufo's abliterated build is a gated repo"] if unused else []))
         if picked is tui.BACK:
@@ -704,6 +731,8 @@ def prune(engs, yes=False, weights=True):
                     os.remove(key)
             except OSError as exc:
                 err = exc
+            if os.path.lexists(key) and eng == "strata":
+                _docker_rm_strata(key)
             if os.path.lexists(key):
                 why = f"permission denied (run: sudo rm -rf {key})" if isinstance(err, PermissionError) or os.stat(key).st_uid == 0 else (str(err) or "could not remove")
                 print(f"  ! kept {lbl}: {why}")
