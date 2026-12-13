@@ -17,6 +17,7 @@ Complete runs only, one run per machine (its latest), sorted fastest-first by co
 | gufo v0.41.0 | qwen4-q4 (MTP 12-07) | UD-Q4_K_XL | 120.8 | 86.8 | 2721.6 | 103.8 | 70W | 1 |
 | gufo v0.40.0 | qwen4-q4 (MTP 12-07) | UD-Q4_K_XL | 114.6 | 87.4 | 2624.3 | 101.3 | 70W | 1 |
 | CIRU v1.7.0 | Qwen4-35B-A3B-CiruHalo-Fast102 | H32+IQ4_NL+Q8_0 | 114.5 | 99.8 | 3111.4 | 108.6 | 70W | 1 |
+| CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-CROWN | ? | 99.8 | 85.0 | 2762.7 | 86.5 | 60W | 1 |
 | gufo v0.40.0 | qwen4-q4 (MTP 12-04) | UD-Q4_K_XL | 96.6 | 84.9 | 2567.4 | 91.6 | 70W | 1 |
 | CIRU v1.7.0 | ciru-inkling-2-mini | NVFP4 | 88.7 | 63.9 | 2019.8 | 70.8 | 70W | 1 |
 | halogen v0.21.0 | halogen-qwen3.8-flash-next | qwen38-flash-next-v2.hgn | 82.0 | 64.0 | 1779.1 | 71.1 | 70W | 1 |
@@ -32,7 +33,7 @@ Complete runs only, one run per machine (its latest), sorted fastest-first by co
 Each machine's latest run; earlier re-posts stay in `data/community-bench.jsonl`.
 
 <details>
-<summary>All 16 complete runs (latest per machine, sorted by code decode)</summary>
+<summary>All 17 complete runs (latest per machine, sorted by code decode)</summary>
 
 ### Strix Halo — 128 GB unified
 
@@ -45,6 +46,7 @@ Each machine's latest run; earlier re-posts stay in `data/community-bench.jsonl`
 | gufo v0.41.0 | qwen4-q4 (MTP 12-07) | 120.8 | 86.8 | 2721.6 | 70W | engine | @aic0d3r | [#24](https://github.com/aic0d3r/local-ai-harness/issues/24) | 2026-12-10 |
 | gufo v0.40.0 | qwen4-q4 (MTP 12-07) | 114.6 | 87.4 | 2624.3 | 70W | engine | @aic0d3r | [#22](https://github.com/aic0d3r/local-ai-harness/issues/22) | 2026-12-08 |
 | CIRU v1.7.0 | Qwen4-35B-A3B-CiruHalo-Fast102 | 114.5 | 99.8 | 3111.4 | 70W | client | @aic0d3r | [#19](https://github.com/aic0d3r/local-ai-harness/issues/19) | 2026-12-07 |
+| CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-CROWN | 99.8 | 85.0 | 2762.7 | 60W | client | @aic0d3r | [#26](https://github.com/aic0d3r/local-ai-harness/issues/26) | 2026-12-13 |
 | gufo v0.40.0 | qwen4-q4 (MTP 12-04) | 96.6 | 84.9 | 2567.4 | 70W | engine | @aic0d3r | [#14](https://github.com/aic0d3r/local-ai-harness/issues/14) | 2026-12-04 |
 | CIRU v1.7.0 | ciru-inkling-2-mini | 88.7 | 63.9 | 2019.8 | 70W | client | @aic0d3r | [#13](https://github.com/aic0d3r/local-ai-harness/issues/13) | 2026-12-03 |
 | halogen v0.21.0 | halogen-qwen3.8-flash-next | 82.0 | 64.0 | 1779.1 | 70W | engine | @aic0d3r | [#8](https://github.com/aic0d3r/local-ai-harness/issues/8) | 2026-12-02 |
