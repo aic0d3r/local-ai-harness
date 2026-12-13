@@ -117,7 +117,8 @@ def loom_have():
     got = glob.glob(os.path.join(venv, "lib", "python*", "site-packages", "hrx_loom-*.dist-info"))
     if got:
         return os.path.basename(got[0])[len("hrx_loom-"):-len(".dist-info")]
-    return os.environ.get("CIRU_LOOM_VERSION") or re.search(r"CIRU_LOOM_VERSION:-([0-9.]+)", open(os.path.join(common.REPO, "server", "start-ciru.sh")).read()).group(1)
+    default = re.search(r"^DEFAULT_LOOM_VERSION=([0-9.]+)", open(os.path.join(common.REPO, "server", "start-ciru.sh")).read(), re.M).group(1)
+    return os.environ.get("CIRU_LOOM_VERSION") or pin_value("CIRU_LOOM_VERSION", default)
 
 
 def installed_version(engine):
@@ -156,17 +157,25 @@ def engine_update(engine):
     u = common.PROFILES["engines"].get(engine, {}).get("update")
     if not u:
         return ""
-    # upgrade-halogen.sh only upgrades Flash-Next (NPU + HALOGEN_IMAGE_TAG); Flint / Qwen4 run their own pinned image
-    if engine == "halogen" and common.engine_model(engine) != common.DEFAULT_MODEL and not os.environ.get("HALOGEN_CHECKPOINT"):
+    # upgrade-halogen.sh upgrades Flash-Next and Qwen4 (Flint runs its own preview image)
+    if engine == "halogen" and common.engine_model(engine) not in (common.DEFAULT_MODEL, "qwen4-q4") and not os.environ.get("HALOGEN_CHECKPOINT"):
         return ""
     notes = ""
     try:
         have = engine_have(engine)
-        if loom(engine):  # PyPI's newest hrx-loom against the venv's
+        if loom(engine):  # PyPI's newest hrx-loom, then the Hugging Face package revision (kernels/weights)
             have, new = loom_have(), json.load(common.http("https://pypi.org/pypi/hrx-loom/json"))["info"]["version"]
             a, b = _ver(have), _ver(new)
-            return remember_update(engine, f"CIRU hrx-loom {vtag(have)} → {vtag(new)} · CIRU_LOOM_VERSION={new} server/start-ciru.sh --install, "
-                                           "then restart CIRU; keep CIRU_LOOM_VERSION set" if a and b and b[1] > a[1] else "")
+            if a and b and b[1] > a[1]:
+                tail = f"notes: https://pypi.org/project/hrx-loom/{new}/" if upgrader(engine) else f"CIRU_LOOM_VERSION={new} server/start-ciru.sh --install, then restart CIRU; keep CIRU_LOOM_VERSION set"
+                return remember_update(engine, f"CIRU hrx-loom {vtag(have)} → {vtag(new)} · {tail}")
+            hf = common.launcher_out("server/start-ciru.sh", "--print-hf", CIRU_FAMILY=common.engine_model(engine)).split()
+            if len(hf) == 2:
+                hf_repo, have_rev = hf
+                new_rev = json.load(common.http(f"https://huggingface.co/api/models/{hf_repo}")).get("sha", "")
+                if new_rev and new_rev != have_rev:
+                    return remember_update(engine, f"CIRU {hf_repo.split('/', 1)[1]} {have_rev[:7]} → {new_rev[:7]} · notes: https://huggingface.co/{hf_repo}/commits/main")
+            return remember_update(engine, "")
         src, repo = u["latest"].split(":", 1)
         # a Docker install updates by image, published after the GitHub release: ask the registry what the moving tag holds
         img = u.get("image") and common.launcher_out(u["image"], "--print-image", STRATA_FLOAT="1")
@@ -176,6 +185,10 @@ def engine_update(engine):
         elif src in ("gh", "ghrev"):
             rel = json.load(common.http(f"https://api.github.com/repos/{repo}/releases/latest"))
             new, notes = rel["tag_name"], rel.get("html_url")
+        elif src == "ghtag":  # repos that push version tags without creating GitHub Releases (e.g. CIRU v1.7.0)
+            tags = [t["name"] for t in json.load(common.http(f"https://api.github.com/repos/{repo}/tags?per_page=100")) if _ver(t.get("name"))]
+            new = max(tags, key=_ver)
+            notes = f"https://github.com/{repo}/releases/tag/{new}"
         if src == "ghrev":  # strix-llama.cpp: releases (v1.1.0), but images are tagged by build: does the image's commit contain it?
             img = common.launcher_out(u["have"].split()[1], "--print-image")
             rev = common.tool("docker", "image", "inspect", "-f", '{{index .Config.Labels "org.opencontainers.image.revision"}}', img).stdout.strip()
@@ -248,12 +261,15 @@ def upgrader(eng):
 # Strata (Docker): the default is the moving tag its launcher runs; only a rollback pins a digest on top of it.
 # osmos: no launcher pin; upgrade-osmos.sh records the tag it checked out (default "") and the tag before it.
 ROLLBACK_PINS = {
-    "halogen": ("server/start-halogen.sh", {"HALOGEN_IMAGE_TAG": "DEFAULT_TAG", "HALOGEN_IMAGE_DIGEST": "DEFAULT_DIGEST"}),
+    "halogen": ("server/start-halogen.sh", {"HALOGEN_IMAGE_TAG": "DEFAULT_TAG", "HALOGEN_IMAGE_DIGEST": "DEFAULT_DIGEST",
+                                            "HALOGEN_QWEN4_TAG": "QWEN4_DEFAULT_TAG", "HALOGEN_QWEN4_DIGEST": "QWEN4_DEFAULT_DIGEST"}),
     "gufo": ("server/start-gufo-flashnext.sh", {"GUFO_VERSION": "DEFAULT_VERSION", "GUFO_DIGEST": "DEFAULT_DIGEST"}),
     "kyojin": ("server/start-kyojin.sh", {"KYOJIN_VERSION": "DEFAULT_VERSION", "KYOJIN_DIGEST": "DEFAULT_DIGEST"}),
     "llamacpp": ("server/start-qwen36.sh", {"LLAMACPP_VULKAN_IMAGE": "VULKAN_IMAGE", "LLAMACPP_ROCM_IMAGE": "ROCM_IMAGE"}),
     "strata": ("server/start-strata.sh", {"STRATA_IMAGE": None}),
-    "osmos": ("server/start-osmos.sh", {"OSMOS_TAG": None})}
+    "osmos": ("server/start-osmos.sh", {"OSMOS_TAG": None}),
+    "ciru": ("server/start-ciru.sh", {"CIRU_TAG": "DEFAULT_TAG", "CIRU_LOOM_VERSION": "DEFAULT_LOOM_VERSION",
+                                      "CIRU_QWEN4_REV": "DEFAULT_QWEN4_REV", "CIRU_ULTRA_REV": "DEFAULT_ULTRA_REV"})}
 
 
 def rollback_pins(eng):
@@ -322,7 +338,8 @@ def pin_images(eng, pins):
         return next(iter(pins.values()))[:2]
     if eng not in ("halogen", "gufo", "kyojin"):  # osmos: a git checkout, no old build is kept
         return None, None
-    n = {"halogen": "HALOGEN_IMAGE_DIGEST", "gufo": "GUFO_DIGEST", "kyojin": "KYOJIN_DIGEST"}[eng]
+    n = {"halogen": "HALOGEN_QWEN4_DIGEST" if "HALOGEN_QWEN4_DIGEST" in pins and "HALOGEN_IMAGE_DIGEST" not in pins else "HALOGEN_IMAGE_DIGEST",
+         "gufo": "GUFO_DIGEST", "kyojin": "KYOJIN_DIGEST"}[eng]
     return tuple(f"{ENGINE_REPOS[eng]}@{d}" for d in pins[n][:2]) if n in pins else (None, None)
 
 

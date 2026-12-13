@@ -17,10 +17,16 @@ set -u
 ENGINES=$([ -d "$HOME/LLMBench/engines" ] && echo "$HOME/LLMBench/engines" || echo "$HOME/coding")
 MODELS=${CIRU_MODELS:-$([ -d "$HOME/LLMBench/models" ] && echo "$HOME/LLMBench/models" || echo "$HOME/models")}
 SRC=${CIRU_DIR:-$ENGINES/ciru-inkling}
-TAG=${CIRU_TAG:-v1.7.0}
+DEFAULT_TAG=v1.7.0
+DEFAULT_LOOM_VERSION=0.3.0
+DEFAULT_QWEN4_REV=c73767c24778e5fc823a8f7071a034061012755b
+DEFAULT_ULTRA_REV=6c9c3269dc36f79496493f0ff5e8d783da2db987
+SCRIPT_DIR=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+. "$SCRIPT_DIR/../scripts/lib-pins.sh"
+TAG="${CIRU_TAG:-$(pin_value CIRU_TAG "$DEFAULT_TAG")}"
 VENV=${CIRU_VENV:-$HOME/.venvs/inkling-halo}
 LOOM_VENV=${CIRU_LOOM_VENV:-$HOME/.venvs/ciru-loom}
-LOOM_VERSION=${CIRU_LOOM_VERSION:-0.3.0}
+LOOM_VERSION="${CIRU_LOOM_VERSION:-$(pin_value CIRU_LOOM_VERSION "$DEFAULT_LOOM_VERSION")}"
 LOOM_POOL=${CIRU_LOOM_POOL:-fixed}
 DEPS=$HOME/.local/share/inkling-halo/transformers-deps
 PREFIX=$HOME/.local/opt/inkling-halo-$TAG
@@ -41,7 +47,7 @@ case "$FAMILY" in
     MODEL=$MODELS/Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151
     SERVE=$MODEL NAME=ciru-tess-4.5 PREFIX=$HOME/.local/opt/tess-4.5-halo-v1.6.0 BUNDLED=1 ;;
   qwen4-q4|qwen4)  # Ciru MASTERCLASS v6.0 on hrx-loom 0.3.0 (18.9 GB G4/G3 core + 21.8 GB Q8_0 PLE shards + 1.0 GB MTP-3 + 0.3 GB DFlash2 + 0.9 GB vision)
-    HF_REPO=ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS HF_REV=${CIRU_HF_REV:-c73767c24778e5fc823a8f7071a034061012755b}  # 2026-12-09
+    HF_REPO=ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS HF_REV="${CIRU_HF_REV:-$(pin_value CIRU_QWEN4_REV "$DEFAULT_QWEN4_REV")}"  # 2026-12-09
     MODEL=$MODELS/Qwen4-35B-A3B-Ciru-MASTERCLASS
     DEF_PRESET=vision-mtp-256k
     if [ -z "${CIRU_LOOM_PRESET:-}" ]; then  # ./harness config -> preset; explicit CIRU_LOOM_PRESET wins
@@ -52,7 +58,7 @@ case "$FAMILY" in
     fi
     SERVE=$MODEL GGUF='parameter/winner-v5e-core-00001-of-00002.gguf parameter/ple-00002-of-00002.gguf' MTP='parameter/mtp-foundry-g4.gguf parameter/dflash2-qwen4-q4_k.gguf' PRESET=${CIRU_LOOM_PRESET:-$DEF_PRESET} LOOM=1 ;;
   qwen4-ultra)  # CiruHaloUltra Q8_0 on hrx-loom 0.3.0 (59.1 GB target + 2.0 GB MTP-3 draft + 0.9 GB vision)
-    HF_REPO=ciruai/Qwen4-35B-A3B-CiruHaloUltra HF_REV=${CIRU_HF_REV:-b433f85f723b9a7620fba0abffac88d265cffbdd}  # 2026-12-06
+    HF_REPO=ciruai/Qwen4-35B-A3B-CiruHaloUltra HF_REV="${CIRU_HF_REV:-$(pin_value CIRU_ULTRA_REV "$DEFAULT_ULTRA_REV")}"  # 2026-12-12
     MODEL=$MODELS/Qwen4-35B-A3B-CiruHaloUltra
     SERVE=$MODEL GGUF=parameter/Qwen4-35B-A3B-CiruHaloUltra.gguf MTP=parameter/mtp-Qwen4-35B-A3B-Q8_0.gguf LOOM=1 ;;
 esac
@@ -79,6 +85,7 @@ fast102_note() {  # the package qwen4-q4 served before MASTERCLASS: --install pu
 
 case "${1:-}" in
   --print-dir) echo "$SRC"; exit 0 ;;
+  --print-hf) echo "$HF_REPO $HF_REV"; exit 0 ;;
   --print-model) echo "$([ -n "$LOOM" ] && echo "$MODEL/model.json" || echo "$SERVE/model-00001-of-00001.safetensors")"; exit 0 ;;
   --check) missing; rc=$?; fast102_note; exit $rc ;;
   --install)

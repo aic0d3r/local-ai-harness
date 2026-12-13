@@ -15,6 +15,8 @@ DEFAULT_TAG=0.19.1
 # tags can be re-pushed; the digest is the real pin. HALOGEN_IMAGE_DIGEST= (empty) runs the bare tag
 # (upgrade-halogen.sh does that to test a new tag, then stores the new pin in harness-pins, not in this file)
 DEFAULT_DIGEST=sha256:7ab5c3dfd77acb2387603f1807069cac3494e678f413c0670745ba2df74c0f0e
+QWEN4_DEFAULT_TAG=0.22.4
+QWEN4_DEFAULT_DIGEST=sha256:c91a93e828ea74f319bb2cab0906e50f9dc757508bb3fb88c2efaf67fc766090
 SCRIPT_DIR=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 . "$SCRIPT_DIR/../scripts/lib-pins.sh"
 IMAGE_TAG="${HALOGEN_IMAGE_TAG:-$(pin_value HALOGEN_IMAGE_TAG "$DEFAULT_TAG")}"
@@ -54,10 +56,12 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = flint-
     -e HALOGEN_SERVE_MODEL=flint -e HALOGEN_MODEL_ID=halogen-flint \
     -v "$FW":/models/flint-int4 -p 127.0.0.1:8731:8731 "$FLINT_IMAGE"
 fi
-# Qwen4-35B-A3B (ht4 + vision) when it is the saved model: pinned 0.22.4 image (drafter-v2: Qwen's 2026-12-07 draft head, further trained), its own HF repo (peonist-ai/halogen-qwen4-35b-a3b-ht4).
+# Qwen4-35B-A3B (ht4 + vision) when it is the saved model: pinned image (drafter-v2: Qwen's 2026-12-07 draft head, further trained), its own HF repo (peonist-ai/halogen-qwen4-35b-a3b-ht4).
 if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = qwen4-q4 ] && [ -z "${HALOGEN_CHECKPOINT:-}" ] &&
    case "${1:-}" in ""|--print-image|--print-ckpt|--check|--install) true ;; *) false ;; esac; then
-  QWEN4_IMAGE=ghcr.io/peonist-ai/halogen-flash-server:0.22.4@sha256:c91a93e828ea74f319bb2cab0906e50f9dc757508bb3fb88c2efaf67fc766090
+  QWEN4_TAG="${HALOGEN_IMAGE_TAG:-$(pin_value HALOGEN_QWEN4_TAG "$QWEN4_DEFAULT_TAG")}"
+  QWEN4_DIGEST="${HALOGEN_IMAGE_DIGEST-$(pin_value HALOGEN_QWEN4_DIGEST "$QWEN4_DEFAULT_DIGEST")}"
+  QWEN4_IMAGE="ghcr.io/peonist-ai/halogen-flash-server:${QWEN4_TAG}${QWEN4_DIGEST:+@$QWEN4_DIGEST}"
   QW=${HALOGEN_QWEN4_DIR:-${HALOGEN_MODELS:-$(cat "$AGENT_DIR/harness-models-dir" 2>/dev/null || echo "$HOME/models")}/halogen-qwen4-35b-a3b-ht4}
   VISION="${VISION:-$VISION_PREF}"
   # abliterated (the saved weights answer; HALOGEN_WEIGHTS overrides): Quat3rnion's ht4 + its n-gram table and drafter beside
@@ -81,8 +85,6 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = qwen4-
       hf_dl "$QWEN4_REPO" --local-dir "$QW"
       exit $? ;;
   esac
-  # upgrade-halogen.sh tries a new Flash-Next tag through HALOGEN_IMAGE_TAG: that check means nothing on Qwen4's pinned image
-  [ -n "${HALOGEN_IMAGE_TAG:-}" ] && { echo "halogen serves Qwen4's pinned image: upgrade halogen with Flash-Next as the saved model" >&2; exit 1; }
   [ -f "$QW/qwen4-35b-a3b-ht4.hgn" ] || { echo "Qwen4 weights are not in $QW - get them: $0 --install (~40 GB)" >&2; exit 1; }
   RENDER_GID=$(getent group render | cut -d: -f3); VIDEO_GID=$(getent group video | cut -d: -f3)
   QENV=(-e HALOGEN_CHECKPOINT=/models/qwen4-35b-a3b-ht4.hgn)

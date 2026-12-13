@@ -100,9 +100,16 @@ OUT4=$(bash "$REPO/scripts/upgrade-halogen.sh" 2>&1); RC4=$?
 check "a failed NPU refresh leaves the running server alone (no stop, no restart)" '[ "$RC4" = 1 ] && echo "$OUT4" | grep -q "nothing was stopped" && [ "$(cat "$S/pid")" = "$PID0" ] && up "0.99.2" && grep -q "HALOGEN_IMAGE_TAG=0.99.2" "$PINS"'
 rm -f "$S/hf_fail"
 
-echo "qwen4-q4" > "$PI_CODING_AGENT_DIR/harness-model"
+echo "flint-q4" > "$PI_CODING_AGENT_DIR/harness-model"
 OUT5=$(bash "$REPO/scripts/upgrade-halogen.sh" 2>&1); RC5=$?
-check "qwen4-q4 saved model is refused before pull/NPU refresh" '[ "$RC5" = 1 ] && echo "$OUT5" | grep -q "switch to Flash-Next first" && [ "$(cat "$S/pid")" = "$PID0" ] && up "0.99.2"'
+check "flint-q4 saved model is refused before pull/NPU refresh" '[ "$RC5" = 1 ] && echo "$OUT5" | grep -q "switch to Flash-Next or Qwen4 first" && [ "$(cat "$S/pid")" = "$PID0" ] && up "0.99.2"'
+
+echo "qwen4-q4" > "$PI_CODING_AGENT_DIR/harness-model"
+mkdir -p "$HOME/.models/halogen-qwen4-35b-a3b-ht4"
+touch "$HOME/.models/halogen-qwen4-35b-a3b-ht4/qwen4-35b-a3b-ht4.hgn"
+echo "0.99.4" > "$S/tagver:latest"; echo "0.99.4" > "$S/tagver:0.99.4"
+OUT6=$(bash "$REPO/scripts/upgrade-halogen.sh" 2>&1); RC6=$?
+check "qwen4-q4 upgrade skips NPU probes and pins HALOGEN_QWEN4_TAG=0.99.4" '[ "$RC6" = 0 ] && echo "$OUT6" | grep -q "skipping NPU" && grep -q "HALOGEN_QWEN4_TAG=0.99.4" "$PINS" && up "0.99.4"'
 rm -f "$PI_CODING_AGENT_DIR/harness-model"
 
 echo; [ "$fails" = 0 ] && echo "all checks passed" || { echo "$fails check(s) failed"; exit 1; }

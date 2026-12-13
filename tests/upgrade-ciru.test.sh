@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# scripts/upgrade-ciru.sh against fake hrx-loom server: passing loom upgrade (pins CIRU_LOOM_VERSION),
+# failed acceptance (rolls back to old version), and tess-4.5 refusal.
+#   tests/upgrade-ciru.test.sh
+set -u
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+PORT=${CIRU_TEST_PORT:-18763}
+fails=0
+check() { if eval "$2"; then echo "  ok   $1"; else echo "  FAIL $1"; fails=$((fails+1)); fi; }
+if (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null; then echo "port $PORT is already in use" >&2; exit 2; fi
+
+T=$(mktemp -d); S=$T/state
+trap '[ -f "$S/pid" ] && kill "$(cat "$S/pid")" 2>/dev/null; rm -rf "$T"' EXIT
+export HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" CIRU_PORT=$PORT CIRU_POLL_S=1 CIRU_WAIT_S=10 FAKE_STATE=$S
+export CIRU_LOOM_VENV="$T/venv" CIRU_MODELS="$T/models"
+MDIR="$CIRU_MODELS/Qwen4-35B-A3B-Ciru-MASTERCLASS"
+mkdir -p "$PI_CODING_AGENT_DIR" "$S" "$T/bin" "$CIRU_LOOM_VENV/bin" "$CIRU_LOOM_VENV/lib/python3.12/site-packages/hrx_loom-0.3.0.dist-info" "$MDIR/parameter"
+echo "qwen4-q4" > "$PI_CODING_AGENT_DIR/harness-model"
+echo '{}' > "$MDIR/model.json"
+for f in winner-v5e-core-00001-of-00002.gguf ple-00002-of-00002.gguf mtp-foundry-g4.gguf dflash2-qwen4-q4_k.gguf mmproj-Qwen4-35B-A3B-BF16.gguf; do
+  echo x > "$MDIR/parameter/$f"
+done
+PINS="$PI_CODING_AGENT_DIR/harness-pins"
+
+cat > "$T/fake_loom.py" <<'PY'
+import http.server, json, os, sys, time
+port, ver = int(sys.argv[1]), sys.argv[2]
+slow = ver == "0.3.2"
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def reply(self, o):
+        b = json.dumps(o).encode(); self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_GET(self):
+        self.reply({"data": [{"id": f"Qwen4-35B-A3B-Ciru-MASTERCLASS-{ver}"}]})
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if slow: time.sleep(0.5)
+        self.reply({"choices": [{"message": {"content": "OK"}}], "usage": {"completion_tokens": 5 if slow else 300}})
+http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+PY
+
+cat > "$CIRU_LOOM_VENV/bin/loom-serve" <<'LS'
+#!/usr/bin/env bash
+S=$FAKE_STATE; T=$(dirname "$S")
+ver=$(ls -d "$CIRU_LOOM_VENV"/lib/python*/site-packages/hrx_loom-*.dist-info | head -1 | sed 's|.*/hrx_loom-||;s|\.dist-info$||')
+echo $$ > "$S/pid"
+exec python3 "$T/fake_loom.py" "$CIRU_PORT" "$ver"
+LS
+cat > "$CIRU_LOOM_VENV/bin/python" <<'PY'
+#!/usr/bin/env bash
+exit 0
+PY
+cat > "$T/bin/uv" <<'UV'
+#!/usr/bin/env bash
+for a in "$@"; do
+  case "$a" in hrx-loom*==*)
+    v=${a##*==}
+    rm -rf "$CIRU_LOOM_VENV"/lib/python*/site-packages/hrx_loom-*.dist-info
+    mkdir -p "$CIRU_LOOM_VENV/lib/python3.12/site-packages/hrx_loom-$v.dist-info" ;;
+  esac
+done
+UV
+cat > "$T/bin/hf" <<'HF'
+#!/usr/bin/env bash
+exit 0
+HF
+cat > "$T/bin/docker" <<'DK'
+#!/usr/bin/env bash
+exit 0
+DK
+chmod +x "$CIRU_LOOM_VENV/bin/loom-serve" "$CIRU_LOOM_VENV/bin/python" "$T/bin/uv" "$T/bin/hf" "$T/bin/docker"
+export PATH="$T/bin:$PATH"
+# Stub hf_verify by providing empty SHA256SUMS? start-ciru.sh runs scripts/verify-hf.py which needs network unless skipped:
+# put a tiny fake python3 wrapper? No: check if verify-hf.py skips when HF_VERIFY=0 or create a fake verify? Let's test directly!
+setsid nohup bash "$CIRU_LOOM_VENV/bin/loom-serve" > "$T/s0.log" 2>&1 < /dev/null &
+sleep 0.5
+up(){ curl -sf -m 2 "http://127.0.0.1:$PORT/v1/models" | grep -q "$1"; }
+
+OUT1=$(HARNESS_NO_HF_VERIFY=1 bash "$REPO/scripts/upgrade-ciru.sh" 0.3.1 2>&1); RC1=$?
+check "loom upgrade passes and pins 0.3.1" '[ "$RC1" = 0 ] && grep -q "CIRU_LOOM_VERSION=0.3.1" "$PINS" && up "0.3.1"'
+
+OUT2=$(HARNESS_NO_HF_VERIFY=1 bash "$REPO/scripts/upgrade-ciru.sh" 0.3.2 2>&1); RC2=$?
+check "slow decode rolls back to 0.3.1" '[ "$RC2" = 1 ] && echo "$OUT2" | grep -q "rolling back to hrx-loom 0.3.1" && up "0.3.1" && grep -q "CIRU_LOOM_VERSION=0.3.1" "$PINS"'
+
+echo "tess-4.5" > "$PI_CODING_AGENT_DIR/harness-model"
+OUT3=$(bash "$REPO/scripts/upgrade-ciru.sh" v1.8.0 2>&1); RC3=$?
+check "tess-4.5 is refused" '[ "$RC3" = 1 ] && echo "$OUT3" | grep -q "bundled runtime"'
+
+echo; [ "$fails" = 0 ] && echo "all checks passed" || { echo "$fails check(s) failed"; exit 1; }

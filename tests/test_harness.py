@@ -460,11 +460,35 @@ q4_hal = os.path.join(h.REPO, "server", "start-halogen.sh")
 assert ":0.22.4@" in subprocess.run(["bash", q4_hal, "--print-image"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4")).stdout
 assert subprocess.run(["bash", q4_hal, "--print-ckpt"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4", HALOGEN_WEIGHTS="stock")).stdout.strip().endswith("/qwen4-35b-a3b-ht4.hgn")
 assert subprocess.run(["bash", q4_hal, "--print-ckpt"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4", HALOGEN_WEIGHTS="abliterated")).stdout.strip().endswith("/qwen4-35b-a3b-ht4-abliterated.hgn")
-assert subprocess.run(["bash", q4_hal], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4", HALOGEN_IMAGE_TAG="0.23.0")).returncode == 1
+assert ":0.23.0" in subprocess.run(["bash", q4_hal, "--print-image"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4", HALOGEN_IMAGE_TAG="0.23.0", HALOGEN_IMAGE_DIGEST="")).stdout
 _q4m = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
 open(h.MODEL_FILE, "w").write("qwen4-q4\n")
-assert h.engine_have("halogen") == "0.22.4" and h.engine_update("halogen") == ""
+assert h.engine_have("halogen") == "0.22.4"
+_real_h_http, _real_h_open = h.http, h.upkeep.urllib.request.urlopen
+h.http = lambda url, *a, **k: __import__("io").BytesIO(b'{"token": "t"}')
+h.upkeep.urllib.request.urlopen = lambda req, *a, **k: __import__("io").BytesIO(b'{"tags": ["0.22.4", "0.23.4"]}')
+assert h.engine_update("halogen").startswith("halogen v0.22.4 → v0.23.4"), h.engine_update("halogen")
+h.http, h.upkeep.urllib.request.urlopen = _real_h_http, _real_h_open
+open(h.MODEL_FILE, "w").write("flint-q4\n")
+assert h.engine_update("halogen") == ""  # Flint runs its own preview image
+open(h.MODEL_FILE, "w").write("qwen4-q4\n")
 assert h.serves_other("halogen", {"halogen": {"models": ["halogen-qwen3.8-flash-next"]}}) and not h.serves_other("halogen", {"halogen": {"models": ["halogen-qwen4-35b-a3b"]}})
+# CIRU: ghtag checks git tags (not GitHub Releases) for Inkling, PyPI hrx-loom + HF rev for Qwen4, and has scripts/upgrade-ciru.sh
+assert h.upgrader("ciru") and h.upgrader("ciru").endswith("upgrade-ciru.sh")
+_c_http, _c_eh = h.http, h.engine_have
+h.http = lambda url, *a, **k: __import__("io").BytesIO(b'{"info": {"version": "0.4.0"}}')
+assert h.engine_update("ciru").startswith("CIRU hrx-loom v0.3.0 → v0.4.0 · notes: https://pypi.org/project/hrx-loom/0.4.0/"), h.engine_update("ciru")
+h.http = lambda url, *a, **k: __import__("io").BytesIO(b'{"info": {"version": "0.3.0"}}' if "pypi.org" in url else b'{"sha": "deadbeef00000000000000000000000000000000"}')
+assert h.engine_update("ciru") == "CIRU Qwen4-35B-A3B-Ciru-MASTERCLASS c73767c → deadbee · notes: https://huggingface.co/ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS/commits/main", h.engine_update("ciru")
+open(h.MODEL_FILE, "w").write("qwen4-ultra\n")
+assert h.engine_update("ciru") == "CIRU Qwen4-35B-A3B-CiruHaloUltra 6c9c326 → deadbee · notes: https://huggingface.co/ciruai/Qwen4-35B-A3B-CiruHaloUltra/commits/main", h.engine_update("ciru")
+h.http = lambda url, *a, **k: __import__("io").BytesIO(b'{"info": {"version": "0.3.0"}}' if "pypi.org" in url else b'{"sha": "6c9c3269dc36f79496493f0ff5e8d783da2db987"}')
+assert h.engine_update("ciru") == "", h.engine_update("ciru")
+open(h.MODEL_FILE, "w").write("inkling2-mini\n")
+h.engine_have = lambda e: "v1.7.0"
+h.http = lambda url, *a, **k: __import__("io").BytesIO(b'[{"name": "v1.6.0"}, {"name": "v1.7.0"}, {"name": "v1.8.0"}]')
+assert h.engine_update("ciru") == "CIRU v1.7.0 → v1.8.0 · notes: https://github.com/ciru-ai/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151/releases/tag/v1.8.0", h.engine_update("ciru")
+h.http, h.engine_have = _c_http, _c_eh
 os.remove(h.MODEL_FILE) if _q4m is None else open(h.MODEL_FILE, "w").write(_q4m)
 shutil.rmtree(fn_dir)
 # Inkling 2 Mini runs on osmos: the saved model picks its inkling-2-mini pack, anything else DeepSeek's osmos-evo, OSMOS_PACK wins
