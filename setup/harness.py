@@ -739,7 +739,7 @@ def pick_engine(d, yes, want=None, on_pick=None, esc=None, engine_first=False, a
         if not running:
             sys.exit("no engine answering on the usual ports. Start one (see docs/ENGINES.md, or `./setup.sh --halogen auto`), then re-run.")
         return next(iter(sorted(running, key=lambda e: e != "halogen"))), None
-    if not running:
+    if not running and not common.saved_engine():
         yours = [common.ename(e) for e, c in common.PROFILES["engines"].items() if not c.get("script")]
         print("\n".join(textwrap.wrap("No engine is running yet. The one you pick is downloaded, installed and started for you, "
                                       f"except {', '.join(yours)}: start those yourself.", tui.term_width())))
@@ -758,6 +758,12 @@ def pick_engine(d, yes, want=None, on_pick=None, esc=None, engine_first=False, a
         weights_changed = ask_weights(eng, back=True) if common.has_abl(eng, common.engine_model(eng)) else False
         if weights_changed is tui.BACK:
             continue
+        if eng == "ciru" and common.engine_model("ciru") == "qwen4-q4" and 56 <= _hw.mem_gb(d) < 96:
+            st = common.jget(common.EXTRAS, {})
+            if st.get("ciru_preset") != "64gb":
+                st["ciru_preset"] = "64gb"
+                common.jput(common.EXTRAS, st)
+                print("  64 GB box detected: using CIRU preset 64gb (vision-dflash-64gb)")
         upgrading = on_pick(eng) if on_pick else False
         # the server keeps what it loaded at start: a new default needs a restart (an upgrade restarts it anyway)
         what = "weights" if weights_changed else "model"
@@ -765,8 +771,6 @@ def pick_engine(d, yes, want=None, on_pick=None, esc=None, engine_first=False, a
             not ask or tui.ask_yn(f"Restart {common.ename(eng)}? it runs other {what} than your new default", True))
         if eng in running and not restart:
             return eng, None
-        if upgrading:  # every upgrader starts the engine itself: "Start?" would be a question with only one answer
-            print(f"  the {common.ename(eng)} upgrade starts it")
         plan = plan_start(eng, {k: v for k, v in running.items() if k != eng}, ask_start=not (upgrading or restart), ask=ask,
                           upgrade=upgrading or "")
         if plan:
@@ -997,12 +1001,15 @@ def run_doctor():
 
 
 def verified(eng):
-    """Last step of setup: the doctor (health + live reply). Prints what failed; True only if it passed."""
-    print(f"\n== checking: ./setup.sh --doctor (includes a live reply from {common.ename(eng)}) ==")
+    """Last step of setup: the doctor (health + live reply). Prints a compact ok line on pass, details on fail."""
     passed, bad = run_doctor()
-    for l in bad or ([] if passed else ["\u2717 the doctor failed - run ./setup.sh --doctor for details"]):
+    if passed:
+        print(f"\n  {tui.paint('32', '✓')} doctor ok (live reply from {common.ename(eng)})")
+        return True
+    print(f"\n== checking: ./setup.sh --doctor (includes a live reply from {common.ename(eng)}) ==")
+    for l in bad or ["\u2717 the doctor failed - run ./setup.sh --doctor for details"]:
         print("  ", l)
-    return passed
+    return False
 
 
 def finish(eng, mod, no_tune, launch=False, share=False):
@@ -1011,7 +1018,7 @@ def finish(eng, mod, no_tune, launch=False, share=False):
     if not no_tune:
         m = benchmarks.share_measure(eng, mod) if benchmarks.want_share(eng, mod, share) else None  # yes: one share-v1 run feeds the probe and the post
         if not m:
-            print(f"== probing {_hw.engine_title(eng, mod)} (prefill + decode, <2 min) ==")
+            print(f"== probing {upkeep.versioned_title(eng, mod)} (prefill + decode, <2 min) ==")
         tuned = benchmarks.tune(eng, mod, m[0]) if m else benchmarks.tune(eng, mod)
         if "error" in tuned:
             print(f"  probe failed ({tuned['error']}) - keeping shipped defaults")
@@ -1023,9 +1030,12 @@ def finish(eng, mod, no_tune, launch=False, share=False):
                 print(f"  {tuned['prefill_tps']} t/s prefill ({tuned.get('prefill_depth', 8192) // 1024}K prompt), {f'{was} → ' if was else ''}{tuned['decode_tps']} t/s decode (short code{', ' + _hw.mtp_label(tuned['mtp']) if tuned.get('mtp') else ''}), median of {tuned['samples']}")
             if tuned.get("streams", 1) > 1:
                 print(f"  {tuned['streams']} streams at once: {tuned['streams_tps']} t/s total (subagents: ./harness config -> parallel)")
+            rb_hint = ": ./harness config → rollback restores the version before the upgrade" if upkeep.rollback_pins(eng) else ""
+            best = tuned.get("best_decode_tps") or 0
             if was and tuned["decode_tps"] < 0.95 * was:
-                print(f"  ! decode is {round(100 - 100 * tuned['decode_tps'] / was)}% slower than the last probe"
-                      + (": ./harness config → rollback restores the version before the upgrade" if upkeep.rollback_pins(eng) else ""))
+                print(f"  ! decode is {round(100 - 100 * tuned['decode_tps'] / was)}% slower than the last probe ({was} t/s){rb_hint}")
+            elif best and tuned["decode_tps"] < 0.95 * best:
+                print(f"  ! decode is {round(100 - 100 * tuned['decode_tps'] / best)}% slower than best recorded ({best} t/s){rb_hint}")
             sp = tuned["spread"].get("decode_code", 0)
             if tuned.get("shared"):
                 print(f"  ! another client used {common.ename(eng)} during the probe (an agent session?): these speeds are low. Stop it and re-run ./harness tune")
@@ -1052,6 +1062,9 @@ def finish(eng, mod, no_tune, launch=False, share=False):
     width = shutil.get_terminal_size().columns if sys.stdout.isatty() else None  # narrow windows wrap; piped output stays one line
     print("\n" + tui.paint("1;32" if passed else "1;31", "ready" if passed else "NOT ready"))
     print(tui.summary_row("engine", upkeep.versioned_title(eng, mod), width))
+    if common.ciru_preset_switch(eng):
+        cp = common.ciru_preset()
+        print(tui.summary_row("preset", f"{cp} ({common.CIRU_PRESETS[cp][0]})", width))
     print(tui.summary_row("context", (f"{ctx >> 20}M" if ctx % 2**20 == 0 else f"{ctx >> 10}K" if ctx % 1024 == 0 else f"{ctx:,}") + " tokens" if ctx else "unknown", width))
     print(tui.summary_row("speed", speed, width))
     mem = gufo_memory(mod) if eng == "gufo" else ""
@@ -1181,7 +1194,8 @@ def cmd_setup(a):
                 f"install Strata with {common.catalog()[ms]['label']} (" + ("reuses weights on disk)" if _hw.has_weights("strata", ms) else f"its setup downloads ~{common.engine_download_gb('strata', ms)} GB, resumable{reuse_suffix('strata', ms)})") if ms != common.DEFAULT_MODEL else
                 f"install Strata for the {common.weights_pref()} weights (" + ("orca-uncensored in place" if common.weights_pref() == "abliterated" else "shared stock UD-Q4_K_XL in place") + ")")),
             ("upgrade", upgrade and not (osmos_upgrade_first or strata_upgrade_in_install) and f"upgrade {upgrade}"),
-            ("start", (f"restart {common.ename(eng)} on {common.engine_model_label(eng, common.engine_model(eng))}" if eng in plan["stop"] else f"start {common.ename(eng)}")
+            ("start", None if (plan and upgrade and not (osmos_upgrade_first or strata_upgrade_in_install)) else
+             (f"restart {common.ename(eng)} on {common.engine_model_label(eng, common.engine_model(eng))}" if eng in plan["stop"] else f"start {common.ename(eng)}")
              if plan else f"use the running {common.ename(eng)}"),
             ("tune", not (a.no_tune or tuned) and "measure speed (<2 min)")) if s]
         items = config_menu.choices_items(eng)
@@ -1244,9 +1258,6 @@ def cmd_setup(a):
         d["engines"] = _hw.detect()["engines"]
         if plan and _hw.served_models(common.PROFILES["engines"][eng]["port"], eng):
             plan = None  # the upgrade left it running: nothing to start
-            if steps:  # its header still prints, so the count does not skip a number
-                say("start")
-                print(f"  {tui.paint('32', '✓')} the upgrade already started {common.ename(eng)}")
     if plan:  # nothing to say for an engine already running (or left running by its upgrade)
         say("start")
     eng, mod = bring_up(d, eng, plan, a.yes)

@@ -334,7 +334,8 @@ def ask_variant(model, engine, esc=None):
     cat, cur = common.catalog(), common.model_pref()
     # the label's family, as ask_model groups them: an id prefix missed Strata's hy4-flash-sq96 beside the route's hy4-flash-sq64
     fam = lambda m: common.model_name(m).partition(", ")[0]  # noqa: E731
-    ids = [m for m in cat if fam(m) == fam(model) and engine in cat[m]["engines"]]
+    ram = mem_gb(hardware())
+    ids = [m for m in cat if fam(m) == fam(model) and engine in cat[m]["engines"] and (not ram or ram >= cat[m].get("min_ram_gb", 0))]
     if len(ids) > 1:
         ids.sort(key=lambda m: m != cur)
         pick, note = model_rows(ids, engine, cur, lambda m: common.engine_model_label(engine, m).partition(", ")[2] or common.engine_model_label(engine, m))  # the quant: the family is in the question
@@ -366,7 +367,18 @@ def model_rows(ids, engine, cur, name=None, groups=None):
         return f"~{v[0]}" + f"-{v[-1]}" * (len(v) > 1) + unit if v else ""
     def dl_cell(m):
         ms = groups.get(m, [m])
-        return "on disk" if ms and all(has_weights(engine, x) for x in ms) else span(dl, m, " GB")
+        if ms and all(has_weights(engine, x) for x in ms):
+            if engine == "ciru" and len(ms) == 1 and ms[0].startswith("qwen4"):
+                croot = os.environ.get("CIRU_MODELS") or (os.path.join(os.path.expanduser("~"), "LLMBench", "models") if os.path.isdir(os.path.join(os.path.expanduser("~"), "LLMBench", "models")) else os.path.join(os.path.expanduser("~"), "models"))
+                pkg = {"qwen4-ultra": "Qwen4-35B-A3B-CiruHaloUltra", "qwen4-crown": "Qwen4-35B-A3B-Ciru-CROWN"}.get(ms[0], "Qwen4-35B-A3B-Ciru-MASTERCLASS")
+                try:
+                    mv = re.search(r"^# .*\b(v\d+(?:\.\d+)+)\b", open(os.path.join(croot, pkg, "README.md")).read(2048), re.M)
+                    if mv:
+                        return f"on disk ({mv.group(1)})"
+                except OSError:
+                    pass
+            return "on disk"
+        return span(dl, m, " GB")
     rows = [[name(m), dl_cell(m), span(ram, m, "GB RAM"), cat[m].get("tags", {}).get(engine, ""), model_speed(engine, m),
              "current" * (cur in groups.get(m, [m]))] for m in ids]
     w = [max(len(r[i]) for r in rows) for i in range(6)]
@@ -909,5 +921,5 @@ def engine_title(eng, mod):
     cid = common.catalog_id(mod) if mod else ""
     entry = common.catalog().get(mod or "") or (common.catalog()[cid] if eng in ("halogen", "gufo", "strata", "osmos", "ciru") and mod else {})  # gufo serves qwen3.8-27b-q8 for qwen38-27b-q8
     pack = (eng in ("osmos", "ciru") or (eng == "halogen" and cid != common.DEFAULT_MODEL)) and eng in entry.get("engines", ())  # non-default catalog models override engine model_label
-    name = (pack and entry["label"].split(" (")[0]) or cfg.get("model_label") or (entry.get("label") or mod or "").split(" (")[0]  # catalog labels carry a parenthesis of notes
+    name = (pack and (entry.get("ciru_label") if eng == "ciru" else None)) or (pack and entry["label"].split(" (")[0]) or cfg.get("model_label") or (entry.get("label") or mod or "").split(" (")[0]  # catalog labels carry a parenthesis of notes
     return f"{common.ename(eng)} · {name or 'no model'}"

@@ -59,7 +59,12 @@ def tune(engine, model_id, measured=None):
         res["reserveTokens"] = _hw.reserve_for(ctx)
     cache = os.path.join(common.AGENT, "harness-tuned.json")
     c = common.jget(cache, {})
-    c[_hw.hw_key(engine, model_id)] = res
+    key = _hw.hw_key(engine, model_id)
+    prev = c.get(key, {})
+    same_proto = prev.get("protocol", common.BENCH_ID) == res.get("protocol", common.BENCH_ID)
+    prev_best = (prev.get("best_decode_tps") or prev.get("decode_tps") or 0) if same_proto else 0
+    res["best_decode_tps"] = max(res.get("decode_tps", 0), prev_best)
+    c[key] = res
     common.jput(cache, c)
     return res
 
@@ -477,7 +482,7 @@ def share_measure(eng, mod):
         return print("  the engine is not answering; probing without the community run")
     mid = mod if mod in ids else ids[0]
     ctx, label = budget(eng, mid)[0], f"{common.ename(eng)} {upkeep.installed_version(eng)}".strip()
-    print(f"== probing {_hw.engine_title(eng, mod)} for the speed line and the community matrix (~45 s) ==")
+    print(f"== probing {upkeep.versioned_title(eng, mod)} for the speed line and the community matrix (~45 s) ==")
     try:
         r = share_bench(f"http://127.0.0.1:{port}", common.engine_key(eng), mid, ctx)
         return {**r, "quant": engine_weights(eng, r["quant"]), "weights": weights_of(eng, mid), **({"mtp": m} if (m := _hw.mtp_head(eng, mid)) else {})}, label, mid, ctx
@@ -694,7 +699,9 @@ def speed_line(eng, mod, tuned, weights=None):
     w = weights if weights in common.WEIGHTS_LABELS else common.weights_pref()
     abl = common.has_abl(eng, common.catalog_id(mod))  # only these have a weights answer worth naming
     at = f" at {tuned['prefill_depth'] // 1024}K" if tuned.get("prefill_depth") else ""  # a probe fed by the community run: 16K
-    s = (f"{_hw.tps(tuned['decode_tps'])} decode · {tuned['prefill_tps']} t/s prefill{at} "
+    best = tuned.get("best_decode_tps") or 0
+    drop = f" (-{round(100 - 100 * tuned['decode_tps'] / best)}% vs best {best})" if tuned.get("decode_tps") and best and tuned["decode_tps"] < 0.95 * best else ""
+    s = (f"{_hw.tps(tuned['decode_tps'])}{drop} decode · {tuned['prefill_tps']} t/s prefill{at} "
          f"({w + ', ' if abl else ''}measured {tuned.get('when', 'now')})") if tuned.get("decode_tps") else "not measured yet (./harness tune)"
     if abl:  # the other weights' last result beside this one
         s += "".join(f"; {x} {_hw.tps(v['decode_tps'])} ({v.get('when', '?')})" for x, v in _hw.speeds(eng, mod).items() if x not in ("?", w))

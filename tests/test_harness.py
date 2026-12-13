@@ -484,9 +484,9 @@ h.http = lambda url, *a, **k: __import__("io").BytesIO(
     else b'# Qwen4 35B A3B \xc2\xb7 Ciru MASTERCLASS v6.2\n' if "/raw/deadbeef" in url
     else b'# Qwen4 35B A3B \xc2\xb7 Ciru MASTERCLASS v6.1\n' if "/raw/454ca0b" in url
     else b'{"sha": "deadbeef00000000000000000000000000000000"}')
-assert h.engine_update("ciru") == "CIRU Qwen4-35B-A3B-Ciru-MASTERCLASS v6.1 → v6.2 · notes: https://huggingface.co/ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS/commits/main", h.engine_update("ciru")
+assert h.engine_update("ciru") == "CIRU · Ciru MASTERCLASS v6.1 → v6.2 · notes: https://huggingface.co/ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS/commits/main", h.engine_update("ciru")
 open(h.MODEL_FILE, "w").write("qwen4-ultra\n")
-assert h.engine_update("ciru") == "CIRU Qwen4-35B-A3B-CiruHaloUltra 6c9c326 → deadbee · notes: https://huggingface.co/ciruai/Qwen4-35B-A3B-CiruHaloUltra/commits/main", h.engine_update("ciru")
+assert h.engine_update("ciru") == "CIRU · CiruHaloUltra Q8_0 6c9c326 → deadbee · notes: https://huggingface.co/ciruai/Qwen4-35B-A3B-CiruHaloUltra/commits/main", h.engine_update("ciru")
 h.http = lambda url, *a, **k: __import__("io").BytesIO(b'{"info": {"version": "0.3.0"}}' if "pypi.org" in url else b'{"sha": "6c9c3269dc36f79496493f0ff5e8d783da2db987"}')
 assert h.engine_update("ciru") == "", h.engine_update("ciru")
 open(h.MODEL_FILE, "w").write("inkling2-mini\n")
@@ -596,6 +596,9 @@ open(os.path.join(cm, "Qwen4-35B-A3B-Ciru-MASTERCLASS", "README.md"), "w").write
 assert "Ciru MASTERCLASS v6.1" in h.versioned_title("ciru", "Qwen4-35B-A3B-Ciru-MASTERCLASS"), h.versioned_title("ciru", "Qwen4-35B-A3B-Ciru-MASTERCLASS")
 assert h._clean_log_line('{"event":"ready","address":"127.0.0.1:18753","models":1}') == "ready"
 assert h._clean_log_line("Downloading: 50%") == "Downloading: 50%"
+# decode speed regression against best recorded: >=5% drop annotates the ready speed line; <5% stays quiet
+assert "(-9% vs best 165.0)" in h.benchmarks.speed_line("ciru", "Qwen4-35B-A3B-Ciru-MASTERCLASS", {"decode_tps": 150.2, "best_decode_tps": 165.0, "prefill_tps": 3255, "when": "2026-12-13"})
+assert "vs best" not in h.benchmarks.speed_line("ciru", "Qwen4-35B-A3B-Ciru-MASTERCLASS", {"decode_tps": 158.0, "best_decode_tps": 165.0, "prefill_tps": 3255, "when": "2026-12-13"})
 if _old_cm is None:
     os.environ.pop("CIRU_MODELS", None)
 else:
@@ -885,8 +888,8 @@ os.remove(h.MODEL_FILE) if h.MODEL_FILE_SAVED is None else open(h.MODEL_FILE, "w
 model_row = lambda e: next((o for o in rows[e] if o.startswith("model ")), None)  # noqa: E731
 assert model_row("osmos") and model_row("gufo") and model_row("strata") and "Flash-Next" in model_row("halogen"), rows  # halogen: Flash-Next or Flint
 assert "DeepSeek" in model_row("osmos") or "Inkling" in model_row("osmos"), model_row("osmos")  # osmos's fallback is DeepSeek, not Flash-Next
-assert next(o for o in rows["gufo"] if o.startswith("engine ")).split()[1:] == ["gufo", "v1"]  # the model row names the model
-assert next(o for o in rows["halogen"] if o.startswith("engine ")).split()[1:] == ["halogen", "v1"]  # its model row names it, as gufo's does
+assert [x.strip() for x in next(o for o in rows["gufo"] if o.startswith("engine ")).split("  ") if x.strip()][1] == "gufo v1"  # the model row names the model
+assert [x.strip() for x in next(o for o in rows["halogen"] if o.startswith("engine ")).split("  ") if x.strip()][1] == "halogen v1"  # its model row names it, as gufo's does
 # what runs, then extras, then upkeep; the running row has no ports (./harness status keeps them)
 keys = [o.split("  ")[0] for o in rows["osmos"]]
 assert keys[:4] == ["engine", "model", "weights", "running"] and keys.index("update check") < keys.index("osmos memory"), keys
@@ -918,6 +921,8 @@ R = h.PROFILES["routes"]
 npu, plain = {"npu": True, "ram_gb": 121}, {"npu": False, "ram_gb": 121}
 assert h.best_engine(R["flash-next"], npu)["engine"] == "halogen" and h.best_engine(R["flash-next"], plain)["engine"] == "gufo"
 assert h.best_engine(R["flash-next"], {"npu": True, "ram_gb": 64})["engine"] == "gufo"  # halogen needs halogen_min_ram_gb
+assert "ciru" in [e["engine"] for e in h._hw.runnable(R["qwen4"], {"npu": False, "ram_gb": 60})]
+assert "ciru" not in [e["engine"] for e in h._hw.runnable(R["qwen4"], {"npu": False, "ram_gb": 32})]
 osm = R["flash-next"]["engines"][-1]  # osmos's pack: reported only, so last; it needs ~110 GB and runs its own catalog id
 assert osm["engine"] == "osmos" and not h.best_engine({"engines": [osm]}, {"npu": False, "ram_gb": 64})
 assert osm["model"] == "flash-next-ud-iq3_xxs" and h.model_speed("osmos", "flash-next-ud-iq3_xxs") == "~51.5 t/s"
@@ -1008,7 +1013,7 @@ assert "halogen" not in " ".join(q4)  # halogen needs the NPU
 h.hardware = lambda: {"npu": False, "ram_gb": 64}
 order.clear()
 h.ask_route(h.BACK)
-assert [o for o in order if "recommended" in o][0].startswith("Inkling 2 Mini") and not any("CIRU" in o for o in order if o.startswith("Qwen4")), order  # CIRU's Qwen4 needs 110 GB
+assert [o for o in order if "recommended" in o][0].startswith("Inkling 2 Mini") and any("CIRU" in o for o in order if o.startswith("Qwen4")), order  # 64 GB fits CIRU Qwen4 via vision-dflash-64gb
 h.choose = lambda q, o, y, esc=None, notes=(): next(o for o in o if "recommended" in o)
 assert h.ask_route() == ("ciru", "inkling2-mini")
 h.hardware = lambda: plain

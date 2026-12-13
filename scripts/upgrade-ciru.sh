@@ -60,7 +60,21 @@ if [ "$LOOM" = 1 ]; then
   NEED_REV=0
   [ "$NEW_REV" != "$CUR_REV" ] || { [ -z "$DISK_REV" ] && [ -d "$MDIR" ] && [ -z "$ARG" ]; } && NEED_REV=1
   [ "$TAG" = "$CUR" ] && [ "$NEED_REV" = 0 ] && { echo "already on hrx-loom $CUR (${CUR_REV:0:7}) - nothing to do"; exit 0; }
-  LABEL="hrx-loom $TAG (${NEW_REV:0:7})"; OLD_LABEL="hrx-loom $CUR (${CUR_REV:0:7})"
+  OLD_VER=$(sed -nE 's/^# .*\b(v[0-9]+(\.[0-9]+)+)\b.*/\1/p' "$MDIR/README.md" 2>/dev/null | head -1)
+  NEW_VER=""
+  if [ "$NEED_REV" = 1 ]; then
+    NEW_VER=$(curl -sf -m 8 "https://huggingface.co/$HF_REPO/raw/$NEW_REV/README.md" 2>/dev/null | head -c 2048 | sed -nE 's/^# .*\b(v[0-9]+(\.[0-9]+)+)\b.*/\1/p' | head -1)
+  fi
+  if [ "$TAG" != "$CUR" ] && [ "$NEED_REV" = 1 ]; then
+    OLD_LABEL="hrx-loom $CUR (${OLD_VER:-${CUR_REV:0:7}})"
+    LABEL="hrx-loom $TAG (${NEW_VER:-${NEW_REV:0:7}})"
+  elif [ "$TAG" != "$CUR" ]; then
+    OLD_LABEL="hrx-loom $CUR"
+    LABEL="hrx-loom $TAG"
+  else
+    OLD_LABEL="${OLD_VER:-${CUR_REV:0:7}}"
+    LABEL="${NEW_VER:-${NEW_REV:0:7}}"
+  fi
 else
   DEF=$(grep -oE '^DEFAULT_TAG=[^ ]+' "$START" | cut -d= -f2)
   SRC=$(bash "$START" --print-dir)
@@ -123,7 +137,11 @@ rollback(){
 
 trap 'echo; rollback interrupted' INT TERM HUP
 
-echo "[1/4] installing CIRU $LABEL (was: $OLD_LABEL)"
+if [ "$OLD_LABEL" = "$LABEL" ]; then
+  echo "[1/4] syncing CIRU $LABEL"
+else
+  echo "[1/4] installing CIRU $LABEL (was: $OLD_LABEL)"
+fi
 stop_ciru
 if [ "$LOOM" = 1 ]; then
   if [ "$TAG" != "$CUR" ]; then
@@ -157,7 +175,11 @@ up || { tail -10 "$LOG" 2>/dev/null; rollback "not healthy after ${WAIT}s (log: 
 echo "[3/4] acceptance check"
 python3 "$REPO/scripts/engine-acceptance.py" "$URL" 20 || rollback "acceptance"
 
-echo "[4/4] updating pin $OLD_LABEL -> $LABEL"
+if [ "$OLD_LABEL" = "$LABEL" ]; then
+  echo "[4/4] pinning CIRU $LABEL"
+else
+  echo "[4/4] updating pin $OLD_LABEL -> $LABEL"
+fi
 if [ "$LOOM" = 1 ]; then
   if [ "$TAG" != "$CUR" ]; then
     pin_set "$PIN" "$DEF" "$TAG" "$CUR" || { echo "FAIL: could not write $PINS - pin unchanged"; exit 1; }
@@ -168,4 +190,8 @@ if [ "$LOOM" = 1 ]; then
 else
   pin_set "$PIN" "$DEF" "$TAG" "$CUR" || { echo "FAIL: could not write $PINS - pin unchanged"; exit 1; }
 fi
-echo "OK: CIRU $OLD_LABEL → $LABEL, validated and pinned"
+if [ "$OLD_LABEL" = "$LABEL" ]; then
+  echo "OK: CIRU $LABEL, validated and pinned"
+else
+  echo "OK: CIRU $OLD_LABEL → $LABEL, validated and pinned"
+fi

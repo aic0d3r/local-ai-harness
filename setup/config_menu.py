@@ -9,10 +9,16 @@ def choices_items(eng=None):
     """Every saved answer as its own item. An engine that serves one model only (osmos: DeepSeek-V4.1-Flash) names it, so the
     saved preference for the Qwen engines is not shown as what osmos runs."""
     ink = eng == "ciru" or eng == "osmos" and _hw.osmos_own() or eng == "halogen" and common.engine_model(eng) != common.DEFAULT_MODEL
-    model = common.engine_model_label(eng, common.engine_model(eng)) if ink else common.PROFILES["engines"].get(eng or "", {}).get("model_label") or common.model_pref()
+    cm = common.engine_model(eng) if ink else ""
+    model = common.engine_model_label(eng, cm) if ink else common.PROFILES["engines"].get(eng or "", {}).get("model_label") or common.model_pref()
+    if eng == "ciru" and cm.startswith("qwen4"):
+        pv = upkeep._local_ciru_ver(cm)
+        if pv and pv not in model:
+            model = f"{model} {pv}"
     # the weights answer means nothing to a model without an abliterated build (Qwen3.6, Inkling off CIRU)
-    weights = [] if ink and not common.has_abl(eng, common.engine_model(eng)) or eng in ("halogen", "gufo", "strata", "llamacpp") and not common.has_abl(eng, common.engine_model(eng)) else [f"weights {common.weights_pref()}"]
-    return [f"model {model}", *weights, f"sidecar {'on' if common.sidecar_on(eng) else 'off'}",
+    weights = [] if ink and not common.has_abl(eng, cm) or eng in ("halogen", "gufo", "strata", "llamacpp") and not common.has_abl(eng, common.engine_model(eng)) else [f"weights {common.weights_pref()}"]
+    preset = [f"preset {common.ciru_preset()}"] if eng and common.ciru_preset_switch(eng) else []
+    return [f"model {model}", *weights, *preset, f"sidecar {'on' if common.sidecar_on(eng) else 'off'}",
             f"voice {'on' if common.jget(common.EXTRAS, {}).get('voice') else 'off'}", f"update check {'on' if common.update_pref() == '1' else 'off'}", f"bench sharing {'off' if benchmarks.share_pref() == '0' else 'ask'}"]
 
 
@@ -105,23 +111,36 @@ def _config_menu():
         if newer is None:
             newer = upkeep.engine_update(eng) if eng and upd == "1" and upkeep.upgrader(eng) else ""
         old = upkeep.prune_plans(upkeep.ENGINE_REPOS)[1] + sum(x[3] for x in upkeep.weight_plan(upkeep.PRUNE_ENGINES))  # ~1 s: docker inspects, the launchers' --print-image and --print-model
+        # model label with installed CIRU package version (e.g. 'Qwen4-35B-A3B, Ciru MASTERCLASS v6.1')
+        m_lbl = common.engine_model_label(eng, _hw.menu_model(eng)) if multi else ""
+        c_ver = upkeep._local_ciru_ver(_hw.menu_model(eng)) if eng == "ciru" and _hw.menu_model(eng).startswith("qwen4") else ""
+        if c_ver and c_ver not in m_lbl:
+            m_lbl = f"{m_lbl} {c_ver}"
+        # running row: compact memory ('66/125 GiB free') + running engine/package version
+        run_val = _hw.mem_line(live, tiny, ports=False).replace(" of ", "/")
+        for re_eng in live:
+            rv = (upkeep._local_ciru_ver(common.engine_model(re_eng)) if re_eng == "ciru" and common.engine_model(re_eng).startswith("qwen4") else "") or upkeep.installed_version(re_eng)
+            ename = common.ename(re_eng)
+            if rv and f"{ename} " in run_val and f"{ename} {rv}" not in run_val:
+                run_val = run_val.replace(f"{ename} ", f"{ename} {rv} ", 1)
+        upd_desc = ("update available · never installs" if newer else "up to date · never installs") if upd == "1" else "never installs"
         # (key, name, value, what it means), grouped under a title row each; Esc or q closes, so there is no done row
         groups = {"what runs": [
             # gufo, Strata, strix-llama.cpp: the model row below names the model
-            ("engine", "engine", (f"{common.ename(eng)} {upkeep.installed_version(eng)}".rstrip() if multi else upkeep.versioned_title(eng, p["model"])) if eng else "-", ""),
-            *([("model", "model", common.engine_model_label(eng, _hw.menu_model(eng)), "")] if multi else []),
+            ("engine", "engine", (f"{common.ename(eng)} {upkeep.installed_version(eng)}".rstrip() if multi else upkeep.versioned_title(eng, p["model"])) if eng else "-", "switch engine"),
+            *([("model", "model", m_lbl, "switch model")] if multi else []),
+            *([("ciru-preset", "preset", cpre, common.CIRU_PRESETS[cpre][4])] if cpre else []),
             # vllm, ollama, lmstudio, a custom endpoint: their weights are not ours; a model without an abliterated build has one
             *([("weights", "weights", common.weights_pref(), "every engine, next start")] if (not eng or eng in common.WEIGHTS_ASK) and not no_abl else []),
-            ("running", "running", _hw.mem_line(live, tiny, ports=False), "")],
+            ("running", "running", run_val, "stop" if ours or tiny else "")],
             "extras": [
             ("agent", "agent", "none" if common.no_pi() else "pi", "engine only" if common.no_pi() else "extensions, providers, MCP"),
             ("sidecar", "sidecar", "on" if sc else "off", "ling-tiny, ~8 GiB"),
             ("voice", "voice", "on" if voice else "off", "Lemonade STT/TTS"),
             ("parallel", "parallel", f"auto ({auto_n})" if par == "auto" else "1 (off)" if par == 1 else str(par),
                 "subagents at once"),
-            *([("ciru-preset", "preset", cpre, common.CIRU_PRESETS[cpre][4])] if cpre else []),
             *([("vision", "vision", "on" if common.vision_on() else "off", "image input; off frees ~1 GB, next start")] if eng and common.vision_switch(eng) else []),
-            ("update", "update check", "on" if upd == "1" else "off", "never installs"),
+            ("update", "update check", "on" if upd == "1" else "off", upd_desc),
             ("share", "bench sharing", "off" if benchmarks.share_pref() == "0" else "ask", "offer to post speeds after a probe"),
             *([("osmos-budget", "osmos memory", *osmos_budget_row())] if eng == "osmos" else [])],
             "upkeep": [
@@ -130,12 +149,15 @@ def _config_menu():
             *([("prune", "reclaim", f"{old / 1e9:.1f} GB", "old engine versions, weights nothing loads")] if old else []),
             *([("hints", "sudo hints", "shown", "one-time system tips")] if os.path.exists(hints) else [])]}
         cells = [c for g in groups.values() for c in g]
-        # what a value means lines up over the rows that have one: running's long memory line goes past it
-        w = [max(len(c[1]) for c in cells), max((len(c[2]) for c in cells if c[3]), default=0)]
-        build = lambda desc: {k: f"{n:<{w[0]}}  " + (f"{v:<{w[1]}}  {d}" if desc and d else v) for k, n, v, d in cells}  # noqa: E731
-        row = build(True)
-        if not tui.fits(list(row.values())):  # an 80-column window: the values stay, what they mean goes
-            row = build(False)
+        # align column 2 over short values (<=22 chars) so long model/running lines don't push every other row's help off-screen
+        w = [max(len(c[1]) for c in cells), max((len(c[2]) for c in cells if c[3] and len(c[2]) <= 22), default=0)]
+        def fmt_row(k, n, v, d, desc):
+            pad = " " * max(0, w[1] - len(v)) if desc and d else ""
+            val = tui.paint("33", v) if k == "prune" and old >= 20e9 else v
+            return f"{n:<{w[0]}}  {val}{pad}" + (f"  {d}" if desc and d else "")
+        plain = lambda desc: [f"{n:<{w[0]}}  " + (f"{v:<{w[1]}}  {d}" if desc and d and len(v) <= w[1] else f"{v}  {d}" if desc and d else v) for _, n, v, d in cells]  # noqa: E731
+        show_desc = tui.fits(plain(True))
+        row = {k: fmt_row(k, n, v, d, show_desc) for k, n, v, d in cells}
         titles = [f"── {t}" for t, g in groups.items() if g]
         options = [o for t, g in groups.items() if g for o in (f"── {t}", *(row[c[0]] for c in g))]
         if last and last[0] != "running" and row.get(last[0], last[1]) != last[1]:  # running: memory moves by itself; its step says what it did

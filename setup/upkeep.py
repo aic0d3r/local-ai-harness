@@ -198,7 +198,8 @@ def engine_update(engine):
                     a_lbl = a_lbl or _hf_ver(hf_repo, have_rev, mdir)
                     if a_lbl == b_lbl:
                         a_lbl, b_lbl = have_rev[:7], new_rev[:7]
-                    return remember_update(engine, f"CIRU {hf_repo.split('/', 1)[1]} {a_lbl} → {b_lbl} · notes: https://huggingface.co/{hf_repo}/commits/main")
+                    pkg_lbl = common.engine_model_label("ciru", common.engine_model(engine)).partition(", ")[2] or hf_repo.split("/", 1)[1]
+                    return remember_update(engine, f"CIRU · {pkg_lbl} {a_lbl} → {b_lbl} · notes: https://huggingface.co/{hf_repo}/commits/main")
             return remember_update(engine, "")
         src, repo = u["latest"].split(":", 1)
         # a Docker install updates by image, published after the GitHub release: ask the registry what the moving tag holds
