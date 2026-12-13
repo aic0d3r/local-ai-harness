@@ -635,6 +635,18 @@ def start_engine(engine, running, plan=None, wait_s=900):
     return False
 
 
+def _clean_log_line(line):
+    """Turn a JSON log event like '{"event":"ready",...}' into a short readable status, or pass plain text through."""
+    if line.startswith("{"):
+        try:
+            d = json.loads(line)
+            if isinstance(d, dict):
+                return " ".join(str(d[k]) for k in ("event", "stage", "status", "msg", "message") if d.get(k))
+        except ValueError:
+            pass
+    return line
+
+
 def wait_line(engine, port, secs, pid):
     """One status line cut to the terminal width (a wrapped line breaks the \\r rewrite): elapsed, disk read so far
     (a load or a checksum is mostly reads), the log's last line."""
@@ -643,11 +655,13 @@ def wait_line(engine, port, secs, pid):
     except (OSError, StopIteration, ValueError):
         gb = 0  # not Linux, or the process is gone
     try:
-        last = next((l.strip() for l in reversed(open(common.engine_log(engine), errors="replace").read().splitlines()) if l.strip()), "")
+        last = _clean_log_line(next((l.strip() for l in reversed(open(common.engine_log(engine), errors="replace").read().splitlines()) if l.strip()), ""))
     except OSError:
         last = ""
-    s = f"  waiting for {common.ename(engine)} on :{port} {secs}s" + (f", read {gb:.0f} GB" if gb >= 1 else "") + " (Ctrl-C keeps it loading)"
-    return (s + (f" | {last}" if last else ""))[:shutil.get_terminal_size((100, 20)).columns - 1]
+    meta = f":{port}, {secs}s" + (f", {gb:.0f} GB read" if gb >= 1 else "")
+    s = f"  waiting for {common.ename(engine)} ({meta})" + (f" · {last}" if last else "") + "  [Ctrl-C: keep loading]"
+    w = shutil.get_terminal_size((100, 20)).columns - 1
+    return s if len(s) <= w else s[:w - 1] + "…"
 
 
 def gufo_memory(served):

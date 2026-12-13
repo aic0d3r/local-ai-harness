@@ -617,7 +617,23 @@ def cmd_update_check(a):
             tui.notice(msg + (f" · upgrade: {os.path.relpath(upgrader(eng), common.REPO)}" if upgrader(eng) else ""))
 
 
+def _local_ciru_ver(model):
+    """Local 'v6.1' from a CIRU Loom package's README.md (no network), or ''."""
+    try:
+        mdir = os.path.dirname(common.launcher_out("server/start-ciru.sh", "--print-model", CIRU_FAMILY=model))
+        m = re.search(r"^# .*\b(v\d+(?:\.\d+)+)\b", open(os.path.join(mdir, "README.md")).read(2048), re.M)
+        return m.group(1) if m else ""
+    except OSError:
+        return ""
+
+
 def versioned_title(eng, mod):
     """engine_title with the installed version after the engine (osmos v0.11.3 · DeepSeek-...), for the screens that show it."""
     t, v = _hw.engine_title(eng, mod), installed_version(eng)
+    if eng == "ciru" and mod:
+        cid = common.catalog_id(mod)
+        if cid.startswith("qwen4"):
+            lbl = common.engine_model_label("ciru", cid)
+            pv = _local_ciru_ver(cid)
+            t = f"{common.ename(eng)} · {lbl}" + (f" {pv}" if pv and pv not in lbl else "")
     return t.replace(" · ", f" {v} · ", 1) if v else t

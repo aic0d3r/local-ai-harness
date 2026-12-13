@@ -592,6 +592,10 @@ os.remove(_ex_f)
 _old_cm = os.environ.get("CIRU_MODELS")
 os.environ["CIRU_MODELS"] = cm
 assert h.has_weights("ciru", "qwen4-q4") and h.has_weights("ciru", "qwen4-crown") and h.has_weights("ciru", "qwen4-ultra")
+open(os.path.join(cm, "Qwen4-35B-A3B-Ciru-MASTERCLASS", "README.md"), "w").write("# Qwen4 35B A3B · Ciru MASTERCLASS v6.1\n")
+assert "Ciru MASTERCLASS v6.1" in h.versioned_title("ciru", "Qwen4-35B-A3B-Ciru-MASTERCLASS"), h.versioned_title("ciru", "Qwen4-35B-A3B-Ciru-MASTERCLASS")
+assert h._clean_log_line('{"event":"ready","address":"127.0.0.1:18753","models":1}') == "ready"
+assert h._clean_log_line("Downloading: 50%") == "Downloading: 50%"
 if _old_cm is None:
     os.environ.pop("CIRU_MODELS", None)
 else:

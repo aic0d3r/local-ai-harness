@@ -6,6 +6,7 @@ import { expect, mock, test } from "bun:test";
 mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => "/tmp", FooterComponent: class { render() { return []; } } }));
 mock.module("@earendil-works/pi-tui", () => ({ truncateToWidth: (s: string) => s, visibleWidth: (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "").length }));
 const { footerLabel, updateHint, lengthHint, orderStatuses, packStatuses } = await import("../extensions/harness-status/index.ts");
+const { renderCustomFooter, renderGradientRule, stripAnsi } = await import("../extensions/harness-status/footer.ts");
 
 test("engine update hint: the saved line's versions, only for the engine in use, none when current", () => {
 	const saved = { engine: "strata", line: "strata v0.2.22 → v0.2.23 · notes: https://x" };
@@ -39,4 +40,57 @@ test("output-cap notice: says the turn was cut off mid-thought and how to fix it
 	expect(lengthHint({ ...m, content: [{ type: "text", text: "partial" }] })).not.toContain("thinking.");
 	expect(lengthHint({ ...m, model: "halogen-qwen3.8-flash-next" })).toContain("Flash-Next caps output at 8192");
 	expect(lengthHint({ ...m, model: "halogen-qwen4-35b-a3b" })).toContain("/tune maxTokens");
+});
+
+test("custom footer: 3-row pill layout, gradient rule, alerts, live turn timer, and /footer full wrap", () => {
+	const base = {
+		cwd: "/home/u/coding/local-ai-harness",
+		branch: "main",
+		modelLabel: "Qwen4 35B A3B",
+		thinking: "low",
+		contextTokens: 62_300,
+		contextWindow: 81_920,
+		contextPercent: 76,
+		cacheHitPercent: 93,
+		tps: 108,
+		pfTps: 1400,
+		lastTurn: "14s",
+		inputTokens: 12_000,
+		outputTokens: 3_400,
+		cost: 0.12,
+		statuses: new Map([["prompt-lint", "prompt-lint: 2 new findings, run /trim"], ["sidecar", "sidecar on"]]),
+		full: false,
+	};
+	const lines = renderCustomFooter(base, 120);
+	expect(lines).toHaveLength(3);
+	const plain = lines.map(stripAnsi);
+	expect(plain[0]).toContain("(main)");
+	expect(plain[0]).toContain("Qwen4 35B A3B  Low");
+	expect(plain[1]).toBe("─".repeat(120));
+	expect(lines[1]).toContain("\x1b[38;2;");
+	expect(plain[2]).toContain("~62.3k/81.9k [████████░░] ~76%");
+	expect(plain[2]).toContain("⚠ 2 lint (/trim)");
+	expect(plain[2]).toContain("⧉ 93%");
+	expect(plain[2]).toContain("⚡ 108 t/s · pf 1.4k/s");
+	expect(plain[2]).toContain("⏱ 14s");
+	expect(plain[2]).not.toContain("Focused for");
+	expect(plain[2]).toContain("+2 (/footer)");
+	expect(plain[2].length).toBeLessThanOrEqual(120);
+
+	// Narrow compact drops prefill from speed pill
+	const narrow = renderCustomFooter({ ...base, statuses: new Map() }, 80).map(stripAnsi);
+	expect(narrow[2]).toContain("⚡ 108 t/s");
+	expect(narrow[2]).not.toContain("pf 1.4k/s");
+
+	// Live turn timer ticks while running
+	const working = renderCustomFooter({ ...base, turnSeconds: 75, statuses: new Map() }, 100).map(stripAnsi);
+	expect(working[2]).toContain("⏱ 1m15s");
+
+	// Full mode expands pf, tokens/cost, sidecar and wraps across rows at narrow width
+	const full = renderCustomFooter({ ...base, full: true }, 64).map(stripAnsi);
+	expect(full.length).toBeGreaterThan(3);
+	expect(full.slice(2).join(" ")).toContain("sidecar on");
+	expect(full.slice(2).join(" ")).toContain("pf 1.4k/s");
+	expect(full.slice(2).join(" ")).toContain("↑12.0k ↓3.4k $0.12");
+	expect(stripAnsi(renderGradientRule(40))).toBe("─".repeat(40));
 });

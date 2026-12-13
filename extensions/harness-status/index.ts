@@ -9,6 +9,7 @@ import * as path from "node:path";
 import { type ExtensionAPI, FooterComponent, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { profile, sidecarOn, weights, ev } from "../harness-profile/index.ts";
+import { fmtTurn, renderCustomFooter } from "./footer.ts";
 import { otherOwner } from "./session-lock.ts";
 
 const BASE = process.env.HALOGEN_URL || "http://127.0.0.1:8731";
@@ -92,12 +93,22 @@ export default function harnessStatus(pi: ExtensionAPI) {
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let prev: { tok: number; sec: number } | undefined;
 	let rate: number | undefined;
+	let activeTui: { requestRender(): void } | undefined;
+	let turnStart: number | undefined;
+	let lastTurn: string | undefined;
+	let liveTps: number | undefined;
+	let livePfTps: number | undefined;
+	let halogenKv: number | undefined;
+	let halogenRun: number | undefined;
+	let halogenWait: number | undefined;
+	const redraw = () => activeTui?.requestRender();
 
 	pi.registerCommand("footer", {
 		description: "toggle the full footer (token counters, cache hit, lint and sidecar statuses)",
 		handler: async (_args: string, ctx: any) => {
 			const g: any = globalThis;
 			g[FOOTER_FULL] = !g[FOOTER_FULL];
+			redraw();
 			ctx.ui.notify(`footer: ${g[FOOTER_FULL] ? "full" : "compact"}`, "info");
 		},
 	});
@@ -124,15 +135,27 @@ export default function harnessStatus(pi: ExtensionAPI) {
 			// prefill is bursty, so a poll delta is useless: show the since-start average, the number ubatch/batch tuning moves
 			const pf = ptok && psec ? ptok / psec : undefined;
 			const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)));
+			halogenKv = kv !== undefined ? kv * 100 : undefined;
+			halogenRun = run || undefined;
+			halogenWait = wait || undefined;
+			liveTps = rate;
+			livePfTps = pf;
 			const parts = [kv !== undefined ? `kv ${Math.round(kv * 100)}%` : "", run ? `${run} run` : "", wait ? `${wait} wait` : "", pf ? `pf ${k(pf)}/s` : "", rate ? `${k(rate)} t/s` : ""].filter(Boolean);
 			ctx.ui.setStatus("halogen", parts.length ? `halogen ${parts.join(" · ")}` : undefined);
+			redraw();
 		} catch {
+			halogenKv = halogenRun = halogenWait = undefined;
 			ctx.ui.setStatus("halogen", undefined); // server down or not halogen: show nothing rather than stale numbers
+			redraw();
 		}
 	};
 
 	// footer + polling only while a halogen model is selected; other providers get nothing
-	const stop = (ctx: any) => { clearInterval(timer); timer = undefined; prev = rate = undefined; ctx.ui.setStatus("halogen", undefined); ctx.ui.setStatus("speed", undefined); };
+	const stop = (ctx: any) => {
+		clearInterval(timer); timer = undefined;
+		prev = rate = liveTps = livePfTps = halogenKv = halogenRun = halogenWait = undefined;
+		ctx.ui.setStatus("halogen", undefined); ctx.ui.setStatus("speed", undefined);
+	};
 	// pi's footer shows the served id (osmos: osmos-osmos-evo); the engine's profiles.json model_label reads better (footerLabel)
 	const label = (m: any) => {
 		let text: string | undefined;
@@ -145,7 +168,13 @@ export default function harnessStatus(pi: ExtensionAPI) {
 	const sync = (m: any, ctx: any) => {
 		stop(ctx);
 		label(m);
-		if (m?.provider !== "halogen") return void ctx.ui.setStatus("speed", lastSpeed(m?.provider, m?.id));
+		if (m?.provider !== "halogen") {
+			const last = lastSpeedRec(m?.provider, m?.id);
+			liveTps = last?.tps;
+			livePfTps = last?.pf_tps;
+			ctx.ui.setStatus("speed", last?.text);
+			return void redraw();
+		}
 		void poll(ctx);
 		timer = setInterval(() => void poll(ctx), 5000);
 		timer.unref?.();
@@ -171,7 +200,7 @@ export default function harnessStatus(pi: ExtensionAPI) {
 	const speedText = (pf: number | undefined, pt: number, ttft: number, tps: number | undefined) =>
 		`speed ${[pf ? `pf ${k(pf)}/s (${k(pt)} tok, ${ttft.toFixed(1)}s)` : "", tps ? `${k(tps)} t/s` : ""].filter(Boolean).join(" · ")}`;
 	// a model switch or restart clears the line: show this model's last measured reply again, with its age, instead of nothing
-	const lastSpeed = (provider: string | undefined, model: string | undefined) => {
+	const lastSpeedRec = (provider: string | undefined, model: string | undefined) => {
 		let lines: string[] = [];
 		try { lines = fs.readFileSync(speedLog, "utf8").trim().split("\n"); } catch {}
 		for (let i = lines.length - 1; i >= 0; i--) {
@@ -179,7 +208,11 @@ export default function harnessStatus(pi: ExtensionAPI) {
 				const r = JSON.parse(lines[i]);
 				if (r.provider !== provider || r.model !== model || !(r.pf_tps || r.tps)) continue;
 				const min = (Date.now() - Date.parse(r.t)) / 60_000;
-				return `${speedText(r.pf_tps, r.prompt, r.ttft, r.tps)} · ${min < 60 ? `${Math.round(min)}m` : min < 2880 ? `${Math.round(min / 60)}h` : `${Math.round(min / 1440)}d`} ago`;
+				return {
+					tps: r.tps as number | undefined,
+					pf_tps: r.pf_tps as number | undefined,
+					text: `${speedText(r.pf_tps, r.prompt, r.ttft, r.tps)} · ${min < 60 ? `${Math.round(min)}m` : min < 2880 ? `${Math.round(min / 60)}h` : `${Math.round(min / 1440)}d`} ago`,
+				};
 			} catch {} // a torn line from a crash mid-append
 		}
 		return undefined;
@@ -208,7 +241,12 @@ export default function harnessStatus(pi: ExtensionAPI) {
 		const streamed = deltas >= 3 && dec >= 0.25;
 		const pf = streamed && pt >= 256 ? pt / ttft : undefined; // tiny uncached tails make a meaningless rate
 		const tps = streamed && u.output >= 16 ? u.output / dec : undefined;
-		if (pf || tps) ctx.ui.setStatus("speed", speedText(pf, pt, ttft, tps));
+		if (pf || tps) {
+			liveTps = tps;
+			livePfTps = pf;
+			ctx.ui.setStatus("speed", speedText(pf, pt, ttft, tps));
+			redraw();
+		}
 		try {
 			// ~200 B per reply and lastSpeed reads it all: past 1 MiB keep the newest 2,500 lines, renamed in whole (./harness monitor reopens on a new inode)
 			if ((fs.statSync(speedLog, { throwIfNoEntry: false })?.size ?? 0) > 1 << 20) {
@@ -238,7 +276,75 @@ export default function harnessStatus(pi: ExtensionAPI) {
 		ctx.ui.setStatus("engine-update", t && ctx.ui.theme.fg("warning", t));
 	};
 
+	const installFooter = (ctx: any) => {
+		if (!ctx.hasUI || typeof ctx.ui?.setFooter !== "function") return;
+		ctx.ui.setFooter((tui: any, _theme: any, footerData: any) => {
+			activeTui = tui;
+			const unsub = footerData.onBranchChange?.(() => tui.requestRender());
+			const clock = setInterval(() => { if (turnStart !== undefined) tui.requestRender(); }, 1000);
+			clock.unref?.();
+			return {
+				dispose() {
+					clearInterval(clock);
+					unsub?.();
+					if (activeTui === tui) activeTui = undefined;
+				},
+				invalidate() {},
+				render(width: number): string[] {
+					const m = ctx.model;
+					const lbl = (globalThis as any)[FOOTER_LABEL];
+					const modelLabel = (lbl && m?.provider === lbl.provider ? lbl.text : undefined) || m?.name || m?.id || "no-model";
+					const usage = ctx.getContextUsage?.();
+					let input = 0, output = 0, cacheRead = 0, cacheWrite = 0, cost = 0;
+					for (const e of ctx.sessionManager?.getBranch?.() ?? []) {
+						if (e.type === "message" && e.message?.role === "assistant" && e.message.usage) {
+							const u = e.message.usage;
+							input += u.input ?? 0;
+							output += u.output ?? 0;
+							cacheRead += u.cacheRead ?? 0;
+							cacheWrite += u.cacheWrite ?? 0;
+							cost += u.cost?.total ?? 0;
+						}
+					}
+					const cacheDenom = cacheRead + input + cacheWrite;
+					return renderCustomFooter({
+						cwd: ctx.cwd || process.cwd(),
+						branch: footerData.getGitBranch?.() || undefined,
+						modelLabel,
+						thinking: pi.getThinkingLevel?.(),
+						contextTokens: usage?.tokens ?? null,
+						contextWindow: usage?.contextWindow ?? m?.contextWindow,
+						contextPercent: usage?.percent ?? null,
+						cacheHitPercent: cacheRead > 0 && cacheDenom > 0 ? (cacheRead / cacheDenom) * 100 : undefined,
+						tps: liveTps,
+						pfTps: livePfTps,
+						halogenKv,
+						halogenRun,
+						halogenWait,
+						turnSeconds: turnStart !== undefined ? Math.floor((Date.now() - turnStart) / 1000) : undefined,
+						lastTurn,
+						inputTokens: input,
+						outputTokens: output,
+						cost,
+						statuses: footerData.getExtensionStatuses?.() ?? new Map(),
+						full: !!(globalThis as any)[FOOTER_FULL],
+					}, width);
+				},
+			};
+		});
+	};
+
+	pi.on("before_agent_start", async () => { turnStart = Date.now(); redraw(); });
+	pi.on("agent_settled", async (e: any) => {
+		if (turnStart !== undefined) lastTurn = fmtTurn((Date.now() - turnStart) / 1000) + (e?.aborted ? " (aborted)" : "");
+		turnStart = undefined;
+		redraw();
+	});
+	pi.on("thinking_level_select", async () => redraw());
+
 	pi.on("session_start", async (_e: any, ctx: any) => {
+		turnStart = undefined;
+		installFooter(ctx);
 		void engineHint(ctx);
 		const f = ctx.sessionManager?.getSessionFile?.();
 		if (f) {
