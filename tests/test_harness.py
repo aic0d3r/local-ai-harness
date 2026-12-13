@@ -478,8 +478,13 @@ assert h.upgrader("ciru") and h.upgrader("ciru").endswith("upgrade-ciru.sh")
 _c_http, _c_eh = h.http, h.engine_have
 h.http = lambda url, *a, **k: __import__("io").BytesIO(b'{"info": {"version": "0.4.0"}}')
 assert h.engine_update("ciru").startswith("CIRU hrx-loom v0.3.0 → v0.4.0 · notes: https://pypi.org/project/hrx-loom/0.4.0/"), h.engine_update("ciru")
-h.http = lambda url, *a, **k: __import__("io").BytesIO(b'{"info": {"version": "0.3.0"}}' if "pypi.org" in url else b'{"sha": "deadbeef00000000000000000000000000000000"}')
-assert h.engine_update("ciru") == "CIRU Qwen4-35B-A3B-Ciru-MASTERCLASS c73767c → deadbee · notes: https://huggingface.co/ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS/commits/main", h.engine_update("ciru")
+h.http = lambda url, *a, **k: __import__("io").BytesIO(
+    b'{"info": {"version": "0.3.0"}}' if "pypi.org" in url
+    else b'# Qwen4 35B A3B \xc2\xb7 Ciru Ultra\n' if "CiruHaloUltra" in url and "/raw/" in url
+    else b'# Qwen4 35B A3B \xc2\xb7 Ciru MASTERCLASS v6.2\n' if "/raw/deadbeef" in url
+    else b'# Qwen4 35B A3B \xc2\xb7 Ciru MASTERCLASS v6.1\n' if "/raw/454ca0b" in url
+    else b'{"sha": "deadbeef00000000000000000000000000000000"}')
+assert h.engine_update("ciru") == "CIRU Qwen4-35B-A3B-Ciru-MASTERCLASS v6.1 → v6.2 · notes: https://huggingface.co/ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS/commits/main", h.engine_update("ciru")
 open(h.MODEL_FILE, "w").write("qwen4-ultra\n")
 assert h.engine_update("ciru") == "CIRU Qwen4-35B-A3B-CiruHaloUltra 6c9c326 → deadbee · notes: https://huggingface.co/ciruai/Qwen4-35B-A3B-CiruHaloUltra/commits/main", h.engine_update("ciru")
 h.http = lambda url, *a, **k: __import__("io").BytesIO(b'{"info": {"version": "0.3.0"}}' if "pypi.org" in url else b'{"sha": "6c9c3269dc36f79496493f0ff5e8d783da2db987"}')
@@ -549,6 +554,7 @@ with open(os.path.join(lvenv, "bin", "loom-serve"), "w") as _f:
     _f.write("#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$*\"\n")
 os.chmod(os.path.join(lvenv, "bin", "loom-serve"), 0o755)
 for fam, pkg, files, preset in (("qwen4-q4", "Qwen4-35B-A3B-Ciru-MASTERCLASS", ("winner-v5e-core-00001-of-00002.gguf", "ple-00002-of-00002.gguf", "mtp-foundry-g4.gguf", "dflash2-qwen4-q4_k.gguf"), "vision-mtp-256k"),
+                                ("qwen4-crown", "Qwen4-35B-A3B-Ciru-CROWN", ("sovereign78-core-00001-of-00002.gguf", "ple-00002-of-00002.gguf", "mtp-foundry-g4.gguf", "dflash2-qwen4-q4_k.gguf"), "vision-mtp-256k"),
                                 ("qwen4-ultra", "Qwen4-35B-A3B-CiruHaloUltra", ("Qwen4-35B-A3B-CiruHaloUltra.gguf", "mtp-Qwen4-35B-A3B-Q8_0.gguf"), "")):
     assert subprocess.run(["bash", cl, "--print-model"], capture_output=True, text=True, env=ce(fam)).stdout.strip() == f"{cm}/{pkg}/model.json"
     assert subprocess.run(["bash", cl, "--check"], capture_output=True, text=True, env=ce(fam, CIRU_LOOM_VENV=lvenv)).returncode == 1
@@ -575,12 +581,17 @@ assert "--preset=vision-dflash-256k" in out_int and "--pool_backing=fixed" in ou
 open(_ex_f, "w").write('{"ciru_preset": "long-1m"}')
 out_1m = subprocess.run(["bash", cl], capture_output=True, text=True, env=ce("qwen4-q4", CIRU_LOOM_VENV=lvenv)).stdout
 assert "--preset=vision-dflash-1m-c8" in out_1m and "--pool_backing=elastic" in out_1m and "--memory_bytes=100000000000" in out_1m, out_1m
+open(_ex_f, "w").write('{"ciru_preset": "64gb"}')
+out_64 = subprocess.run(["bash", cl], capture_output=True, text=True, env=ce("qwen4-q4", CIRU_LOOM_VENV=lvenv)).stdout
+assert "--preset=vision-dflash-64gb" in out_64 and "--pool_backing=fixed" in out_64, out_64
+out_64_crown = subprocess.run(["bash", cl], capture_output=True, text=True, env=ce("qwen4-crown", CIRU_LOOM_VENV=lvenv)).stdout
+assert "--preset=vision-mtp-256k" in out_64_crown, out_64_crown  # CROWN has no vision-dflash-64gb preset
 out_ov = subprocess.run(["bash", cl], capture_output=True, text=True, env=ce("qwen4-q4", CIRU_LOOM_VENV=lvenv, CIRU_LOOM_PRESET="he-fast-c32")).stdout
 assert "--preset=he-fast-c32" in out_ov and "--pool_backing=fixed" in out_ov, out_ov
 os.remove(_ex_f)
 _old_cm = os.environ.get("CIRU_MODELS")
 os.environ["CIRU_MODELS"] = cm
-assert h.has_weights("ciru", "qwen4-q4") and h.has_weights("ciru", "qwen4-ultra")
+assert h.has_weights("ciru", "qwen4-q4") and h.has_weights("ciru", "qwen4-crown") and h.has_weights("ciru", "qwen4-ultra")
 if _old_cm is None:
     os.environ.pop("CIRU_MODELS", None)
 else:

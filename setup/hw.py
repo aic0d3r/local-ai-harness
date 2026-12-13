@@ -244,9 +244,10 @@ def has_weights(engine, model):
         fam, size = cat[model]["strata"][:2]  # a family folder holds every size of it (Inkling-2-Mini-SQ-20.strata.done): match the size
         done = glob.glob(os.path.join(glob.escape(common.strata_data_dir()), "Strata-data", "models", f"{fam}*", "*.done"))
         return any(size.lower() in os.path.basename(f).lower() for f in done)
-    if engine == "ciru" and model in ("qwen4-q4", "qwen4-ultra"):
+    if engine == "ciru" and model in ("qwen4-q4", "qwen4-crown", "qwen4-ultra"):
         croot = os.environ.get("CIRU_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))
-        pkg, shard = ("Qwen4-35B-A3B-CiruHaloUltra", "Qwen4-35B-A3B-CiruHaloUltra") if model == "qwen4-ultra" else ("Qwen4-35B-A3B-Ciru-MASTERCLASS", "winner-v5e-core-00001-of-00002")  # folder, first shard
+        pkg, shard = {"qwen4-ultra": ("Qwen4-35B-A3B-CiruHaloUltra", "Qwen4-35B-A3B-CiruHaloUltra"),
+                      "qwen4-crown": ("Qwen4-35B-A3B-Ciru-CROWN", "sovereign78-core-00001-of-00002")}.get(model, ("Qwen4-35B-A3B-Ciru-MASTERCLASS", "winner-v5e-core-00001-of-00002"))
         return os.path.isfile(os.path.join(croot, pkg, "parameter", f"{shard}.gguf"))
     if engine == "ciru" and model in ("inkling2-mini", "tess-4.5"):
         croot = os.environ.get("CIRU_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))

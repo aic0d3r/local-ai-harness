@@ -19,7 +19,8 @@ MODELS=${CIRU_MODELS:-$([ -d "$HOME/LLMBench/models" ] && echo "$HOME/LLMBench/m
 SRC=${CIRU_DIR:-$ENGINES/ciru-inkling}
 DEFAULT_TAG=v1.7.0
 DEFAULT_LOOM_VERSION=0.3.0
-DEFAULT_QWEN4_REV=c73767c24778e5fc823a8f7071a034061012755b
+DEFAULT_QWEN4_REV=454ca0b34ea1456ffd5269ae3fa206c4f4b7e411
+DEFAULT_CROWN_REV=1ebe756e08be1a0cdfae5b5cd652b5e98b5908d6
 DEFAULT_ULTRA_REV=6c9c3269dc36f79496493f0ff5e8d783da2db987
 SCRIPT_DIR=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 . "$SCRIPT_DIR/../scripts/lib-pins.sh"
@@ -46,17 +47,25 @@ case "$FAMILY" in
     HF_REPO=jcbtc/Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151 HF_REV=833dd7e97c5cfcae2b9e439cba46171364f58b95  # 2026-11-27
     MODEL=$MODELS/Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151
     SERVE=$MODEL NAME=ciru-tess-4.5 PREFIX=$HOME/.local/opt/tess-4.5-halo-v1.6.0 BUNDLED=1 ;;
-  qwen4-q4|qwen4)  # Ciru MASTERCLASS v6.0 on hrx-loom 0.3.0 (18.9 GB G4/G3 core + 21.8 GB Q8_0 PLE shards + 1.0 GB MTP-3 + 0.3 GB DFlash2 + 0.9 GB vision)
-    HF_REPO=ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS HF_REV="${CIRU_HF_REV:-$(pin_value CIRU_QWEN4_REV "$DEFAULT_QWEN4_REV")}"  # 2026-12-09
-    MODEL=$MODELS/Qwen4-35B-A3B-Ciru-MASTERCLASS
+  qwen4-q4|qwen4|qwen4-crown)  # Ciru MASTERCLASS v6.1 (~44 GB) or Ciru CROWN Q8-class (~55 GB) on hrx-loom 0.3.0
+    if [ "$FAMILY" = qwen4-crown ]; then
+      HF_REPO=ciruai/Qwen4-35B-A3B-Ciru-CROWN HF_REV="${CIRU_HF_REV:-$(pin_value CIRU_CROWN_REV "$DEFAULT_CROWN_REV")}"  # 2026-12-12
+      MODEL=$MODELS/Qwen4-35B-A3B-Ciru-CROWN
+      GGUF='parameter/sovereign78-core-00001-of-00002.gguf parameter/ple-00002-of-00002.gguf'
+    else
+      HF_REPO=ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS HF_REV="${CIRU_HF_REV:-$(pin_value CIRU_QWEN4_REV "$DEFAULT_QWEN4_REV")}"  # 2026-12-12 v6.1
+      MODEL=$MODELS/Qwen4-35B-A3B-Ciru-MASTERCLASS
+      GGUF='parameter/winner-v5e-core-00001-of-00002.gguf parameter/ple-00002-of-00002.gguf'
+    fi
     DEF_PRESET=vision-mtp-256k
     if [ -z "${CIRU_LOOM_PRESET:-}" ]; then  # ./harness config -> preset; explicit CIRU_LOOM_PRESET wins
       case "$(sed -n 's/.*"ciru_preset"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$PI_DIR/harness-extras.json" 2>/dev/null | head -n1)" in
         interactive) DEF_PRESET=vision-dflash-256k ;;
         long-1m)     [ "$(awk '/MemTotal:/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)" -ge 96 ] && { DEF_PRESET=vision-dflash-1m-c8; LOOM_POOL=${CIRU_LOOM_POOL:-elastic}; CIRU_LOOM_MEM_BYTES=${CIRU_LOOM_MEM_BYTES:-100000000000}; } ;;
+        64gb)        [ "$FAMILY" != qwen4-crown ] && DEF_PRESET=vision-dflash-64gb ;;
       esac
     fi
-    SERVE=$MODEL GGUF='parameter/winner-v5e-core-00001-of-00002.gguf parameter/ple-00002-of-00002.gguf' MTP='parameter/mtp-foundry-g4.gguf parameter/dflash2-qwen4-q4_k.gguf' PRESET=${CIRU_LOOM_PRESET:-$DEF_PRESET} LOOM=1 ;;
+    SERVE=$MODEL MTP='parameter/mtp-foundry-g4.gguf parameter/dflash2-qwen4-q4_k.gguf' PRESET=${CIRU_LOOM_PRESET:-$DEF_PRESET} LOOM=1 ;;
   qwen4-ultra)  # CiruHaloUltra Q8_0 on hrx-loom 0.3.0 (59.1 GB target + 2.0 GB MTP-3 draft + 0.9 GB vision)
     HF_REPO=ciruai/Qwen4-35B-A3B-CiruHaloUltra HF_REV="${CIRU_HF_REV:-$(pin_value CIRU_ULTRA_REV "$DEFAULT_ULTRA_REV")}"  # 2026-12-12
     MODEL=$MODELS/Qwen4-35B-A3B-CiruHaloUltra

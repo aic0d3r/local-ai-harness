@@ -233,9 +233,10 @@ def _config_menu():
                     common.jput(mj, m)
         elif k == "ciru-preset":
             ram_gb = _hw.detect().get("ram_gb", 0)
-            avail = {n: cfg for n, cfg in common.CIRU_PRESETS.items() if n != "long-1m" or ram_gb >= 96}
+            avail = {n: cfg for n, cfg in common.CIRU_PRESETS.items()
+                     if (n != "long-1m" or ram_gb >= 96) and (n != "64gb" or common.engine_model(eng) == "qwen4-q4")}
             opts = [f"{name:<12} {cfg[4]}" for name, cfg in avail.items()]
-            got = tui.choose("CIRU MASTERCLASS preset?", opts, False, esc=tui.BACK)
+            got = tui.choose("CIRU preset?", opts, False, esc=tui.BACK)
             if got is tui.BACK:
                 continue
             chosen = got.split()[0]

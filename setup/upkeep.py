@@ -151,6 +151,19 @@ def image_version(ref):
     return get(f"blobs/{m['config']['digest']}", "*/*")["config"]["Labels"]["org.opencontainers.image.version"]
 
 
+def _hf_ver(repo, rev, local_dir=""):
+    """Extract 'v6.1' from a CIRU HF package's README H1 (local if present, else remote), falling back to the 7-char sha."""
+    try:
+        p = local_dir and os.path.join(local_dir, "README.md")
+        txt = open(p).read(2048) if p and os.path.isfile(p) else common.http(f"https://huggingface.co/{repo}/raw/{rev}/README.md").read(2048).decode("utf-8", "replace")
+        m = re.search(r"^# .*\b(v\d+(?:\.\d+)+)\b", txt, re.M)
+        if m:
+            return m.group(1)
+    except Exception:
+        pass
+    return rev[:7]
+
+
 def engine_update(engine):
     """-> 'Strata v0.2.22 → v0.2.23 · notes: <release url>' if a newer release of engine exists (engines without an upgrader
     get how to update instead of the notes); '' when current, unknown or offline. Never installs."""
@@ -174,7 +187,11 @@ def engine_update(engine):
                 hf_repo, have_rev = hf
                 new_rev = json.load(common.http(f"https://huggingface.co/api/models/{hf_repo}")).get("sha", "")
                 if new_rev and new_rev != have_rev:
-                    return remember_update(engine, f"CIRU {hf_repo.split('/', 1)[1]} {have_rev[:7]} → {new_rev[:7]} · notes: https://huggingface.co/{hf_repo}/commits/main")
+                    mdir = os.path.dirname(common.launcher_out("server/start-ciru.sh", "--print-model", CIRU_FAMILY=common.engine_model(engine)))
+                    a_lbl, b_lbl = _hf_ver(hf_repo, have_rev, mdir), _hf_ver(hf_repo, new_rev)
+                    if a_lbl == b_lbl:
+                        a_lbl, b_lbl = have_rev[:7], new_rev[:7]
+                    return remember_update(engine, f"CIRU {hf_repo.split('/', 1)[1]} {a_lbl} → {b_lbl} · notes: https://huggingface.co/{hf_repo}/commits/main")
             return remember_update(engine, "")
         src, repo = u["latest"].split(":", 1)
         # a Docker install updates by image, published after the GitHub release: ask the registry what the moving tag holds
@@ -269,7 +286,7 @@ ROLLBACK_PINS = {
     "strata": ("server/start-strata.sh", {"STRATA_IMAGE": None}),
     "osmos": ("server/start-osmos.sh", {"OSMOS_TAG": None}),
     "ciru": ("server/start-ciru.sh", {"CIRU_TAG": "DEFAULT_TAG", "CIRU_LOOM_VERSION": "DEFAULT_LOOM_VERSION",
-                                      "CIRU_QWEN4_REV": "DEFAULT_QWEN4_REV", "CIRU_ULTRA_REV": "DEFAULT_ULTRA_REV"})}
+                                      "CIRU_QWEN4_REV": "DEFAULT_QWEN4_REV", "CIRU_CROWN_REV": "DEFAULT_CROWN_REV", "CIRU_ULTRA_REV": "DEFAULT_ULTRA_REV"})}
 
 
 def rollback_pins(eng):
@@ -451,6 +468,7 @@ def weight_sets():
              ("ciru", "Inkling 2 Mini stock", _set_dir(ciru(CIRU_FAMILY="inkling2-mini", CIRU_WEIGHTS="stock")), ("ciru",)),
              ("ciru", "Inkling 2 Mini abliterated", _set_dir(ciru(CIRU_FAMILY="inkling2-mini", CIRU_WEIGHTS="abliterated")), ("ciru",)),
              ("ciru", "Qwen4-35B-A3B Ciru MASTERCLASS", masterclass, ("ciru",)),
+             ("ciru", "Qwen4-35B-A3B Ciru CROWN", _set_dir(ciru(CIRU_FAMILY="qwen4-crown")), ("ciru",)),
              ("ciru", "Qwen4-35B-A3B CiruHaloUltra", _set_dir(ciru(CIRU_FAMILY="qwen4-ultra")), ("ciru",)),
              ("kyojin", "GLM-5.3-Flash EXL3", common.launcher_out("server/start-kyojin.sh", "--print-model", KYOJIN_MODEL_DIR=""), ("kyojin",)),
              ("llamacpp", "Flash-Next abliterated LoRA", q36("flash-next", "--print-lora"), ("llamacpp",))]

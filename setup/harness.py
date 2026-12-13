@@ -512,7 +512,7 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
     if engine == "ciru" and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True,
                                            env=dict(os.environ, CIRU_WEIGHTS="stock")).returncode:  # the abliterated folder is asked below
         free = common.free_gb(os.path.expanduser("~"))
-        if m in ("qwen4-q4", "qwen4-ultra"):
+        if m in ("qwen4-q4", "qwen4-crown", "qwen4-ultra"):
             what = f"its hrx-loom 0.3.0 venv and {common.engine_model_label('ciru', m)} (~{common.engine_download_gb('ciru', m)} GB, weights + MTP-3 draft + vision)"
             if not yes(f"Install CIRU for {common.engine_model_label('ciru', m)}? {what}, {free} GB free, no sudo, resumable"):
                 return None
@@ -1146,7 +1146,7 @@ def cmd_setup(a):
         hm = common.engine_model("halogen")
         gm = common.engine_model(eng)
         cm = common.engine_model("ciru")
-        ciru_sz = f"~{common.engine_download_gb('ciru', cm)} GB with hrx-loom" if cm in ("qwen4-q4", "qwen4-ultra") else "~43 GB with its venv"
+        ciru_sz = f"~{common.engine_download_gb('ciru', cm)} GB with hrx-loom" if cm in ("qwen4-q4", "qwen4-crown", "qwen4-ultra") else "~43 GB with its venv"
         steps += [(k, s) for k, s in (  # prepare_start's order
             ("pi", ("skip pi wiring (engine + sidecar only)" if common.no_pi() else "update pi extensions, providers, skills")
              + (f"; pin {', '.join(l for l, _ in loose)} to the reviewed versions" if pins else "")),
