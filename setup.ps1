@@ -128,4 +128,36 @@ if ($code -eq 0 -and (Test-Path (Join-Path $bin 'rtk.exe'))) {
     Write-Host "  added; open a new terminal for it to take effect"
   }
 }
+# one-time post-setup offer to star the repo (silent gh check, gh api PUT on yes, browser fallback)
+$starPref = Join-Path $agentDir 'harness-star'
+if ($code -eq 0 -and -not $Yes -and -not $env:HARNESS_NO_STAR -and -not $env:CI -and -not (Test-Path $starPref) -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
+  $starRepo = 'aic0d3r/local-ai-harness'
+  $ghAuthed = $false
+  if (Get-Command gh -ErrorAction SilentlyContinue) {
+    & gh auth status *>$null
+    if ($LASTEXITCODE -eq 0) {
+      $ghAuthed = $true
+      & gh api "user/starred/$starRepo" *>$null
+      if ($LASTEXITCODE -eq 0) { Set-Content -Path $starPref -Value 'already'; $ghAuthed = $null }
+    }
+  }
+  if ($null -ne $ghAuthed) {
+    $note = if ($ghAuthed) { 'uses gh; helps other local-LLM users find it' } else { 'opens GitHub in your browser; helps others find it' }
+    if (Ask "Star local-ai-harness on GitHub? ($note)") {
+      $starred = $false
+      if ($ghAuthed) {
+        & gh api -X PUT "user/starred/$starRepo" *>$null
+        if ($LASTEXITCODE -eq 0) { Set-Content -Path $starPref -Value 'starred'; Write-Host "  starred $starRepo - thank you!"; $starred = $true }
+      }
+      if (-not $starred) {
+        $url = "https://github.com/$starRepo"
+        try { Start-Process $url } catch { }
+        Set-Content -Path $starPref -Value 'opened'
+        Write-Host "  opened $url - thank you!"
+      }
+    } else {
+      Set-Content -Path $starPref -Value 'declined'
+    }
+  }
+}
 exit $code

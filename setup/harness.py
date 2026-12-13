@@ -971,6 +971,56 @@ def cmd_up(_):
             print("! upgrade failed; continuing on the pinned version", file=sys.stderr)
 
 
+def offer_star():
+    """One-time post-setup offer to star the repo: silent gh check, gh api PUT on yes, browser fallback. Never repeats."""
+    flag = os.path.join(common.AGENT, "harness-star")
+    if os.environ.get("HARNESS_NO_STAR") or os.environ.get("CI") or os.path.exists(flag) \
+            or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return
+    repo = benchmarks.SHARE_REPO
+    gh = shutil.which("gh")
+    authed = False
+    if gh:
+        try:
+            authed = subprocess.run([gh, "auth", "status"], capture_output=True, stdin=subprocess.DEVNULL, timeout=4).returncode == 0
+            if authed and subprocess.run([gh, "api", f"user/starred/{repo}"], capture_output=True, stdin=subprocess.DEVNULL, timeout=4).returncode == 0:
+                os.makedirs(common.AGENT, exist_ok=True)
+                open(flag, "w").write("already\n")
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            authed = False
+    note = "uses gh; helps other local-LLM users find it" if authed else "opens GitHub in your browser; helps others find it"
+    prev = tui.IN_MENU
+    tui.IN_MENU = True  # Esc declines instead of aborting a finished setup
+    try:
+        yes = tui.ask_yn(f"Star {repo.split('/')[-1]} on GitHub? ({note})", False)
+    except (KeyboardInterrupt, EOFError):
+        yes = False
+    finally:
+        tui.IN_MENU = prev
+    os.makedirs(common.AGENT, exist_ok=True)
+    if not yes:
+        open(flag, "w").write("declined\n")
+        return
+    if authed:
+        try:
+            if subprocess.run([gh, "api", "-X", "PUT", f"user/starred/{repo}"], capture_output=True, stdin=subprocess.DEVNULL, timeout=8).returncode == 0:
+                open(flag, "w").write("starred\n")
+                print(f"  {tui.paint('32', '✓')} starred {repo} — thank you!")
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    url = f"https://github.com/{repo}"
+    opened = False
+    try:
+        import webbrowser
+        opened = bool(webbrowser.open(url))
+    except Exception:
+        pass
+    open(flag, "w").write("opened\n")
+    print(f"  {'opened' if opened else 'star here:'} {url} — thank you!")
+
+
 def launch_offer(eng, prov, mid):
     """End of the wizard: start pi right here instead of printing a command to copy."""
     if not (sys.stdin.isatty() and shutil.which("pi")):
@@ -1055,6 +1105,8 @@ def finish(eng, mod, no_tune, launch=False, share=False):
         print("  re-enable pi: ./setup.sh --pi   (then ./setup.sh)")
         if not passed:
             sys.exit(1)
+        if launch:
+            offer_star()
         return
     prov, mid, ctx = apply(eng, mod, tuned)
     speed = benchmarks.speed_line(eng, mod, tuned)
@@ -1077,6 +1129,7 @@ def finish(eng, mod, no_tune, launch=False, share=False):
     if not passed:
         sys.exit(1)
     if launch:
+        offer_star()
         launch_offer(eng, prov, mid)
 
 
