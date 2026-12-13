@@ -13,6 +13,7 @@ Complete runs only, one run per machine (its latest), sorted fastest-first by co
 | CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-MASTERCLASS | G4/G3+Q8_0 | 165.0 | 130.0 | 3424.0 | 147.2 | 70W | 1 |
 | halogen v0.22.4 | halogen-qwen4-35b-a3b | qwen4-35b-a3b-ht4.hgn | 140.2 | 106.1 | 3055.7 | 128.8 | 70W | 1 |
 | halogen v0.21.0 | halogen-qwen4-35b-a3b | qwen4-35b-a3b-ht4.hgn | 124.2 | 101.4 | 3071.8 | 110.4 | 70W | 1 |
+| gufo v0.42.0 | qwen4-q4 (MTP 12-07) | UD-Q4_K_XL | 121.6 | 87.5 | 2766.9 | 119.9 | 60W | 1 |
 | gufo v0.41.0 | qwen4-q4 (MTP 12-07) | UD-Q4_K_XL | 120.8 | 86.8 | 2721.6 | 103.8 | 70W | 1 |
 | gufo v0.40.0 | qwen4-q4 (MTP 12-07) | UD-Q4_K_XL | 114.6 | 87.4 | 2624.3 | 101.3 | 70W | 1 |
 | CIRU v1.7.0 | Qwen4-35B-A3B-CiruHalo-Fast102 | H32+IQ4_NL+Q8_0 | 114.5 | 99.8 | 3111.4 | 108.6 | 70W | 1 |
@@ -31,7 +32,7 @@ Complete runs only, one run per machine (its latest), sorted fastest-first by co
 Each machine's latest run; earlier re-posts stay in `data/community-bench.jsonl`.
 
 <details>
-<summary>All 15 complete runs (latest per machine, sorted by code decode)</summary>
+<summary>All 16 complete runs (latest per machine, sorted by code decode)</summary>
 
 ### Strix Halo — 128 GB unified
 
@@ -40,6 +41,7 @@ Each machine's latest run; earlier re-posts stay in `data/community-bench.jsonl`
 | CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-MASTERCLASS | 165.0 | 130.0 | 3424.0 | 70W | client | @aic0d3r | [#23](https://github.com/aic0d3r/local-ai-harness/issues/23) | 2026-12-10 |
 | halogen v0.22.4 | halogen-qwen4-35b-a3b | 140.2 | 106.1 | 3055.7 | 70W | engine | @aic0d3r | [#21](https://github.com/aic0d3r/local-ai-harness/issues/21) | 2026-12-08 |
 | halogen v0.21.0 | halogen-qwen4-35b-a3b | 124.2 | 101.4 | 3071.8 | 70W | engine | @aic0d3r | [#16](https://github.com/aic0d3r/local-ai-harness/issues/16) | 2026-12-07 |
+| gufo v0.42.0 | qwen4-q4 (MTP 12-07) | 121.6 | 87.5 | 2766.9 | 60W | engine | @aic0d3r | [#25](https://github.com/aic0d3r/local-ai-harness/issues/25) | 2026-12-13 |
 | gufo v0.41.0 | qwen4-q4 (MTP 12-07) | 120.8 | 86.8 | 2721.6 | 70W | engine | @aic0d3r | [#24](https://github.com/aic0d3r/local-ai-harness/issues/24) | 2026-12-10 |
 | gufo v0.40.0 | qwen4-q4 (MTP 12-07) | 114.6 | 87.4 | 2624.3 | 70W | engine | @aic0d3r | [#22](https://github.com/aic0d3r/local-ai-harness/issues/22) | 2026-12-08 |
 | CIRU v1.7.0 | Qwen4-35B-A3B-CiruHalo-Fast102 | 114.5 | 99.8 | 3111.4 | 70W | client | @aic0d3r | [#19](https://github.com/aic0d3r/local-ai-harness/issues/19) | 2026-12-07 |
