@@ -539,9 +539,11 @@ def weight_sets():
     roots = {os.path.join(home, "models"), os.path.join(home, "LLMBench/models"), *hdirs, osmos_dir}  # never a set: other models live there
     sets = []
     for d in hdirs:
-        sets += [("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)", os.path.join(d, "halogen-qwen3.8-flash-next"), ("halogen",)),
-                 ("halogen", "Qwen4-35B-A3B ht4 folder", os.path.join(d, "halogen-qwen4-35b-a3b-ht4"), ("halogen",)),
-                 ("halogen", "Flint INT4 folder", os.path.join(d, "flint-int4"), ("halogen",))]
+        fn = os.path.join(d, "halogen-qwen3.8-flash-next")
+        sets += [("halogen", "Flash-Next weights", fn, ("halogen",)),
+                 ("halogen", "Flash-Next NPU", os.path.join(fn, "npu"), ("halogen",)),
+                 ("halogen", "Qwen4-35B-A3B ht4", os.path.join(d, "halogen-qwen4-35b-a3b-ht4"), ("halogen",)),
+                 ("halogen", "Flint INT4", os.path.join(d, "flint-int4"), ("halogen",))]
     fn_abl = [os.path.join(os.path.dirname(stock), "qwen38-flash-next-v2-abliterated.hgn")] if stock else []
     fn_abl += [os.path.join(d, "halogen-qwen3.8-flash-next", "qwen38-flash-next-v2-abliterated.hgn") for d in hdirs]
     sets += [("halogen", "Flash-Next abliterated .hgn", p, ("halogen",)) for p in dict.fromkeys(fn_abl)]
@@ -610,7 +612,8 @@ def weight_plan(engs, live=None):
             return [p] if p else []
         return [p, os.path.join(os.path.dirname(_set_dir(p)), "Inkling-2-Mini-DFlash2")]
     sroot = glob.escape(common.strata_data_dir())
-    loads = {"halogen": lambda: [common.halogen_ckpt(), common.launcher_out("server/start-halogen.sh", "--print-ckpt")],
+    loads = {"halogen": lambda: [p for ck in (common.halogen_ckpt(), common.launcher_out("server/start-halogen.sh", "--print-ckpt"))
+                                 for p in ((ck, os.path.join(os.path.dirname(ck), "npu")) if ck else ())],
              "gufo": lambda: [saved()],
              "strata": lambda: [saved(GUFO_FAMILY=common.DEFAULT_MODEL, GUFO_QUANT=common.DEFAULT_QUANT),
                                 *([common.launcher_out("server/start-qwen36.sh", "--print-model", LLAMACPP_FAMILY=common.engine_model("strata"))] if common.engine_model("strata") in _hw.SHARED_GGUFS else []),
@@ -626,7 +629,7 @@ def weight_plan(engs, live=None):
         used += [os.path.join(fn_base, f) for f in ("mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf", "mmproj-BF16.gguf")]
     sets = weight_sets()
     out = [(e, l, p, r) for e, l, p, r in sets if e in engs and not any(u == p or u.startswith(p + "/") for u in used if u)]
-    out = [x for x in out if not any(x[2] != q and x[2].startswith(q + "/") for _, _, q, _ in out)]  # a file inside a folder that goes too is counted with it
+    out = [x for x in out if x[1] == "Flash-Next NPU" or not any(x[2] != q and x[2].startswith(q + "/") for _, _, q, _ in out)]  # keep NPU separate; other files inside a folder count with it
     osmos_root = os.path.abspath(osmos_models_dir())
     all_packs = [p for e, _, p, _ in sets if e == "osmos" and os.path.isfile(os.path.join(p, "osmos.json"))]
     unused_packs = {p for e, _, p, _ in out if e == "osmos" and p in all_packs}
@@ -639,7 +642,8 @@ def weight_plan(engs, live=None):
             counted.update(extra)
             sized.append((e, l, p, _du_bytes(p, *extra), r))
         else:
-            sized.append((e, l, p, _du_bytes(p), r))
+            child_b = sum(_du_bytes(q) for _, _, q, _ in out if q != p and q.startswith(p + "/"))
+            sized.append((e, l, p, max(0, _du_bytes(p) - child_b), r))
     return sized
 
 
@@ -675,11 +679,11 @@ def prune(engs, yes=False, weights=True):
     live = {saved} | (running - {None})
     plans, _ = prune_plans(engs)
     unused = weight_plan(engs, live=live) if weights else []  # [(engine, label, path, bytes, readers)]
-    # a halogen NPU backup inside a folder the weights step deletes goes with it: listed and counted once
-    plans = {e: (imgs, {d: b for d, b in dirs.items() if not any(d.startswith(p + "/") for _, _, p, _, _ in unused)}) for e, (imgs, dirs) in plans.items()}
+    # keep NPU backups as their own rows; subtract their bytes from any parent weight folder so sizes never double-count
+    backup_dirs = {d: b for _, dirs in plans.values() for d, b in dirs.items()}
     rows = [(e, f"{lbl} [{i.split(':')[-1][:12]}], old version", s, "image", i, (e,)) for e, (imgs, _) in plans.items() for i, lbl, s in imgs]
     rows += [(e, f"NPU backup {os.path.basename(d)}", s, "dir", d, (e,)) for e, (_, dirs) in plans.items() for d, s in dirs.items()]
-    rows += [(e, l, s, "weights", p, r) for e, l, p, s, r in unused]
+    rows += [(e, l, max(0, s - sum(b for d, b in backup_dirs.items() if d.startswith(p + "/"))), "weights", p, r) for e, l, p, s, r in unused]
     rows.sort(key=lambda r: r[2], reverse=True)
     if not rows:
         return 0 if yes else print("  nothing old to delete") or 0
@@ -705,7 +709,8 @@ def prune(engs, yes=False, weights=True):
             return 0
     freed = 0
     osmos_root = os.path.abspath(osmos_models_dir())
-    for eng, lbl, s, kind, key, _ in rows:
+    # delete deeper paths first so separate child rows (e.g. NPU backup, Flash-Next NPU) count before their parent folder
+    for eng, lbl, s, kind, key, _ in sorted(rows, key=lambda r: (r[3] == "image", -len(r[4]))):
         if kind == "image":  # untag it everywhere, then the id; no -f: docker refuses an image a container uses
             tags = common.tool("docker", "image", "inspect", "-f", '{{join .RepoTags " "}}', key).stdout.split()
             r = common.tool("docker", "rmi", *tags, key)
@@ -721,7 +726,7 @@ def prune(engs, yes=False, weights=True):
                 freed += s
         else:
             was_osmos = eng == "osmos" and os.path.isfile(os.path.join(key, "osmos.json"))
-            pack_bytes = _du_bytes(key) if was_osmos else s
+            pack_bytes = _du_bytes(key) if was_osmos else (_du_bytes(key) if os.path.lexists(key) else s)
             targets = _osmos_targets(key, osmos_root) if was_osmos else set()
             err = None
             try:

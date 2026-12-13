@@ -60,7 +60,8 @@ rollback(){
   local id; id=$(container_ids "$HALOGEN_PORT" halogen)
   [ "$STOPPED" = 1 ] && [ -n "$id" ] && docker stop -t 30 "$id" >/dev/null
   if [ "$REFRESHED" = 1 ] && [ -d "$NPU-$CUR-backup" ]; then
-    rm -rf "$NPU-$TAG-failed"; mv "$NPU" "$NPU-$TAG-failed" && mv "$NPU-$CUR-backup" "$NPU" \
+    for d in "$NPU"-*-failed "$NPU"-*-backup; do [ -d "$d" ] && [ "$d" != "$NPU-$CUR-backup" ] && rm -rf "$d"; done
+    mv "$NPU" "$NPU-$TAG-failed" && mv "$NPU-$CUR-backup" "$NPU" \
       && echo "      NPU models restored (failed set kept at $NPU-$TAG-failed)"
   fi
   [ "$STOPPED" = 1 ] || { echo "      nothing was stopped; pin unchanged"; exit 1; }
@@ -87,6 +88,7 @@ elif [ -d "$NPU" ] && [ -n "$HF_BIN" ]; then
   # complete: a copy that died midway (full disk, no reflink) used to be kept as "the backup", and a later failed check then
   # restored half a set under the old image. Nothing is stopped yet, so failing here costs nothing
   if [ ! -d "$NPU-$CUR-backup" ]; then
+    for d in "$NPU"-*-backup "$NPU"-*-failed; do [ -d "$d" ] && rm -rf "$d"; done  # keep at most 1 saved backup (~15 GB each)
     rm -rf "$NPU-$CUR-backup.part"  # a Ctrl-C'd copy left one: cp would nest the folder inside it
     cp -a --reflink=auto "$NPU" "$NPU-$CUR-backup.part" \
       && mv "$NPU-$CUR-backup.part" "$NPU-$CUR-backup" \

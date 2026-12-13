@@ -60,6 +60,7 @@ try:
     for rel, size in (
         ("hmodels/halogen-qwen4-35b-a3b-ht4/qwen4-35b-a3b-drafter-v2.hgn", 1000),
         ("lmodels/halogen-qwen3.8-flash-next/qwen38-flash-next-v2.hgn", 6000),
+        ("lmodels/halogen-qwen3.8-flash-next/npu/x.bin", 2000),
         ("lmodels/halogen-qwen3.8-flash-next/npu-0.22.2-failed/x.bin", 1500),
         ("lmodels/qwen38-flash-next/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf", 1200),
         ("lmodels/qwen38-flash-next/mmproj-BF16.gguf", 700),
@@ -138,10 +139,13 @@ try:
     assert ciru_tess == {"Qwen4-35B-A3B Ciru MASTERCLASS"}, ciru_tess
     cur_model["ciru"] = "qwen4-q4"
 
-    # Case D: halogen, gufo sidecars, strata models/, osmos packs + targets all appear when CIRU is live
+    # Case D: halogen (weights + NPU separate), gufo sidecars, strata models/, osmos packs + targets all appear when CIRU is live
     full_plan = {(e, l): b for e, l, _, b, _ in upkeep.weight_plan(upkeep.PRUNE_ENGINES, live={"ciru"})}
-    assert ("halogen", "Qwen4-35B-A3B ht4 folder") in full_plan
-    assert ("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)") in full_plan
+    assert ("halogen", "Qwen4-35B-A3B ht4") in full_plan
+    assert ("halogen", "Flash-Next weights") in full_plan
+    assert ("halogen", "Flash-Next NPU") in full_plan
+    assert full_plan[("halogen", "Flash-Next NPU")] >= 2000
+    assert full_plan[("halogen", "Flash-Next weights")] < 10000  # excludes Flash-Next NPU (2000B)
     assert ("gufo", "Flash-Next MTP") in full_plan
     assert ("gufo", "Flash-Next mmproj") in full_plan
     assert ("strata", "model qwen4-35b-a3b") in full_plan

@@ -1615,10 +1615,10 @@ assert labels(h.weight_plan(["gufo"], live={"gufo"})) == [("gufo", "Flash-Next a
 os.remove(h.MODEL_FILE) if had_model is None else open(h.MODEL_FILE, "w").write(had_model)
 open(h.WEIGHTS, "w").write("abliterated\n")  # gufo, the saved engine, on the abliterated build; the sidecar is off
 p1 = h.weight_plan(h.PRUNE_ENGINES)
-assert labels(p1) == [("gufo", "Flash-Next stock UD-Q4_K_XL"), ("gufo", "Flash-Next stock UD-Q5_K_XL"), ("gufo", "Inkling 2 Mini"), ("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)"),
+assert labels(p1) == [("gufo", "Flash-Next stock UD-Q4_K_XL"), ("gufo", "Flash-Next stock UD-Q5_K_XL"), ("gufo", "Inkling 2 Mini"), ("halogen", "Flash-Next weights"),
                       ("llamacpp", "Flash-Next abliterated LoRA"), ("osmos", "pack osmos-evo"), ("sidecar", "Ling-3.0-tiny GGUF"), ("strata", "pack unsloth-ud-q4_k_xl")], labels(p1)
 assert all(x[2] != f"{W}/models" for x in p1)  # never the models folder itself (a missing Kyojin folder, a QWEN36_GGUF override)
-assert [x[3] for x in p1] == [1000] * 8 and labels(h.weight_plan(["halogen"], live={"gufo"})) == [("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)")] and h.weight_plan(["ciru"], live={"gufo"}) == []
+assert [x[3] for x in p1] == [1000] * 8 and labels(h.weight_plan(["halogen"], live={"gufo"})) == [("halogen", "Flash-Next weights")] and h.weight_plan(["ciru"], live={"gufo"}) == []
 assert next(x[4] for x in p1 if x[1] == "Flash-Next stock UD-Q4_K_XL") == ("gufo", "strata", "llamacpp") and next(x[4] for x in p1 if x[1].startswith("pack ") and x[0] == "strata") == ("strata",)  # who reads a set
 open(h.WEIGHTS, "w").write("stock\n")
 h.in_use_engines, h.sidecar_pref = (lambda: {"halogen", "strata"}), (lambda: "1")  # Strata reads gufo's Q4 shards and keeps its packs
