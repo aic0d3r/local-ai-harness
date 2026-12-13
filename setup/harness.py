@@ -758,7 +758,7 @@ def pick_engine(d, yes, want=None, on_pick=None, esc=None, engine_first=False, a
         weights_changed = ask_weights(eng, back=True) if common.has_abl(eng, common.engine_model(eng)) else False
         if weights_changed is tui.BACK:
             continue
-        if eng == "ciru" and common.engine_model("ciru") == "qwen4-q4" and 56 <= _hw.mem_gb(d) < 96:
+        if eng == "ciru" and common.engine_model("ciru") == "qwen4-q4" and 56 <= _hw.mem_gb(d.get("hardware") or _hw.hardware()) < 96:
             st = common.jget(common.EXTRAS, {})
             if st.get("ciru_preset") != "64gb":
                 st["ciru_preset"] = "64gb"

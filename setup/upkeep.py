@@ -351,10 +351,24 @@ def write_rollback(pins, forget=False):
     os.replace(path + ".tmp", path)
 
 
+def _halogen_dirs():
+    return list(dict.fromkeys(d for d in (common.halogen_models_dir(), osmos_models_dir()) if d))
+
+
 def halogen_npu():
     """halogen's NPU model dir (beside the stock checkpoint, as scripts/upgrade-halogen.sh finds it), or ''."""
     stock = common.halogen_ckpt()
     return os.path.join(os.path.dirname(stock), "npu") if stock else ""
+
+
+def _halogen_npus():
+    cands = [halogen_npu(), *(os.path.join(d, "halogen-qwen3.8-flash-next", "npu") for d in _halogen_dirs())]
+    seen, out = set(), []
+    for p in cands:
+        if p and (rp := os.path.realpath(p)) not in seen:
+            seen.add(rp)
+            out.append(p)
+    return out
 
 
 def pin_images(eng, pins):
@@ -414,10 +428,12 @@ def prune_plan(eng):
             lbl = ver if ver and ver != "<no value>" else i.split(":")[-1][:12]
             imgs.append((i, f"{lbl} (ROCm, unused)" if i == rocm else lbl, int(size or 0)))
     dirs = []
-    if eng == "halogen" and (npu := halogen_npu()):
+    if eng == "halogen":
         prev = pins.get("HALOGEN_IMAGE_TAG", (None, None))[1]
-        dirs = [d for d in glob.glob(f"{glob.escape(npu)}-*") if os.path.isdir(d) and d != f"{npu}-{prev}-backup"
-                and re.search(r"-(backup|failed|backup\.part)$", d)]
+        for npu in _halogen_npus():
+            dirs += [d for d in glob.glob(f"{glob.escape(npu)}-*") if os.path.isdir(d) and d != f"{npu}-{prev}-backup"
+                     and re.search(r"-(backup|failed|backup\.part)$", d)]
+        dirs = list(dict.fromkeys(dirs))
     return imgs, dirs
 
 
@@ -453,6 +469,58 @@ def _set_dir(path):
     return path if os.path.isdir(path) else os.path.dirname(path)
 
 
+def _du_bytes(*paths):
+    paths = [p for p in paths if p and os.path.lexists(p)]
+    if not paths:
+        return 0
+    out = common.tool("du", "-sb", *paths).stdout
+    return sum(int(l.split()[0]) for l in out.splitlines() if l.split() and l.split()[0].isdigit())
+
+
+def _osmos_targets(pack_dir, root):
+    """Symlink targets an osmos pack references inside <root>/.hf and <root>/derived (never crossing out of <root>, e.g. external disks)."""
+    stores = (os.path.join(root, ".hf"), os.path.join(root, "derived"))
+    real_stores = tuple(os.path.realpath(s) for s in stores)
+    in_store = lambda p: any(p == s or p.startswith(s + os.sep) for s in real_stores)
+    out = set()
+    for dp, _, fns in os.walk(pack_dir):
+        for fn in fns:
+            cur = os.path.join(dp, fn)
+            seen = set()
+            while os.path.islink(cur) and cur not in seen:
+                seen.add(cur)
+                nxt = os.path.abspath(os.path.join(os.path.dirname(cur), os.readlink(cur)))
+                if not in_store(os.path.realpath(nxt)):
+                    break
+                out.add(nxt)
+                cur = nxt
+    return out
+
+
+def _osmos_orphans(root, packs):
+    """Top-level entries in <root>/.hf and <root>/derived with no target referenced by any osmos pack on disk."""
+    referenced = {os.path.realpath(t) for p in packs for t in _osmos_targets(p, root)}
+    out = []
+    for store_name in (".hf", "derived"):
+        store = os.path.join(root, store_name)
+        if not os.path.isdir(store) or os.path.islink(store):
+            continue
+        real_store = os.path.realpath(store)
+        for entry in sorted(glob.glob(os.path.join(glob.escape(store), "*"))):
+            if os.path.islink(entry) or entry.endswith(".sha256"):
+                continue
+            if not os.path.realpath(entry).startswith(real_store + os.sep):
+                continue
+            if os.path.isfile(entry):
+                used = os.path.realpath(entry) in referenced
+            else:
+                used = any(os.path.realpath(os.path.join(dp, fn)) in referenced
+                           for dp, _, fns in os.walk(entry) for fn in fns)
+            if not used:
+                out.append((store_name, entry))
+    return out
+
+
 def weight_sets():
     """-> [(engine, label, path, readers)] of the weight sets the harness's scripts downloaded that are on disk, each found through its
     launcher with the answer spelled out (stock and abliterated, every quant); readers: the engines that load it, the one that downloaded
@@ -466,15 +534,27 @@ def weight_sets():
     q36 = lambda fam, *a: common.launcher_out("server/start-qwen36.sh", *a, LLAMACPP_FAMILY=fam, QWEN36_GGUF="", QWEN36_DIR="")
     stock = common.halogen_ckpt()
     home = os.path.expanduser("~")
-    roots = {os.path.join(home, "models"), os.path.join(home, "LLMBench/models"), common.halogen_models_dir(), osmos_models_dir()}  # never a set: other models live there
-    sets = [("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)", os.path.join(common.halogen_models_dir(), "halogen-qwen3.8-flash-next"), ("halogen",)),
-            ("halogen", "Flash-Next abliterated .hgn", os.path.join(os.path.dirname(stock), "qwen38-flash-next-v2-abliterated.hgn") if stock else "", ("halogen",))]
+    hdirs = _halogen_dirs()
+    osmos_dir = osmos_models_dir()
+    roots = {os.path.join(home, "models"), os.path.join(home, "LLMBench/models"), *hdirs, osmos_dir}  # never a set: other models live there
+    sets = []
+    for d in hdirs:
+        sets += [("halogen", "Flash-Next folder (checkpoint, tokenizer, npu/)", os.path.join(d, "halogen-qwen3.8-flash-next"), ("halogen",)),
+                 ("halogen", "Qwen4-35B-A3B ht4 folder", os.path.join(d, "halogen-qwen4-35b-a3b-ht4"), ("halogen",)),
+                 ("halogen", "Flint INT4 folder", os.path.join(d, "flint-int4"), ("halogen",))]
+    fn_abl = [os.path.join(os.path.dirname(stock), "qwen38-flash-next-v2-abliterated.hgn")] if stock else []
+    fn_abl += [os.path.join(d, "halogen-qwen3.8-flash-next", "qwen38-flash-next-v2-abliterated.hgn") for d in hdirs]
+    sets += [("halogen", "Flash-Next abliterated .hgn", p, ("halogen",)) for p in dict.fromkeys(fn_abl)]
     sets += [("gufo", f"Flash-Next stock {q}", _set_dir(gufo(GUFO_WEIGHTS="stock", GUFO_QUANT=q)), SHARED_Q4 if q == common.DEFAULT_QUANT else ("gufo",)) for q in GUFO_QUANTS]
+    fn_base = os.path.dirname(_set_dir(gufo(GUFO_WEIGHTS="stock", GUFO_QUANT=common.DEFAULT_QUANT)))
+    if fn_base and fn_base not in roots:
+        sets += [("gufo", f"Flash-Next {f}", os.path.join(fn_base, f), SHARED_Q4) for f in ("mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf", "mmproj-BF16.gguf")]
     sets += [("gufo", "Flash-Next abliterated", _set_dir(gufo(GUFO_WEIGHTS="abliterated")), ("gufo", "strata")),  # Strata's abliterated pack = gufo's abliterated shards
              ("gufo", "27B (Q4, Q8, abliterated, draft, projector)", _set_dir(gufo(GUFO_FAMILY="qwen38-27b")), ("gufo",)),
              ("gufo", "Inkling 2 Mini", gufo(GUFO_FAMILY="inkling2-mini"), ("gufo",)),  # the launcher prints the folder here
              ("ciru", "Inkling 2 Mini stock", _set_dir(ciru(CIRU_FAMILY="inkling2-mini", CIRU_WEIGHTS="stock")), ("ciru",)),
              ("ciru", "Inkling 2 Mini abliterated", _set_dir(ciru(CIRU_FAMILY="inkling2-mini", CIRU_WEIGHTS="abliterated")), ("ciru",)),
+             ("ciru", "Tess 4.5 26B-A3B", _set_dir(ciru(CIRU_FAMILY="tess-4.5")), ("ciru",)),
              ("ciru", "Qwen4-35B-A3B Ciru MASTERCLASS", masterclass, ("ciru",)),
              ("ciru", "Qwen4-35B-A3B Ciru CROWN", _set_dir(ciru(CIRU_FAMILY="qwen4-crown")), ("ciru",)),
              ("ciru", "Qwen4-35B-A3B CiruHaloUltra", _set_dir(ciru(CIRU_FAMILY="qwen4-ultra")), ("ciru",)),
@@ -489,10 +569,20 @@ def weight_sets():
         sets.append(("llamacpp", f"{os.path.basename(q4d)} GGUF", q4d, ("llamacpp", "gufo", "strata")))
     if masterclass:  # the package qwen4-q4 served before 2026-12-08: --install put the new one beside it and removes nothing; no launcher resolves it
         sets.append(("ciru", "Qwen4-35B-A3B CiruHalo-Fast102, replaced by MASTERCLASS", os.path.join(os.path.dirname(masterclass), "Qwen4-35B-A3B-CiruHalo-Fast102"), ("ciru",)))
-    sets += [("strata", f"pack {os.path.basename(d.rstrip('/'))}", d, ("strata",)) for d in glob.glob(os.path.join(glob.escape(common.strata_data_dir()), "Strata-data/packs/*")) if os.path.isdir(d)]
-    sets += [("osmos", f"pack {os.path.basename(d)}", d, ("osmos",)) for d in glob.glob(os.path.join(glob.escape(osmos_models_dir()), "*")) if os.path.isfile(os.path.join(d, "osmos.json"))]
+        sets.append(("ciru", "Inkling 2 Mini DFlash2 draft", os.path.join(os.path.dirname(masterclass), "Inkling-2-Mini-DFlash2"), ("ciru",)))
+    sroot = glob.escape(common.strata_data_dir())
+    sets += [("strata", f"pack {os.path.basename(d.rstrip('/'))}", d, ("strata",)) for d in glob.glob(os.path.join(sroot, "Strata-data/packs/*")) if os.path.isdir(d)]
+    sets += [("strata", f"model {os.path.basename(d.rstrip('/'))}", d, ("strata",)) for d in glob.glob(os.path.join(sroot, "Strata-data/models/*")) if os.path.isdir(d)]
+    osmos_packs = [d for d in glob.glob(os.path.join(glob.escape(osmos_dir), "*")) if os.path.isfile(os.path.join(d, "osmos.json"))]
+    sets += [("osmos", f"pack {os.path.basename(d)}", d, ("osmos",)) for d in osmos_packs]
+    sets += [("osmos", f"orphaned {sn}/{os.path.basename(p)}", p, ("osmos",)) for sn, p in _osmos_orphans(osmos_dir, osmos_packs)]
     sets += [("sidecar", "Ling-3.0-tiny GGUF", f, ("sidecar",)) for f in sidecar_ggufs()]
-    return [s for s in sets if s[2] and os.path.exists(s[2])]
+    seen, unique = set(), []
+    for s in sets:
+        if s[2] and os.path.exists(s[2]) and (rp := os.path.realpath(s[2])) not in seen:
+            seen.add(rp)
+            unique.append(s)
+    return unique
 
 
 def in_use_engines():
@@ -511,19 +601,43 @@ def weight_plan(engs, live=None):
         quant = common.DEFAULT_QUANT
     # what gufo loads: --print-model alone answers about Flash-Next whatever the saved model, so the saved answers go in explicitly
     saved = lambda **env: common.launcher_out("server/start-gufo-flashnext.sh", "--print-model", **{**dict(GUFO_FAMILY=common.engine_model("gufo"), GUFO_WEIGHTS=common.weights_pref(), GUFO_QUANT=quant), **env})
+    def _ciru_loads():
+        p = common.launcher_out("server/start-ciru.sh", "--print-model")
+        if not p or common.engine_model("ciru").startswith("qwen4"):
+            return [p] if p else []
+        return [p, os.path.join(os.path.dirname(_set_dir(p)), "Inkling-2-Mini-DFlash2")]
+    sroot = glob.escape(common.strata_data_dir())
     loads = {"halogen": lambda: [common.halogen_ckpt(), common.launcher_out("server/start-halogen.sh", "--print-ckpt")],
              "gufo": lambda: [saved()],
              "strata": lambda: [saved(GUFO_FAMILY=common.DEFAULT_MODEL, GUFO_QUANT=common.DEFAULT_QUANT),
                                 *([common.launcher_out("server/start-qwen36.sh", "--print-model", LLAMACPP_FAMILY=common.engine_model("strata"))] if common.engine_model("strata") in _hw.SHARED_GGUFS else []),
-                                *glob.glob(os.path.join(glob.escape(common.strata_data_dir()), "Strata-data/packs/*"))],
-             "ciru": lambda: [common.launcher_out("server/start-ciru.sh", "--print-model")],
+                                *glob.glob(os.path.join(sroot, "Strata-data/packs/*")),
+                                *glob.glob(os.path.join(sroot, "Strata-data/models/*"))],
+             "ciru": _ciru_loads,
              "kyojin": lambda: [common.launcher_out("server/start-kyojin.sh", "--print-model")],
              "llamacpp": lambda: [common.launcher_out("server/start-qwen36.sh", "--print-model"), common.launcher_out("server/start-qwen36.sh", "--print-lora")],
              "osmos": lambda: [os.path.join(osmos_models_dir(), common.launcher_out("server/start-osmos.sh", "--print-pack"))]}
     used = [p for e in live for p in loads.get(e, lambda: [])()] + (sidecar_ggufs() if common.sidecar_on() or _hw.sidecar_up() else [])
-    out = [(e, l, p, r) for e, l, p, r in weight_sets() if e in engs and not any(u == p or u.startswith(p + "/") for u in used if u)]
-    return [(e, l, p, int((common.tool("du", "-sb", p).stdout.split() or [0])[0]), r) for e, l, p, r in out
-            if not any(p != q and p.startswith(q + "/") for _, _, q, _ in out)]  # a file inside a folder that goes too is counted with it
+    fn_base = os.path.dirname(_set_dir(common.launcher_out("server/start-gufo-flashnext.sh", "--print-model", GUFO_MODEL="", GUFO_MODELS_DIR="", GUFO_27B_DIR="", GUFO_WEIGHTS="stock", GUFO_QUANT=common.DEFAULT_QUANT)))
+    if fn_base and any(u and (u.startswith(fn_base + "/") and not u.endswith("HUIHUI-V2-Qwen3.8-Flash-Next-LoRA-F32.gguf")) for u in used):
+        used += [os.path.join(fn_base, f) for f in ("mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf", "mmproj-BF16.gguf")]
+    sets = weight_sets()
+    out = [(e, l, p, r) for e, l, p, r in sets if e in engs and not any(u == p or u.startswith(p + "/") for u in used if u)]
+    out = [x for x in out if not any(x[2] != q and x[2].startswith(q + "/") for _, _, q, _ in out)]  # a file inside a folder that goes too is counted with it
+    osmos_root = os.path.abspath(osmos_models_dir())
+    all_packs = [p for e, _, p, _ in sets if e == "osmos" and os.path.isfile(os.path.join(p, "osmos.json"))]
+    unused_packs = {p for e, _, p, _ in out if e == "osmos" and p in all_packs}
+    kept_targets = set().union(*(_osmos_targets(p, osmos_root) for p in all_packs if p not in unused_packs)) if len(all_packs) > len(unused_packs) else set()
+    counted = set()
+    sized = []
+    for e, l, p, r in out:
+        if e == "osmos" and p in unused_packs:
+            extra = sorted(t for t in (_osmos_targets(p, osmos_root) - kept_targets - counted) if os.path.lexists(t))
+            counted.update(extra)
+            sized.append((e, l, p, _du_bytes(p, *extra), r))
+        else:
+            sized.append((e, l, p, _du_bytes(p), r))
+    return sized
 
 
 def prune(engs, yes=False, weights=True):
@@ -563,7 +677,8 @@ def prune(engs, yes=False, weights=True):
         if not rows:
             return 0
     freed = 0
-    for _, lbl, s, kind, key, _ in rows:
+    osmos_root = os.path.abspath(osmos_models_dir())
+    for eng, lbl, s, kind, key, _ in rows:
         if kind == "image":  # untag it everywhere, then the id; no -f: docker refuses an image a container uses
             tags = common.tool("docker", "image", "inspect", "-f", '{{join .RepoTags " "}}', key).stdout.split()
             r = common.tool("docker", "rmi", *tags, key)
@@ -573,13 +688,53 @@ def prune(engs, yes=False, weights=True):
                 print(f"  ! kept {lbl}: {((r.stderr or r.stdout).strip().splitlines() or ['docker refused'])[-1]}")
         elif kind == "dir":
             shutil.rmtree(key, ignore_errors=True)
-            freed += 0 if os.path.exists(key) else s
+            if os.path.exists(key):
+                print(f"  ! kept {lbl}: could not remove {key}")
+            else:
+                freed += s
         else:
+            was_osmos = eng == "osmos" and os.path.isfile(os.path.join(key, "osmos.json"))
+            pack_bytes = _du_bytes(key) if was_osmos else s
+            targets = _osmos_targets(key, osmos_root) if was_osmos else set()
+            err = None
             try:
-                shutil.rmtree(key, ignore_errors=True) if os.path.isdir(key) and not os.path.islink(key) else os.remove(key)
-            except OSError:
-                pass
-            freed += 0 if os.path.lexists(key) else s
+                if os.path.isdir(key) and not os.path.islink(key):
+                    shutil.rmtree(key, onerror=lambda _fn, _p, exc: None)
+                else:
+                    os.remove(key)
+            except OSError as exc:
+                err = exc
+            if os.path.lexists(key):
+                why = f"permission denied (run: sudo rm -rf {key})" if isinstance(err, PermissionError) or os.stat(key).st_uid == 0 else (str(err) or "could not remove")
+                print(f"  ! kept {lbl}: {why}")
+                continue
+            freed += pack_bytes
+            if targets:
+                rem_packs = [d for d in glob.glob(os.path.join(glob.escape(osmos_root), "*")) if os.path.isfile(os.path.join(d, "osmos.json"))]
+                still_needed = set().union(*(_osmos_targets(d, osmos_root) for d in rem_packs)) if rem_packs else set()
+                stores = (os.path.join(osmos_root, ".hf"), os.path.join(osmos_root, "derived"))
+                for t in sorted(targets - still_needed, key=len, reverse=True):
+                    if not os.path.lexists(t):
+                        continue
+                    tb = _du_bytes(t)
+                    try:
+                        os.remove(t)
+                    except OSError:
+                        continue
+                    if not os.path.lexists(t):
+                        freed += tb
+                        if os.path.lexists(t + ".sha256"):
+                            try:
+                                os.remove(t + ".sha256")
+                            except OSError:
+                                pass
+                        dp = os.path.dirname(t)
+                        while dp not in stores and any(dp.startswith(st + os.sep) for st in stores):
+                            try:
+                                os.rmdir(dp)
+                            except OSError:
+                                break
+                            dp = os.path.dirname(dp)
     print(f"  freed {size(freed)}")
     return freed
 
@@ -638,10 +793,11 @@ def _local_ciru_ver(model):
 def versioned_title(eng, mod):
     """engine_title with the installed version after the engine (osmos v0.11.3 · DeepSeek-...), for the screens that show it."""
     t, v = _hw.engine_title(eng, mod), installed_version(eng)
-    if eng == "ciru" and mod:
+    if mod:
         cid = common.catalog_id(mod)
-        if cid.startswith("qwen4"):
-            lbl = common.engine_model_label("ciru", cid)
-            pv = _local_ciru_ver(cid)
+        entry = common.catalog().get(cid, {})
+        if entry.get(f"{eng}_label"):
+            lbl = common.engine_model_label(eng, cid)
+            pv = _local_ciru_ver(cid) if eng == "ciru" and cid.startswith("qwen4") else ""
             t = f"{common.ename(eng)} · {lbl}" + (f" {pv}" if pv and pv not in lbl else "")
     return t.replace(" · ", f" {v} · ", 1) if v else t

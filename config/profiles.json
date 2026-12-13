@@ -62,7 +62,7 @@
                  "note": "Yamz-Labs' Kyojin GLM runtime (EXL3 + DFlash2 + ROCm gfx1151 container, Strix Halo 128 GB only); serves GLM-5.3-Flash (131K default, up to 512K via KYOJIN_CTX). Container pulled and ~100 GB EXL3 weights fetched by server/start-kyojin.sh --install",
                  "script": "server/start-kyojin.sh", "model_label": "GLM-5.3-Flash (EXL3)", "model": "glm-5.3-flash", "ctx": 131072, "input": ["text", "image"],
                  "start": "server/start-kyojin.sh (KYOJIN_CTX, KYOJIN_PORT); server/start-kyojin.sh --install first",
-                 "update": { "have": "image server/start-kyojin.sh", "latest": "gh:Yamz-Labs/kyojin",
+                 "update": { "have": "image server/start-kyojin.sh | pin server/start-kyojin.sh DEFAULT_VERSION KYOJIN_VERSION", "latest": "gh:Yamz-Labs/kyojin",
                              "how": "KYOJIN_VERSION={new} KYOJIN_FLOAT=1 server/start-kyojin.sh, then restart Kyojin (the launcher pins 1.9.3)" } },
     "lmstudio": { "port": 1234,  "probe": "/v1/models",  "provider": "lmstudio","npu": false, "managed": false, "loses": "NPU tools (guard, triage, dedup)" }
   },
