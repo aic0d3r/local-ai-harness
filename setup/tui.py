@@ -124,7 +124,7 @@ def choose(question, options, yes, esc=None, notes=(), headers=(), start=None):
     if shutil.which("gum"):
         # a long menu gets a search line (gum filter); it has no title rows, so a menu with headers stays gum choose
         search = not headers and len(real) > SEARCH_ROWS
-        print(question_text(question, notes))
+        print("\n" + question_text(question, notes))
         print(gum_hint(esc, search))
         # stdout only: gum draws its menu on stderr, so capturing stderr leaves the user a blank screen
         # gum shows 10 rows by default and pages the rest behind a bare "••"; every row fits unless the window is short
@@ -156,7 +156,7 @@ def choose(question, options, yes, esc=None, notes=(), headers=(), start=None):
             cancel()
         if r.returncode == 1:  # Esc or q: back one level
             return escape(esc)
-    print(question_text(question, notes))
+    print("\n" + question_text(question, notes))
     i = 0
     for o in options:
         if o in headers:
@@ -313,7 +313,7 @@ def ask_yn(question, default=False, notes=()):
         return default
     if shutil.which("gum"):
         # gum choose, not gum confirm: confirm exits 1 for both "No" and Esc, so Esc could not cancel
-        print(question_text(question, notes))  # our headline and detail: gum cuts a --header off, and would put it under them
+        print("\n" + question_text(question, notes))  # our headline and detail: gum cuts a --header off, and would put it under them
         print(gum_hint("no" if IN_MENU else None))
         # stdout only: gum draws its menu on stderr, so capturing stderr leaves a blank prompt
         r = subprocess.run([*GUM_CHOOSE, "--selected", "Yes" if default else "No", "Yes", "No"],
@@ -327,7 +327,7 @@ def ask_yn(question, default=False, notes=()):
             return False
         if r.returncode in (1, 130):  # Esc / Ctrl-C cancel the wizard: a yes/no is not a menu, there is no level above
             cancel()
-    print(question_text(question, notes))
+    print("\n" + question_text(question, notes))
     esc = "Esc = no" if IN_MENU else "Esc cancels"
     prompt = ("[Y/n]" if default else "[y/N]") + " " + paint("2", f"(Enter = {'yes' if default else 'no'}, {esc})") + " "
     print(prompt, end="", flush=True)
@@ -347,6 +347,10 @@ def ask_yn(question, default=False, notes=()):
 
 def notice(msg):
     """Update notices in bold yellow on a terminal, plain when piped (start.sh colours its own copy)."""
+    if " · notes: " in msg:
+        head, url = msg.split(" · notes: ", 1)
+        print(paint("1;33", head) + "\n" + paint("2", f"  notes: {url}"))
+        return
     print(paint("1;33", msg))
 
 
@@ -406,6 +410,7 @@ def fmt_elapsed(secs):
 
 _SUB_STEP = re.compile(r"^\s*\[\d+/\d+\]\s+")
 _PROGRESS_LINE = re.compile(r"^\s*\[(Hugging Face|ModelScope)\]")
+_OK_LINE = re.compile(r"^\s*OK:\s+")
 
 
 def format_sub_prefix(text, indent="  "):
@@ -414,6 +419,8 @@ def format_sub_prefix(text, indent="  "):
         return indent + paint("2", "·") + " " + _SUB_STEP.sub("", text, count=1)
     if _PROGRESS_LINE.match(text):
         return indent + text.lstrip()
+    if _OK_LINE.match(text):
+        return indent + paint("32", "✓") + " " + _OK_LINE.sub("", text, count=1)
     return indent + text
 
 

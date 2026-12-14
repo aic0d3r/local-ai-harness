@@ -107,9 +107,19 @@ def dur(s):
     return f"{m} min" if m < 60 else f"{m // 60} h {m % 60} min"
 
 
+def fmt_size(done, total):
+    """Format done / total in GB, MB, or KB so small downloads never read '0.0 / 0.0 GB'."""
+    d = min(done, total)
+    if total >= 1e8:
+        return f"{d / 1e9:.1f} / {total / 1e9:.1f} GB"
+    if total >= 1e6:
+        return f"{d / 1e6:.1f} / {total / 1e6:.1f} MB"
+    return f"{d / 1e3:.0f} / {total / 1e3:.0f} KB"
+
+
 def line(done, total, rate, idle=0, source="Hugging Face", switch_in=None, files=None, elapsed=None, current=None, eta_rate=None):
     """idle: seconds without a byte. switch_in: seconds until ModelScope fallback (None when disabled)."""
-    parts = [f"[{source}] {bar(done, total)}", f"{min(done, total) / 1e9:.1f} / {total / 1e9:.1f} GB"]
+    parts = [f"[{source}] {bar(done, total)}", fmt_size(done, total)]
     if files:
         parts.append(f"{files} files")
     if switch_in is not None:
@@ -155,7 +165,8 @@ def main(d, total_s, stall_s="0", min_mbs="0", manifest=""):
     win_t, win_b, eta_rate = now0, t_part, 0.0
 
     def stop(*_):
-        sys.stderr.write(f"\r{fit(state['text'])}\033[K\n")
+        sys.stderr.write("\r\033[K")
+        sys.stderr.flush()
         sys.exit(0)
     signal.signal(signal.SIGTERM, stop)
     while True:
@@ -179,7 +190,8 @@ def main(d, total_s, stall_s="0", min_mbs="0", manifest=""):
             if wt >= stall and (done - win_b) >= wt * min_bps:
                 win_t, win_b = now, done
                 wt = 0
-            if idle >= 4 or (wt >= 4 and (done - win_b) / wt < min_bps):
+            # Only apply the throughput floor when the download is large enough to sustain it; tiny updates still trip on idle stalls.
+            if idle >= 4 or (total >= stall * min_bps and wt >= 4 and (done - win_b) / wt < min_bps):
                 switch_in = max(0, stall - wt)
         files_s = f"{min(max(0, f_now - base_files), ftotal)}/{ftotal}" if ftotal > 0 else None
         cur_name = active_file(prev_partials, cur_partials, names)
@@ -204,5 +216,6 @@ if __name__ == "__main__":
         assert line(1e9, 2e9, 1.2e6, 0, switch_in=3).endswith("1.2 MB/s · switching to ModelScope in 3 s")
         assert dur(0.2) == "1 s" and dur(45) == "45 s" and dur(80) == "1 min 20 s" and dur(600) == "10 min"
         assert elapsed_s(9) == "9s" and elapsed_s(533) == "8m 53s" and elapsed_s(3665) == "1h 01m"
+        assert fmt_size(1.2e6, 5.4e6) == "1.2 / 5.4 MB" and fmt_size(5e3, 24e3) == "5 / 24 KB"
         sys.exit(0)
     sys.exit(main(*sys.argv[1:6]))

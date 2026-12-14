@@ -17,10 +17,10 @@ def chat(content, max_tokens):
 
 model = json.load(urllib.request.urlopen(urllib.request.Request(url + "/v1/models", headers=HDR), timeout=10))["data"][0]["id"]
 txt = chat("Reply with exactly: OK", 400)["choices"][0]["message"].get("content") or ""
-print(f"      answer: {txt.strip()[:40]!r}")
+print(f"  answer: {txt.strip()[:40]!r}")
 assert "OK" in txt, "no OK in the reply"
 t0 = time.time()
 n = chat("Count from 1 to 80, digits only, no spaces.", 300)["usage"]["completion_tokens"]
 tps = n / (time.time() - t0)
-print(f"      decode: {n} tok = {tps:.1f} t/s (need > {min_tps:g})")
+print(f"  decode: {n} tok = {tps:.1f} t/s (need > {min_tps:g})")
 assert tps > min_tps, f"decode {tps:.1f} t/s below {min_tps:g}"

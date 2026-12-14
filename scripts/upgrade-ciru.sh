@@ -178,7 +178,7 @@ python3 "$REPO/scripts/engine-acceptance.py" "$URL" 20 || rollback "acceptance"
 if [ "$OLD_LABEL" = "$LABEL" ]; then
   echo "[4/4] pinning CIRU $LABEL"
 else
-  echo "[4/4] updating pin $OLD_LABEL -> $LABEL"
+  echo "[4/4] updating pin $OLD_LABEL → $LABEL"
 fi
 if [ "$LOOM" = 1 ]; then
   if [ "$TAG" != "$CUR" ]; then

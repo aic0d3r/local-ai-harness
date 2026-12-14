@@ -387,8 +387,10 @@ def model_rows(ids, engine, cur, name=None, groups=None):
     first = ""
     if not tui.fits(list(build(6))):  # an 80-column window: the tag moves to a note, as in the model menu
         w[5], first = 0, "first = current; " * (cur in ids)
+    has_dl = any(" GB" in r[1] for r in rows)
     rows = build(6)
-    note = first + "GB = download" + ("; RAM = Strata's figure (Flash-Next: RAM+VRAM)" if engine == "strata" else "") if any(w[1:3]) else ""
+    note_parts = [p for p in ("GB = download" if has_dl else "", "RAM = Strata's figure (Flash-Next: RAM+VRAM)" if engine == "strata" and w[2] else "") if p]
+    note = first + "; ".join(note_parts) if (first or note_parts) else ""
     speed = f"t/s = decode measured here with your {common.weights_pref()} weights" + (", ~ = published" if pub else "") if w[4] else ""
     return rows, [n for n in (note, speed) if n]
 

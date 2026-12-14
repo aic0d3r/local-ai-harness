@@ -1224,10 +1224,12 @@ def cmd_setup(a):
             ("tune", not (a.no_tune or tuned) and "measure speed (<2 min)")) if s]
         items = config_menu.choices_items(eng)
         mine = [i for i in items if i.startswith(("model ", "weights "))]
+        extras = [i for i in items if i not in mine]
         width = tui.term_width() + 2
+        extras_units = ([f"{it} ·" for it in extras[:-1]] + [extras[-1]] if extras else []) + ["(change: ./harness config)"]
         print("\n" + tui.paint("1", "your choices") + "\n" + tui.summary_row("engine", [f"{it} ·" for it in [common.ename(eng), *mine][:-1]] + [mine[-1]], width)
-              + "\n" + tui.summary_row("extras", " · ".join(i for i in items if i not in mine) + " (change: ./harness config)", width))
-        print("\n" + tui.paint("1", "about to") + "\n" + "".join(textwrap.fill(s, tui.term_width(), initial_indent=f"  {n}. ", subsequent_indent="     ") + "\n" for n, (_, s) in enumerate(steps, 1)))
+              + "\n" + tui.summary_row("extras", extras_units, width))
+        print("\n" + tui.paint("1", "about to") + "\n" + "\n".join(textwrap.fill(s, tui.term_width(), initial_indent=f"  {n}. ", subsequent_indent="     ") for n, (_, s) in enumerate(steps, 1)))
         if not tui.ask_yn("Continue?", True):
             sys.exit("nothing changed")  # main() puts the answers back
     UNDO = None

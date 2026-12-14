@@ -806,13 +806,17 @@ def update_offer(eng):
     if pref != "1" or not sys.stdin.isatty():
         return ""
     msg = engine_update(eng)
-    return msg.split(" · ")[0] if msg and offer_upgrade(eng, msg) else ""
+    return msg.split(" · notes:", 1)[0] if msg and offer_upgrade(eng, msg, deferred=True) else ""
 
 
-def offer_upgrade(eng, msg):
-    """The update notice, then 'Upgrade now?' when eng has an upgrader. -> True if yes."""
+def offer_upgrade(eng, msg, deferred=False):
+    """The update notice, then the upgrade prompt when eng has an upgrader. -> True if yes."""
+    if sys.stdin.isatty():
+        print()
     tui.notice(msg)
-    return bool(upgrader(eng)) and tui.ask_yn(f"Upgrade {common.ename(eng)} now? restarts it, checks it, rolls back on failure")
+    q = (f"Include {common.ename(eng)} upgrade? checks it after starting, rolls back on failure" if deferred
+         else f"Upgrade {common.ename(eng)} now? restarts it, checks it, rolls back on failure")
+    return bool(upgrader(eng)) and tui.ask_yn(q)
 
 
 def cmd_update_check(a):

@@ -75,7 +75,7 @@ echo "      answering on :$PORT"
 echo "[3/4] answer + decode check"
 python3 "$REPO/scripts/engine-acceptance.py" "$URL" 15 || rollback "acceptance"
 
-echo "[4/4] updating pin $CUR -> $TAG"
+echo "[4/4] updating pin $CUR → $TAG"
 pin_set GUFO_VERSION "$DEF_VER" "$TAG" && pin_set GUFO_DIGEST "$DEF_DIGEST" "$DIGEST" \
   || { echo "FAIL: could not write $PINS - pin unchanged"; exit 1; }
 # keep only $TAG and the rollback ($CUR): older images go (~7 GB each)

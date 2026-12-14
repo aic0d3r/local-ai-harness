@@ -190,7 +190,7 @@ else
   echo "      pi answered, clean exit"
 fi
 
-echo "[6/6] updating pin $CUR -> $TAG"
+echo "[6/6] updating pin $CUR → $TAG"
 DIGEST=$(docker image inspect -f '{{index .RepoDigests 0}}' "$IMG:$TAG" 2>/dev/null | cut -d@ -f2)
 case "$DIGEST" in sha256:*) ;; *) echo "FAIL: no registry digest for $IMG:$TAG - pin unchanged"; exit 1 ;; esac
 # stored per user (harness-pins), not in the tracked launcher: the checkout stays clean so harness updates keep working

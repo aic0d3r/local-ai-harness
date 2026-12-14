@@ -289,3 +289,23 @@ finally:
     h.subprocess.run = real_run
 assert got == wide_opt and gum_seen and "\u2026" in gum_seen[0][-1], (got, gum_seen)
 print("ok: choose keeps gum on wide/ANSI rows and maps plain output back to the exact option")
+
+# setup UX: notice splits notes URL, OK: gets ✓ under StepTracker, summary_row keeps ·-items whole, update_offer preserves CIRU version
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    h.tui.notice("CIRU · Ciru CROWN Q8-class befa0be → a760efe · notes: https://huggingface.co/ciruai/Qwen4-35B-A3B-Ciru-CROWN/commits/main")
+assert buf.getvalue() == "CIRU · Ciru CROWN Q8-class befa0be → a760efe\n  notes: https://huggingface.co/ciruai/Qwen4-35B-A3B-Ciru-CROWN/commits/main\n", buf.getvalue()
+assert h.tui.format_sub_prefix("OK: CIRU befa0be → a760efe, validated and pinned") == "  ✓ CIRU befa0be → a760efe, validated and pinned"
+row = h.tui.summary_row("extras", ["preset balanced ·", "sidecar off ·", "voice off ·", "update check on ·", "bench sharing ask", "(change: ./harness config)"], 80)
+assert "bench sharing ask" in row, row  # never split mid-phrase across lines
+import upkeep as _upkeep
+real_eu, real_ou, real_pref = _upkeep.engine_update, _upkeep.offer_upgrade, _upkeep.common.update_pref
+try:
+    _upkeep.common.update_pref = lambda: "1"
+    _upkeep.engine_update = lambda e: "CIRU · Ciru CROWN Q8-class befa0be → a760efe · notes: https://example.com"
+    _upkeep.offer_upgrade = lambda e, m, deferred=False: deferred is True
+    with fake(Tty()):
+        assert _upkeep.update_offer("ciru") == "CIRU · Ciru CROWN Q8-class befa0be → a760efe"
+finally:
+    _upkeep.engine_update, _upkeep.offer_upgrade, _upkeep.common.update_pref = real_eu, real_ou, real_pref
+print("ok: setup UX polish (notice URL split, OK -> ✓, extras wrapping, CIRU update_offer label)")
