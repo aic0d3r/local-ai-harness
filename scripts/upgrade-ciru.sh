@@ -34,10 +34,10 @@ if [ "$LOOM" = 1 ]; then
   CUR=$(ls -d "$LOOM_VENV"/lib/python*/site-packages/hrx_loom-*.dist-info 2>/dev/null | head -1 | sed 's|.*/hrx_loom-||;s|\.dist-info$||')
   CUR=${CUR:-$(pin_value CIRU_LOOM_VERSION "$DEF")}
   PIN=CIRU_LOOM_VERSION
-  read -r HF_REPO CUR_REV < <(CIRU_FAMILY="$FAMILY" bash "$START" --print-hf)
+  read -r HF_REPO PIN_REV < <(CIRU_FAMILY="$FAMILY" bash "$START" --print-hf)
   MDIR=$(dirname "$(CIRU_FAMILY="$FAMILY" bash "$START" --print-model)")
   DISK_REV=$(cat "$MDIR/.hf-rev" 2>/dev/null || true)
-  [ -n "$DISK_REV" ] && CUR_REV="$DISK_REV"
+  CUR_REV="${DISK_REV:-$PIN_REV}"
   if [ "$FAMILY" = qwen4-ultra ]; then
     REV_PIN=CIRU_ULTRA_REV; DEF_REV=$(grep -oE '^DEFAULT_ULTRA_REV=[0-9a-f]+' "$START" | cut -d= -f2)
   elif [ "$FAMILY" = qwen4-crown ]; then
@@ -58,7 +58,7 @@ if [ "$LOOM" = 1 ]; then
   fi
   # pre-.hf-rev install: if the launcher default was already bumped to $NEW_REV, force a sync so disk catches up
   NEED_REV=0
-  [ "$NEW_REV" != "$CUR_REV" ] || { [ -z "$DISK_REV" ] && [ -d "$MDIR" ] && [ -z "$ARG" ]; } && NEED_REV=1
+  [ "$NEW_REV" != "$CUR_REV" ] || [ "$NEW_REV" != "$PIN_REV" ] || { [ -z "$DISK_REV" ] && [ -d "$MDIR" ] && [ -z "$ARG" ]; } && NEED_REV=1
   [ "$TAG" = "$CUR" ] && [ "$NEED_REV" = 0 ] && { echo "already on hrx-loom $CUR (${CUR_REV:0:7}) - nothing to do"; exit 0; }
   OLD_VER=$(sed -nE 's/^# .*\b(v[0-9]+(\.[0-9]+)+)\b.*/\1/p' "$MDIR/README.md" 2>/dev/null | head -1)
   NEW_VER=""
@@ -184,8 +184,8 @@ if [ "$LOOM" = 1 ]; then
   if [ "$TAG" != "$CUR" ]; then
     pin_set "$PIN" "$DEF" "$TAG" "$CUR" || { echo "FAIL: could not write $PINS - pin unchanged"; exit 1; }
   fi
-  if [ "$NEW_REV" != "$CUR_REV" ]; then
-    pin_set "$REV_PIN" "$DEF_REV" "$NEW_REV" "$CUR_REV" || { echo "FAIL: could not write $PINS - pin unchanged"; exit 1; }
+  if [ "$NEW_REV" != "$CUR_REV" ] || [ "$NEW_REV" != "$PIN_REV" ]; then
+    pin_set "$REV_PIN" "$DEF_REV" "$NEW_REV" "${PIN_REV:-$CUR_REV}" || { echo "FAIL: could not write $PINS - pin unchanged"; exit 1; }
   fi
 else
   pin_set "$PIN" "$DEF" "$TAG" "$CUR" || { echo "FAIL: could not write $PINS - pin unchanged"; exit 1; }

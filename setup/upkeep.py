@@ -184,13 +184,12 @@ def engine_update(engine):
                 return remember_update(engine, f"CIRU hrx-loom {vtag(have)} → {vtag(new)} · {tail}")
             hf = common.launcher_out("server/start-ciru.sh", "--print-hf", CIRU_FAMILY=common.engine_model(engine)).split()
             if len(hf) == 2:
-                hf_repo, have_rev = hf
+                hf_repo, pin_rev = hf
                 new_rev = json.load(common.http(f"https://huggingface.co/api/models/{hf_repo}")).get("sha", "")
                 mdir = os.path.dirname(common.launcher_out("server/start-ciru.sh", "--print-model", CIRU_FAMILY=common.engine_model(engine)))
                 rev_file = os.path.join(mdir, ".hf-rev")
                 disk_rev = open(rev_file).read().strip() if os.path.isfile(rev_file) else ""
-                if disk_rev:
-                    have_rev = disk_rev
+                have_rev = disk_rev if disk_rev and disk_rev != new_rev else pin_rev
                 a_lbl = _local_ciru_ver(common.engine_model(engine))
                 b_lbl = _hf_ver(hf_repo, new_rev) if new_rev else ""
                 # Detect both SHA drift (tracked via .hf-rev / pin) and pre-.hf-rev installs whose README title lags behind remote
