@@ -2041,6 +2041,8 @@ pw("firmware/acpi/platform_profile", "balanced\n"); assert h.benchmarks.power_pr
 pw("class/powercap/intel-rapl:0/constraint_0_power_limit_uw", "45000000\n"); assert h.benchmarks.power_profile(ps) == "45W"
 pw("class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw", "28000000\n"); assert h.benchmarks.power_profile(ps) == "28W"
 pw("class/firmware-attributes/lenovo-wmi-other/attributes/ppt_pl1_spl/current_value", "65\n"); assert h.benchmarks.power_profile(ps) == "65W"
+pw("class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/current_value", "60\n"); assert h.benchmarks.power_profile(ps) == "60W"
+pw("devices/platform/asus-nb-wmi/ppt_pl1_spl", "70\n"); assert h.benchmarks.power_profile(ps) == "70W"
 pw("class/hwmon/hwmon0/name", "xe\n"); pw("class/hwmon/hwmon0/power1_max", "190000000\n"); assert h.benchmarks.power_profile(ps) == "190W"
 pw("class/hwmon/hwmon1/name", "amdgpu\n"); pw("class/hwmon/hwmon1/power1_cap", "300000000\n"); assert h.benchmarks.power_profile(ps) == "300W"
 # the server's own answer: a vLLM weights folder (CIRU: NVFP4), Ollama's /api/show, a llama.cpp-style model_path

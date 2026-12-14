@@ -137,7 +137,8 @@ def power_profile(_sys="/sys"):
                         return f"{round(uw / 1e6)}W"
                 except (OSError, ValueError):
                     pass
-    for p in (f"{_sys}/class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/current_value",
+    for p in (f"{_sys}/devices/platform/asus-nb-wmi/ppt_pl1_spl",
+              f"{_sys}/class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/current_value",
               f"{_sys}/class/firmware-attributes/lenovo-wmi-other/attributes/ppt_pl1_spl/current_value"):
         try:
             w = int(open(p).read().strip())
