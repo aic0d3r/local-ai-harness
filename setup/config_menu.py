@@ -141,12 +141,12 @@ def _config_menu():
                 "subagents at once"),
             *([("vision", "vision", "on" if common.vision_on() else "off", "image input; off frees ~1 GB, next start")] if eng and common.vision_switch(eng) else []),
             ("update", "update check", "on" if upd == "1" else "off", upd_desc),
-            ("share", "bench sharing", "off" if benchmarks.share_pref() == "0" else "ask", "offer to post speeds after a probe"),
+            ("share", "bench sharing", "off" if benchmarks.share_pref() == "0" else "ask", "offer to post probe speeds"),
             *([("osmos-budget", "osmos memory", *osmos_budget_row())] if eng == "osmos" else [])],
             "upkeep": [
             *([("upgrade", "upgrade", newer.split(" · ")[0], "restarts, rolls back on failure")] if newer else []),
-            *([("rollback", "rollback", f"{common.ename(eng)} {upkeep.pin_label(rb[0])} -> {upkeep.pin_label(rb[1])}", "undoes the last upgrade")] if rb else []),
-            *([("prune", "reclaim", f"{old / 1e9:.1f} GB", "old engine versions, weights nothing loads")] if old else []),
+            *([("rollback", "rollback", f"{common.ename(eng)} {upkeep.pin_label(rb[0])} → {upkeep.pin_label(rb[1])}", "undoes the last upgrade")] if rb else []),
+            *([("prune", "reclaim", f"{old / 1e9:.1f} GB", "old versions, unused weights")] if old else []),
             *([("hints", "sudo hints", "shown", "one-time system tips")] if os.path.exists(hints) else [])]}
         cells = [c for g in groups.values() for c in g]
         # align column 2 over short values (<=22 chars) so long model/running lines don't push every other row's help off-screen
@@ -154,7 +154,7 @@ def _config_menu():
         def fmt_row(k, n, v, d, desc):
             pad = " " * max(0, w[1] - len(v)) if desc and d else ""
             val = tui.paint("33", v) if k == "prune" and old >= 20e9 else v
-            return f"{n:<{w[0]}}  {val}{pad}" + (f"  {d}" if desc and d else "")
+            return f"{n:<{w[0]}}  {val}{pad}" + (f"  {tui.paint('2', d)}" if desc and d else "")
         plain = lambda desc: [f"{n:<{w[0]}}  " + (f"{v:<{w[1]}}  {d}" if desc and d and len(v) <= w[1] else f"{v}  {d}" if desc and d else v) for _, n, v, d in cells]  # noqa: E731
         show_desc = tui.fits(plain(True))
         row = {k: fmt_row(k, n, v, d, show_desc) for k, n, v, d in cells}

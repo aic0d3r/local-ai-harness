@@ -269,3 +269,23 @@ wide_json = __import__("json").dumps(["everything \033[1;31m(200.0 GB)\033[0m", 
 rc, out = pty_run([sys.executable, "-c", PY_PICK, os.path.join(ROOT, "setup"), "", wide_json], 80, keys=(b"\x1b[B \r",))
 assert rc == 0 and "pick numbers" not in out and "\u2026" in out and 'PICKED ["gufo: ' in out, (rc, out)
 print("ok: pick_rows ticks/unticks with space, handles empty Enter, Esc back, batched keys, and wide/colored rows")
+
+# choose() with gum: wide and ANSI-colored rows stay in arrow mode (clipped with '…') and map back to the exact original option
+wide_opt = "reclaim        \033[33m678.0 GB\033[0m  \033[2m" + "x" * 210 + "\033[0m"
+assert h.tui.fits(["\033[33m" + "a" * 198 + "\033[0m"])  # ANSI escapes do not count toward visible width
+real_run = h.subprocess.run
+gum_seen = []
+try:
+    with fake(Tty()), contextlib.redirect_stdout(io.StringIO()):
+        h.shutil.which = lambda c, *a, **k: "/usr/bin/gum"
+        def fake_gum(cmd, **kw):
+            gum_seen.append(cmd)
+            # gum prints the plain (ANSI-stripped) text of the chosen row
+            plain = h.tui._ANSI.sub("", cmd[-1])
+            return types.SimpleNamespace(returncode=0, stdout=plain + "\n")
+        h.subprocess.run = fake_gum
+        got = h.choose("Change which setting?", ["── upkeep", "other", wide_opt], False, esc="done", headers=["── upkeep"])
+finally:
+    h.subprocess.run = real_run
+assert got == wide_opt and gum_seen and "\u2026" in gum_seen[0][-1], (got, gum_seen)
+print("ok: choose keeps gum on wide/ANSI rows and maps plain output back to the exact option")

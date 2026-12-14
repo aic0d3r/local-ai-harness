@@ -82,15 +82,37 @@ def gum_hint(esc, search=False):
     return paint("2", f"  \u2191\u2193 move \u00b7 Enter picks \u00b7 {esc_label(esc)}")
 
 
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _clip(text, width):
+    """Truncate text to visible width with '…', keeping ANSI escapes intact and closed."""
+    if len(_ANSI.sub("", text)) <= width:
+        return text
+    out, vis, styled = [], 0, False
+    for tok in re.split(r"(\x1b\[[0-9;]*m)", text):
+        if tok.startswith("\x1b["):
+            out.append(tok)
+            styled = True
+        else:
+            take = tok[:max(0, width - 1 - vis)]
+            out.append(take)
+            vis += len(take)
+            if vis >= width - 1:
+                break
+    out.append("\u2026" + ("\033[0m" if styled else ""))
+    return "".join(out)
+
+
 def fits(options):
-    """True when every label fits the terminal: gum cuts a longer one off mid-word instead of wrapping it."""
+    """True when every label's visible width fits the terminal."""
     w = shutil.get_terminal_size().columns if sys.stdout.isatty() else 200
-    return all(len(o) + 2 <= w for o in options)  # +2: gum's cursor prefix
+    return all(len(_ANSI.sub("", o)) + 2 <= w for o in options)  # +2: gum's cursor prefix
 
 
 def choose(question, options, yes, esc=None, notes=(), headers=(), start=None):
-    """notes: detail lines printed wrapped under the question. A row's detail goes here, not into its label: gum cuts a
-    label at the window edge, and a label too wide drops the menu to the numbered list.
+    """notes: detail lines printed wrapped under the question. A row's detail goes here, not into its label: wide labels clip
+    with '…' in gum rather than dropping to the numbered list.
     headers: options that only title the rows under them (dim; picking one redraws the menu), never returned.
     start: the row the cursor starts on (a redrawn menu keeps it on the row just changed)."""
     real = [o for o in options if o not in headers]
@@ -99,32 +121,37 @@ def choose(question, options, yes, esc=None, notes=(), headers=(), start=None):
     if not sys.stdin.isatty():
         no_terminal(question, real[0])
         return real[0]
-    if shutil.which("gum") and fits(options):
+    if shutil.which("gum"):
         # a long menu gets a search line (gum filter); it has no title rows, so a menu with headers stays gum choose
         search = not headers and len(real) > SEARCH_ROWS
-        print(question_text(question, notes))  # also the fallback: labels too wide for gum wrap here instead of being cut off
+        print(question_text(question, notes))
         print(gum_hint(esc, search))
         # stdout only: gum draws its menu on stderr, so capturing stderr leaves the user a blank screen
         # gum shows 10 rows by default and pages the rest behind a bare "••"; every row fits unless the window is short
         h = min(len(options), max(5, shutil.get_terminal_size().lines - 4))
-        at = start if start in real else real[0]  # the cursor starts on a row you can pick, not on a title
+        w = max(10, shutil.get_terminal_size().columns - 2) if sys.stdout.isatty() else 200
+        disp_of = {o: _clip(paint("2", o) if o in headers else o, w) for o in options}
+        plain_to_orig = {_ANSI.sub("", disp_of[o]).strip(): o for o in real}
+        header_plains = {_ANSI.sub("", disp_of[o]).strip(): disp_of[o] for o in headers}
+        shown = [disp_of[o] for o in options]
+        shown_real = [disp_of[o] for o in real]
+        at = disp_of[start if start in real else real[0]]  # the cursor starts on a row you can pick, not on a title
         while True:
-            shown = [paint("2", o) if o in headers else o for o in options]
             sel = at.replace(",", "\\,")  # gum splits --selected on commas: 'restarts, rolls back' matched nothing, the cursor fell to the top
-            cmd = ([*GUM_FILTER, f"--height={h + 1}", *real] if search else  # +1: the search line; no --selected, the cursor starts on top
+            cmd = ([*GUM_FILTER, f"--height={h + 1}", *shown_real] if search else  # +1: the search line; no --selected, the cursor starts on top
                    [*GUM_CHOOSE, f"--height={h}", *([f"--selected={sel}"] if headers or start else []), *shown])
             r = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
             out = r.stdout.strip()  # gum prints the plain text of a painted row
             if search and not out and r.returncode == 0:  # Enter on a search that matched nothing: say so, ask again
                 print(paint("2", f"  nothing matched; all {len(real)} rows again"))
                 continue
-            if out and out in [t.strip() for t in headers]:  # a title: nothing to pick, the menu stays with the cursor there
-                at = shown[[o.strip() for o in options].index(out)]  # --selected matches the row as drawn, paint included
+            if out and out in header_plains:  # a title: nothing to pick, the menu stays with the cursor there
+                at = header_plains[out]  # --selected matches the row as drawn, paint included
                 continue
             break
-        if out:  # gum trims the line it prints: map it back to the exact option (labels can start with a space)
+        if out:  # gum trims and strips ANSI from the line it prints: map it back to the exact option
             print(paint(orange(), ">") + f" {out}")  # gum clears its menu: keep the answer on screen, as a yes/no does
-            return next((o for o in real if o.strip() == out), out)
+            return plain_to_orig.get(out, out)
         if r.returncode == 130:  # Ctrl-C: quit everything, even in a submenu (gum exits 1 for a bare Esc, and for q)
             cancel()
         if r.returncode == 1:  # Esc or q: back one level
@@ -164,28 +191,6 @@ def choose(question, options, yes, esc=None, notes=(), headers=(), start=None):
         if a.isdigit() and 0 < int(a) <= len(options):
             return options[int(a) - 1]
         print(paint("2", f"  type 1-{len(options)}, Enter for 1, or {back2}"))
-
-
-_ANSI = re.compile(r"\x1b\[[0-9;]*m")
-
-
-def _clip(text, width):
-    """Truncate text to visible width with '…', keeping ANSI escapes intact and closed."""
-    if len(_ANSI.sub("", text)) <= width:
-        return text
-    out, vis, styled = [], 0, False
-    for tok in re.split(r"(\x1b\[[0-9;]*m)", text):
-        if tok.startswith("\x1b["):
-            out.append(tok)
-            styled = True
-        else:
-            take = tok[:max(0, width - 1 - vis)]
-            out.append(take)
-            vis += len(take)
-            if vis >= width - 1:
-                break
-    out.append("\u2026" + ("\033[0m" if styled else ""))
-    return "".join(out)
 
 
 def pick_rows(question, rows, esc=None, notes=()):

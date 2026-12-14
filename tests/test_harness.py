@@ -1548,6 +1548,7 @@ assert h.pin_value("GUFO_VERSION", dg) == "0.40.0" and h.rollback_pins("gufo"), 
 os.remove(h.MODEL_FILE) if had_model is None else open(h.MODEL_FILE, "w").write(had_model)
 os.remove(f"{h.AGENT}/harness-pins")
 assert h.short_pin("ghcr.io/x@sha256:30370c206723e1c1") == "30370c206723" and h.short_pin("0.21.0") == "0.21.0"
+assert h.short_pin("75cf69347241302f19d0e9e13c43bc63647ff304") == "75cf693"
 # prune keeps the version in force (bbb) and the rollback (aaa), deletes the rest (ccc: untagged, then by id). Keep (forget
 # the rollback) drops PREV and prunes, so aaa goes too; the pin in force stays
 dd = re.search(r"^DEFAULT_DIGEST=(\S+)", open(os.path.join(h.REPO, "server/start-gufo-flashnext.sh")).read(), re.M).group(1)

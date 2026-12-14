@@ -328,8 +328,10 @@ def rollback_pins(eng):
 
 
 def short_pin(v):
-    """'0.21.0' stays; an image ref 'ghcr.io/x@sha256:30370c2067...' -> '30370c206723'."""
-    return v.rsplit("@sha256:", 1)[1][:12] if "@sha256:" in v else v
+    """'0.21.0' stays; an image ref 'ghcr.io/x@sha256:30370c2067...' -> '30370c206723'; a 40-char git SHA -> 7 chars."""
+    if "@sha256:" in v:
+        return v.rsplit("@sha256:", 1)[1][:12]
+    return v[:7] if re.fullmatch(r"[0-9a-f]{40}", v) else v
 
 
 def pin_label(v):
