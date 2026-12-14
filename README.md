@@ -42,6 +42,26 @@ Setup probes your hardware and live prefill/decode speeds, then configures pi fo
 box. Context size, output limits, compaction reserve, thinking levels, sampling temperature, and vision caps adjust
 every time you switch models or engines, so sessions stay fast without manual config edits.
 
+### Parallel subagent streams
+
+Most local setups run one coding turn at a time even when the GPU can batch 4 to 8 streams. Local AI Harness sizes
+both sides together: `./harness tune` probes parallel decode at 1, 2, 4, and 8 streams, `./harness config` exposes
+`parallel` and CIRU presets (`balanced`, `interactive`, `long-1m`), `gufo` opens `-j 4` sessions for Qwen4 on 96+ GiB
+hosts, and `strix-llama.cpp` opens `-np 2` slots for Qwen4 at 262K context. Inside pi, the `subagent` tool runs
+isolated child sessions in parallel, catches empty exit-0 replies as failures, and prints wall time, aggregate output
+t/s, and prefix-cache hit rate in the footer.
+
+Measured on a 128 GB Strix Halo (70 W) running CIRU MASTERCLASS v6.1 (`vision-mtp-256k`, `prefix_cache_capacity: 16`):
+
+| Workload | 1 stream | 4 streams | 8 streams | Scaling |
+|---|---|---|---|---|
+| Raw decode (`./harness bench --streams 1,2,4,8`, 3 runs) | 137.1 t/s | 278.5 t/s (69.6/stream) | **368.7 t/s** (46.1/stream) | **2.69x** aggregate |
+| 8-file multi-turn pi subagent audit (`--thinking off`, 8/8 ok) | 76.5 s · 85.4 t/s agg · 34% cache | 24.8 s · 95.1 t/s agg · 32% cache | **21.7 s** · **113.9 t/s agg** · 31% cache | **3.53x** wall (1.33x tok/s) |
+
+With v6.1's 16-slot prefix cache, all 8 subagents keep their multi-turn cache hit rate intact (31% vs 34% serial)
+instead of evicting checkpoints between turns. On v6.0's older 2-slot cache, 8 parallel workers dropped to 6% cache
+hit and ran slower than 4, so `auto` defaults conservatively to 4 workers until you raise it in `./harness config -> parallel`.
+
 ### Built-in speed and token stack
 
 Every layer keeps unnecessary tokens off your main model ([measured A/B gains](#faster-more-accurate-fewer-tokens)):

@@ -139,6 +139,8 @@ def _config_menu():
             ("voice", "voice", "on" if voice else "off", "Lemonade STT/TTS"),
             ("parallel", "parallel", f"auto ({auto_n})" if par == "auto" else "1 (off)" if par == 1 else str(par),
                 "subagents at once"),
+            ("sandbox", "sandbox", common.jget(common.EXTRAS, {}).get("sandbox", "relaxed"),
+                "bash bwrap when tainted"),
             *([("vision", "vision", "on" if common.vision_on() else "off", "image input; off frees ~1 GB, next start")] if eng and common.vision_switch(eng) else []),
             ("update", "update check", "on" if upd == "1" else "off", upd_desc),
             ("share", "bench sharing", "off" if benchmarks.share_pref() == "0" else "ask", "offer to post probe speeds"),
@@ -290,6 +292,18 @@ def _config_menu():
                 continue
             st = common.jget(common.EXTRAS, {})
             st["parallel"] = "auto" if got.startswith("auto") else int(got.split()[0])
+            common.jput(common.EXTRAS, st)
+        elif k == "sandbox":
+            got = tui.choose("Bash sandbox (taint-gate bwrap, takes effect immediately)?", [
+                "relaxed  (default) RO root + hidden secrets, keeps net & GPU",
+                "tainted  strict: also drops network (--unshare-net) when tainted",
+                "always   RO root on every command, strict when tainted",
+                "off      disable bwrap sandbox",
+            ], False, esc=tui.BACK)
+            if got is tui.BACK:
+                continue
+            st = common.jget(common.EXTRAS, {})
+            st["sandbox"] = got.split()[0]
             common.jput(common.EXTRAS, st)
         elif k == "osmos-budget":
             os.makedirs(common.AGENT, exist_ok=True)

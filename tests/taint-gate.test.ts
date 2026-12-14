@@ -282,6 +282,16 @@ test("wrapBwrap builds RO-root + RW-cwd/tmp untainted, and adds --unshare-net + 
 	expect(dirty).toContain("'--tmpfs' '/home/me/.ssh'");
 	expect(dirty).toContain("'--ro-bind' '/dev/null' '/home/me/.netrc'");
 	expect(dirty).not.toContain("/home/me/.aws");
+
+	const withGpu = new Set(["/home/me/.ssh", "/home/me/.netrc", "/dev/dri", "/dev/kfd"]);
+	const relaxed = wrapBwrap("curl http://127.0.0.1:18753/v1/models", CWD, {
+		tainted: true, relaxed: true, exists: (p) => withGpu.has(p), home: "/home/me", tmpdir: "/tmp",
+	});
+	expect(relaxed).not.toContain("--unshare-net");
+	expect(relaxed).toContain("'--dev-bind' '/dev/dri' '/dev/dri'");
+	expect(relaxed).toContain("'--dev-bind' '/dev/kfd' '/dev/kfd'");
+	expect(relaxed).toContain("'--tmpfs' '/home/me/.ssh'");
+	expect(relaxed).toContain("'--ro-bind' '/dev/null' '/home/me/.netrc'");
 });
 
 test("real bwrap sandbox: allows writes in cwd, blocks writes outside cwd, hides secrets when tainted", () => {
@@ -311,9 +321,10 @@ test("real bwrap sandbox: allows writes in cwd, blocks writes outside cwd, hides
 	}
 });
 
-test("parseSandboxMode defaults to tainted and handles always / off", () => {
-	expect(parseSandboxMode(undefined)).toBe("tainted");
-	expect(parseSandboxMode("")).toBe("tainted");
+test("parseSandboxMode defaults to relaxed and handles tainted / always / off", () => {
+	expect(parseSandboxMode(undefined)).toBe("relaxed");
+	expect(parseSandboxMode("")).toBe("relaxed");
+	expect(parseSandboxMode("relaxed")).toBe("relaxed");
 	expect(parseSandboxMode("tainted")).toBe("tainted");
 	expect(parseSandboxMode("always")).toBe("always");
 	expect(parseSandboxMode("1")).toBe("always");
@@ -323,17 +334,25 @@ test("parseSandboxMode defaults to tainted and handles always / off", () => {
 	expect(parseSandboxMode("false")).toBe("off");
 });
 
-test("sandbox defaults to tainted-only and /sandbox switches between tainted, always, and off", async () => {
+test("sandbox defaults to relaxed and /sandbox switches between relaxed, tainted, always, and off", async () => {
 	if (!hasBwrap()) return;
 	const prev = process.env.TAINT_GATE_SANDBOX;
 	delete process.env.TAINT_GATE_SANDBOX;
+	const extrasFile = path.join("/tmp", "harness-extras.json");
+	const prevExtras = fs.existsSync(extrasFile) ? fs.readFileSync(extrasFile, "utf8") : null;
+	if (prevExtras !== null) fs.rmSync(extrasFile, { force: true });
 	try {
 		const h = wire();
 		const hook = h.spawnHook()!;
-		// default (tainted): untainted command runs unwrapped
+		// default (relaxed): untainted command runs unwrapped
 		expect(hook({ command: "kpackagetool6 -u pkg", cwd: CWD, env: {} }).command).toBe("kpackagetool6 -u pkg");
-		// tainted: wrapped with --unshare-net
+		// tainted under relaxed: wrapped with RO root + hidden secrets, NO --unshare-net
 		await h.tool_result({ toolName: "webfetch", input: {}, content: [] });
+		const relCmd = hook({ command: "ls", cwd: CWD, env: {} }).command;
+		expect(relCmd).toContain("'--ro-bind' '/' '/'");
+		expect(relCmd).not.toContain("--unshare-net");
+		// /sandbox tainted: strict, adds --unshare-net
+		expect(await h["cmd:sandbox"].handler("tainted")).toContain("sandbox: tainted");
 		expect(hook({ command: "ls", cwd: CWD, env: {} }).command).toContain("'--unshare-net'");
 		// /sandbox off: unwrapped even when tainted
 		expect(await h["cmd:sandbox"].handler("off")).toContain("sandbox: off");
@@ -344,11 +363,18 @@ test("sandbox defaults to tainted-only and /sandbox switches between tainted, al
 		const alwaysCmd = hook({ command: "ls", cwd: CWD, env: {} }).command;
 		expect(alwaysCmd).toContain("'--ro-bind' '/' '/'");
 		expect(alwaysCmd).not.toContain("--unshare-net");
-		// back to tainted: untainted runs unwrapped again
-		expect(await h["cmd:sandbox"].handler("tainted")).toContain("sandbox: tainted");
+		// back to relaxed: untainted runs unwrapped again
+		expect(await h["cmd:sandbox"].handler("relaxed")).toContain("sandbox: relaxed");
 		expect(hook({ command: "ls", cwd: CWD, env: {} }).command).toBe("ls");
 		expect(await h["cmd:sandbox"].handler("bogus")).toContain("unknown mode");
+		// harness-extras.json persists sandbox mode when no session override is set
+		const h2 = wire();
+		fs.writeFileSync(extrasFile, JSON.stringify({ sandbox: "off" }));
+		await h2.tool_result({ toolName: "webfetch", input: {}, content: [] });
+		expect(h2.spawnHook()!({ command: "ls", cwd: CWD, env: {} }).command).toBe("ls");
 	} finally {
+		if (prevExtras === null) fs.rmSync(extrasFile, { force: true });
+		else fs.writeFileSync(extrasFile, prevExtras);
 		if (prev === undefined) delete process.env.TAINT_GATE_SANDBOX;
 		else process.env.TAINT_GATE_SANDBOX = prev;
 	}
