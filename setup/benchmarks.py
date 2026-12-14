@@ -1,6 +1,6 @@
 """Benchmarks, ./harness tune, community --share rows, speed logs, and live monitoring."""
 import json, os, re, shutil, subprocess, sys, time, urllib.parse, urllib.request, uuid
-import common, entries, hw as _hw, upkeep
+import common, entries, hw as _hw, tui, upkeep
 
 def stream_once(port, model_id, prompt, max_tokens, timeout=None, base=None, key=None, timings=None):
     """-> (prompt_tokens, ttft_s, decode_tps) for one streamed chat completion. Decode counts tokens, not chunks: an
@@ -445,6 +445,56 @@ def publish_share(payload, table):
     return f"open and submit: {url}"
 
 
+def offer_star():
+    """One-time post-win offer to star the repo: silent gh check, gh api PUT on yes, browser fallback. Never repeats."""
+    flag = os.path.join(common.AGENT, "harness-star")
+    if os.environ.get("HARNESS_NO_STAR") or os.environ.get("CI") or os.path.exists(flag) \
+            or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return
+    repo = SHARE_REPO
+    gh = shutil.which("gh")
+    authed = False
+    if gh:
+        try:
+            authed = subprocess.run([gh, "auth", "status"], capture_output=True, stdin=subprocess.DEVNULL, timeout=4).returncode == 0
+            if authed and subprocess.run([gh, "api", f"user/starred/{repo}"], capture_output=True, stdin=subprocess.DEVNULL, timeout=4).returncode == 0:
+                os.makedirs(common.AGENT, exist_ok=True)
+                open(flag, "w").write("already\n")
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            authed = False
+    note = "uses gh; helps other local-LLM users find it" if authed else "opens GitHub in your browser; helps others find it"
+    prev = tui.IN_MENU
+    tui.IN_MENU = True  # Esc declines instead of aborting a finished command
+    try:
+        yes = tui.ask_yn(f"Star {repo.split('/')[-1]} on GitHub? ({note})", False)
+    except (KeyboardInterrupt, EOFError):
+        yes = False
+    finally:
+        tui.IN_MENU = prev
+    os.makedirs(common.AGENT, exist_ok=True)
+    if not yes:
+        open(flag, "w").write("declined\n")
+        return
+    if authed:
+        try:
+            if subprocess.run([gh, "api", "-X", "PUT", f"user/starred/{repo}"], capture_output=True, stdin=subprocess.DEVNULL, timeout=8).returncode == 0:
+                open(flag, "w").write("starred\n")
+                print(f"  {tui.paint('32', '✓')} starred {repo} — thank you!")
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    url = f"https://github.com/{repo}"
+    opened = False
+    try:
+        import webbrowser
+        opened = bool(webbrowser.open(url))
+    except Exception:
+        pass
+    open(flag, "w").write("opened\n")
+    print(f"  {'opened' if opened else 'star here:'} {url} — thank you!")
+
+
 def share_pref():
     """'0' = the post-probe offer is off (./harness config); anything else = on."""
     try:
@@ -549,6 +599,7 @@ def cmd_share(a):
         print("\n" + table + "\n" + json.dumps(payload))
     if not ask_post(payload, table):
         print(f"\nnot posted; ./harness bench --share in a terminal posts it, or paste the row at {SHARE_URL}")
+    offer_star()
 
 
 def cmd_bench(a):

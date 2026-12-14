@@ -15,6 +15,9 @@ const run = promisify(execFile);
 const AGENT_DIR = getAgentDir();
 // not "harness-update-check": that file holds setup.sh's halogen-update answer (1/0) and this stamp wiped it
 const STAMP = path.join(AGENT_DIR, "harness-update-stamp");
+const STAR_FLAG = path.join(AGENT_DIR, "harness-star");
+const STAR_SESSIONS = path.join(AGENT_DIR, "harness-star-sessions");
+const STAR_REPO = "aic0d3r/local-ai-harness";
 const DAY = 24 * 3600 * 1000;
 
 const git = (repo: string, ...a: string[]) => run("git", ["-C", repo, ...a], { timeout: 5000 }).then((r) => r.stdout.trim());
@@ -56,21 +59,52 @@ const apply = async (repo: string, { tag, n }: { tag: string; n: number }) => {
 };
 const fail = (e: any) => `harness-update failed: ${why(e)}`;
 
+// one-time nudge on the 3rd pi session if setup/bench never showed the prompt; shares harness-star with the CLI
+const maybeStarNudge = async (ctx: { ui: { notify: (m: string, level: "info" | "error") => void } }) => {
+	if (process.env.HARNESS_NO_STAR || process.env.CI || fs.existsSync(STAR_FLAG)) return;
+	let count = 0;
+	try { count = Number(fs.readFileSync(STAR_SESSIONS, "utf8").trim()) || 0; } catch { /* first session */ }
+	count += 1;
+	if (count < 3) {
+		try { fs.writeFileSync(STAR_SESSIONS, `${count}\n`); } catch { /* read-only agent dir */ }
+		return;
+	}
+	try {
+		await run("gh", ["api", `user/starred/${STAR_REPO}`], { timeout: 3000 });
+		fs.writeFileSync(STAR_FLAG, "already\n");
+		fs.rmSync(STAR_SESSIONS, { force: true });
+		return;
+	} catch { /* gh missing, not authed, not starred, or offline */ }
+	try {
+		fs.writeFileSync(STAR_FLAG, "nudged\n");
+		fs.rmSync(STAR_SESSIONS, { force: true });
+	} catch { /* ignore */ }
+	ctx.ui.notify(`Enjoying local-ai-harness? Star it on GitHub: https://github.com/${STAR_REPO}`, "info");
+};
+
 export default function (pi: ExtensionAPI) {
 	pi.on("session_start", async (_e, ctx) => {
+		let notified = false;
 		const repo = repoPath();
-		if (!repo || process.env.HARNESS_NO_UPDATE_CHECK === "1") return; // opt-out: no daily git fetch
-		try {
-			if (Date.now() - fs.statSync(STAMP).mtimeMs < DAY) return;
-		} catch { /* no stamp yet */ }
-		try {
-			const rel = await newRelease(repo);
-			fs.writeFileSync(STAMP, "");
-			if (!rel) return;
-			// opt-in only: HARNESS_AUTOUPDATE=1 applies instead of just notifying
-			if (process.env.HARNESS_AUTOUPDATE !== "1") return ctx.ui.notify(`harness ${rel.tag} is out: run /harness-update`, "info");
-			try { ctx.ui.notify(await apply(repo, rel), "info"); } catch (e) { ctx.ui.notify(fail(e), "error"); }
-		} catch { /* offline, no upstream, not a repo: stay silent, retry next start */ }
+		if (repo && process.env.HARNESS_NO_UPDATE_CHECK !== "1") { // opt-out: no daily git fetch
+			let fresh = false;
+			try {
+				fresh = Date.now() - fs.statSync(STAMP).mtimeMs < DAY;
+			} catch { /* no stamp yet */ }
+			if (!fresh) {
+				try {
+					const rel = await newRelease(repo);
+					fs.writeFileSync(STAMP, "");
+					if (rel) {
+						notified = true;
+						// opt-in only: HARNESS_AUTOUPDATE=1 applies instead of just notifying
+						if (process.env.HARNESS_AUTOUPDATE !== "1") ctx.ui.notify(`harness ${rel.tag} is out: run /harness-update`, "info");
+						else try { ctx.ui.notify(await apply(repo, rel), "info"); } catch (e) { ctx.ui.notify(fail(e), "error"); }
+					}
+				} catch { /* offline, no upstream, not a repo: stay silent, retry next start */ }
+			}
+		}
+		if (!notified) await maybeStarNudge(ctx);
 	});
 
 	pi.registerCommand("harness-update", {

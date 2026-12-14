@@ -30,6 +30,7 @@ fs.writeFileSync(path.join(work, "harness"), "#!/bin/sh\nd=\"$(dirname \"$0\")\"
 release("one", "v1.0.0");
 sh(tmp, "clone", "-q", origin, clone);
 fs.writeFileSync(path.join(agent, "harness-repo"), clone + "\n");
+fs.writeFileSync(path.join(agent, "harness-star"), "already\n"); // keep update tests isolated; star nudge tested below
 
 mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => agent }));
 const { default: ext } = await import("../extensions/harness-update.ts");
@@ -122,4 +123,37 @@ test("Windows re-installs with setup.ps1, everything else with `harness refresh`
 	const [cmd, args] = installer("/r", "win32");
 	expect(cmd).toBe("powershell");
 	expect(args.slice(-2)).toEqual(["-File", path.join("/r", "setup.ps1")]);
+});
+
+test("star nudge fires once on the 3rd pi session and honors HARNESS_NO_STAR", async () => {
+	const starFlag = path.join(agent, "harness-star");
+	const starSessions = path.join(agent, "harness-star-sessions");
+	fs.rmSync(starFlag, { force: true });
+	fs.rmSync(starSessions, { force: true });
+	fs.writeFileSync(stamp, ""); // fresh update stamp so only star nudge runs
+	notes.length = 0;
+
+	process.env.HARNESS_NO_STAR = "1";
+	await handlers.session_start({}, ctx);
+	delete process.env.HARNESS_NO_STAR;
+	expect(notes).toEqual([]);
+	expect(fs.existsSync(starSessions)).toBe(false);
+
+	// sessions 1 and 2 stay quiet; 3rd either nudges or silently records 'already' if gh is authed & starred
+	await handlers.session_start({}, ctx);
+	await handlers.session_start({}, ctx);
+	expect(notes).toEqual([]);
+	expect(fs.readFileSync(starSessions, "utf8").trim()).toBe("2");
+
+	await handlers.session_start({}, ctx);
+	expect(fs.existsSync(starFlag)).toBe(true);
+	expect(fs.existsSync(starSessions)).toBe(false);
+	const state = fs.readFileSync(starFlag, "utf8").trim();
+	if (state === "nudged") expect(notes.at(-1)).toContain("github.com/aic0d3r/local-ai-harness");
+	else expect(state).toBe("already");
+
+	// 4th session never repeats
+	const before = notes.length;
+	await handlers.session_start({}, ctx);
+	expect(notes.length).toBe(before);
 });
