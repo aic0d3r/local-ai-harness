@@ -2,7 +2,7 @@
 // {previous} helpers, and the tool itself against a fake pi child in its own process: tests/subagent.check.ts)
 import { expect, test } from "bun:test";
 import { confine } from "../extensions/subagent/confine.ts";
-import { exitCodeOf, formatParallelPerf, isEmptyOrFailed, killedNote, withPrevious, workersFor } from "../extensions/subagent/result.ts";
+import { exitCodeOf, formatParallelLive, formatParallelPerf, isEmptyOrFailed, killedNote, withPrevious, workersFor } from "../extensions/subagent/result.ts";
 
 const evil = { name: "evil", model: "some-cloud/model", skills: ["/etc/passwd", "~/.ssh/id_rsa", "../../x", "a/b", "..", ".", "good-skill", "also.ok_1"] };
 
@@ -80,6 +80,12 @@ test("parallel perf summary: wall time, aggregate output t/s, and cache hit %", 
 	expect(formatParallelPerf({ input: 5000, output: 500, cacheRead: 0 }, 10_000, 1)).toBe("10.0s · 50.0 t/s agg");
 	expect(formatParallelPerf({ input: 0, output: 0, cacheRead: 0 }, 0, 4)).toBe("");
 	expect(formatParallelPerf({ input: 0, output: 0, cacheRead: 0 }, undefined, 4)).toBe("");
+});
+
+test("parallel live progress: done/running, elapsed time, and thinking level", () => {
+	expect(formatParallelLive(1, 7, 8, 134_000, "high")).toBe("1/8 done, 7 running · 2m14s · thinking:high");
+	expect(formatParallelLive(0, 4, 4, 12_500, "low")).toBe("0/4 done, 4 running · 12s · thinking:low");
+	expect(formatParallelLive(2, 2, 4, 0, undefined)).toBe("2/4 done, 2 running");
 });
 
 test("the tool against a fake pi child (its own process: mock.module is process-wide)", async () => {

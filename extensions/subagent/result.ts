@@ -53,3 +53,20 @@ export const formatParallelPerf = (
 	if (prompt > 0 && usage.cacheRead > 0) parts.push(`${Math.round((usage.cacheRead / prompt) * 100)}% cache`);
 	return parts.join(" · ");
 };
+
+/** Live parallel progress header: done/total, running count, elapsed time, and thinking level. */
+export const formatParallelLive = (
+	done: number,
+	running: number,
+	total: number,
+	wallMs?: number,
+	thinkingLevel?: string,
+): string => {
+	const parts = [`${done}/${total} done, ${running} running`];
+	if (wallMs && wallMs >= 1000) {
+		const sec = Math.floor(wallMs / 1000);
+		parts.push(sec >= 60 ? `${Math.floor(sec / 60)}m${String(sec % 60).padStart(2, "0")}s` : `${sec}s`);
+	}
+	if (thinkingLevel) parts.push(`thinking:${thinkingLevel}`);
+	return parts.join(" · ");
+};

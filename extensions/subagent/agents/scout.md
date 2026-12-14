@@ -1,6 +1,7 @@
 ---
 name: scout
 description: Fast codebase recon that returns compressed context for handoff to other agents
+thinking: low
 tools: read, grep, find, ls, bash, mcp__semble__search
 ---
 

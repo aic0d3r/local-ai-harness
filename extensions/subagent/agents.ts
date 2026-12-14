@@ -14,6 +14,7 @@ export interface AgentConfig {
 	description: string;
 	tools?: string[];
 	model?: string;
+	thinking?: string;
 	/** Skill names (under <agentDir>/skills) or paths, force-loaded for this agent only. */
 	skills?: string[];
 	systemPrompt: string;
@@ -38,8 +39,11 @@ type AgentFrontmatter = {
 	description?: unknown;
 	tools?: unknown;
 	model?: unknown;
+	thinking?: unknown;
 	skills?: unknown;
 };
+
+const THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh"]);
 
 /**
  * Normalize a frontmatter `tools` value to a list of tool names.
@@ -99,6 +103,7 @@ function loadAgentsFromDir(dir: string, source: "user" | "project"): AgentConfig
 			description: frontmatter.description,
 			tools: parseToolList(frontmatter.tools),
 			model: typeof frontmatter.model === "string" ? frontmatter.model : undefined,
+			thinking: typeof frontmatter.thinking === "string" && THINKING_LEVELS.has(frontmatter.thinking.trim()) ? frontmatter.thinking.trim() : undefined,
 			skills: parseToolList(frontmatter.skills),
 			systemPrompt: body,
 			source,

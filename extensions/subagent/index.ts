@@ -28,7 +28,7 @@ import {
 import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { type AgentConfig, type AgentScope, discoverAgents } from "./agents.ts";
-import { exitCodeOf, formatParallelPerf, isEmptyOrFailed, killedNote, withPrevious, workersFor } from "./result.ts";
+import { exitCodeOf, formatParallelLive, formatParallelPerf, isEmptyOrFailed, killedNote, withPrevious, workersFor } from "./result.ts";
 
 const MAX_PARALLEL_TASKS = 8;
 /** Read per call: `./harness config` and `./harness tune` change it without a pi restart */
@@ -203,6 +203,7 @@ interface SubagentDetails {
 	results: SingleResult[];
 	wallMs?: number;
 	workers?: number;
+	thinkingLevel?: string;
 }
 
 function getFinalOutput(messages: Message[]): string {
@@ -309,6 +310,7 @@ type OnUpdateCallback = (partial: AgentToolResult<SubagentDetails>) => void;
 interface DispatchDefaults {
 	model?: string;
 	thinkingLevel?: ThinkingLevel;
+	thinkingOverride?: ThinkingLevel;
 }
 
 async function runSingleAgent(
@@ -348,9 +350,8 @@ async function runSingleAgent(
 	const inheritsDispatchConfig = !agent.model;
 	const model = agent.model ?? dispatchDefaults.model;
 	if (model) args.push("--model", model);
-	if (inheritsDispatchConfig && dispatchDefaults.thinkingLevel) {
-		args.push("--thinking", dispatchDefaults.thinkingLevel);
-	}
+	const thinking = dispatchDefaults.thinkingOverride ?? agent.thinking ?? (inheritsDispatchConfig ? dispatchDefaults.thinkingLevel : undefined);
+	if (thinking) args.push("--thinking", thinking);
 	if (agent.tools && agent.tools.length > 0) args.push("--tools", agent.tools.join(","));
 	for (const s of agent.skills ?? []) args.push("--skill", resolveSkill(s));
 
@@ -559,6 +560,7 @@ const SubagentParams = Type.Object({
 	tasks: Type.Optional(Type.Array(TaskItem, { description: "Array of {agent, task} for parallel execution" })),
 	chain: Type.Optional(Type.Array(ChainItem, { description: "Array of {agent, task} for sequential execution" })),
 	agentScope: Type.Optional(AgentScopeSchema),
+	thinking: Type.Optional(StringEnum(["off", "minimal", "low", "medium", "high", "xhigh"] as const, { description: "Override thinking level for this subagent dispatch" })),
 	cwd: Type.Optional(Type.String({ description: "Working directory for the agent process (single mode)" })),
 });
 
@@ -582,6 +584,7 @@ export default function (pi: ExtensionAPI) {
 			const dispatchDefaults: DispatchDefaults = {
 				model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined,
 				thinkingLevel: ctx.thinkingLevel,
+				thinkingOverride: params.thinking as ThinkingLevel | undefined,
 			};
 			const discovery = discoverAgents(ctx.cwd, agentScope);
 			const agents = discovery.agents;
@@ -722,21 +725,26 @@ export default function (pi: ExtensionAPI) {
 					};
 				}
 
+				const parallelStart = Date.now();
+				const effectiveThinking = params.thinking
+					?? (new Set(params.tasks.map((t) => agents.find((a) => a.name === t.agent)?.thinking ?? ctx.thinkingLevel)).size === 1
+						? (agents.find((a) => a.name === params.tasks[0].agent)?.thinking ?? ctx.thinkingLevel)
+						: "mixed");
 				const emitParallelUpdate = () => {
 					if (onUpdate) {
 						const running = allResults.filter((r) => r.exitCode === -1).length;
 						const done = allResults.filter((r) => r.exitCode !== -1).length;
+						const elapsed = Date.now() - parallelStart;
 						onUpdate({
 							content: [
-								{ type: "text", text: `Parallel: ${done}/${allResults.length} done, ${running} running...` },
+								{ type: "text", text: `Parallel: ${formatParallelLive(done, running, allResults.length, elapsed, effectiveThinking)}...` },
 							],
-							details: makeDetails("parallel")([...allResults]),
+							details: { ...makeDetails("parallel")([...allResults]), wallMs: elapsed, thinkingLevel: effectiveThinking },
 						});
 					}
 				};
 
 				const workerLimit = concurrency();
-				const parallelStart = Date.now();
 				const results = await mapWithConcurrencyLimit(params.tasks, workerLimit, async (t, index) => {
 					try {
 						const result = await runSingleAgent(
@@ -1061,7 +1069,7 @@ export default function (pi: ExtensionAPI) {
 						? theme.fg("warning", "◐")
 						: theme.fg("success", "✓");
 				const status = isRunning
-					? `${successCount + failCount}/${details.results.length} done, ${running} running`
+					? formatParallelLive(successCount + failCount, running, details.results.length, details.wallMs, details.thinkingLevel)
 					: `${successCount}/${details.results.length} tasks`;
 
 				if (expanded && !isRunning) {
@@ -1127,7 +1135,10 @@ export default function (pi: ExtensionAPI) {
 								? theme.fg("error", "✗")
 								: theme.fg("success", "✓");
 					const displayItems = getDisplayItems(r.messages);
-					text += `\n\n${theme.fg("muted", "─── ")}${theme.fg("accent", r.agent)} ${rIcon}`;
+					const liveMeta = r.exitCode === -1 && (r.usage.turns > 0 || r.usage.output > 0)
+						? ` ${theme.fg("dim", `${r.usage.turns}t ↓${formatTokens(r.usage.output)}`)}`
+						: "";
+					text += `\n\n${theme.fg("muted", "─── ")}${theme.fg("accent", r.agent)} ${rIcon}${liveMeta}`;
 					if (displayItems.length === 0)
 						text += `\n${theme.fg("muted", r.exitCode === -1 ? "(running...)" : "(no output)")}`;
 					else text += `\n${renderDisplayItems(displayItems, 5)}`;
