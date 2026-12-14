@@ -2033,7 +2033,7 @@ builtins.input = lambda p="": "y" if "matrix" in p else "n"
 m = ({"decode": 80.0, "decode_prose": 55.0, "prefill": 2000.0, "depth": 16384, "shared": False, "runs": {"decode": [78.0, 80.0, 95.0]}}, "CIRU", "m", 0)
 steps = []
 saved_fns = {n: getattr(h, n) for n in ("share_measure", "share_post", "bench", "no_pi", "verified", "engine_ctx")}
-h.share_measure, h.share_post = (lambda e, mo: steps.append("measure") or m), (lambda e, mo, x: steps.append("post"))
+h.share_measure, h.share_post = (lambda e, mo: steps.append("measure") or m), (lambda e, mo, x, notes=(): steps.append("post"))
 h.bench = lambda *a, **k: steps.append("bench")
 h.engine_ctx, h.no_pi, h.verified = (lambda e: 0), (lambda: True), (lambda e: True)
 class Tty(io.StringIO):
@@ -2521,17 +2521,77 @@ assert len(prompts_seen) == 2 and "ling-tiny" not in prompts_seen[0] and "ling-t
 print("ok: per-engine pack metadata, weight-reuse note, and StepTracker progress")
 
 # parallel streams: the probe stops at the first doubling that adds under 15%; the profile carries the count to the subagent tool
-asked = []
+asked, prog = [], []
 rate = lambda table: lambda b: asked.append(b) or table[b]
-assert h.benchmarks.pick_streams(rate({1: 100, 2: 104})) == (1, 100) and asked == [1, 2]  # one slot: never tries 4
+assert h.benchmarks.pick_streams(rate({1: 100, 2: 104}), progress=prog.append) == (1, 100) and asked == [1, 2] and prog == [1, 2]  # one slot: never tries 4
 assert h.benchmarks.pick_streams(rate({1: 95, 2: 150, 4: 190, 8: 200})) == (4, 190)
 assert h.benchmarks.pick_streams(rate({1: 95, 2: 150, 4: 190, 8: 240})) == (8, 240)
+assert h.benchmarks.auto_parallel("llamacpp", 8) == 4 and h.benchmarks.auto_parallel("llamacpp", 4) == 3 and h.benchmarks.auto_parallel("llamacpp", 1) == 1
+assert h.benchmarks.parallel_line("llamacpp", {"streams": 1, "streams_tps": 100.0}) == ""
+assert "parallel: 8 streams -> 366.5 t/s total (45.8/stream) · subagents auto=4" in h.benchmarks.parallel_line("llamacpp", {"streams": 8, "streams_tps": 366.5})
 h.jput(os.path.join(h.AGENT, "harness-profile.json"), {})
 h.apply("llamacpp", "Qwen3-8B", {"streams": 4})
 assert h.jget(os.path.join(h.AGENT, "harness-profile.json"))["streams"] == 4
 h.apply("llamacpp", "Qwen3-8B", {})
 assert "streams" not in h.jget(os.path.join(h.AGENT, "harness-profile.json"))
-print("ok: parallel stream probe and profile")
+
+# finish(..., share=True) prints share_summary BEFORE parallel_line BEFORE ask_post
+saved_ord = (h.benchmarks.share_measure, h.benchmarks.want_share, h.benchmarks.aggregate_tps,
+             h.benchmarks.fingerprint, h.benchmarks.ask_post, h.common.no_pi, h.verified, h._hw.engine_ctx)
+try:
+    events = []
+    m_ord = ({"protocol": "share-v1", "status": "complete", "timing": "engine", "depth": 16384, "prompt_tokens": 16000,
+              "prefill": 3363.7, "decode_at_depth": 140.6, "decode": 155.1, "decode_prose": 123.4,
+              "runs": {"decode": [155.1], "decode_prose": [123.4]}, "when": "2026-12-14", "weights": "stock", "shared": False},
+             "llamacpp v1", "Qwen3-8B", 65536)
+    h.benchmarks.want_share = lambda e, mo, always=False: True
+    h.benchmarks.share_measure = lambda e, mo: m_ord
+    h.benchmarks.aggregate_tps = lambda e, mo, b, tokens=256: {1: 155.1, 2: 248.0, 4: 312.0, 8: 366.5}[b]
+    h.benchmarks.fingerprint = lambda: {"gpu": "Test GPU", "memory": "128 GB unified", "cpu": "c", "ram": "128 GB", "os": "Linux 6.12", "power": "120W"}
+    def fake_ask_post(payload, table):
+        events.append("ask_post")
+        return False
+    h.benchmarks.ask_post = fake_ask_post
+    h.common.no_pi, h.verified, h._hw.engine_ctx = (lambda: True), (lambda e: True), (lambda e: 65536)
+    with contextlib.redirect_stdout(io.StringIO()) as out_ord:
+        h.finish("llamacpp", "Qwen3-8B", False, share=True)
+    txt_ord = out_ord.getvalue()
+    i_sum, i_par = txt_ord.index("decode 155.1 t/s code"), txt_ord.index("parallel: 8 streams -> 366.5 t/s total (45.8/stream)")
+    assert i_sum < i_par and events == ["ask_post"], (i_sum, i_par, events, txt_ord)
+finally:
+    (h.benchmarks.share_measure, h.benchmarks.want_share, h.benchmarks.aggregate_tps,
+     h.benchmarks.fingerprint, h.benchmarks.ask_post, h.common.no_pi, h.verified, h._hw.engine_ctx) = saved_ord
+
+# bench_streams & ./harness bench --streams: auto stops early, explicit runs all, bad args & --share --streams rejected
+saved_bs = (h.benchmarks.aggregate_tps, h.benchmarks.power_profile, h.common.active, h._hw.served_models)
+try:
+    bs_calls = []
+    def fake_agg(eng, mid, b, tokens=256):
+        if tokens == 64: return 100.0  # warm-up
+        bs_calls.append(b)
+        return {1: 100.0, 2: 105.0, 4: 180.0}[b]
+    h.benchmarks.aggregate_tps = fake_agg
+    h.benchmarks.power_profile = lambda: "120W"
+    r_auto = h.benchmarks.bench_streams("llamacpp", "Qwen3-8B", runs=2, counts=None)
+    assert list(r_auto["streams"]) == [1, 2] and (r_auto["best"], r_auto["best_tps"]) == (1, 100.0) and bs_calls == [1, 1, 2, 2], (r_auto, bs_calls)
+    bs_calls.clear()
+    r_exp = h.benchmarks.bench_streams("llamacpp", "Qwen3-8B", runs=1, counts=[1, 4])
+    assert list(r_exp["streams"]) == [1, 4] and (r_exp["best"], r_exp["best_tps"]) == (4, 180.0) and r_exp["streams"][4]["per_stream"] == 45.0, r_exp
+    h.common.active = lambda: {"engine": "llamacpp", "model": "Qwen3-8B"}
+    h._hw.served_models = lambda port, eng=None: ["Qwen3-8B"]
+    for bad in (types.SimpleNamespace(share=True, streams="auto", runs=1),
+                types.SimpleNamespace(share=False, streams="0", runs=1),
+                types.SimpleNamespace(share=False, streams="abc", runs=1)):
+        try:
+            h.benchmarks.cmd_bench(bad); raise AssertionError(f"must reject {bad}")
+        except SystemExit:
+            pass
+    with contextlib.redirect_stdout(io.StringIO()) as out_bs:
+        h.benchmarks.cmd_bench(types.SimpleNamespace(share=False, streams="1,4", runs=1, depths="2048"))
+    assert "4 streams" in out_bs.getvalue() and "180.0 t/s total" in out_bs.getvalue() and "45.0/stream" in out_bs.getvalue(), out_bs.getvalue()
+finally:
+    (h.benchmarks.aggregate_tps, h.benchmarks.power_profile, h.common.active, h._hw.served_models) = saved_bs
+print("ok: parallel stream probe, bench --streams, and profile")
 
 # osmos DeepSeek-V4.1-Flash abliterated support and consistent hw_key
 assert h.common.has_abl("osmos", "deepseek") is True

@@ -50,10 +50,16 @@ def tune(engine, model_id, measured=None):
         res["prefill_tps"] = round(next((v for k, v in cells.items() if k.startswith("prefill_")), 0))
         res["decode_tps"] = cells["decode_code"]
         res["samples"], res["spread"], res["shared"] = b["runs"], b["spread"], b["shared"]
+    tty = sys.stdout.isatty()
+    def _stream_prog(b):
+        print(f"\r\033[K  probing parallel streams ({b} at once)…", end="", flush=True)
     try:
-        res["streams"], res["streams_tps"] = pick_streams(lambda b: aggregate_tps(engine, model_id, b))
+        res["streams"], res["streams_tps"] = pick_streams(lambda b: aggregate_tps(engine, model_id, b), progress=_stream_prog if tty else None)
     except Exception:
         pass  # no stream count: subagents keep the default
+    finally:
+        if tty:
+            print("\r\033[K", end="", flush=True)
     # derive the compaction reserve from the window (not from the speed); maxTokens is not cached, apply() derives it
     if ctx:
         res["reserveTokens"] = _hw.reserve_for(ctx)
@@ -72,11 +78,11 @@ def tune(engine, model_id, measured=None):
 def aggregate_tps(engine, model_id, b, tokens=256):
     """Decode t/s summed over b requests sent at once: completion tokens / wall time."""
     from concurrent.futures import ThreadPoolExecutor
-    url = f"http://127.0.0.1:{common.PROFILES['engines'][engine]['port']}/v1/chat/completions"
+    url, key = f"http://127.0.0.1:{common.PROFILES['engines'][engine]['port']}/v1/chat/completions", common.engine_key(engine)
     def one(_):  # a salt line keeps every request off the prefix cache
         body = {"model": model_id, "max_tokens": tokens, "temperature": 0,
                 "messages": [{"role": "user", "content": f"[{uuid.uuid4().hex}]\n{BENCH_CODE}"}]}
-        with common.http(url, body, timeout=common.TUNE_BUDGET_S) as r:
+        with common.http(url, body, timeout=common.TUNE_BUDGET_S, key=key) as r:
             return json.load(r)["usage"]["completion_tokens"]
     t = time.time()
     with ThreadPoolExecutor(b) as ex:
@@ -84,15 +90,64 @@ def aggregate_tps(engine, model_id, b, tokens=256):
     return n / (time.time() - t)
 
 
-def pick_streams(agg, gain=1.15):
+def pick_streams(agg, gain=1.15, progress=None):
     """-> (streams, aggregate t/s): the most of 1/2/4/8 streams where each doubling still added 15%. One-slot engines stop at 2."""
+    if progress:
+        progress(1)
     best, rate = 1, agg(1)
     for b in (2, 4, 8):
+        if progress:
+            progress(b)
         r = agg(b)
         if r < rate * gain:
             break
         best, rate = b, r
     return best, round(rate, 1)
+
+
+def auto_parallel(eng, streams):
+    """Default parallel subagent count when config is 'auto': CIRU preset override, else min(4, max(1, streams - 1)), else 4."""
+    if eng and common.ciru_preset_switch(eng):
+        return common.CIRU_PRESETS[common.ciru_preset()][3]
+    return min(4, max(1, streams - 1)) if type(streams) is int and streams >= 1 else 4
+
+
+def parallel_line(eng, tuned):
+    """One-line parallel summary shown under single-stream results, or '' when only 1 stream scaled."""
+    n, tps = tuned.get("streams", 1), tuned.get("streams_tps")
+    if n <= 1 or not tps:
+        return ""
+    par = common.jget(common.EXTRAS, {}).get("parallel", "auto")
+    sub = f"auto={auto_parallel(eng, n)}" if par == "auto" else str(par)
+    return f"  parallel: {n} streams -> {tps} t/s total ({tps / n:.1f}/stream) · subagents {sub} (./harness config -> parallel)"
+
+
+def bench_streams(engine, model_id, runs=3, counts=None, gain=1.15):
+    """Parallel decode sweep: counts=None auto-ramps 1/2/4/8 (stopping when doubling adds <15%); explicit counts runs all."""
+    import statistics
+    tty, auto = sys.stdout.isatty(), counts is None
+    levels = (1, 2, 4, 8) if auto else tuple(counts)
+    aggregate_tps(engine, model_id, 1, tokens=64)  # warm-up
+    rows, best_b, best_tps, prev = {}, None, 0.0, None
+    try:
+        for b in levels:
+            vals = []
+            for i in range(runs):
+                msg = f"  {b} stream{'s' if b != 1 else ''} ({i + 1}/{runs})"
+                print(f"\r\033[K{msg}…" if tty else msg, end="" if tty else "\n", flush=True)
+                vals.append(aggregate_tps(engine, model_id, b))
+            med = round(statistics.median(vals), 1)
+            rows[b] = {"median": med, "per_stream": round(med / b, 1), "spread": round(max(vals) - min(vals), 1)}
+            if auto and prev is not None and med < prev * gain:
+                break
+            if med >= best_tps:
+                best_b, best_tps = b, med
+            prev = med
+    finally:
+        if tty:
+            print("\r\033[K", end="", flush=True)
+    return {"protocol": "streams-v1", "engine": engine, "model": model_id, "runs": runs, "power": power_profile(),
+            "when": time.strftime("%Y-%m-%d %H:%M"), "streams": rows, "best": best_b, "best_tps": best_tps}
 
 
 BENCH_WORDS = ("river lamp stone market garden window paper engine silver coast bridge harvest ladder copper forest signal "
@@ -541,12 +596,14 @@ def share_measure(eng, mod):
         return print(f"  the run stopped ({e}); probing without it")
 
 
-def share_post(eng, mod, m):
-    """After the probe's own lines: the summary, then the post prompt; a post is remembered per engine version."""
+def share_post(eng, mod, m, notes=()):
+    """Print the community summary, any local probe notes, then the post prompt; a post is remembered per engine version."""
     r, label, mid, ctx = m
     fp = fingerprint()
     payload = share_payload(r, fp, label, mid, ctx)
-    print("\n" + share_summary(payload))
+    print(share_summary(payload))
+    for line in notes:
+        print(line)
     if ask_post(payload, share_row(r, fp, label, mid, ctx)):
         f, k = os.path.join(common.AGENT, "harness-share.json"), _hw.hw_key(eng, mod)
         common.jput(f, {**common.jget(f, {}), k: {"a": "posted", "ver": upkeep.installed_version(eng)}})
@@ -604,6 +661,9 @@ def cmd_share(a):
 
 
 def cmd_bench(a):
+    streams = getattr(a, "streams", None)
+    if a.share and streams is not None:
+        sys.exit("--streams is not part of --share (community matrix is single-stream); run ./harness bench --streams separately")
     if a.share:
         return cmd_share(a)
     p = common.active() or sys.exit("no active profile: run ./harness setup")
@@ -611,6 +671,31 @@ def cmd_bench(a):
         sys.exit("./harness bench measures the engines this harness starts")
     if not _hw.served_models(common.PROFILES["engines"][p["engine"]]["port"], p["engine"]):
         sys.exit(f"{common.ename(p['engine'])} is not answering: start it first (./start.sh)")
+    if streams is not None:
+        if a.runs < 1:
+            sys.exit("--runs must be at least 1")
+        if streams == "auto":
+            counts, desc = None, "auto 1/2/4/8"
+        else:
+            try:
+                counts = [int(x) for x in streams.split(",") if x.strip()]
+                if not counts or any(b < 1 or b > 64 for b in counts):
+                    raise ValueError
+            except ValueError:
+                sys.exit("--streams expects positive integers 1..64 like 1,2,4,8 (or omit value for auto)")
+            desc = f"streams {','.join(map(str, counts))}"
+        print(f"== streams-v1: {_hw.engine_title(p['engine'], p['model'])}, {a.runs} runs, {desc} (nothing else should be running) ==")
+        r = bench_streams(p["engine"], p["model"], a.runs, counts)
+        for b, row in r["streams"].items():
+            lbl = f"{b} stream{'s' if b != 1 else ''}"
+            print(f"  {lbl:10s} {row['median']:6.1f} t/s total   ({row['per_stream']:5.1f}/stream, spread {row['spread']})")
+        if line := parallel_line(p["engine"], {"streams": r["best"], "streams_tps": r["best_tps"]}):
+            print(line)
+        f = os.path.join(common.AGENT, "harness-bench.json")
+        c = common.jget(f, {})
+        c[f"streams|{p['engine']}|{p['model']}|{r['when']}"] = r
+        common.jput(f, c)
+        return print(f"  saved {f}; power profile: {r['power'] or 'unknown'} (watts are not read: note them yourself)")
     depths = tuple(int(x) for x in a.depths.split(","))
     print(f"== {common.BENCH_ID}: {_hw.engine_title(p['engine'], p['model'])}, {a.runs} runs, depths {list(depths)} (minutes; nothing else should be running) ==")
     r = bench(p["engine"], p["model"], a.runs, depths)

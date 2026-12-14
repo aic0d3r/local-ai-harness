@@ -91,7 +91,7 @@ def _config_menu():
         voice = bool(common.jget(common.EXTRAS, {}).get("voice"))
         streams, par = p.get("streams"), common.jget(common.EXTRAS, {}).get("parallel", "auto")  # streams: ./harness tune's count
         cpre = common.ciru_preset() if common.ciru_preset_switch(eng) else None
-        auto_n = common.CIRU_PRESETS[cpre][3] if cpre else (min(4, max(1, streams - 1)) if type(streams) is int and streams >= 1 else 4)
+        auto_n = benchmarks.auto_parallel(eng, streams)
         multi = bool(eng) and sum(eng in v["engines"] for v in common.catalog().values()) > 1  # loads the model answer: a model row
         own = eng and not multi and eng != common.CUSTOM  # serves its own model: the model answer is not its
         notes = []

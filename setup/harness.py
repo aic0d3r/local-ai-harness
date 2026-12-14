@@ -14,6 +14,7 @@
   ./harness monitor [engine] [--url U]  live dashboard: Strata's own `strata monitor`, halogen-top.sh, else per-reply speeds pi logs
   ./harness recommend [--json]          best engine, weights quant and context for this hardware, and why
   ./harness bench --share [--url U]     ~45 s speed run: a Markdown row + hardware fingerprint, offered as an issue
+  ./harness bench --streams [1,2,4,8]   parallel decode throughput (auto-ramps 1/2/4/8 when no list is given)
   ./harness serve [--export-env]        saved engine up; its OpenAI URL and token budget, plus a bridge for Claude Code and Codex
 
 Profiles live in config/profiles.json. Stdlib only. Never kills or restarts servers it did not launch.
@@ -1047,23 +1048,24 @@ def finish(eng, mod, no_tune, launch=False, share=False):
         else:
             # same engine, model, hardware and method: after an upgrade, the version before it
             was = saved.get("decode_tps") if saved.get("protocol", common.BENCH_ID) == tuned.get("protocol", common.BENCH_ID) else None
-            if not m:  # a community run prints its own summary below
-                print(f"  {tuned['prefill_tps']} t/s prefill ({tuned.get('prefill_depth', 8192) // 1024}K prompt), {f'{was} → ' if was else ''}{tuned['decode_tps']} t/s decode (short code{', ' + _hw.mtp_label(tuned['mtp']) if tuned.get('mtp') else ''}), median of {tuned['samples']}")
-            if tuned.get("streams", 1) > 1:
-                print(f"  {tuned['streams']} streams at once: {tuned['streams_tps']} t/s total (subagents: ./harness config -> parallel)")
+            notes = [line] if (line := benchmarks.parallel_line(eng, tuned)) else []
             rb_hint = ": ./harness config → rollback restores the version before the upgrade" if upkeep.rollback_pins(eng) else ""
             best = tuned.get("best_decode_tps") or 0
             if was and tuned["decode_tps"] < 0.95 * was:
-                print(f"  ! decode is {round(100 - 100 * tuned['decode_tps'] / was)}% slower than the last probe ({was} t/s){rb_hint}")
+                notes.append(f"  ! decode is {round(100 - 100 * tuned['decode_tps'] / was)}% slower than the last probe ({was} t/s){rb_hint}")
             elif best and tuned["decode_tps"] < 0.95 * best:
-                print(f"  ! decode is {round(100 - 100 * tuned['decode_tps'] / best)}% slower than best recorded ({best} t/s){rb_hint}")
+                notes.append(f"  ! decode is {round(100 - 100 * tuned['decode_tps'] / best)}% slower than best recorded ({best} t/s){rb_hint}")
             sp = tuned["spread"].get("decode_code", 0)
             if tuned.get("shared"):
-                print(f"  ! another client used {common.ename(eng)} during the probe (an agent session?): these speeds are low. Stop it and re-run ./harness tune")
+                notes.append(f"  ! another client used {common.ename(eng)} during the probe (an agent session?): these speeds are low. Stop it and re-run ./harness tune")
             if tuned["decode_tps"] and sp > 0.25 * tuned["decode_tps"]:  # drafters vary ~18% by text alone: above that, something else
-                print(f"  ! decode varied by {sp} t/s between runs (more than the text alone moves it): if other apps were busy, close them and re-run ./harness tune")
+                notes.append(f"  ! decode varied by {sp} t/s between runs (more than the text alone moves it): if other apps were busy, close them and re-run ./harness tune")
             if m:
-                benchmarks.share_post(eng, mod, m)
+                benchmarks.share_post(eng, mod, m, notes)
+            else:
+                print(f"  {tuned['prefill_tps']} t/s prefill ({tuned.get('prefill_depth', 8192) // 1024}K prompt), {f'{was} → ' if was else ''}{tuned['decode_tps']} t/s decode (short code{', ' + _hw.mtp_label(tuned['mtp']) if tuned.get('mtp') else ''}), median of {tuned['samples']}")
+                for line in notes:
+                    print(line)
         if _step_tracker:
             _step_tracker.done()
     if common.no_pi():
@@ -1356,6 +1358,7 @@ def main():
         if n == "bench":
             p.add_argument("--runs", type=int, default=3, help="repeats; the median is reported (default 3)")
             p.add_argument("--depths", default="2048,8192,32768", help="prompt depths in tokens (default 2048,8192,32768; those over half the window are skipped)")
+            p.add_argument("--streams", nargs="?", const="auto", default=None, help="parallel decode sweep instead of depths: omit value to auto-ramp 1/2/4/8, or pass e.g. 1,2,4,8")
             p.add_argument("--share", action="store_true", help=f"~45 s {benchmarks.SHARE_ID} run (16k prefill, code and prose decode) that prints a row and offers to post it")
             p.add_argument("--url", help="--share: any OpenAI-compatible server, e.g. http://127.0.0.1:11434 (default: the active engine)")
             p.add_argument("--model", help="--share: model id (default: the active one, else the server's first)")
