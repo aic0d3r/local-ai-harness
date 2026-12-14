@@ -45,20 +45,21 @@ test("{previous}: every occurrence, and $& in the previous output stays text", (
 	expect(withPrevious("no placeholder", "x")).toBe("no placeholder");
 });
 
-test("parallel workers: the config number wins, else preset, else min(4, streams - 1), else 4", () => {
+test("parallel workers: the config number wins, else preset, else max(1, streams - 1), else 4", () => {
 	expect(workersFor(3, 8)).toBe(3);
-	expect(workersFor("auto", 8)).toBe(4); // capped at 4: >4 active rows evict multi-turn prefix caches
+	expect(workersFor("auto", 8)).toBe(7); // reserves 1 slot for the main session
 	expect(workersFor(undefined, 4)).toBe(3);
 	expect(workersFor("auto", 1)).toBe(1); // a one-slot engine: one at a time
 	expect(workersFor("auto", undefined)).toBe(4); // never tuned: the old default
 	expect(workersFor(0, "x")).toBe(4);
 	expect(workersFor(1.5, 2)).toBe(1);
-	// CIRU MASTERCLASS preset drives "auto" even when tune measured 8 streams; explicit numeric parallel still wins
-	expect(workersFor("auto", 8, "balanced")).toBe(4);
+	// CIRU MASTERCLASS v6.1 preset drives "auto"; explicit numeric parallel still wins
+	expect(workersFor("auto", 8, "balanced")).toBe(8);
 	expect(workersFor("auto", 8, "interactive")).toBe(2);
 	expect(workersFor("auto", 8, "long-1m")).toBe(2);
+	expect(workersFor("auto", 8, "64gb")).toBe(2);
 	expect(workersFor(6, 8, "interactive")).toBe(6);
-	expect(workersFor("auto", 8, "unknown")).toBe(4);
+	expect(workersFor("auto", 8, "unknown")).toBe(7);
 });
 
 test("empty or failed subagent detection catches exit-0 with 0 tokens and no text", () => {

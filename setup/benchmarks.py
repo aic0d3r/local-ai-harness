@@ -106,10 +106,10 @@ def pick_streams(agg, gain=1.15, progress=None):
 
 
 def auto_parallel(eng, streams):
-    """Default parallel subagent count when config is 'auto': CIRU preset override, else min(4, max(1, streams - 1)), else 4."""
+    """Default parallel subagent count when config is 'auto': CIRU preset override, else max(1, streams - 1), else 4."""
     if eng and common.ciru_preset_switch(eng):
         return common.CIRU_PRESETS[common.ciru_preset()][3]
-    return min(4, max(1, streams - 1)) if type(streams) is int and streams >= 1 else 4
+    return max(1, streams - 1) if type(streams) is int and streams >= 1 else 4
 
 
 def parallel_line(eng, tuned):

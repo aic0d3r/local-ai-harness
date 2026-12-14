@@ -44,23 +44,23 @@ every time you switch models or engines, so sessions stay fast without manual co
 
 ### Parallel subagent streams
 
-Most local setups run one coding turn at a time even when the GPU can batch 4 to 8 streams. Local AI Harness sizes
-both sides together: `./harness tune` probes parallel decode at 1, 2, 4, and 8 streams, `./harness config` exposes
-`parallel` and CIRU presets (`balanced`, `interactive`, `long-1m`), `gufo` opens `-j 4` sessions for Qwen4 on 96+ GiB
-hosts, and `strix-llama.cpp` opens `-np 2` slots for Qwen4 at 262K context. Inside pi, the `subagent` tool runs
-isolated child sessions in parallel, catches empty exit-0 replies as failures, and prints wall time, aggregate output
-t/s, and prefix-cache hit rate in the footer.
+Most local setups handle one agent task at a time even when the GPU has room for several. Local AI Harness runs
+multiple isolated `pi` subagents at once, so codebase audits, file searches, and parallel edits finish in a fraction of
+the time. Setup measures how many streams your GPU scales to, opens the right number of server slots on CIRU, gufo, and
+`strix-llama.cpp`, and tunes `pi` to match. You can change the stream count or switch CIRU between speed, multi-agent,
+and 1M-context modes in `./harness config`, and every parallel run prints its wall time, combined speed, and cache hit
+rate.
 
-Measured on a 128 GB Strix Halo (70 W) running CIRU MASTERCLASS v6.1 (`vision-mtp-256k`, `prefix_cache_capacity: 16`):
+Measured on a 128 GB Strix Halo (70 W) running Qwen4-35B-A3B on CIRU MASTERCLASS v6.1:
 
-| Workload | 1 stream | 4 streams | 8 streams | Scaling |
+| Task | 1 stream | 4 streams | 8 streams | Gain |
 |---|---|---|---|---|
-| Raw decode (`./harness bench --streams 1,2,4,8`, 3 runs) | 137.1 t/s | 278.5 t/s (69.6/stream) | **368.7 t/s** (46.1/stream) | **2.69x** aggregate |
-| 8-file multi-turn pi subagent audit (`--thinking off`, 8/8 ok) | 76.5 s · 85.4 t/s agg · 34% cache | 24.8 s · 95.1 t/s agg · 32% cache | **21.7 s** · **113.9 t/s agg** · 31% cache | **3.53x** wall (1.33x tok/s) |
+| Raw decode (`./harness bench --streams 1,2,4,8`) | 137.1 t/s | 278.5 t/s | **368.7 t/s** | **2.69x** total speed |
+| 8-file codebase review with `pi` subagents (8/8 ok) | 76.5 s (85.4 t/s) | 24.8 s (95.1 t/s) | **21.7 s (113.9 t/s)** | **3.5x** faster finish (1.33x tok/s) |
 
-With v6.1's 16-slot prefix cache, all 8 subagents keep their multi-turn cache hit rate intact (31% vs 34% serial)
-instead of evicting checkpoints between turns. On v6.0's older 2-slot cache, 8 parallel workers dropped to 6% cache
-hit and ran slower than 4, so `auto` defaults conservatively to 4 workers until you raise it in `./harness config -> parallel`.
+On CIRU v6.1's `balanced` preset, `auto` runs all 8 parallel subagents out of the box without losing prompt cache hits
+(31% at 8 streams vs 34% at 1). Other engines scale automatically to what `./harness tune` measures, and you can always
+adjust the cap in `./harness config -> parallel`.
 
 ### Built-in speed and token stack
 

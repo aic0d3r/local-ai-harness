@@ -26,16 +26,15 @@ export const killedNote = (code: number | null, sig: string | null, timedOut: bo
 /** A chain step's task with every {previous} replaced by the prior step's output (a function: `$&` in the output stays text). */
 export const withPrevious = (task: string, previous: string): string => task.replace(/\{previous\}/g, () => previous);
 
-/** CIRU MASTERCLASS preset -> default parallel subagents when `parallel` is "auto". */
-const CIRU_PRESET_WORKERS: Record<string, number> = { balanced: 4, interactive: 2, "long-1m": 2 };
+/** CIRU MASTERCLASS v6.1 preset -> default parallel subagents when `parallel` is "auto". */
+const CIRU_PRESET_WORKERS: Record<string, number> = { balanced: 8, interactive: 2, "long-1m": 2, "64gb": 2 };
 
 /** Parallel tasks run at once: the `./harness config -> parallel` number, else the active CIRU MASTERCLASS preset's
- *  default, else min(4, streams - 1) from `./harness tune` (keeps the main session's slot and avoids multi-turn
- *  prefix-cache eviction seen past 4 workers), else 4 when nothing was measured. */
+ *  default, else max(1, streams - 1) from `./harness tune` (keeps the main session's slot), else 4 when unprobed. */
 export const workersFor = (pref: unknown, streams: unknown, ciruPreset?: unknown): number => {
 	const n = (v: unknown) => (Number.isInteger(v) && (v as number) >= 1 ? (v as number) : 0);
 	const p = typeof ciruPreset === "string" ? CIRU_PRESET_WORKERS[ciruPreset] : 0;
-	return n(pref) || p || (n(streams) ? Math.min(4, Math.max(1, n(streams) - 1)) : 4);
+	return n(pref) || p || (n(streams) ? Math.max(1, n(streams) - 1) : 4);
 };
 
 /** One-line parallel performance suffix: worker count, wall time, aggregate output tok/s, and prefix-cache hit %. */

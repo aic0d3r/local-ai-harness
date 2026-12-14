@@ -2291,14 +2291,14 @@ try:
     assert any(x.startswith("parallel") and "auto (3)" in x for x in menus[0][1]), menus[0][1]
     assert menus[1][1] == ["auto (3)", "1 (off)", "2", "3", "4", "5", "6", "7", "8"], menus[1][1]
     assert h.jget(h.common.EXTRAS)["parallel"] == 8
-    # 4e. 8-stream engine still caps auto at 4 (prevents multi-turn prefix-cache eviction)
+    # 4e. 8-stream engine defaults auto to N-1 (7)
     cur["streams"] = 8
     h.jput(h.common.EXTRAS, {})
     menus.clear()
     picks = iter([None])
     with contextlib.redirect_stdout(io.StringIO()):
         h.cmd_config(None)
-    assert any(x.startswith("parallel") and "auto (4)" in x for x in menus[0][1]), menus[0][1]
+    assert any(x.startswith("parallel") and "auto (7)" in x for x in menus[0][1]), menus[0][1]
 finally:
     for mod, n, f in real_m:
         setattr(mod, n, f)
@@ -2526,9 +2526,9 @@ rate = lambda table: lambda b: asked.append(b) or table[b]
 assert h.benchmarks.pick_streams(rate({1: 100, 2: 104}), progress=prog.append) == (1, 100) and asked == [1, 2] and prog == [1, 2]  # one slot: never tries 4
 assert h.benchmarks.pick_streams(rate({1: 95, 2: 150, 4: 190, 8: 200})) == (4, 190)
 assert h.benchmarks.pick_streams(rate({1: 95, 2: 150, 4: 190, 8: 240})) == (8, 240)
-assert h.benchmarks.auto_parallel("llamacpp", 8) == 4 and h.benchmarks.auto_parallel("llamacpp", 4) == 3 and h.benchmarks.auto_parallel("llamacpp", 1) == 1
+assert h.benchmarks.auto_parallel("llamacpp", 8) == 7 and h.benchmarks.auto_parallel("llamacpp", 4) == 3 and h.benchmarks.auto_parallel("llamacpp", 1) == 1
 assert h.benchmarks.parallel_line("llamacpp", {"streams": 1, "streams_tps": 100.0}) == ""
-assert "parallel: 8 streams -> 366.5 t/s total (45.8/stream) · subagents auto=4" in h.benchmarks.parallel_line("llamacpp", {"streams": 8, "streams_tps": 366.5})
+assert "parallel: 8 streams -> 366.5 t/s total (45.8/stream) · subagents auto=7" in h.benchmarks.parallel_line("llamacpp", {"streams": 8, "streams_tps": 366.5})
 h.jput(os.path.join(h.AGENT, "harness-profile.json"), {})
 h.apply("llamacpp", "Qwen3-8B", {"streams": 4})
 assert h.jget(os.path.join(h.AGENT, "harness-profile.json"))["streams"] == 4
