@@ -1703,6 +1703,25 @@ subprocess.run(["bash", "-c", f'. "{lib}"; pin_set OSMOS_TAG "" v0.1.0 v0.0.9'],
 subprocess.run(["git", "-C", od, "checkout", "-q", "v0.2.0"], check=True)
 assert h.rollback_pins("osmos") == {}  # checked out by hand since: the saved tags no longer describe it
 os.environ.clear(); os.environ.update(saved_env)
+# ciru: rollback runs start-ciru.sh --install to restore venv/HF rev/tag on disk, aborts without moving pins on failure, and clears update caches
+dl = re.search(r"^DEFAULT_LOOM_VERSION=(\S+)", open(os.path.join(h.REPO, "server/start-ciru.sh")).read(), re.M).group(1)
+dq = re.search(r"^DEFAULT_QWEN4_REV=(\S+)", open(os.path.join(h.REPO, "server/start-ciru.sh")).read(), re.M).group(1)
+subprocess.run(["bash", "-c", f'. "{lib}"; pin_set CIRU_LOOM_VERSION {dl} 9.9.0; pin_set CIRU_QWEN4_REV {dq} {"a" * 40}'], env=pins_env, check=True)
+open(h.ENGINE_UPDATE, "w").write('{"engine":"ciru","line":""}\n')
+open(h.UPDATE_OFFERED, "w").write("ciru\n")
+real_choose, real_detect, real_run = h.choose, h.detect, h.subprocess.run
+h.choose, h.detect = (lambda q, opts, *a, **k: opts[0]), (lambda: {"engines": []})
+seen = []
+h.subprocess.run = lambda cmd, env=None, **k: (seen.append((cmd, env)), types.SimpleNamespace(returncode=1))[1]
+h.rollback_engine("ciru")  # install failed: pins and caches stay put
+assert len(seen) == 1 and seen[0][0][-1] == "--install" and seen[0][1]["CIRU_FAMILY"] == "qwen4-q4" and seen[0][1]["CIRU_LOOM_VERSION"] == dl and seen[0][1]["CIRU_HF_REV"] == dq
+assert h.rollback_pins("ciru") and os.path.exists(h.ENGINE_UPDATE) and os.path.exists(h.UPDATE_OFFERED)
+seen.clear()
+h.subprocess.run = lambda cmd, env=None, **k: (seen.append((cmd, env)), types.SimpleNamespace(returncode=0))[1]
+h.rollback_engine("ciru")
+h.choose, h.detect, h.subprocess.run = real_choose, real_detect, real_run
+assert h.rollback_pins("ciru") == {} and h.pin_value("CIRU_LOOM_VERSION", dl) == dl and h.pin_value("CIRU_QWEN4_REV", dq) == dq
+assert not os.path.exists(h.ENGINE_UPDATE) and not os.path.exists(h.UPDATE_OFFERED)
 h.AGENT = real_agent
 # declining "Continue?" (or Esc before it) puts every saved answer back; a file the questions created is removed again
 real_agent, h.AGENT = h.AGENT, tempfile.mkdtemp()

@@ -313,6 +313,7 @@ def _config_menu():
             newer = None
         elif k == "rollback":
             _h.rollback_engine(eng)
+            newer = None
         elif k == "prune":
             upkeep.prune(upkeep.PRUNE_ENGINES)
         elif k == "hints" and os.path.exists(hints):

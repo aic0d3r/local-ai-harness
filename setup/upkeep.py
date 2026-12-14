@@ -340,6 +340,13 @@ def pin_label(v):
     return lbl if lbl and lbl != "<no value>" else short_pin(v)
 
 
+def clear_update_cache():
+    """Drop cached update status and start.sh's 24h cooldown so every surface sees a rollback right away."""
+    for f in (common.ENGINE_UPDATE, common.UPDATE_OFFERED):
+        if os.path.exists(f):
+            os.remove(f)
+
+
 def write_rollback(pins, forget=False):
     """Put each pin back on its PREV value (the launcher default = no stored pin). One step: PREV is dropped.
     forget: only drop PREV (keep the version in force; the rollback row goes away)."""
@@ -351,6 +358,8 @@ def write_rollback(pins, forget=False):
             lines += [f"BASE_{n}={default}", f"{n}={prev}"]
     open(path + ".tmp", "w").write("".join(l + "\n" for l in lines))
     os.replace(path + ".tmp", path)
+    if not forget:
+        clear_update_cache()
 
 
 def _halogen_dirs():

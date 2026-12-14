@@ -911,12 +911,30 @@ def rollback_engine(eng):
     if eng == "osmos":  # a source build: upgrade-osmos.sh checks out, rebuilds, checks, and goes back to now if that fails
         if subprocess.run(["bash", upkeep.upgrader(eng), prev]).returncode:
             return print(f"! the rollback to {lp} failed; osmos stays on {ln}")
-        return upkeep.write_rollback(upkeep.rollback_pins(eng), forget=True)  # one step: no row offering {ln} again
+        upkeep.write_rollback(upkeep.rollback_pins(eng), forget=True)  # one step: no row offering {ln} again
+        return upkeep.clear_update_cache()
     running = {x["engine"]: x for x in _hw.detect()["engines"]}
     others = {k: v for k, v in running.items() if k != eng}
     plan = plan_start(eng, others, ask_start=False) if eng in running else None
     if eng in running and (plan is None or not stop_engine(eng, running)):
         return
+    if eng == "ciru":  # loom venv, HF package/.hf-rev, and Inkling's git tag live on disk: start-ciru.sh --install restores them
+        loom_ver = pins["CIRU_LOOM_VERSION"][1] if "CIRU_LOOM_VERSION" in pins else None
+        jobs = []
+        for k, fam in (("CIRU_QWEN4_REV", "qwen4-q4"), ("CIRU_CROWN_REV", "qwen4-crown"), ("CIRU_ULTRA_REV", "qwen4-ultra")):
+            if k in pins:
+                jobs.append({"CIRU_FAMILY": fam, "CIRU_HF_REV": pins[k][1], **({"CIRU_LOOM_VERSION": loom_ver} if loom_ver else {})})
+                loom_ver = None
+        if loom_ver:
+            jobs.append({"CIRU_FAMILY": m if m.startswith("qwen4") else "qwen4-q4", "CIRU_LOOM_VERSION": loom_ver})
+        if "CIRU_TAG" in pins:
+            jobs.append({"CIRU_FAMILY": "inkling2-mini", "CIRU_TAG": pins["CIRU_TAG"][1]})
+        script = os.path.join(common.REPO, common.PROFILES["engines"]["ciru"]["script"])
+        if any(subprocess.run(["bash", script, "--install"], env={**os.environ, **e}).returncode for e in jobs):
+            print(f"! the rollback to {lp} failed; CIRU stays on {ln}")
+            if eng in running:
+                start_engine(eng, others, plan)
+            return
     upkeep.write_rollback(pins)
     if eng == "halogen":  # the upgrade refreshed the NPU files and kept the old set: give the old image what it was validated on
         npu = upkeep.halogen_npu()
