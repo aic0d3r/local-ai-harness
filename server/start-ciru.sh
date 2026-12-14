@@ -61,7 +61,7 @@ case "$FAMILY" in
     if [ -z "${CIRU_LOOM_PRESET:-}" ]; then  # ./harness config -> preset; explicit CIRU_LOOM_PRESET wins
       case "$(sed -n 's/.*"ciru_preset"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$PI_DIR/harness-extras.json" 2>/dev/null | head -n1)" in
         interactive) DEF_PRESET=vision-dflash-256k ;;
-        long-1m)     [ "$(awk '/MemTotal:/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)" -ge 96 ] && { DEF_PRESET=vision-dflash-1m-c8; LOOM_POOL=${CIRU_LOOM_POOL:-elastic}; CIRU_LOOM_MEM_BYTES=${CIRU_LOOM_MEM_BYTES:-100000000000}; } ;;
+        long-1m)     [ "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import hw; print(hw.mem_gb(hw.hardware()))' "$SCRIPT_DIR/../setup" 2>/dev/null || awk '/MemTotal:/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)" -ge 96 ] && { DEF_PRESET=vision-dflash-1m-c8; LOOM_POOL=${CIRU_LOOM_POOL:-elastic}; CIRU_LOOM_MEM_BYTES=${CIRU_LOOM_MEM_BYTES:-100000000000}; } ;;
         64gb)        [ "$FAMILY" != qwen4-crown ] && DEF_PRESET=vision-dflash-64gb ;;
       esac
     fi

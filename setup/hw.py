@@ -387,6 +387,11 @@ def model_rows(ids, engine, cur, name=None, groups=None):
     first = ""
     if not tui.fits(list(build(6))):  # an 80-column window: the tag moves to a note, as in the model menu
         w[5], first = 0, "first = current; " * (cur in ids)
+    if not tui.fits(list(build(6))):  # still over 80 cols (e.g. "on disk (v6.1)"): drop the version suffix
+        for r in rows:
+            if r[1].startswith("on disk ("):
+                r[1] = "on disk"
+        w[1] = max(len(r[1]) for r in rows)
     has_dl = any(" GB" in r[1] for r in rows)
     rows = build(6)
     note_parts = [p for p in ("GB = download" if has_dl else "", "RAM = Strata's figure (Flash-Next: RAM+VRAM)" if engine == "strata" and w[2] else "") if p]

@@ -95,7 +95,7 @@ elif [ -d "$NPU" ] && [ -n "$HF_BIN" ]; then
       || { rm -rf "$NPU-$CUR-backup.part"; echo "FAIL: cannot back up $NPU to $NPU-$CUR-backup (disk full?) - nothing stopped, nothing changed"; exit 1; }
   fi
   REFRESHED=1
-  for n in decider-0.8b qwen3-embedding-0.6b qwen3-reranker-0.6b qwen3guard-gen-0.6b; do
+  for n in decider-0.8b qwen3-embedding-0.6b qwen3guard-gen-0.6b; do
     "$HF_BIN" download "peonist-ai/halogen-npu-$n" --local-dir "$NPU/$n" >/dev/null 2>&1 \
       || rollback "NPU refresh $n (root-owned? sudo chown -R $USER: $NPU)"
   done

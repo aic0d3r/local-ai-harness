@@ -642,6 +642,8 @@ def cmd_share(a):
         sys.exit(f"the server stopped answering mid-run ({e})")
     if eng:
         r["quant"], r["weights"] = engine_weights(eng, r["quant"]), weights_of(eng, mid)
+        if m := _hw.mtp_head(eng, mid):
+            r["mtp"] = m
     if r["shared"]:
         print("  ! another client had requests running on the server during the run (an agent session?): the speeds are low and the row is marked partial. Stop it and re-run.")
     if r["prompt_tokens"] and r["prompt_tokens"] < r["depth"] // 2:

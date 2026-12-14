@@ -36,10 +36,20 @@ const newRelease = async (repo: string): Promise<Release> => {
 
 // Windows installs with setup.ps1 (adopts the running engine). Linux runs `harness refresh`, which re-installs for the
 // engine the wizard saved; a bare setup.sh with no terminal would assume halogen and wire its NPU extensions onto any box.
-export const installer = (repo: string, platform: string = process.platform): [string, string[]] =>
-	platform === "win32"
-		? ["powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(repo, "setup.ps1")]]
-		: ["bash", [path.join(repo, "harness"), "refresh"]];
+export const installer = (repo: string, platform: string = process.platform, agentDir: string = AGENT_DIR): [string, string[]] => {
+	if (platform !== "win32") return ["bash", [path.join(repo, "harness"), "refresh"]];
+	const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(repo, "setup.ps1"), "-Yes"];
+	try {
+		const prof = JSON.parse(fs.readFileSync(path.join(agentDir, "harness-profile.json"), "utf8"));
+		if (prof?.engine === "strata" || prof?.engine === "gufo") {
+			args.push("-Engine", prof.engine);
+			const models = JSON.parse(fs.readFileSync(path.join(agentDir, "models.json"), "utf8"));
+			const raw = models?.providers?.[prof.provider || prof.engine]?.baseUrl;
+			if (typeof raw === "string" && raw) args.push("-Url", raw.replace(/\/v1\/?$/, ""));
+		}
+	} catch {}
+	return ["powershell", args];
+};
 
 const why = (e: any) => String(e?.stderr || e?.message || e).slice(0, 300);
 // ff-only to the release tag + installer; throws on a dirty tree. A failed refresh resets to the old commit and re-installs it.

@@ -127,11 +127,17 @@ def provider(url, eng):
         return False
     P = m.setdefault("providers", {})
     if eng in P and any(x.get("id") == mid for x in P[eng].get("models", [])):
-        print(f"  {eng} provider exists - left untouched")
+        if key and P[eng].get("apiKey") != key:
+            P[eng]["apiKey"] = key
+            print(f"  updated {eng} provider apiKey")
+        else:
+            print(f"  {eng} provider exists - left untouched")
     elif eng in P:
         # Strata/gufo switched models: prepend the served model id while keeping the user's apiKey and other entries
         fresh = entries.build_provider(url + "/v1", eng, mid, int(ctx), inp)["models"]
         P[eng]["models"] = fresh + [x for x in P[eng].get("models", []) if x.get("id") != mid]
+        if key:
+            P[eng]["apiKey"] = key
         print(f"  updated {eng} provider with model {mid}")
         if st.get("defaultProvider") == eng:
             st["defaultModel"] = mid

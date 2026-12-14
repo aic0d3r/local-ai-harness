@@ -148,3 +148,36 @@ test("session_start clears cached in-memory map so switching sessions starts fre
 		process.chdir(origCwd);
 	}
 });
+
+test("non-git folder returns early without waking the sidecar", async () => {
+	const dir = path.join(fakeHome, "not-a-git-repo");
+	fs.mkdirSync(dir, { recursive: true });
+	const origCwd = process.cwd();
+	process.chdir(dir);
+	try {
+		let built = 0;
+		const execCalls: string[] = [];
+		const handlers: Record<string, any> = {};
+		const ext = (await import("../extensions/ling-tiny-repomap.ts")).default;
+		ext({
+			on: (e: string, fn: any) => { handlers[e] = fn; },
+			registerCommand: () => {},
+			exec: async (cmd: string, args: string[]) => {
+				execCalls.push(`${cmd} ${args.join(" ")}`);
+				return { stdout: "", stderr: "", code: 128 };
+			},
+		} as any);
+		const opts: any = { sections: {} };
+		await handlers.before_agent_start({ systemPromptOptions: opts }, {
+			model: { provider: "halogen" },
+			sessionManager: { getBranch: () => [] },
+			modelRegistry: { find: () => ({ id: "ling3.0-tiny" }), complete: async () => { built++; return { content: [], usage: {} }; } },
+			ui: { notify: () => {} },
+		});
+		expect(opts.sections.repo_map).toBeUndefined();
+		expect(built).toBe(0);
+		expect(execCalls.some((c) => c.includes("systemctl"))).toBe(false);
+	} finally {
+		process.chdir(origCwd);
+	}
+});

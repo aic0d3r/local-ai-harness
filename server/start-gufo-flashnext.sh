@@ -183,8 +183,8 @@ if [ "$CTX" -gt 65536 ] && [ -n "$O9" ] && [ "$O9" -lt "$MIN_UNITS" ]; then
     exit 1
   fi
 fi
-# sessions: GUFO_SESSIONS, else 4 for Qwen4 on >=96 GiB RAM (each session reserves KV), else 2
-MEM_GIB=$(awk '/MemTotal:/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)
+# sessions: GUFO_SESSIONS, else 4 for Qwen4 on >=96 GiB RAM+carve-out (each session reserves KV), else 2
+MEM_GIB=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import hw; print(hw.mem_gb(hw.hardware()))' "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../setup" 2>/dev/null || awk '/MemTotal:/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)
 DEF_SESS=2
 [ "${QWEN4:-}" = 1 ] && [ "${MEM_GIB:-0}" -ge 96 ] && DEF_SESS=4
 SESSIONS="${GUFO_SESSIONS:-$DEF_SESS}"

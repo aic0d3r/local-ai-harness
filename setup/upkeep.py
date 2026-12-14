@@ -414,6 +414,11 @@ def current_images(eng):
         rid = image_id(rc)
         used = os.environ.get("LLAMACPP_BACKEND") == "rocm" or rid and common.tool("docker", "ps", "-aq", "--filter", f"ancestor={rid}").stdout.strip()
         return [vk, rc] if used else [vk]
+    if eng == "halogen":
+        cur = common.engine_model("halogen")
+        fams = [cur] + [m for m, c in common.catalog().items()
+                        if "halogen" in c.get("engines", []) and m != cur and _hw.has_weights("halogen", m)]
+        return list(dict.fromkeys(r for m in fams if (r := common.launcher_out(f, "--print-image", HALOGEN_FAMILY=m))))
     return [common.launcher_out(f, "--print-image")]
 
 
@@ -426,8 +431,13 @@ def prune_plan(eng):
     now = {image_id(r) for r in current_images(eng)} - {""}
     if not now:
         return [], []
-    # the rollback: halogen/gufo/kyojin by their digest pin, strix-llama.cpp (each backend) and Strata by the stored image ref
-    back = [pin_images(eng, pins)[1]] if eng in ("halogen", "gufo", "kyojin") else [p[1] for p in pins.values()]
+    # the rollback: halogen keeps both Flash-Next and Qwen4 digest pins; gufo/kyojin by digest pin; strix-llama.cpp and Strata by stored image ref
+    if eng == "halogen":
+        back = [f"{ENGINE_REPOS[eng]}@{pins[k][1]}" for k in ("HALOGEN_IMAGE_DIGEST", "HALOGEN_QWEN4_DIGEST") if k in pins]
+    elif eng in ("gufo", "kyojin"):
+        back = [pin_images(eng, pins)[1]]
+    else:
+        back = [p[1] for p in pins.values()]
     keep = now | {image_id(r) for r in back}
     rocm = image_id(common.launcher_out(ROLLBACK_PINS[eng][0], "--print-image", LLAMACPP_BACKEND="rocm")) if eng == "llamacpp" else ""
     imgs = []

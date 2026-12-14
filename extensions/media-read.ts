@@ -119,14 +119,14 @@ export function injectMediaIntoPayload(
 	// Google Gemini GenerateContent
 	if (Array.isArray(payload.contents)) {
 		const contents = payload.contents as Array<Record<string, unknown>>;
-		const perTurnIds = contents.map((c) => extractMarkerIds(c?.parts));
+		const perTurnIds = contents.map((c) => (c?.role !== "model" ? extractMarkerIds(c?.parts) : []));
 		const active = selectActiveIds(perTurnIds, store, maxMedia);
 		if (active.size === 0) return undefined;
 
 		const out: Array<Record<string, unknown>> = [];
 		const seen = new Set<string>();
 		for (let i = 0; i < contents.length; i++) {
-			out.push(contents[i]);
+			const turn = contents[i];
 			const entries: MediaEntry[] = [];
 			for (const id of perTurnIds[i]) {
 				if (active.has(id) && !seen.has(id)) {
@@ -134,14 +134,27 @@ export function injectMediaIntoPayload(
 					entries.push(store.get(id)!);
 				}
 			}
-			if (entries.length > 0) {
+			if (entries.length > 0 && turn?.role === "user" && Array.isArray(turn.parts)) {
+				// Function responses already live in a user turn: append media parts inline to avoid consecutive user turns.
 				out.push({
-					role: "user",
+					...turn,
 					parts: [
+						...turn.parts,
 						{ text: `Attached media from read_media (${entries.map((e) => e.path).join(", ")}):` },
 						...entries.map(toGeminiPart),
 					],
 				});
+			} else {
+				out.push(turn);
+				if (entries.length > 0) {
+					out.push({
+						role: "user",
+						parts: [
+							{ text: `Attached media from read_media (${entries.map((e) => e.path).join(", ")}):` },
+							...entries.map(toGeminiPart),
+						],
+					});
+				}
 			}
 		}
 		return { ...payload, contents: out };

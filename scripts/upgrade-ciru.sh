@@ -145,20 +145,20 @@ fi
 stop_ciru
 if [ "$LOOM" = 1 ]; then
   if [ "$TAG" != "$CUR" ]; then
+    INSTALLED_LOOM=1
     if [ -x "$LOOM_VENV/bin/python" ]; then
       uv pip install -q --python "$LOOM_VENV/bin/python" "hrx-loom[hf]==$TAG" huggingface_hub || rollback "install hrx-loom $TAG"
     else
       CIRU_LOOM_VERSION="$TAG" CIRU_HF_REV="$NEW_REV" bash "$START" --install || rollback "install hrx-loom $TAG"
     fi
-    INSTALLED_LOOM=1
   fi
   if [ "$NEED_REV" = 1 ]; then
-    CIRU_LOOM_VERSION="$TAG" CIRU_HF_REV="$NEW_REV" bash "$START" --install || rollback "install HF ${NEW_REV:0:7}"
     INSTALLED_REV=1
+    CIRU_LOOM_VERSION="$TAG" CIRU_HF_REV="$NEW_REV" bash "$START" --install || rollback "install HF ${NEW_REV:0:7}"
   fi
 else
-  CIRU_TAG="$TAG" bash "$START" --install || rollback "install $TAG"
   INSTALLED_TAG=1
+  CIRU_TAG="$TAG" bash "$START" --install || rollback "install $TAG"
 fi
 
 echo "[2/4] starting CIRU on $LABEL"

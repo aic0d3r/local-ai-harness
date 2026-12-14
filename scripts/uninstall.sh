@@ -6,8 +6,8 @@
 set -uo pipefail
 umask 077  # the backup holds models.json, which can carry API keys: owner only
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-# decide BEFORE defaulting PI_HOME: an explicit PI_HOME means a sandbox install
-SANDBOX=${PI_HOME:+1}
+# decide BEFORE defaulting PI_HOME: an explicit PI_HOME or PI_CODING_AGENT_DIR means a sandbox install
+SANDBOX=${PI_HOME:+1}${PI_CODING_AGENT_DIR:+1}
 PI_HOME="${PI_HOME:-$HOME/.pi}"
 AG="${PI_CODING_AGENT_DIR:-$PI_HOME/agent}"; export AG  # same rule as setup.sh and the wizard
 TS=$(date +%Y%m%d-%H%M%S)
@@ -42,7 +42,7 @@ STATE=(harness-profile.json harness-tuned.json harness-extras.json harness-sidec
        harness-hints-shown harness-repo harness-ubatch harness-events.jsonl harness-speed.jsonl setup.log
        harness-weights harness-model harness-quant harness-pick.json harness-pins harness-models-dir
        harness-bench.json harness-engine-update.json harness-update-offered harness-osmos-budget harness-share-pref harness-share.json
-       harness-vision harness-pin-declined prompt-lint-seen.json prompt-lint-ignore.json)
+       harness-vision harness-pin-declined harness-star harness-star-sessions prompt-lint-seen.json prompt-lint-ignore.json)
 for f in "${STATE[@]}"; do [ -f "$AG/$f" ] && TAR_ARGS+=(-C "$AGPARENT" "$AGREL/$f"); done
 [ -f "$AG/rag-index.py" ] && TAR_ARGS+=(-C "$AGPARENT" "$AGREL/rag-index.py") # own -C: tar applies earlier -C to later members
 [ -f "$AGPARENT/speak.json" ] && TAR_ARGS+=(-C "$AGPARENT" speak.json)  # setup leaves an existing one alone, so it may be yours; step 2 removes it
@@ -87,7 +87,12 @@ for f in "${STATE[@]}"; do rm -f "${AG:?}/$f"; done  # wizard answers, tuning, m
 echo "      done (extensions you added yourself are left in place)"
 
 echo "[4/8] templates + skills + theme"
-for f in gauntlet.md speedtest.md; do rm -f "$AG/prompts/$f" "$PI_HOME/templates/$f"; done
+for p in "$REPO"/templates/*.md; do
+  [ -e "$p" ] || continue
+  f=$(basename "$p")
+  rm -f "$AG/prompts/$f"
+  [ -z "$SANDBOX" ] && rm -f "$PI_HOME/templates/$f"
+done
 # skills are left alone: the harness ships none, and a skill dir with an old vendored name may be the user's own install
 if [ -f "$AG/themes/opencode.json" ] && cmp -s "$AG/themes/opencode.json" "$REPO/config/themes/opencode.json" 2>/dev/null; then
   rm -f "$AG/themes/opencode.json"; echo "      theme removed (we installed it)"

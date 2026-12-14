@@ -36,7 +36,7 @@ import { isOutsideContent, subagentSawOutside, ev } from "./harness-profile/inde
 const runsString = /\b(ba|z|da)?sh\s+-\w*c\b|\beval\b|\bxargs\b|\b(python3?|node|perl|ruby|php)\s+-[cer]\b/;
 const emptyQuotes = (s: string) => s.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, '""');
 const SEND: [RegExp, string][] = [
-	[/\bcurl\b(?![^|;&\n]*(localhost|127\.0\.0\.1|\[::1\]))[^|;&\n]*(\s-[a-zA-Z]*[dFT]\b|--data|--form|--upload-file|--json|--request\s*(POST|PUT|PATCH|DELETE))/, "uploads data with curl"],
+	[/\bcurl\b[^|;&\n]*(\s-[a-zA-Z]*[dFT]\b|\s-X\s*(POST|PUT|PATCH|DELETE)\b|--data|--form|--upload-file|--json|--request\s*(POST|PUT|PATCH|DELETE)\b)/, "uploads data with curl"],
 	[/\bwget\b[^|;&\n]*(--post-data|--post-file|--method)/i, "uploads data with wget"],
 	[/\|\s*(sudo(\s+-\S+)*\s+)?(\S*\/)?(ba|z|da|k)?sh\b|\beval\s+"?\$\(\s*(curl|wget)/i, "pipes into a shell"],
 	// a shell or interpreter whose program is a process substitution: bash <(curl …), python3 <(curl …), node <(curl …)
@@ -48,7 +48,7 @@ const SEND: [RegExp, string][] = [
 	[/\|\s*(sudo\s+)?(python3?|node|perl|ruby|php)(\s+-)?\s*($|[;&|)])/i, "pipes into an interpreter"],
 	// download, then run or make executable what was downloaded (a localhost fetch is the test-my-own-server case);
 	// \b after the names: `&& shellcheck x.sh` and `&& node_modules/.bin/vitest` are not a shell or node; `source x` and `. x` are
-	[/\b(curl|wget)\b(?![^|;&\n]*(localhost|127\.0\.0\.1|\[::1\]))[^\n]*(&&|;)\s*(sudo\s+)?(((ba|z|da|k)?sh|python3?|node|perl|ruby)\b|source\s|chmod\s+\+x|\.\s+\S|\.\/\S)/i, "downloads something and runs it"],
+	[/\b(curl|wget)\b[^\n]*(&&|;)\s*(sudo\s+)?(((ba|z|da|k)?sh|python3?|node|perl|ruby)\b|source\s|chmod\s+\+x|\.\s+\S|\.\/\S)/i, "downloads something and runs it"],
 	[/\bgit\s+remote\s+(add|set-url)\b/, "points git at another remote"],
 	[/\bgit\s+push\b[^|;&\n]*(https?:\/\/|git@|ssh:)/, "pushes to another remote"],
 	// not inside a word or a path: ssh-keygen, ~/.ssh, src/nc/
@@ -76,12 +76,26 @@ const inside = (p: string, base: string, cwd: string) => {
 	return r === cwd || r.startsWith(cwd + path.sep) || r.startsWith(TMPDIR + path.sep);
 };
 
+// True only when every curl/wget segment in probe targets localhost/loopback by host (not ?localhost in a remote URL).
+const isLocalOnlyFetch = (probe: string) => {
+	const segs = probe.split(/[|;&\n]+/).filter((s) => /\b(curl|wget)\b/i.test(s));
+	if (segs.length === 0) return false;
+	return segs.every((s) => {
+		const urls = s.match(/https?:\/\/[^\s'"]+/gi) ?? [];
+		return urls.length > 0 && urls.every((u) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(u));
+	});
+};
+
 /** Why this call is risky right after outside content, or null. Exported for tests. */
 export function riskyAfterOutside(toolName: string, input: any, cwd: string): string | null {
 	if (toolName === "bash") {
 		const cmd = String(input?.command ?? "");
 		const probe = runsString.test(cmd) ? cmd : emptyQuotes(cmd);
-		for (const [re, why] of SEND) if (re.test(probe)) return why;
+		for (const [re, why] of SEND) {
+			if (!re.test(probe)) continue;
+			if ((why === "uploads data with curl" || why === "downloads something and runs it") && isLocalOnlyFetch(probe)) continue;
+			return why;
+		}
 		if (SECRET.test(cmd) || (DOTENV.test(cmd) && WRITEISH.test(cmd)) || ENV_DUMP.test(cmd)) return "touches credentials or dumps the environment";
 		if (STARTUP.test(cmd) && (WRITEISH.test(cmd) || /\bchmod\b|\bcrontab\b(?!\s+-l\b)/.test(cmd))) return "changes a shell startup file, git hook or cron job";
 		if (WIPE.test(cmd)) return "formats or overwrites a disk";
@@ -116,11 +130,12 @@ const SECRET_FILES = [".netrc", ".npmrc", ".pypirc", ".pi/agent/auth.json"];
 export function wrapBwrap(
 	command: string,
 	cwd: string,
-	opts: { tainted: boolean; relaxed?: boolean; exists?: (p: string) => boolean; home?: string; tmpdir?: string } = { tainted: false },
+	opts: { tainted: boolean; relaxed?: boolean; exists?: (p: string) => boolean; home?: string; tmpdir?: string; agentDir?: string } = { tainted: false },
 ): string {
 	const exists = opts.exists ?? fs.existsSync;
 	const home = opts.home ?? os.homedir();
 	const tmp = opts.tmpdir ?? TMPDIR;
+	const agentDir = opts.agentDir ?? (piAgent as any).getAgentDir?.() ?? path.join(home, ".pi", "agent");
 	const args = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", cwd, cwd];
 	try {
 		const real = fs.realpathSync(cwd);
@@ -139,8 +154,8 @@ export function wrapBwrap(
 			const p = path.join(home, rel);
 			if (exists(p)) args.push("--tmpfs", p);
 		}
-		for (const rel of SECRET_FILES) {
-			const p = path.join(home, rel);
+		const secretFiles = new Set([...SECRET_FILES.map((rel) => path.join(home, rel)), path.join(agentDir, "auth.json")]);
+		for (const p of secretFiles) {
 			if (exists(p)) args.push("--ro-bind", "/dev/null", p);
 		}
 	}
@@ -177,14 +192,14 @@ export function parseSandboxMode(raw = process.env.TAINT_GATE_SANDBOX, fallback:
 export default function taintGate(pi: ExtensionAPI) {
 	let tainted: string | null = null; // the tool that brought outside content in
 	let asked = 0, allowed = 0, blocked = 0;
-	let bypassTaintSandboxOnce = false; // user explicitly approved a risky bash call while tainted
+	const approvedCalls = new Set<string>(); // toolCallIds the user approved while tainted; never leaks to another call
 	const okForSession = new Set<string>(); // risk kinds the user said yes to for the rest of the session
 
 	// the user's own message ends the taint: a human just spoke, whatever the pages said is stale
-	pi.on("before_agent_start", async () => { tainted = null; bypassTaintSandboxOnce = false; });
+	pi.on("before_agent_start", async () => { tainted = null; approvedCalls.clear(); });
 	// a new/resumed/forked session (session_start covers all three) and /tree navigation start a different context. NOT
 	// session_compact: pi compacts by itself between turns, with nobody present, and the summary keeps the page's instructions
-	for (const e of ["session_start", "session_tree"]) pi.on(e as any, async () => { tainted = null; bypassTaintSandboxOnce = false; okForSession.clear(); });
+	for (const e of ["session_start", "session_tree"]) pi.on(e as any, async () => { tainted = null; approvedCalls.clear(); okForSession.clear(); });
 
 	pi.on("tool_result", async (event: any) => {
 		// a failed bash or subagent still returns what it fetched (pi marks any non-zero exit as an error), so only other errors are skipped
@@ -198,7 +213,7 @@ export default function taintGate(pi: ExtensionAPI) {
 		const why = riskyAfterOutside(String(event?.toolName ?? ""), event?.input, ctx?.cwd ?? process.cwd());
 		if (!why) return;
 		if (okForSession.has(why)) {
-			if (event.toolName === "bash") bypassTaintSandboxOnce = true;
+			if (event.toolName === "bash" && event.toolCallId) approvedCalls.add(String(event.toolCallId));
 			return;
 		}
 
@@ -211,7 +226,7 @@ export default function taintGate(pi: ExtensionAPI) {
 			if (pick === ALWAYS) okForSession.add(why);
 			if (pick === "Yes" || pick === ALWAYS) {
 				allowed++;
-				if (event.toolName === "bash") bypassTaintSandboxOnce = true;
+				if (event.toolName === "bash" && event.toolCallId) approvedCalls.add(String(event.toolCallId));
 				ev({ c: "taint-gate", k: "allowed", why, tool: event.toolName });
 				return;
 			}
@@ -239,27 +254,27 @@ export default function taintGate(pi: ExtensionAPI) {
 	const createBashTool = (piAgent as any).createBashTool;
 	if (typeof createBashTool === "function" && typeof (pi as any).registerTool === "function" && hasBwrap()) {
 		const toolsByCwd = new Map<string, any>();
-		const getBash = (dir: string) => {
-			let t = toolsByCwd.get(dir);
+		const getBash = (dir: string, bypass = false) => {
+			const key = `${dir}\0${bypass ? 1 : 0}`;
+			let t = toolsByCwd.get(key);
 			if (!t) {
 				t = createBashTool(dir, {
 					spawnHook: ({ command, cwd, env }: { command: string; cwd: string; env: Record<string, string | undefined> }) => {
-						const bypass = bypassTaintSandboxOnce;
-						bypassTaintSandboxOnce = false;
 						const mode = sandboxMode();
 						const activeTaint = !!tainted && !bypass;
 						if (mode === "off" || ((mode === "tainted" || mode === "relaxed") && !activeTaint)) return { command, cwd, env };
 						return { command: wrapBwrap(command, cwd, { tainted: activeTaint, relaxed: mode === "relaxed" }), cwd, env };
 					},
 				});
-				toolsByCwd.set(dir, t);
+				toolsByCwd.set(key, t);
 			}
 			return t;
 		};
-		const base = getBash(process.cwd());
+		const base = getBash(process.cwd(), false);
 		pi.registerTool({
 			...base,
-			execute: async (id: string, params: any, signal: any, onUpdate: any, ctx: any) => getBash(ctx?.cwd || process.cwd()).execute(id, params, signal, onUpdate),
+			execute: async (id: string, params: any, signal: any, onUpdate: any, ctx: any) =>
+				getBash(ctx?.cwd || process.cwd(), approvedCalls.delete(String(id))).execute(id, params, signal, onUpdate),
 		});
 	}
 

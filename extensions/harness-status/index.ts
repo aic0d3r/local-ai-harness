@@ -239,7 +239,7 @@ export default function harnessStatus(pi: ExtensionAPI) {
 		t0 = 0;
 		// a reply that arrived in one burst (osmos sends a whole tool call in one chunk) hides where prefill ended: no rates
 		const streamed = deltas >= 3 && dec >= 0.25;
-		const pf = streamed && pt >= 256 ? pt / ttft : undefined; // tiny uncached tails make a meaningless rate
+		const pf = streamed && pt >= 256 && ttft > 0 ? pt / ttft : undefined; // tiny uncached tails make a meaningless rate
 		const tps = streamed && u.output >= 16 ? u.output / dec : undefined;
 		if (pf || tps) {
 			liveTps = tps;

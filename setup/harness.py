@@ -555,11 +555,9 @@ def prepare_start(plan, running, say=lambda key: None):
     say(plan key) runs before each part that is in the plan (setup's numbered step headers)."""
     stop, dl, wd = plan["stop"], plan["download"], plan.get("weights")
     plan["stop"], plan["download"], plan["weights"] = [], False, None
-    exec_cmd = getattr(getattr(say, "__self__", None), "run", None) or (lambda cmd, **kw: subprocess.run(cmd, **kw).returncode)
-
     def failed(key, cmd, **kw):  # its step header, then the command: -> True when it failed
         say(key)
-        return exec_cmd(cmd, **kw) != 0
+        return subprocess.run(cmd, **kw).returncode != 0
     if stop:
         say("stop")
     if any(not stop_engine(e, running) for e in stop or []):
@@ -1072,7 +1070,8 @@ def finish(eng, mod, no_tune, launch=False, share=False):
         e = common.PROFILES["engines"][eng]
         # write the profile before verified(eng): setup.sh --doctor reads harness-profile.json to know which engine to check
         common.jput(os.path.join(common.AGENT, "harness-profile.json"), {"engine": eng, "provider": e["provider"], "model": mod,
-                                                           "npu": bool(e["npu"]), "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090"})  # so start.sh knows the engine
+                                                           "npu": bool(e["npu"]) and common.engine_model(eng) == common.DEFAULT_MODEL if eng == "halogen" else bool(e["npu"]),
+                                                           "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090"})  # so start.sh knows the engine
         passed = verified(eng)
         print("\n" + tui.paint("1;32" if passed else "1;31", f"{'ready' if passed else 'NOT ready'} (pi not wired)") + f"\n  engine   {common.ename(eng)}: http://127.0.0.1:{e['port']}/v1  (OpenAI-compatible, key: any)\n  sidecar  http://127.0.0.1:8090/v1")
         print("  re-enable pi: ./setup.sh --pi   (then ./setup.sh)")

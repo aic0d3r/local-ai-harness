@@ -71,16 +71,20 @@ test("prunes older media past maxMedia cap", () => {
 	expect(out.messages[3].content[0].text).toContain("new.mp4");
 });
 
-test("injects inlineData for Gemini contents payloads", () => {
+test("injects inlineData into the existing Gemini functionResponse user turn and ignores model turns", () => {
 	const store = mkStore(vid("m1"));
 	const payload = {
 		contents: [
+			{ role: "model", parts: [{ text: "earlier [media:m1]" }] },
 			{ role: "user", parts: [{ functionResponse: { name: "read_media", response: { text: "[media:m1]" } } }] },
 		],
 	};
 	const out = injectMediaIntoPayload(payload, store, 2) as any;
 	expect(out.contents).toHaveLength(2);
-	expect(out.contents[1].parts[1]).toEqual({ inlineData: { mimeType: "video/mp4", data: "AAAA" } });
+	expect(out.contents[0].parts).toHaveLength(1);
+	expect(out.contents[1].role).toBe("user");
+	expect(out.contents[1].parts).toHaveLength(3);
+	expect(out.contents[1].parts[2]).toEqual({ inlineData: { mimeType: "video/mp4", data: "AAAA" } });
 });
 
 test("returns undefined when no active markers exist", () => {

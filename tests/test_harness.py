@@ -3,6 +3,7 @@ import json, os, re, shutil, subprocess, sys, tempfile, threading, time, types, 
 
 AGENT = tempfile.mkdtemp()
 os.environ["PI_CODING_AGENT_DIR"] = AGENT
+os.environ["CIRU_MODELS"] = os.path.join(AGENT, "ciru-models")  # isolate from host's ~/models CIRU weights
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "setup"))
 import harness as h
 
@@ -1040,6 +1041,19 @@ for e in ("strata", "gufo", "osmos", "llamacpp", "ciru"):
         rows, notes = h.model_rows(ids, e, c)
         tagged = sum(r.endswith("current") for r in rows)
         assert all(len(r) + 2 <= 80 for r in rows) and (tagged == 1 or tagged == 0 and notes[0].startswith("first = current")), (rows, notes)
+# CIRU "on disk (v6.1)" widens col 1: in an 80-column window it trims back to "on disk" instead of overflowing
+_mc = os.path.join(os.environ["CIRU_MODELS"], "Qwen4-35B-A3B-Ciru-MASTERCLASS")
+os.makedirs(_mc, exist_ok=True)
+open(os.path.join(_mc, "README.md"), "w").write("# Qwen4 MASTERCLASS v6.1\n")
+_real_hw = h._hw.has_weights
+h._hw.has_weights = lambda eng, m: eng == "ciru" and m == "qwen4-q4"
+try:
+    _ciru_ids = [m for m in h.catalog() if "ciru" in h.catalog()[m]["engines"]]
+    _crows, _ = h.model_rows(_ciru_ids, "ciru", "qwen4-q4")
+    assert all(len(r) + 2 <= 80 for r in _crows), _crows
+finally:
+    h._hw.has_weights = _real_hw
+    shutil.rmtree(_mc, ignore_errors=True)
 h.fits = real_fits
 ink = lambda e: next(r for r in h.model_rows(["inkling2-mini"], e, "")[0])  # noqa: E731
 assert "text, 128K" in ink("strata") and "RAM" in ink("strata") and "vision" in ink("osmos") and "RAM" not in ink("osmos")

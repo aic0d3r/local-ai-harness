@@ -117,12 +117,21 @@ test("HARNESS_NO_UPDATE_CHECK=1: no daily fetch, no stamp", async () => {
 	expect(fs.existsSync(stamp)).toBe(false);
 });
 
-test("Windows re-installs with setup.ps1, everything else with `harness refresh` (never a bare setup.sh)", async () => {
+test("Windows re-installs with setup.ps1 -Yes (preserving engine/url), everything else with `harness refresh`", async () => {
 	const { installer } = await import("../extensions/harness-update.ts");
 	expect(installer("/r", "linux")).toEqual(["bash", [path.join("/r", "harness"), "refresh"]]);
 	const [cmd, args] = installer("/r", "win32");
 	expect(cmd).toBe("powershell");
-	expect(args.slice(-2)).toEqual(["-File", path.join("/r", "setup.ps1")]);
+	expect(args.slice(-3)).toEqual(["-File", path.join("/r", "setup.ps1"), "-Yes"]);
+
+	const winAgent = fs.mkdtempSync(path.join(tmp, "win-agent-"));
+	fs.writeFileSync(path.join(winAgent, "harness-profile.json"), JSON.stringify({ engine: "gufo", provider: "gufo" }));
+	fs.writeFileSync(path.join(winAgent, "models.json"), JSON.stringify({ providers: { gufo: { baseUrl: "http://192.168.1.20:8080/v1" } } }));
+	const [, savedArgs] = installer("/r", "win32", winAgent);
+	expect(savedArgs).toContain("-Yes");
+	expect(savedArgs).toContain("-Engine");
+	expect(savedArgs[savedArgs.indexOf("-Engine") + 1]).toBe("gufo");
+	expect(savedArgs[savedArgs.indexOf("-Url") + 1]).toBe("http://192.168.1.20:8080");
 });
 
 test("star nudge fires once on the 3rd pi session and honors HARNESS_NO_STAR", async () => {

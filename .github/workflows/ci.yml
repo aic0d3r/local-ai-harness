@@ -56,3 +56,4 @@ jobs:
           bash tests/upgrade-llamacpp.test.sh
           bash tests/upgrade-halogen.test.sh
           bash tests/upgrade-gufo.test.sh
+          bash tests/upgrade-ciru.test.sh

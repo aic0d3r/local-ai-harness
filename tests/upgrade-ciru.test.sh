@@ -56,6 +56,7 @@ for a in "$@"; do
   case "$a" in hrx-loom*==*)
     v=${a##*==}
     rm -rf "$CIRU_LOOM_VENV"/lib/python*/site-packages/hrx_loom-*.dist-info
+    [ "$v" = "0.3.3" ] && exit 1
     mkdir -p "$CIRU_LOOM_VENV/lib/python3.12/site-packages/hrx_loom-$v.dist-info" ;;
   esac
 done
@@ -81,6 +82,9 @@ check "loom upgrade passes and pins 0.3.1" '[ "$RC1" = 0 ] && grep -q "CIRU_LOOM
 
 OUT2=$(HARNESS_NO_HF_VERIFY=1 bash "$REPO/scripts/upgrade-ciru.sh" 0.3.2 2>&1); RC2=$?
 check "slow decode rolls back to 0.3.1" '[ "$RC2" = 1 ] && echo "$OUT2" | grep -q "rolling back to hrx-loom 0.3.1" && up "0.3.1" && grep -q "CIRU_LOOM_VERSION=0.3.1" "$PINS"'
+
+OUT2B=$(HARNESS_NO_HF_VERIFY=1 bash "$REPO/scripts/upgrade-ciru.sh" 0.3.3 2>&1); RC2B=$?
+check "mid-install uv failure rolls back to 0.3.1" '[ "$RC2B" = 1 ] && echo "$OUT2B" | grep -q "rolling back to hrx-loom 0.3.1" && up "0.3.1" && grep -q "CIRU_LOOM_VERSION=0.3.1" "$PINS"'
 
 echo "tess-4.5" > "$PI_CODING_AGENT_DIR/harness-model"
 OUT3=$(bash "$REPO/scripts/upgrade-ciru.sh" v1.8.0 2>&1); RC3=$?

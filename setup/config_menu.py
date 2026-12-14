@@ -256,7 +256,7 @@ def _config_menu():
                     x["input"] = ["text", "image"] if on else ["text"]
                     common.jput(mj, m)
         elif k == "ciru-preset":
-            ram_gb = _hw.detect().get("ram_gb", 0)
+            ram_gb = _hw.mem_gb(_hw.hardware())
             avail = {n: cfg for n, cfg in common.CIRU_PRESETS.items()
                      if (n != "long-1m" or ram_gb >= 96) and (n != "64gb" or common.engine_model(eng) == "qwen4-q4")}
             opts = [f"{name:<12} {cfg[4]}" for name, cfg in avail.items()]

@@ -37,7 +37,7 @@ hf_verify peonist-ai/halogen-qwen3.8-flash-next "$REV" "$DL_DIR" --require qwen3
   || { echo "  a downloaded file does not match the repo - delete the file(s) named above and re-run" >&2; exit 1; }
 # the NPU models live in four separate repos (they are NOT in the main weights repo); left unpinned on purpose:
 # each halogen image release needs the matching device files, and upgrade-halogen.sh refreshes them
-for n in decider-0.8b qwen3-embedding-0.6b qwen3-reranker-0.6b qwen3guard-gen-0.6b; do
+for n in decider-0.8b qwen3-embedding-0.6b qwen3guard-gen-0.6b; do
   # hf skips files it already has, so a half-downloaded folder resumes here
   echo "  downloading NPU model: $n ..."
   hf_dl "peonist-ai/halogen-npu-$n" --local-dir "$DL_DIR/npu/$n" \

@@ -141,7 +141,7 @@ hint(){ local k=$1; shift
   if [ "$DOCTOR" = 1 ] || ! grep -qx "$k" "$HINTS" 2>/dev/null; then
     for l in "$@"; do warn "$l"; done; [ "$DOCTOR" = 1 ] || echo "$k" >> "$HINTS"
   else echo "  - $1 (fix shown once; ./setup.sh --doctor shows it again)"; fi; }
-hint_fixed(){ [ -f "$HINTS" ] && sed -i "/^$1\$/d" "$HINTS"; return 0; }
+hint_fixed(){ [ -f "$HINTS" ] || return 0; grep -vx "$1" "$HINTS" > "$HINTS.tmp" || true; mv "$HINTS.tmp" "$HINTS"; }
 # host hygiene shared by --doctor and install: allocator, fabric clock, vm-compact timer
 host_checks(){
   local o9

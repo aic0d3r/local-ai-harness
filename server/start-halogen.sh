@@ -43,7 +43,8 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = flint-
                export HF_BIN
                . "$SCRIPT_DIR/../scripts/lib-hf.sh"
                FLINT_REPO=RecursiveSI/flint-int4
-               hf_dl "$FLINT_REPO" --revision "$FLINT_REV" --local-dir "$FW"
+               hf_dl "$FLINT_REPO" --revision "$FLINT_REV" --local-dir "$FW" || exit $?
+               hf_verify "$FLINT_REPO" "$FLINT_REV" "$FW" --require model-00000.safetensors model-00001.safetensors model-00002.safetensors model-00003.safetensors model-00004.safetensors
                exit $? ;;
   esac
   # upgrade-halogen.sh tries a new Flash-Next tag through HALOGEN_IMAGE_TAG: that check means nothing on Flint's image
@@ -82,7 +83,9 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = qwen4-
       export HF_BIN
       . "$SCRIPT_DIR/../scripts/lib-hf.sh"
       QWEN4_REPO=peonist-ai/halogen-qwen4-35b-a3b-ht4
-      hf_dl "$QWEN4_REPO" --local-dir "$QW"
+      QWEN4_REV="${HALOGEN_QWEN4_REV:-42183c63351a841bbe1f9af08f08c58b576cd7de}"
+      hf_dl "$QWEN4_REPO" --revision "$QWEN4_REV" --local-dir "$QW" || exit $?
+      hf_verify "$QWEN4_REPO" "$QWEN4_REV" "$QW" --require qwen4-35b-a3b-ht4.hgn qwen4-35b-a3b-ht4-ngram.hgn qwen4-35b-a3b-drafter-v2.hgn tokenizer/
       exit $? ;;
   esac
   [ -f "$QW/qwen4-35b-a3b-ht4.hgn" ] || { echo "Qwen4 weights are not in $QW - get them: $0 --install (~40 GB)" >&2; exit 1; }
@@ -233,6 +236,11 @@ try:
     if hw.reserve_is_ours(comp.get("reserveTokens"), ctx, (hw.common.active() or {}).get("reserveTokens")) and comp.get("reserveTokens") != hw.reserve_for(ctx):
         comp["reserveTokens"] = hw.reserve_for(ctx)
         jsonio.put(sp, s, 2)
+        pp = os.path.join(os.path.dirname(mp), "harness-profile.json")
+        if os.path.exists(pp):
+            p = json.load(open(pp))
+            p["reserveTokens"] = comp["reserveTokens"]
+            jsonio.put(pp, p, 2)
 except FileNotFoundError:
     pass  # no pi wiring (--no-pi) or not set up yet: nothing to sync
 except (OSError, ValueError) as e:

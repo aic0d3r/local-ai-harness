@@ -33,12 +33,11 @@ const mapDir = () => {
 async function buildRepoMap(pi: ExtensionAPI, ctx: any): Promise<string | null> {
 	const model = ctx.modelRegistry.find(TINY_PROVIDER, TINY_MODEL);
 	if (!model) return null;
-	// the first use after a reboot finds the unit stopped: start it here too, as the commit tool does
-	if (!(await ensureSidecar(pi, (m, l) => ctx.ui.notify(m, l)))) throw new Error(`${TINY_MODEL} sidecar down and could not be started (journalctl --user -u ling-tiny)`);
-
 	const { stdout: ls } = await pi.exec("git", ["ls-files"]);
 	let files = ls.split("\n").filter(Boolean).slice(0, MAX_FILES);
 	if (files.length === 0) return null;
+	// the first use after a reboot finds the unit stopped: start it here too, as the commit tool does
+	if (!(await ensureSidecar(pi, (m, l) => ctx.ui.notify(m, l)))) throw new Error(`${TINY_MODEL} sidecar down and could not be started (journalctl --user -u ling-tiny)`);
 
 	// pick "key" files: entry points, configs, and a sample of source files
 	const keyPatterns = [/^(src|lib|app|server|cmd|pkg|packages)\/.*(index|main|app|server|mod)\.[a-z]+$/i, /^[a-z.]+(config|settings|pyproject|cargo|package)\.[a-z.]+$/i, /(^|\/)(README|AGENTS|CLAUDE|Makefile|Dockerfile)/i];
@@ -125,6 +124,7 @@ export default function (pi: ExtensionAPI) {
 			// (same staleness contract as the original once-per-session build: untracked
 			// files never trigger a rebuild either)
 			const { stdout: ls } = await pi.exec("git", ["ls-files"]);
+			if (!ls.trim()) return;
 			const hash = crypto.createHash("sha1").update(ls).digest("hex");
 			let map: string | null = null;
 			let cached = false;
