@@ -199,4 +199,18 @@ run(adopt.halogen_providers)
 pkgs = json.load(open(settings_p))["packages"]
 assert pkgs == [{"source": "npm:keep-me"}, "git:foo"], pkgs
 
+# agents(): installs subagent definitions when missing, updates unedited old copies, leaves user edits untouched
+scout_dst = os.path.join(AGENT, "agents", "scout.md")
+scout_src = os.path.join(adopt.REPO, "extensions", "subagent", "agents", "scout.md")
+if os.path.isfile(scout_dst):
+    os.remove(scout_dst)
+out = run(adopt.agents)
+assert "installed agents/scout.md" in out and open(scout_dst).read() == open(scout_src).read(), out
+open(scout_dst, "w").write("custom scout")
+assert "agents/scout.md" not in run(adopt.agents) and open(scout_dst).read() == "custom scout"
+old_scout = b"old-scout-fixture"
+adopt.OLD_SUBAGENTS.add(hashlib.sha256(old_scout).hexdigest())
+open(scout_dst, "wb").write(old_scout)
+assert "updated agents/scout.md" in run(adopt.agents) and open(scout_dst).read() == open(scout_src).read()
+
 print("ok")

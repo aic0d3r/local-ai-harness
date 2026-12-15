@@ -406,10 +406,20 @@ OLD_AGENTS = {
 }
 
 
+OLD_SUBAGENTS = {
+    "36070d67a870ee051b32fe35db4d4ed173b86c2c0204a54d74e283979626215e",  # scout.md v1.0.0
+    "d3d1e8527c7418fd1aacd0936f3dedc78339a69276fabb28e9dc1206cac1f2e0",  # scout.md pre-v2.11.0
+    "bcf9d560205f33eebc69f5d4d32dd9bbf0bdcf7e3ed39b601db43558e1af7515",  # reviewer.md v1.0.0
+    "d9f97d6812dbfa9a8c2d11ee5d988cb9af33fe2c06d548dc3d2ad92bbbb4fb66",  # planner.md v1.0.0
+    "9656df72fee22dab38998a276906a544b077676db580da63855548785648ca4f",  # planner.md upstream pre-v1.0.0
+}
+
+
 def agents():
     """User-owned: write only when absent, never append to or overwrite an existing one.
     APPEND_SYSTEM.md: semble first for code search (A/B on osmos: -22% wall time, -38% output tokens);
-    ask-user-question config: its guidance trimmed (~1.4k -> ~0.7k prompt tokens)."""
+    ask-user-question config: its guidance trimmed (~1.4k -> ~0.7k prompt tokens);
+    subagent definitions in agents/*.md: install when absent, refresh only unedited older shipped copies."""
     if not os.path.isdir(AGENT):
         return
     for src, dst, what in (("AGENTS.md", os.path.join(AGENT, "AGENTS.md"), "semble/serena guidance"),
@@ -425,6 +435,19 @@ def agents():
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy(os.path.join(REPO, "config", src), dst)
             ok(f"installed {name} ({what})")
+    sub_dir = os.path.join(AGENT, "agents")
+    for src in sorted(glob.glob(os.path.join(REPO, "extensions", "subagent", "agents", "*.md"))):
+        name = os.path.basename(src)
+        dst = os.path.join(sub_dir, name)
+        if not os.path.isfile(dst):
+            os.makedirs(sub_dir, exist_ok=True)
+            shutil.copy(src, dst)
+            ok(f"installed agents/{name}")
+        elif filecmp.cmp(src, dst, shallow=False):
+            continue
+        elif hashlib.sha256(open(dst, "rb").read()).hexdigest() in OLD_SUBAGENTS:
+            shutil.copy(src, dst)
+            ok(f"updated agents/{name} (an unedited copy of an older shipped one)")
 
 
 # ---------- all: what setup.sh --strata does, for a box without bash ----------
