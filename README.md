@@ -58,9 +58,10 @@ Measured on a 128 GB Strix Halo (70 W) running Qwen4-35B-A3B on CIRU MASTERCLASS
 | Raw decode (`./harness bench --streams 1,2,4,8`) | 137.1 t/s | 278.5 t/s | **368.7 t/s** | **2.69x** total speed |
 | 8-file codebase review with `pi` subagents (8/8 ok) | 76.5 s (85.4 t/s) | 24.8 s (95.1 t/s) | **21.7 s (113.9 t/s)** | **3.5x** faster finish (1.33x tok/s) |
 
-On CIRU v6.1's `balanced` preset, `auto` runs all 8 parallel subagents out of the box without losing prompt cache hits
-(31% at 8 streams vs 34% at 1). Other engines scale automatically to what `./harness tune` measures, and you can always
-adjust the cap in `./harness config -> parallel`.
+On CIRU v6.1's `balanced` preset, `auto` runs 4 parallel subagents by default to keep KV and prefix caches hot during
+thinking-enabled multi-turn work (77-79% cache hit rate at 155-165 t/s effective). Set `parallel` to `8` in
+`./harness config -> parallel` for maximum non-thinking fan-out. Other engines scale automatically to what
+`./harness tune` measures.
 
 ### Built-in speed and token stack
 
