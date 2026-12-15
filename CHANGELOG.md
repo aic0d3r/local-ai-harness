@@ -3,6 +3,11 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## 2.11.1 - 2026-12-15
+
+### Fixed
+- `setup/adopt.py` (`./setup.sh`, `./harness refresh`, and `setup.ps1`) now installs `extensions/subagent/agents/*.md` into `~/.pi/agent/agents/` when missing and updates unedited copies of older shipped agent files (by SHA-256), leaving user-edited agents untouched. Previously, fresh installs had no user-level agents (`Available agents: none`) and upgrading installs kept old `scout.md` copies without `thinking: low` or `mcp__semble__search`.
+
 ## 2.11.0 - 2026-12-15
 
 Parallel coding agents out of the box. Setup now measures how many streams your GPU scales to, opens multi-stream slots on CIRU, gufo, and `strix-llama.cpp`, and runs `pi` subagents in parallel so multi-file reviews and edits finish much faster (up to 368.7 t/s across 8 streams on CIRU MASTERCLASS v6.1, 2.69x single-stream speed, and 21.7 s vs 76.5 s on an 8-file codebase review). Also adds CIRU coding presets (`balanced`, `interactive`, `long-1m`, `64gb`), CIRU CROWN support, live parallel progress with per-worker turn/token counts, a relaxed bash sandbox that keeps local servers and GPUs working while hiding credentials, and fixes thinking models cutting off early.
