@@ -458,6 +458,7 @@ assert h.engine_title("halogen", "halogen-flint") == "halogen · Flint 40B A2.5B
 q4_cat = h.catalog()["qwen4-q4"]
 assert q4_cat["strata"] == ["qwen4-35b-a3b", "UD-Q4_K_XL"] and q4_cat["run"] == "run-qwen4-35b-a3b-ud-q4_k_xl.sh", q4_cat
 q4_hal = os.path.join(h.REPO, "server", "start-halogen.sh")
+assert 'QENV+=(-e HALOGEN_CTX="$CTX" -e HALOGEN_KV_SLOTS="$QSLOTS")' in open(q4_hal).read()
 assert ":0.22.4@" in subprocess.run(["bash", q4_hal, "--print-image"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4")).stdout
 assert subprocess.run(["bash", q4_hal, "--print-ckpt"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4", HALOGEN_WEIGHTS="stock")).stdout.strip().endswith("/qwen4-35b-a3b-ht4.hgn")
 assert subprocess.run(["bash", q4_hal, "--print-ckpt"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4", HALOGEN_WEIGHTS="abliterated")).stdout.strip().endswith("/qwen4-35b-a3b-ht4-abliterated.hgn")

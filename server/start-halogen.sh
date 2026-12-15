@@ -102,6 +102,10 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = qwen4-
     VISION=0
   fi
   [ "$VISION" = 1 ] && [ -f "$QW/qwen4-35b-a3b-vision.hgn" ] && QENV+=(-e HALOGEN_VISION_TOWER=1)
+  # 0.22.4 concurrency mode serves up to 8 streams with drafting over one pooled KV (+~1.9 GiB vs 4 slots)
+  MEM_GIB=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import hw; print(hw.mem_gb(hw.hardware()))' "$SCRIPT_DIR/../setup" 2>/dev/null || awk '/MemTotal:/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)
+  QSLOTS="${HALOGEN_KV_SLOTS:-$([ "${MEM_GIB:-0}" -ge 96 ] && echo 8 || echo 4)}"
+  QENV+=(-e HALOGEN_CTX="$CTX" -e HALOGEN_KV_SLOTS="$QSLOTS")
   exec docker run --rm -i --device /dev/kfd --device /dev/dri \
     --group-add "${RENDER_GID:-44}" --group-add "${VIDEO_GID:-99}" \
     --security-opt seccomp=unconfined --ipc=host --ulimit memlock=-1:-1 \
