@@ -18,6 +18,46 @@ const recorded = (() => { try { return fs.readFileSync(path.join(getAgentDir(), 
 const REPO = process.env.HARNESS_REPO || recorded || path.join(os.homedir(), "coding", "local-ai-harness");
 const metric = (txt: string, k: string) => { const m = txt.match(new RegExp(`^${k.replace(":", ":")}\\s+([0-9.eE+-]+)`, "m")); return m ? Number(m[1]) : undefined; };
 
+// Local inference providers vs cloud providers (cloud models hide server-side thinking before first delta or batch
+// multi-step ACP usage, making client-side t/s and prefill rates misleading).
+const LOCAL_PROVIDERS = new Set(["halogen", "strata", "gufo", "llamacpp", "llamacpp-tiny", "llama-server", "vllm", "ollama", "osmos", "ciru", "kyojin", "lmstudio"]);
+const LOCAL_HOST = /^https?:\/\/(localhost|127(?:\.\d{1,3}){3}|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:\/|$)/i;
+export const isLocalModel = (m?: { provider?: string; baseUrl?: string } | null): boolean =>
+	!!m && (LOCAL_PROVIDERS.has(m.provider ?? "") || (typeof m.baseUrl === "string" && LOCAL_HOST.test(m.baseUrl)));
+
+// Sum branch usage while deduplicating antigravity ACP's intermediate running estimates (cacheRead === 0) within a turn,
+// which are superseded by the turn-end exact usage (cacheRead > 0) and otherwise inflate input/output and drag cache% down.
+export const sumBranchUsage = (entries: any[]) => {
+	let input = 0, output = 0, cacheRead = 0, cacheWrite = 0, cost = 0;
+	let pending: { input: number; output: number; cacheWrite: number; cost: number } | undefined;
+	const flush = () => {
+		if (!pending) return;
+		input += pending.input; output += pending.output; cacheWrite += pending.cacheWrite; cost += pending.cost;
+		pending = undefined;
+	};
+	for (const e of entries) {
+		if (e?.type !== "message") continue;
+		const m = e.message;
+		if (m?.role === "user") { flush(); continue; }
+		if (m?.role !== "assistant" || !m.usage) continue;
+		const u = m.usage;
+		const inp = u.input ?? 0, out = u.output ?? 0, cr = u.cacheRead ?? 0, cw = u.cacheWrite ?? 0, c = u.cost?.total ?? 0;
+		if (m.provider === "antigravity" && cr === 0) {
+			if (inp || out) {
+				if (pending && inp === pending.input && out >= pending.output) pending = { input: inp, output: out, cacheWrite: cw, cost: c };
+				else { flush(); pending = { input: inp, output: out, cacheWrite: cw, cost: c }; }
+			}
+		} else {
+			if (m.provider === "antigravity" && cr > 0) pending = undefined;
+			else flush();
+			input += inp; output += out; cacheRead += cr; cacheWrite += cw; cost += c;
+		}
+	}
+	flush();
+	const cacheDenom = cacheRead + input + cacheWrite;
+	return { input, output, cacheRead, cacheWrite, cost, cacheHitPercent: cacheRead > 0 && cacheDenom > 0 ? (cacheRead / cacheDenom) * 100 : undefined };
+};
+
 // pi's footer prints model.id on the right and offers no hook for it: wrap its render once and swap "(provider) id" for the label.
 // The label lives on globalThis so a /reload updates it without wrapping twice.
 const FOOTER_LABEL = Symbol.for("harness-status.footer-label");
@@ -169,10 +209,12 @@ export default function harnessStatus(pi: ExtensionAPI) {
 		stop(ctx);
 		label(m);
 		if (m?.provider !== "halogen") {
-			const last = lastSpeedRec(m?.provider, m?.id);
-			liveTps = last?.tps;
-			livePfTps = last?.pf_tps;
-			ctx.ui.setStatus("speed", last?.text);
+			if (isLocalModel(m)) {
+				const last = lastSpeedRec(m?.provider, m?.id);
+				liveTps = last?.tps;
+				livePfTps = last?.pf_tps;
+				ctx.ui.setStatus("speed", last?.text);
+			}
 			return void redraw();
 		}
 		void poll(ctx);
@@ -233,7 +275,7 @@ export default function harnessStatus(pi: ExtensionAPI) {
 	});
 	pi.on("message_end", async (e: any, ctx: any) => {
 		const m = e.message;
-		if (m?.role !== "assistant" || !t0 || !t1 || m.provider === "halogen" || m.stopReason === "error" || m.stopReason === "aborted") return;
+		if (m?.role !== "assistant" || !t0 || !t1 || m.provider === "halogen" || !isLocalModel(ctx.model ?? m) || m.stopReason === "error" || m.stopReason === "aborted") return;
 		const u = m.usage ?? {}, t2 = Date.now(), pt = (u.input ?? 0) + (u.cacheWrite ?? 0);
 		const ttft = (t1 - t0) / 1000, dec = (t2 - t1) / 1000;
 		t0 = 0;
@@ -295,18 +337,7 @@ export default function harnessStatus(pi: ExtensionAPI) {
 					const lbl = (globalThis as any)[FOOTER_LABEL];
 					const modelLabel = (lbl && m?.provider === lbl.provider ? lbl.text : undefined) || m?.name || m?.id || "no-model";
 					const usage = ctx.getContextUsage?.();
-					let input = 0, output = 0, cacheRead = 0, cacheWrite = 0, cost = 0;
-					for (const e of ctx.sessionManager?.getBranch?.() ?? []) {
-						if (e.type === "message" && e.message?.role === "assistant" && e.message.usage) {
-							const u = e.message.usage;
-							input += u.input ?? 0;
-							output += u.output ?? 0;
-							cacheRead += u.cacheRead ?? 0;
-							cacheWrite += u.cacheWrite ?? 0;
-							cost += u.cost?.total ?? 0;
-						}
-					}
-					const cacheDenom = cacheRead + input + cacheWrite;
+					const { input, output, cost, cacheHitPercent } = sumBranchUsage(ctx.sessionManager?.getBranch?.() ?? []);
 					return renderCustomFooter({
 						cwd: ctx.cwd || process.cwd(),
 						branch: footerData.getGitBranch?.() || undefined,
@@ -315,7 +346,7 @@ export default function harnessStatus(pi: ExtensionAPI) {
 						contextTokens: usage?.tokens ?? null,
 						contextWindow: usage?.contextWindow ?? m?.contextWindow,
 						contextPercent: usage?.percent ?? null,
-						cacheHitPercent: cacheRead > 0 && cacheDenom > 0 ? (cacheRead / cacheDenom) * 100 : undefined,
+						cacheHitPercent,
 						tps: liveTps,
 						pfTps: livePfTps,
 						halogenKv,

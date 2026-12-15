@@ -45,7 +45,10 @@ const FG_BAR_TRACK = "\x1b[38;2;88;96;114m";
 export const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 const cleanText = (s: string) => stripAnsi(s).replace(/[\r\n\t]/g, " ").replace(/ +/g, " ").trim();
 
-export const fmtK = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)));
+export const fmtK = (n: number) =>
+	n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M`
+	: n >= 1000 ? `${(n / 1000).toFixed(1)}k`
+	: String(Math.round(n));
 
 export const fmtTurn = (totalSeconds: number) => {
 	const s = Math.max(0, Math.floor(totalSeconds));
@@ -132,7 +135,7 @@ const renderContextPill = (state: FooterState, width: number): string => {
 };
 
 // Keys already rendered as dedicated pills or handled explicitly so we never duplicate them.
-const HANDLED_KEYS = new Set(["speed", "halogen", "turn-timer", "prompt-lint", "engine-update", "sidecar"]);
+const HANDLED_KEYS = new Set(["speed", "halogen", "turn-timer", "prompt-lint", "engine-update", "sidecar", "agy-usage"]);
 
 export const buildPills = (state: FooterState, width: number): { primary: string[]; secondary: string[] } => {
 	const primary: string[] = [renderContextPill(state, width)];

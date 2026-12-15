@@ -5,8 +5,8 @@ import { expect, mock, test } from "bun:test";
 
 mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => "/tmp", FooterComponent: class { render() { return []; } } }));
 mock.module("@earendil-works/pi-tui", () => ({ truncateToWidth: (s: string) => s, visibleWidth: (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "").length }));
-const { footerLabel, updateHint, lengthHint, orderStatuses, packStatuses } = await import("../extensions/harness-status/index.ts");
-const { renderCustomFooter, renderGradientRule, stripAnsi } = await import("../extensions/harness-status/footer.ts");
+const { footerLabel, updateHint, lengthHint, orderStatuses, packStatuses, isLocalModel, sumBranchUsage } = await import("../extensions/harness-status/index.ts");
+const { fmtK, renderCustomFooter, renderGradientRule, stripAnsi } = await import("../extensions/harness-status/footer.ts");
 
 test("engine update hint: the saved line's versions, only for the engine in use, none when current", () => {
 	const saved = { engine: "strata", line: "strata v0.2.22 → v0.2.23 · notes: https://x" };
@@ -95,4 +95,53 @@ test("custom footer: 3-row pill layout, gradient rule, alerts, live turn timer, 
 	expect(full.slice(2).join(" ")).toContain("pf 1.4k/s");
 	expect(full.slice(2).join(" ")).toContain("↑12.0k ↓3.4k $0.12");
 	expect(stripAnsi(renderGradientRule(40))).toBe("─".repeat(40));
+
+	// 1M+ context windows format as M (not 1000.0k), and cloud models without tps omit the speed pill
+	expect(fmtK(1_000_000)).toBe("1M");
+	expect(fmtK(1_500_000)).toBe("1.5M");
+	const cloud = renderCustomFooter({ ...base, contextTokens: 378_100, contextWindow: 1_000_000, contextPercent: 38, tps: undefined, pfTps: undefined, statuses: new Map([["agy-usage", "ACP ≈ 5503 in / 255 out · cache 0% · 4 calls"]]) }, 120).map(stripAnsi);
+	expect(cloud[2]).toContain("~378.1k/1M");
+	expect(cloud[2]).not.toContain("t/s");
+	expect(cloud[2]).not.toContain("ACP");
+});
+
+test("sumBranchUsage: deduplicates antigravity ACP running estimates and keeps normal providers exact", () => {
+	const agy = sumBranchUsage([
+		{ type: "message", message: { role: "user" } },
+		{ type: "message", message: { role: "assistant", provider: "antigravity", usage: { input: 6868, output: 2650, cacheRead: 0 } } },
+		{ type: "message", message: { role: "assistant", provider: "antigravity", usage: { input: 6868, output: 2704, cacheRead: 0 } } },
+		{ type: "message", message: { role: "assistant", provider: "antigravity", usage: { input: 0, output: 0, cacheRead: 0 } } },
+		{ type: "message", message: { role: "assistant", provider: "antigravity", usage: { input: 12166, output: 44506, cacheRead: 135623 } } },
+	]);
+	expect(agy.input).toBe(12166);
+	expect(agy.output).toBe(44506);
+	expect(Math.round(agy.cacheHitPercent!)).toBe(92);
+
+	// Unfinished turn without cacheRead > 0 keeps only the latest running estimate
+	const estOnly = sumBranchUsage([
+		{ type: "message", message: { role: "assistant", provider: "antigravity", usage: { input: 5503, output: 32, cacheRead: 0 } } },
+		{ type: "message", message: { role: "assistant", provider: "antigravity", usage: { input: 5503, output: 255, cacheRead: 0 } } },
+	]);
+	expect(estOnly.input).toBe(5503);
+	expect(estOnly.output).toBe(255);
+
+	// Non-antigravity providers sum normally
+	const norm = sumBranchUsage([
+		{ type: "message", message: { role: "assistant", provider: "ciru", usage: { input: 1000, output: 200, cacheRead: 9000 } } },
+		{ type: "message", message: { role: "assistant", provider: "ciru", usage: { input: 1000, output: 300, cacheRead: 0 } } },
+	]);
+	expect(norm.input).toBe(2000);
+	expect(norm.output).toBe(500);
+	expect(Math.round(norm.cacheHitPercent!)).toBe(82);
+});
+
+test("isLocalModel: true for local engines and loopback baseUrls, false for cloud providers", () => {
+	expect(isLocalModel({ provider: "ciru" })).toBe(true);
+	expect(isLocalModel({ provider: "halogen" })).toBe(true);
+	expect(isLocalModel({ provider: "custom", baseUrl: "http://127.0.0.1:9999/v1" })).toBe(true);
+	expect(isLocalModel({ provider: "custom", baseUrl: "http://localhost:8080/v1" })).toBe(true);
+	expect(isLocalModel({ provider: "antigravity" })).toBe(false);
+	expect(isLocalModel({ provider: "anthropic" })).toBe(false);
+	expect(isLocalModel({ provider: "openrouter", baseUrl: "https://openrouter.ai/api/v1" })).toBe(false);
+	expect(isLocalModel(undefined)).toBe(false);
 });
