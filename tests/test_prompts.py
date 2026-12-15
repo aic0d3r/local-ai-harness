@@ -309,3 +309,44 @@ try:
 finally:
     _upkeep.engine_update, _upkeep.offer_upgrade, _upkeep.common.update_pref = real_eu, real_ou, real_pref
 print("ok: setup UX polish (notice URL split, OK -> ✓, extras wrapping, CIRU update_offer label)")
+
+# ./harness use UX matches setup: single 'about to' + Continue?, compact install_extensions, numbered StepTracker headers
+saved_use = {n: getattr(h, n) for n in ("detect", "plan_start", "prepare_start", "bring_up", "install_extensions", "finish", "ask_yn", "active", "measured", "sidecar_up")}
+try:
+    asked_use, calls_use = [], []
+    h.detect = lambda: {"engines": [{"engine": "gufo", "port": 8080, "models": ["qwen4"]}]}
+    h.active = lambda: {"engine": "gufo"}
+    h.measured = lambda e, m: True
+    h.sidecar_up = lambda: False
+    h.plan_start = lambda e, r, ask_start=True, ask=True, upgrade="": calls_use.append(f"plan ask={ask}") or {"stop": ["gufo"], "download": False, "weights": None}
+    h.prepare_start = lambda p, r, say=lambda k: None: say("stop") or calls_use.append("prep") or True
+    h.bring_up = lambda d, e, p, y, mod="", esc=None: calls_use.append(f"up {e}") or (e, "ciru-m")
+    h.install_extensions = lambda e, extra=(), verbose=True, show_ok=True, launch=True: calls_use.append(f"ext v={verbose} l={launch}") or True
+    h.finish = lambda e, m, nt, launch=False, share=False: calls_use.append(f"fin {e} nt={nt}")
+    h.ask_yn = lambda q, d=False, notes=(): asked_use.append(q) or True
+    buf = io.StringIO()
+    with fake(Tty()), contextlib.redirect_stdout(buf):
+        h.cmd_use(types.SimpleNamespace(target="ciru", yes=False, no_tune=True, verbose=False))
+    out = buf.getvalue()
+    assert asked_use == ["Continue?"], asked_use  # one confirmation, not separate Stop + Start questions
+    assert "about to" in out and "1. update pi extensions, providers, skills" in out and "2. stop gufo" in out and "3. start CIRU" in out, out
+    assert "[1/3] update pi extensions, providers, skills" in out and "[2/3] stop gufo" in out and "[3/3] start CIRU" in out and "✓ done (" in out, out
+    assert calls_use == ["plan ask=False", "ext v=False l=False", "prep", "up ciru", "fin ciru nt=True"], calls_use
+    # declining Continue? stops/starts nothing
+    asked_use.clear(); calls_use.clear()
+    h.ask_yn = lambda q, d=False, notes=(): asked_use.append(q) or False
+    try:
+        with fake(Tty()), contextlib.redirect_stdout(io.StringIO()):
+            h.cmd_use(types.SimpleNamespace(target="ciru", yes=False, no_tune=True, verbose=False))
+        raise AssertionError("should have exited")
+    except SystemExit as e:
+        assert str(e) == "nothing changed" and calls_use == ["plan ask=False"], (e, calls_use)
+    # --yes skips Continue?; already-running skips Continue? too
+    asked_use.clear(); calls_use.clear()
+    with fake(Tty()), contextlib.redirect_stdout(io.StringIO()):
+        h.cmd_use(types.SimpleNamespace(target="ciru", yes=True, no_tune=True, verbose=False))
+    assert asked_use == [] and calls_use == ["plan ask=False", "ext v=False l=False", "prep", "up ciru", "fin ciru nt=True"], (asked_use, calls_use)
+finally:
+    for n, f in saved_use.items():
+        setattr(h, n, f)
+print("ok: ./harness use matches setup UX (about to + Continue?, compact setup.sh, StepTracker)")
