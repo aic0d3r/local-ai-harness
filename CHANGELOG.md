@@ -3,6 +3,12 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## Unreleased
+
+### Added
+- DeepSeek-V4.1-Flash-1214 support on osmos (`libosmos` v0.30.0+): adds the `DeepSeek-V4.1-1214` route with both `osmos-evo-1214-s` (`deepseek-1214-s`, Strix Halo 128 GB edition, ~332 GB) and `osmos-evo-1214` (`deepseek-1214`, zero 1-bit pack, ~362 GB) at 1M context, enforces `osmos_min` `0.30.0`, keeps both packs on stock weights when `harness-weights` is set to `abliterated`, names them separately in pi's model list and footer, and tracks libosmos v0.30.0's `<models>/engram/` shared-Engram copies in `./harness prune`.
+- Multi-stream serving for osmos by default: `server/osmos-budget.py` now injects `"parallel": 8` (`OSMOS_PARALLEL` overrides; an explicit `"parallel"` in `osmos.json` still wins) into the run config so `./harness tune` probes concurrent streams and `auto` parallel subagents run concurrently on osmos like CIRU and halogen.
+
 ## 2.11.1 - 2026-12-15
 
 ### Fixed

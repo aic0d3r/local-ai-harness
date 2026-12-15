@@ -24,6 +24,7 @@ RUN = os.path.join(CACHE, "osmos-run.json")
 GiB = 1 << 30
 HEADROOM = 1 * GiB      # libosmos fit.h FIT_HEADROOM: what a sizing leaves free past the build
 MORE_ROOM = 4 * GiB     # this much more free than at the sizing: size again rather than leave it unused
+PARALLEL_DEFAULT = 8    # matches probe_streams() (1, 2, 4, 8) and CIRU/halogen's 8 slots; osmos shares one paged KV pool
 SIZED = re.compile(r"the budget sized to this GPU: ([\d.]+) GiB \(([\d.]+) GiB left free")
 
 
@@ -44,6 +45,12 @@ def fill_default():
     return 4 if off else 8
 
 
+def parallel_default():
+    """parallel lanes for a pack that sets none: OSMOS_PARALLEL (1..64), else PARALLEL_DEFAULT."""
+    raw = os.environ.get("OSMOS_PARALLEL", "").strip()
+    return int(raw) if raw.isdigit() and 1 <= int(raw) <= 64 else PARALLEL_DEFAULT
+
+
 def room(cfg):
     """What a sizing can fill, measured the way fit_room bounds it: GPU memory free, or RAM available past the kept."""
     gpu = 0
@@ -59,11 +66,14 @@ def room(cfg):
 
 
 def key(cfg_path, osmos_dir):
-    """The remembered budget is this config's on this build of osmos: weights, context, fill or a rebuild change it."""
+    """The remembered budget is this config's on this build of osmos: weights, context, fill, parallel or a rebuild change it."""
     raw = open(cfg_path, "rb").read()
     h = hashlib.sha1(raw)
-    if "fill_gib" not in json.loads(raw):
+    cfg = json.loads(raw)
+    if "fill_gib" not in cfg:
         h.update(f"fill{fill_default()}".encode())  # the injected fill sizes differently: its own remembered budget
+    if "parallel" not in cfg:
+        h.update(f"par{parallel_default()}".encode())  # lane count changes scratch/pool sizing: its own remembered budget
     for b in ("osmos-serve", "osmos-api"):
         try:
             st = os.stat(os.path.join(osmos_dir, "bin", b))
@@ -101,7 +111,7 @@ def decide(saved, now):
 
 def pick(cfg_path, osmos_dir):
     cfg = json.load(open(cfg_path))
-    run = {**cfg, "fill_gib": cfg.get("fill_gib", fill_default())}  # a fill_gib in osmos.json is the user's: kept
+    run = {**cfg, "fill_gib": cfg.get("fill_gib", fill_default()), "parallel": cfg.get("parallel", parallel_default())}  # user keys in osmos.json win
     why = None
     if not (mode() == "auto" or cfg.get("budget_gib") or cfg.get("drafted_budget_gib")):  # else sizing asked for, or the user's budget
         budget, why = decide(load().get(key(cfg_path, osmos_dir)), room(run))
@@ -172,10 +182,20 @@ if __name__ == "__main__":
         assert fill_default() == 4
         c = os.path.join(d, "osmos.json")
         json.dump({"model": "m"}, open(c, "w"))
-        k4 = key(c, d)
-        assert pick(c, d)[0] == RUN and json.load(open(RUN))["fill_gib"] == 4 and "fill_gib" not in json.load(open(c))
-        open(SIDECAR, "w").write("1")
-        assert key(c, d) != k4 and json.load(open(pick(c, d)[0]))["fill_gib"] == 8  # sidecar on: its own budget, 8
-        json.dump({"model": "m", "fill_gib": 6}, open(c, "w"))
-        assert pick(c, d)[0] == c  # the user's own fill_gib, nothing to add: their file as it is
+        old_par = os.environ.pop("OSMOS_PARALLEL", None)
+        try:
+            k4 = key(c, d)
+            assert pick(c, d)[0] == RUN and json.load(open(RUN))["fill_gib"] == 4 and json.load(open(RUN))["parallel"] == PARALLEL_DEFAULT and "fill_gib" not in json.load(open(c))
+            os.environ["OSMOS_PARALLEL"] = "4"
+            assert key(c, d) != k4 and json.load(open(pick(c, d)[0]))["parallel"] == 4
+            os.environ["OSMOS_PARALLEL"] = "99"  # out of osmos-api's 1..64 range: falls back to default
+            assert parallel_default() == PARALLEL_DEFAULT
+            os.environ.pop("OSMOS_PARALLEL", None)
+            open(SIDECAR, "w").write("1")
+            assert key(c, d) != k4 and json.load(open(pick(c, d)[0]))["fill_gib"] == 8  # sidecar on: its own budget, 8
+            json.dump({"model": "m", "fill_gib": 6, "parallel": 2}, open(c, "w"))
+            assert pick(c, d)[0] == c  # the user's own fill_gib and parallel, nothing to add: their file as it is
+        finally:
+            if old_par is not None:
+                os.environ["OSMOS_PARALLEL"] = old_par
         print("ok")

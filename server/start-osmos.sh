@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # osmos (libosmos) serving the osmos-evo pack (DeepSeek-V4.1-Flash) on osmos-api :8091, or the pack the saved model names
-# in config/profiles.json (catalog "osmos": inkling-2-mini, inkling-2-mini-liberated, inkling-2-mini-liberated-s, osmos-evo-inkling, hy4-flash, qwen38-ud-iq3_xxs). Weights (DeepSeek only): stock, or
+# in config/profiles.json (catalog "osmos": osmos-evo-1214-s, osmos-evo-1214, inkling-2-mini, inkling-2-mini-liberated, inkling-2-mini-liberated-s, osmos-evo-inkling, hy4-flash, qwen38-ud-iq3_xxs, qwen4-35b-a3b-q4). Weights (DeepSeek-1017 only): stock, or
 # abliterated = huihui-ai's UD-IQ1_M patch as an overlay (0.6 GB, the pack's own files untouched; docs/ENGINES.md#abliterated-models).
 # osmos holds ~91 GiB of the GPU heap: one big engine at a time, stop halogen/gufo first (the wizard does).
 # The pack is laid out by libosmos's own installer, which is also what fetches, verifies and (un)sets the overlay, so
@@ -18,7 +18,7 @@ CFG=$OSMOS_MODELS/$PACK/osmos.json
 # the wizard's saved answer (stock|abliterated); OSMOS_WEIGHTS overrides it. --print-weights only reports.
 WEIGHTS="${OSMOS_WEIGHTS:-$(cat "$AGENT_DIR/harness-weights" 2>/dev/null)}"
 WEIGHTS=${WEIGHTS:-stock}
-case "$PACK" in *inkling*|qwen38*|qwen4*|hy4*) WEIGHTS=stock ;; esac  # the weights answer is DeepSeek's (other packs ignore it)
+case "$PACK" in *inkling*|qwen38*|qwen4*|hy4*|*-1214*) WEIGHTS=stock ;; esac  # the weights answer is DeepSeek-1017's (other packs ignore it)
 
 # the file the engine will load in place of the model's own tensors, or "stock"
 print_weights() {

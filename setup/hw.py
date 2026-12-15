@@ -278,6 +278,11 @@ def other_weights_note(engine, model):
     return f"separate from {common.ename(others[0])}'s copy on disk"
 
 
+def _model_fam(m):
+    """Family prefix before ', ' for a catalog id (separates deepseek-1214 from deepseek, groups variants under one route)."""
+    return common.model_name(m).partition(", ")[0] if m and m in common.catalog() else ""
+
+
 def ask_route(esc=None):
     """Strix Halo: ask which MODEL to run and pick its best engine (profiles.json \"routes\"). Saves the model answer.
     -> (engine, model), None when the box is not a Strix Halo / there is no terminal, ENGINE_MENU when the user wants
@@ -290,7 +295,7 @@ def ask_route(esc=None):
     # shortcut: the Inkling row still offers CIRU when ciru_fit() says no (a small GTT pool); add the fit to best_engine if that happens
     other = "Pick an engine instead"
     cur = (common.active() or {}).get("engine")
-    runs = lambda k: cur and menu_model(cur).startswith(routes[k]["model"] or "")  # noqa: E731
+    runs = lambda k: bool(cur and routes[k]["model"] and (menu_model(cur) == routes[k]["model"] or _model_fam(menu_model(cur)) == _model_fam(routes[k]["model"])))  # noqa: E731
     stay = {}  # route -> (your engine's entry, the fastest one): the model you run stays on your engine
     for k, r in routes.items():
         mine, best = next((e for e in r["engines"] if e["engine"] == cur), None), best_engine(r, hw)
@@ -345,7 +350,7 @@ def ask_variant(model, engine, esc=None):
         model = pick[choice]
     # keep a saved variant this engine loads, or one whose fallback is this model anyway (osmos's Flash-Next pack on gufo);
     # not Strata's hy4-flash-sq64 on osmos, which would fall back to Flash-Next
-    elif cur.startswith(model) and common.engine_model(engine, cur) in (cur, model):
+    elif _model_fam(cur) == _model_fam(model) and common.engine_model(engine, cur) in (cur, model):
         return model
     if model != cur:
         os.makedirs(common.AGENT, exist_ok=True)
@@ -408,7 +413,7 @@ def routes_label(model):
 def route_model(b, model):
     """The catalog id a model menu row's speeds are for: the engine's own build, the saved variant (27B Q8) over the route's first one."""
     model = b.get("model", model)
-    return common.model_pref() if model and common.model_pref().startswith(model) else model
+    return common.model_pref() if model and _model_fam(common.model_pref()) == _model_fam(model) else model
 
 
 def route_speed(b, model):

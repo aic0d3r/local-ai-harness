@@ -511,15 +511,37 @@ assert pack() == "osmos-evo"
 open(f"{ink_agent}/harness-model", "w").write("inkling2-mini\n")
 assert pack() == "inkling-2-mini" and pack(OSMOS_PACK="osmos-evo-1017") == "osmos-evo-1017"
 # the other packs the catalog names: Flash-Next fully in GPU memory, the small liberated Inkling
-for mid, want in (("flash-next-ud-iq3_xxs", "qwen38-ud-iq3_xxs"), ("qwen4-q4", "qwen4-35b-a3b-q4"), ("inkling2-mini-liberated", "inkling-2-mini-liberated"), ("inkling2-mini-liberated-s", "inkling-2-mini-liberated-s"), ("inkling2-small", "osmos-evo-inkling"), ("qwen36-q4", "osmos-evo")):
+for mid, want in (("flash-next-ud-iq3_xxs", "qwen38-ud-iq3_xxs"), ("qwen4-q4", "qwen4-35b-a3b-q4"), ("deepseek-1214-s", "osmos-evo-1214-s"), ("deepseek-1214", "osmos-evo-1214"), ("inkling2-mini-liberated", "inkling-2-mini-liberated"), ("inkling2-mini-liberated-s", "inkling-2-mini-liberated-s"), ("inkling2-small", "osmos-evo-inkling"), ("qwen36-q4", "osmos-evo")):
     open(f"{ink_agent}/harness-model", "w").write(mid + "\n")
     assert pack() == want, (mid, pack())
+# DeepSeek-1214 packs have no abliterated overlay: start-osmos.sh forces stock weights even when harness-weights=abliterated
+open(f"{ink_agent}/harness-model", "w").write("deepseek-1214-s\n")
+open(f"{ink_agent}/harness-weights", "w").write("abliterated\n")
+d1214_root = tempfile.mkdtemp()
+os.makedirs(f"{d1214_root}/lib/bin", exist_ok=True)
+os.makedirs(f"{d1214_root}/lib/tools/install", exist_ok=True)
+os.makedirs(f"{d1214_root}/models/osmos-evo-1214-s", exist_ok=True)
+for _p in (f"{d1214_root}/lib/tools/install/osmos_install.py", f"{d1214_root}/lib/bin/osmos-api"):
+    open(_p, "w").write("#!/bin/sh\nprintf 'served:%s\\n' \"$*\"\n")
+    os.chmod(_p, 0o755)
+open(f"{d1214_root}/models/osmos-evo-1214-s/m.gguf", "w").write("x")
+open(f"{d1214_root}/models/osmos-evo-1214-s/osmos.json", "w").write(json.dumps({"model": f"{d1214_root}/models/osmos-evo-1214-s/m.gguf"}))
+_r1214 = subprocess.run(["bash", so], capture_output=True, text=True, env=dict(os.environ, PI_CODING_AGENT_DIR=ink_agent, OSMOS_DIR=f"{d1214_root}/lib", OSMOS_MODELS=f"{d1214_root}/models"))
+assert _r1214.returncode == 0 and _r1214.stdout.startswith("served:--config "), (_r1214.returncode, _r1214.stdout, _r1214.stderr)
+shutil.rmtree(d1214_root)
 open(f"{ink_agent}/harness-model", "w").write("inkling2-mini\n")
 shutil.rmtree(ink_agent)
 assert h.catalog_id("osmos-inkling-2-mini") == "inkling2-mini" and h.engine_title("osmos", "osmos-inkling-2-mini") == "osmos · Inkling 2 Mini"
+assert h.catalog_id("osmos-osmos-evo-1214-s") == "deepseek-1214-s" and h.engine_title("osmos", "osmos-osmos-evo-1214-s") == "osmos · DeepSeek-V4.1-1214, evo-s"
+assert h.catalog_id("osmos-osmos-evo-1214") == "deepseek-1214" and h.engine_title("osmos", "osmos-osmos-evo-1214") == "osmos · DeepSeek-V4.1-1214, evo"
 assert h.engine_title("osmos", "osmos-osmos-evo") == "osmos · DeepSeek-V4.1-Flash (osmos-evo)"
 assert h.entries.model_profile("osmos-inkling-2-mini", h.PROFILES)["compat"] == {"thinkingFormat": "openai"}  # not DeepSeek's profile
 real_model = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else "qwen38-27b\n"
+open(h.MODEL_FILE, "w").write("deepseek-1214-s\n")
+assert h.osmos_own() and "DeepSeek-V4.1-1214" in h.choices_line("osmos") and "weights" not in h.choices_line("osmos")
+saved_sc, h.server_ctx = h.server_ctx, lambda port: 0
+assert h.engine_ctx("osmos") == 1048576
+h.server_ctx = saved_sc
 open(h.MODEL_FILE, "w").write("inkling2-mini\n")
 assert h.osmos_own() and "Inkling 2 Mini" in h.choices_line("osmos") and "weights" not in h.choices_line("osmos")
 open(h.MODEL_FILE, "w").write("flash-next-ud-iq3_xxs\n")  # osmos's Flash-Next pack: its own name, stock only, its 512K window
@@ -1000,8 +1022,15 @@ assert h.ask_route() == ("gufo", "flash-next") and h.model_pref() == "flash-next
 open(h.MODEL_FILE, "w").write("flash-next-iq3_s\n")
 assert h.ask_route() == ("gufo", "flash-next") and h.model_pref() == "flash-next-iq3_s"
 h.hardware = lambda: plain
-h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if "DeepSeek" in x)
-# osmos serves two packs now: the DeepSeek route saves its model, so a saved Inkling answer does not start Inkling for it
+h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if x.startswith("DeepSeek-V4.1-Flash "))
+# osmos serves multiple DeepSeek packs now: the 1017 route saves deepseek, and 1214 picks between evo-s and evo without colliding
+assert h.ask_route() == ("osmos", "deepseek") and h.model_pref() == "deepseek" and not h.osmos_own()
+h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if ("evo-s" in x if "1214" in q else x.startswith("DeepSeek-V4.1-1214")))
+assert h.ask_route() == ("osmos", "deepseek-1214-s") and h.model_pref() == "deepseek-1214-s" and h.osmos_own()
+h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if (x.startswith("evo ") if "1214" in q else x.startswith("DeepSeek-V4.1-1214")))
+assert h.ask_route() == ("osmos", "deepseek-1214") and h.model_pref() == "deepseek-1214" and h.osmos_own()
+# with deepseek-1214 saved, picking the 1017 route still switches back to deepseek (no prefix collision)
+h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if x.startswith("DeepSeek-V4.1-Flash "))
 assert h.ask_route() == ("osmos", "deepseek") and h.model_pref() == "deepseek" and not h.osmos_own()
 h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if "Inkling" in x)
 assert h.ask_route() == ("ciru", "inkling2-mini") and h.osmos_own()  # CIRU first; osmos would serve the same answer
@@ -1292,12 +1321,18 @@ for mid, need in (("qwen4-q4", "0.40.0"), ("inkling2-mini", "0.37.0")):
     assert plan["gufo_model"] and plan["gufo_image"] == img and envs == [("--check", img)], (plan, envs)
     said = []  # setup's numbered headers: one per part that runs, just before it runs
     assert h.prepare_start(dict(plan, stock="UD-Q4_K_XL"), {}, said.append) and envs[-2] == ("--install", img) and said == ["gufo_model", "stock"], (envs, said)
-# same for osmos: Qwen4 needs osmos 0.25.0+ (refused unless the accepted upgrade reaches it)
+# same for osmos: Qwen4 needs osmos 0.25.0+, DeepSeek-V4.1-Flash-1214 needs 0.30.0+ (refused unless the accepted upgrade reaches it)
 open(h.MODEL_FILE, "w").write("qwen4-q4\n")
 h.upkeep.engine_have = lambda e: "v0.22.3"
 h.subprocess.run = lambda a, **k: types.SimpleNamespace(returncode=1, stdout="")
 assert h.plan_start("osmos", {}) is None and h.plan_start("osmos", {}, upgrade="osmos v0.22.3 → v0.24.0") is None
 assert h.plan_start("osmos", {}, upgrade="osmos v0.22.3 → v0.25.2")["osmos_pack"] == "qwen4-q4"
+for d1214 in ("deepseek-1214-s", "deepseek-1214"):
+    open(h.MODEL_FILE, "w").write(d1214 + "\n")
+    h.upkeep.engine_have = lambda e: "v0.28.1"
+    assert h.plan_start("osmos", {}) is None and h.plan_start("osmos", {}, upgrade="osmos v0.28.1 → v0.29.3") is None
+    assert h.plan_start("osmos", {}, upgrade="osmos v0.28.1 → v0.30.0")["osmos_pack"] == d1214
+open(h.MODEL_FILE, "w").write("qwen4-q4\n")
 # same for Strata: Qwen4 needs 0.2.26+ (fresh install with have="" allowed; old install refused unless upgrade reaches it, and sets strata_update)
 h.upkeep.engine_have = lambda e: ""
 assert h.plan_start("strata", {})["install"] == "strata"

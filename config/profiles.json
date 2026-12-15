@@ -145,6 +145,13 @@
         {"engine": "gufo", "why": "40 t/s decode on code, ~460 t/s prefill at 8K on UD-Q4_K_XL with its DFlash2 draft (measured); Q8 31 t/s / 380"}
       ]
     },
+    "deepseek-1214": {
+      "label": "DeepSeek-V4.1-1214 (DeepSeek-V4.1-Flash-1214, 768B, 1M context, streams from the SSD)",
+      "model": "deepseek-1214-s",
+      "engines": [
+        {"engine": "osmos", "min_ram_gb": 110, "reported": true, "why": "~45.8 t/s single-stream session decode (73.5 t/s at S=8), 658 t/s prefill through 128K on 128 GB osmos-evo-1214-s (~41.3 t/s on zero-1-bit osmos-evo-1214), 1M context (libosmos v0.30.0, Strix Halo 128 GB; reported, not measured here)"}
+      ]
+    },
     "deepseek": {
       "label": "DeepSeek-V4.1-Flash (1M context, streams from the SSD)",
       "model": "deepseek",
@@ -208,6 +215,8 @@
     "inkling2-mini-liberated": { "label": "Inkling 2 Mini, liberated (osmos's inkling-2-mini-liberated pack: s3bo2a10's uncensored build, native NVFP4 / MXFP8 weights + its drafter, 19.6 GB resident, 1M context)", "tags": {"osmos": "uncensored, 1M ctx"}, "engines": ["osmos"], "osmos": "inkling-2-mini-liberated", "download_gb": 20 },
     "inkling2-mini-liberated-s": { "label": "Inkling 2 Mini, liberated-S (osmos's inkling-2-mini-liberated-s pack: s3bo2a10's uncensored build, NVFP4 core + Q2_0 outer layers, 12.2 GB, 1M context)", "tags": {"osmos": "uncensored, smallest"}, "engines": ["osmos"], "osmos": "inkling-2-mini-liberated-s", "download_gb": 13 },
     "flint-q4": { "label": "Flint 40B A2.5B, Q4_K_M (Recursive's coding-agent MoE, Apache-2.0: SWE-bench Verified 74.2, Terminal-Bench 2.1 54.9, vendor numbers; strix-llama.cpp: ggml-org's GGUF; halogen: its preview image with RecursiveSI's int4 weights, 23 GB)", "tags": {"llamacpp": "coding MoE", "halogen": "preview"}, "served": "halogen-flint", "engines": ["llamacpp", "halogen"], "halogen_label": "Flint 40B A2.5B, int4", "download_gb": 24, "halogen_gb": 23 },
+    "deepseek-1214-s": { "label": "DeepSeek-V4.1-1214, evo-s (DeepSeek-V4.1-Flash-1214 osmos-evo-1214-s, Strix Halo 128 GB edition: 124.7 GB shards + 203 GB MXFP8 Engram + 4.7 GB DSpark, all 384 experts, ~45.8 t/s session decode, 658 t/s prefill, 1M ctx; osmos 0.30+)", "tags": {"osmos": "128 GB, 1M ctx"}, "engines": ["osmos"], "osmos": "osmos-evo-1214-s", "osmos_min": "0.30.0", "ctx": 1048576, "download_gb": 332, "min_ram_gb": 110 },
+    "deepseek-1214": { "label": "DeepSeek-V4.1-1214, evo (DeepSeek-V4.1-Flash-1214 osmos-evo-1214, zero 1-bit quality flagship: 154.8 GB shards + 203 GB MXFP8 Engram + 4.7 GB DSpark, ~41.3 t/s session decode, 92.1% HumanEval, 1M ctx; osmos 0.30+)", "tags": {"osmos": "Q2 floor, 1M ctx"}, "engines": ["osmos"], "osmos": "osmos-evo-1214", "osmos_min": "0.30.0", "ctx": 1048576, "download_gb": 362, "min_ram_gb": 110 },
     "deepseek": { "label": "DeepSeek-V4.1-Flash (osmos's osmos-evo pack)", "tags": {"osmos": "from SSD, 1M ctx"}, "engines": ["osmos"] },
     "hy4-flash": { "label": "Hy4-Flash (osmos pack, 1M context, streams from SSD)", "tags": {"osmos": "from SSD, 1M ctx"}, "engines": ["osmos"], "osmos": "hy4-flash", "ctx": 1048576, "download_gb": 157 },
     "hy4-flash-sq64": { "label": "Hy4-Flash, SQ-64 (64 GB RAM + 8+ GB GPU, 128K ctx, vision)", "tags": {"strata": "vision, 128K"}, "engines": ["strata"], "strata": ["hy4-flash", "SQ-64"], "run": "run-hy4-flash-sq-64.sh", "ram_gb": 64, "download_gb": 131 },
@@ -275,6 +284,13 @@
       "reasoning": true,
       "compat": { "thinkingFormat": "openai" },
       "thinkingLevelMap": { "off": null, "minimal": null, "low": "low", "medium": "medium", "high": "high", "xhigh": null, "max": "max" },
+      "samplingParams": { "temperature": 1.0, "top_p": 0.95 }
+    },
+    "osmos-deepseek-1214": {
+      "match": "osmos-evo-1214",
+      "reasoning": true,
+      "compat": { "thinkingFormat": "openai" },
+      "thinkingLevelMap": { "off": "none", "minimal": null, "low": "low", "medium": null, "high": "high", "xhigh": null, "max": "max" },
       "samplingParams": { "temperature": 1.0, "top_p": 0.95 }
     },
     "osmos-deepseek": {

@@ -497,9 +497,12 @@ def _du_bytes(*paths):
     return sum(int(l.split()[0]) for l in out.splitlines() if l.split() and l.split()[0].isdigit())
 
 
+OSMOS_STORES = (".hf", "derived", "engram")  # libosmos shared stores under OSMOS_MODELS (engram: v0.30.0+ multi-slot reflink copies)
+
+
 def _osmos_targets(pack_dir, root):
-    """Symlink targets an osmos pack references inside <root>/.hf and <root>/derived (never crossing out of <root>, e.g. external disks)."""
-    stores = (os.path.join(root, ".hf"), os.path.join(root, "derived"))
+    """Symlink targets an osmos pack references inside OSMOS_STORES (never crossing out of <root>, e.g. external disks)."""
+    stores = tuple(os.path.join(root, s) for s in OSMOS_STORES)
     real_stores = tuple(os.path.realpath(s) for s in stores)
     in_store = lambda p: any(p == s or p.startswith(s + os.sep) for s in real_stores)
     out = set()
@@ -518,10 +521,10 @@ def _osmos_targets(pack_dir, root):
 
 
 def _osmos_orphans(root, packs):
-    """Top-level entries in <root>/.hf and <root>/derived with no target referenced by any osmos pack on disk."""
+    """Top-level entries in OSMOS_STORES with no target referenced by any osmos pack on disk."""
     referenced = {os.path.realpath(t) for p in packs for t in _osmos_targets(p, root)}
     out = []
-    for store_name in (".hf", "derived"):
+    for store_name in OSMOS_STORES:
         store = os.path.join(root, store_name)
         if not os.path.isdir(store) or os.path.islink(store):
             continue
@@ -766,7 +769,7 @@ def prune(engs, yes=False, weights=True):
             if targets:
                 rem_packs = [d for d in glob.glob(os.path.join(glob.escape(osmos_root), "*")) if os.path.isfile(os.path.join(d, "osmos.json"))]
                 still_needed = set().union(*(_osmos_targets(d, osmos_root) for d in rem_packs)) if rem_packs else set()
-                stores = (os.path.join(osmos_root, ".hf"), os.path.join(osmos_root, "derived"))
+                stores = tuple(os.path.join(osmos_root, s) for s in OSMOS_STORES)
                 for t in sorted(targets - still_needed, key=len, reverse=True):
                     if not os.path.lexists(t):
                         continue

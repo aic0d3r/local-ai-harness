@@ -175,8 +175,18 @@ IQ2_XXS). An install that already has evo-A fetches only the 23.4 GB patch and d
 take ~71 GB more on ext4. Shards 1 and 4 are the evo-A base, shared with this pack; evo-A's own shards 2 and 3 (~92 GB)
 are what `osmos-evo` made redundant, and removing them frees that much (the pack sources stay in `.hf`, so
 `osmos_install.py osmos-evo-a` can rebuild it). The id osmos-api serves is `osmos-osmos-evo`; `osmos-osmos-evo-a`
-still answers as an alias. Current libosmos names the pack `osmos-evo-1017` (`packs.json`: `osmos-evo` and `osmos-evo-a` are
-aliases of it), so the launcher's default `OSMOS_PACK=osmos-evo` installs the same pack.
+still answers as an alias. Libosmos names the 1017 pack `osmos-evo-1017` and removed the `osmos-evo` alias in v0.30.0
+when DeepSeek-V4.1-Flash-1214 arrived (`osmos-evo-a` stays aliased to `osmos-evo-1017`). Existing `osmos-evo` folders
+still launch as before.
+
+For **DeepSeek-V4.1-Flash-1214** (libosmos v0.30.0+, 1M context, stock only), setup offers two packs under the
+`DeepSeek-V4.1-Flash-1214` route: `osmos-evo-1214-s` (`deepseek-1214-s`, Strix Halo 128 GB edition, 124.7 GB shards +
+202.8 GB MXFP8 Engram + 4.7 GB DSpark, ~332 GB total; libosmos v0.30.0 reports 45.8 t/s single-stream session decode,
+73.5 t/s at 8 streams, and 658 t/s prefill through 128K) and `osmos-evo-1214` (`deepseek-1214`, zero 1-bit quality
+pack, 154.8 GB shards, ~362 GB total; libosmos v0.30.0 reports 41.3 t/s session decode and 92.1% HumanEval-164). Both
+share the 202.8 GB Engram table and DSpark drafter (`layout.py` copies a conflicting slot under `<models>/engram/` with
+`--reflink=auto`, which `./harness prune` tracks). Neither has an abliterated overlay yet, so `start-osmos.sh` forces
+stock weights for both.
 
 **Measuring.** `./harness tune` is the quick subset of `bench` (same prompts and code path): 3 short-code decodes and one 8K cold prefill,
 medians, `protocol: bench-v1`. It is still short-code decode at near-zero context, so compare it only with `bench` cells, not with the battery or other projects'. `./harness bench` is the fixed protocol (`bench-v1`: warm-up, 3 runs, median and spread; cold prefill
@@ -230,10 +240,11 @@ other big apps first: experts that do not fit are read from the SSD for every to
 per GiB of budget, table below; an older build lost 34 -> 24 t/s to a budget 6 GiB smaller). Setup says so before each start. A remembered budget is sized again only when 4 GiB more
 is free than at its sizing (`server/osmos-budget.py`).
 
-**RAM kept free (`fill_gib`).** osmos keeps 8 GiB of RAM free beside its budget by default. The harness starts it with
-`fill_gib` 4 when the ling-tiny sidecar is off, and keeps 8 when it is on (the sidecar needs ~6 GiB when it wakes). A `fill_gib`
-in the pack's `osmos.json` is yours and always wins. The harness writes its value into the run copy of the config, never into
-`osmos.json`. Measured here (osmos-evo stock, libosmos 0.15.1, 2026-11-23, nothing else using the engine; 4 cold 8K prompts and
+**RAM kept free (`fill_gib`) and concurrency (`parallel`).** osmos keeps 8 GiB of RAM free beside its budget by default,
+and serves 1 lane unless `osmos.json` sets `"parallel"`. The harness injects `fill_gib` 4 when the ling-tiny sidecar is
+off (8 when it is on, since the sidecar needs ~6 GiB when it wakes) and `parallel` 8 (`OSMOS_PARALLEL` overrides, 1..64)
+into the run copy of the config so parallel subagents share osmos's paged KV pool out of the box without editing
+`osmos.json`. Any `fill_gib` or `parallel` you set in `osmos.json` wins. Measured here (osmos-evo stock, libosmos 0.15.1, 2026-11-23, nothing else using the engine; 4 cold 8K prompts and
 12 code decodes per setting):
 
 | `fill_gib` | budget | prefill 8K | decode | SSD read per 8K prompt | MemAvailable |

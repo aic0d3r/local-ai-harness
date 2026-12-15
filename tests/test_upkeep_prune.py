@@ -35,6 +35,8 @@ try:
         ("lmodels/.hf/ds-abl/patch.gguf", 2000),
         ("lmodels/.hf/orphan-repo/stale.bin", 3000),
         ("lmodels/derived/ds-A-00001.gguf", 4000),
+        ("lmodels/engram/ds-1214-5of5.gguf", 6000),
+        ("lmodels/engram/stale-6of6.gguf", 2500),
         ("external-drive/hy4/part.gguf", 9000),
     ):
         fp = os.path.join(W, rel)
@@ -48,6 +50,7 @@ try:
         ("qwen4-q4", {"q.gguf": "../.hf/qwen4-repo/shard1.gguf"}),
         ("osmos-evo", {"a1.gguf": "../derived/ds-A2-00001.gguf", "engram.gguf": "../.hf/ds-repo/engram.gguf"}),
         ("osmos-evo-1017", {"a1.gguf": "../derived/ds-A2-00001.gguf", "engram.gguf": "../.hf/ds-repo/engram.gguf", "patch.gguf": "../.hf/ds-abl/patch.gguf"}),
+        ("osmos-evo-1214-s", {"engram.gguf": "../engram/ds-1214-5of5.gguf"}),
         ("hy4-flash", {"h.gguf": "../.hf/hy4-ext/part.gguf"}),
     ):
         pdir = os.path.join(oroot, pack)
@@ -130,6 +133,8 @@ try:
     assert "pack osmos-evo-1017" not in osmos_plan
     assert osmos_plan["pack osmos-evo"] < 4000  # only pack dir/symlinks, NOT the 4000+8000 shared targets
     assert "orphaned .hf/orphan-repo" in osmos_plan
+    assert "orphaned engram/stale-6of6.gguf" in osmos_plan
+    assert osmos_plan["pack osmos-evo-1214-s"] >= 6000  # counts its engram/ copy target
 
     # Case C: CIRU active on qwen4-q4 -> Tess 4.5 and Inkling-2-Mini-DFlash2 are prunable; on tess-4.5 -> DFlash2 is kept
     ciru_q4 = {l for _, l, *_ in upkeep.weight_plan(["ciru"], live={"ciru"})}
@@ -204,6 +209,8 @@ try:
     assert not os.path.exists(os.path.join(oroot, ".hf/ds-repo"))
     assert not os.path.exists(os.path.join(oroot, ".hf/orphan-repo"))
     assert not os.path.exists(os.path.join(oroot, "derived/ds-A-00001.gguf"))
+    assert not os.path.exists(os.path.join(oroot, "engram/ds-1214-5of5.gguf"))
+    assert not os.path.exists(os.path.join(oroot, "engram/stale-6of6.gguf"))
     assert os.path.exists(os.path.join(ext_root, "hy4/part.gguf"))
 
     # Case G: _docker_rm_strata rejects paths outside strata_data_dir() and deletes inside ones via docker run
