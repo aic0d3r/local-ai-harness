@@ -26,7 +26,7 @@ Complete runs only, one run per machine (its latest), sorted fastest-first by co
 | osmos v0.22.1 | osmos-inkling-2-mini | NVFP4+MXFP8+BF16+F32 | 52.4 | 39.2 | 1237.3 | 49.6 | 70W | 1 |
 | osmos v0.21.2 | osmos-inkling-2-mini | NVFP4+MXFP8+BF16+F32 | 52.0 | 38.8 | 1263.4 | 44.5 | 70W | 1 |
 | gufo v0.38.1 | inkling-2-mini | UD-Q4_K_XL | 50.1 | 50.0 | 1928.8 | 41.5 | 70W | 1 |
-| osmos v0.30.1 | osmos-osmos-evo-1214 | IQ2_XXS+Q2_K+IQ2_XS+Q6_K+Q8_0+F32+BF16 | 32.6 | 21.8 | 317.5 | 22.5 | 70W | 1 |
+| osmos v0.30.1 | osmos-osmos-evo-1214 | IQ2_XXS+Q2_K+IQ2_XS+Q6_K+Q8_0+F32+BF16 | 32.5 | 21.7 | 331.0 | 21.9 | 70W | 1 |
 | strata v0.2.24 | inkling-2-mini-sq-20 | SQ-20 | 30.5 | 30.6 | 1313.6 | 26.0 | 70W | 1 |
 | osmos v0.30.0 | osmos-osmos-evo-1214 | IQ2_XXS+Q2_K+IQ2_XS+Q6_K+Q8_0+F32+BF16 | 28.7 | 21.2 | 554.5 | 21.3 | 70W | 1 |
 
@@ -57,7 +57,7 @@ Each machine's latest run; earlier re-posts stay in `data/community-bench.jsonl`
 | osmos v0.22.1 | osmos-inkling-2-mini | 52.4 | 39.2 | 1237.3 | 70W | engine | @aic0d3r | [#12](https://github.com/aic0d3r/local-ai-harness/issues/12) | 2026-12-03 |
 | osmos v0.21.2 | osmos-inkling-2-mini | 52.0 | 38.8 | 1263.4 | 70W | engine | @aic0d3r | [#6](https://github.com/aic0d3r/local-ai-harness/issues/6) | 2026-12-01 |
 | gufo v0.38.1 | inkling-2-mini | 50.1 | 50.0 | 1928.8 | 70W | engine | @aic0d3r | [#7](https://github.com/aic0d3r/local-ai-harness/issues/7) | 2026-12-02 |
-| osmos v0.30.1 | osmos-osmos-evo-1214 | 32.6 | 21.8 | 317.5 | 70W | engine | @aic0d3r | [#29](https://github.com/aic0d3r/local-ai-harness/issues/29) | 2026-12-15 |
+| osmos v0.30.1 | osmos-osmos-evo-1214 | 32.5 | 21.7 | 331.0 | 70W | engine | @aic0d3r | [#30](https://github.com/aic0d3r/local-ai-harness/issues/30) | 2026-12-15 |
 | strata v0.2.24 | inkling-2-mini-sq-20 | 30.5 | 30.6 | 1313.6 | 70W | engine | @aic0d3r | [#10](https://github.com/aic0d3r/local-ai-harness/issues/10) | 2026-12-03 |
 | osmos v0.30.0 | osmos-osmos-evo-1214 | 28.7 | 21.2 | 554.5 | 70W | engine | @aic0d3r | [#27](https://github.com/aic0d3r/local-ai-harness/issues/27) | 2026-12-15 |
 
