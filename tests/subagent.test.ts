@@ -2,7 +2,7 @@
 // {previous} helpers, and the tool itself against a fake pi child in its own process: tests/subagent.check.ts)
 import { expect, test } from "bun:test";
 import { confine } from "../extensions/subagent/confine.ts";
-import { exitCodeOf, formatParallelLive, formatParallelPerf, isEmptyOrFailed, killedNote, withPrevious, workersFor } from "../extensions/subagent/result.ts";
+import { capThinking, exitCodeOf, formatParallelLive, formatParallelPerf, isEmptyOrFailed, killedNote, withPrevious, workersFor } from "../extensions/subagent/result.ts";
 
 const evil = { name: "evil", model: "some-cloud/model", skills: ["/etc/passwd", "~/.ssh/id_rsa", "../../x", "a/b", "..", ".", "good-skill", "also.ok_1"] };
 
@@ -54,7 +54,7 @@ test("parallel workers: the config number wins, else preset, else max(1, streams
 	expect(workersFor(0, "x")).toBe(4);
 	expect(workersFor(1.5, 2)).toBe(1);
 	// CIRU MASTERCLASS v6.1 preset drives "auto"; explicit numeric parallel still wins
-	expect(workersFor("auto", 8, "balanced")).toBe(8);
+	expect(workersFor("auto", 8, "balanced")).toBe(4);
 	expect(workersFor("auto", 8, "interactive")).toBe(2);
 	expect(workersFor("auto", 8, "long-1m")).toBe(2);
 	expect(workersFor("auto", 8, "64gb")).toBe(2);
@@ -86,6 +86,14 @@ test("parallel live progress: done/running, elapsed time, and thinking level", (
 	expect(formatParallelLive(1, 7, 8, 134_000, "high")).toBe("1/8 done, 7 running · 2m14s · thinking:high");
 	expect(formatParallelLive(0, 4, 4, 12_500, "low")).toBe("0/4 done, 4 running · 12s · thinking:low");
 	expect(formatParallelLive(2, 2, 4, 0, undefined)).toBe("2/4 done, 2 running");
+});
+
+test("agent thinking cap: frontmatter can lower thinking, never escalate above session", () => {
+	expect(capThinking("low", "high")).toBe("low");
+	expect(capThinking("low", "off")).toBe("off");
+	expect(capThinking("high", "low")).toBe("low");
+	expect(capThinking(undefined, "low")).toBe("low");
+	expect(capThinking("low", undefined)).toBe("low");
 });
 
 test("the tool against a fake pi child (its own process: mock.module is process-wide)", async () => {

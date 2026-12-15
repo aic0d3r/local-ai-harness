@@ -28,7 +28,7 @@ import {
 import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { type AgentConfig, type AgentScope, discoverAgents } from "./agents.ts";
-import { exitCodeOf, formatParallelLive, formatParallelPerf, isEmptyOrFailed, killedNote, withPrevious, workersFor } from "./result.ts";
+import { capThinking, exitCodeOf, formatParallelLive, formatParallelPerf, isEmptyOrFailed, killedNote, withPrevious, workersFor } from "./result.ts";
 
 const MAX_PARALLEL_TASKS = 8;
 /** Read per call: `./harness config` and `./harness tune` change it without a pi restart */
@@ -310,7 +310,6 @@ type OnUpdateCallback = (partial: AgentToolResult<SubagentDetails>) => void;
 interface DispatchDefaults {
 	model?: string;
 	thinkingLevel?: ThinkingLevel;
-	thinkingOverride?: ThinkingLevel;
 }
 
 async function runSingleAgent(
@@ -350,7 +349,7 @@ async function runSingleAgent(
 	const inheritsDispatchConfig = !agent.model;
 	const model = agent.model ?? dispatchDefaults.model;
 	if (model) args.push("--model", model);
-	const thinking = dispatchDefaults.thinkingOverride ?? agent.thinking ?? (inheritsDispatchConfig ? dispatchDefaults.thinkingLevel : undefined);
+	const thinking = inheritsDispatchConfig ? capThinking(agent.thinking, dispatchDefaults.thinkingLevel) : agent.thinking;
 	if (thinking) args.push("--thinking", thinking);
 	if (agent.tools && agent.tools.length > 0) args.push("--tools", agent.tools.join(","));
 	for (const s of agent.skills ?? []) args.push("--skill", resolveSkill(s));
@@ -560,7 +559,6 @@ const SubagentParams = Type.Object({
 	tasks: Type.Optional(Type.Array(TaskItem, { description: "Array of {agent, task} for parallel execution" })),
 	chain: Type.Optional(Type.Array(ChainItem, { description: "Array of {agent, task} for sequential execution" })),
 	agentScope: Type.Optional(AgentScopeSchema),
-	thinking: Type.Optional(StringEnum(["off", "minimal", "low", "medium", "high", "xhigh"] as const, { description: "Override thinking level for this subagent dispatch" })),
 	cwd: Type.Optional(Type.String({ description: "Working directory for the agent process (single mode)" })),
 });
 
@@ -584,7 +582,6 @@ export default function (pi: ExtensionAPI) {
 			const dispatchDefaults: DispatchDefaults = {
 				model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined,
 				thinkingLevel: ctx.thinkingLevel,
-				thinkingOverride: params.thinking as ThinkingLevel | undefined,
 			};
 			const discovery = discoverAgents(ctx.cwd, agentScope);
 			const agents = discovery.agents;
@@ -726,10 +723,11 @@ export default function (pi: ExtensionAPI) {
 				}
 
 				const parallelStart = Date.now();
-				const effectiveThinking = params.thinking
-					?? (new Set(params.tasks.map((t) => agents.find((a) => a.name === t.agent)?.thinking ?? ctx.thinkingLevel)).size === 1
-						? (agents.find((a) => a.name === params.tasks[0].agent)?.thinking ?? ctx.thinkingLevel)
-						: "mixed");
+				const levels = new Set(params.tasks.map((t) => {
+					const a = agents.find((x) => x.name === t.agent);
+					return a?.model ? a.thinking : capThinking(a?.thinking, ctx.thinkingLevel);
+				}));
+				const effectiveThinking = levels.size === 1 ? [...levels][0] : "mixed";
 				const emitParallelUpdate = () => {
 					if (onUpdate) {
 						const running = allResults.filter((r) => r.exitCode === -1).length;

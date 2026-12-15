@@ -27,7 +27,7 @@ export const killedNote = (code: number | null, sig: string | null, timedOut: bo
 export const withPrevious = (task: string, previous: string): string => task.replace(/\{previous\}/g, () => previous);
 
 /** CIRU MASTERCLASS v6.1 preset -> default parallel subagents when `parallel` is "auto". */
-const CIRU_PRESET_WORKERS: Record<string, number> = { balanced: 8, interactive: 2, "long-1m": 2, "64gb": 2 };
+const CIRU_PRESET_WORKERS: Record<string, number> = { balanced: 4, interactive: 2, "long-1m": 2, "64gb": 2 };
 
 /** Parallel tasks run at once: the `./harness config -> parallel` number, else the active CIRU MASTERCLASS preset's
  *  default, else max(1, streams - 1) from `./harness tune` (keeps the main session's slot), else 4 when unprobed. */
@@ -69,4 +69,15 @@ export const formatParallelLive = (
 	}
 	if (thinkingLevel) parts.push(`thinking:${thinkingLevel}`);
 	return parts.join(" · ");
+};
+
+const THINKING_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
+
+/** Agent frontmatter `thinking:` can only lower thinking below the session level, never escalate it. */
+export const capThinking = (agentThinking?: string, sessionThinking?: string): string | undefined => {
+	if (!agentThinking) return sessionThinking;
+	if (!sessionThinking) return agentThinking;
+	const a = THINKING_ORDER.indexOf(agentThinking as (typeof THINKING_ORDER)[number]);
+	const s = THINKING_ORDER.indexOf(sessionThinking as (typeof THINKING_ORDER)[number]);
+	return a >= 0 && s >= 0 ? THINKING_ORDER[Math.min(a, s)] : sessionThinking;
 };

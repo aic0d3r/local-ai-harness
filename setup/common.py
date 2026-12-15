@@ -276,7 +276,7 @@ EXTRAS = os.path.join(AGENT, "harness-extras.json")
 
 # CIRU MASTERCLASS v6.1 / CROWN coding presets: name -> (loom preset, pool, mem_bytes, auto parallel, description)
 CIRU_PRESETS = {
-    "balanced": ("vision-mtp-256k", "fixed", "", 8, "vision-mtp-256k, 256K fixed"),
+    "balanced": ("vision-mtp-256k", "fixed", "", 4, "vision-mtp-256k, 256K fixed"),
     "interactive": ("vision-dflash-256k", "fixed", "", 2, "vision-dflash-256k, 256K fixed, fastest 1-stream"),
     "long-1m": ("vision-dflash-1m-c8", "elastic", "100000000000", 2, "vision-dflash-1m-c8, 1M elastic 100 GB"),
     "64gb": ("vision-dflash-64gb", "fixed", "", 2, "vision-dflash-64gb, 256K fixed, fits 64 GB"),
