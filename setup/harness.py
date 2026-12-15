@@ -232,7 +232,7 @@ def engine_menu(running, esc=None):
     notes = ["; ".join(([f"only {', '.join(keep)} keep{'s' if len(keep) == 1 else ''} the {', '.join(lost)}"] if keep and lost else [])
                        + ([f"starting another stops {', '.join(map(common.ename, holder))}"] if holder else []))]
     if any(speed.values()):
-        notes.append("model = what each would run; tg/pp = decode/prefill t/s measured here, blank = not yet")
+        notes.append("model = what it runs; tg/pp = measured decode/prefill t/s, blank = not yet")
     while True:
         choice = tui.choose("Which engine?", [*labels] + ([other] if others else []), False, esc, [n for n in notes if n])
         if choice is tui.BACK or choice in labels:
@@ -392,9 +392,6 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
         print(f"{common.ename(engine)} is not running on :{c['port']}: {c.get('start', 'start it yourself, then pick it again')}")
         return None
     plan = {"stop": [], "download": False, "weights": None}
-    if engine == "osmos":  # its expert cache is sized from what is free at start: ~6 GiB less measured 34 -> 24 t/s
-        print("Tip: close browsers and other big apps before osmos starts. It caches\n"
-              "  experts in whatever memory is free, and every GiB it misses is read from the SSD, slowing decode.")
     flint = engine == "halogen" and common.engine_model(engine) != common.DEFAULT_MODEL  # Flint's preview image: GPU only, its own weights
     if engine == "halogen" and not flint:
         problems = halogen_preflight()
@@ -545,6 +542,16 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
             and yes("Update Qwen4-35B-A3B's MTP draft layer to Qwen's 2026-12-07 release? faster decoding, same answers; "
                     "~1-3 GB, a few minutes", True):
         plan["qwen4_mtp"] = True
+    if engine == "osmos" and (m == "deepseek" or (common.engine_download_gb("osmos", m) or 0) >= 100):
+        # SSD-streaming packs size their expert cache from what is free at start: ~6 GiB less measured 34 -> 24 t/s
+        lines = textwrap.wrap(
+            "Tip: close browsers and other big apps before osmos starts. It caches experts in whatever memory is free, and every GiB it misses is read from the SSD, slowing decode.",
+            tui.term_width(), subsequent_indent="     ",
+        )
+        lines[0] = tui.paint("33", "Tip:") + tui.paint("2", lines[0][4:])
+        plan["tip"] = "\n".join([lines[0], *(tui.paint("2", l) for l in lines[1:])])
+        if ask:
+            print("\n" + plan["tip"])
     if ask_start and not yes(f"Start {common.ename(engine)}? it runs in the background", True):  # the log path is printed if it does not answer
         return None
     return plan
@@ -557,6 +564,8 @@ def prepare_start(plan, running, say=lambda key: None):
     plan["stop"], plan["download"], plan["weights"] = [], False, None
     def failed(key, cmd, **kw):  # its step header, then the command: -> True when it failed
         say(key)
+        if _step_tracker and _step_tracker.steps:
+            return tui.run_indented(cmd, env=kw.get("env"), indent="  ") != 0
         return subprocess.run(cmd, **kw).returncode != 0
     if stop:
         say("stop")
@@ -1167,7 +1176,7 @@ def plan_steps(eng, plan, no_tune=False, upgrade="", loose=(), pins=(), osmos_up
         ("weights", p.get("weights") and f"download the abliterated {common.ename(eng)} weights (~{p.get('weights_gb')} GB, {free}, resumable"
          + ("; gated: accept its terms on Hugging Face and run `hf auth login` first)" if eng == "strata" else ")")),
         ("g27", p.get("g27") and f"download {common.catalog()[p['g27']]['label'].split(' (')[0]} (~{p.get('g27_gb', common.catalog()[p['g27']]['download_gb'])} GB, {free}, resumable)"),
-        ("osmos_pack", p.get("osmos_pack") and f"download osmos's {common.engine_model_label('osmos', om)} pack (~{common.engine_download_gb('osmos', om)} GB, {free}{reuse_suffix('osmos', om)})"),
+        ("osmos_pack", p.get("osmos_pack") and f"download osmos's {common.engine_model_label('osmos', om)} pack (~{common.engine_download_gb('osmos', om)} GB, {free}, resumable{reuse_suffix('osmos', om)})"),
         ("halogen_flint", p.get("halogen_flint") and f"download {common.engine_model_label('halogen', hm)} weights for halogen (~{common.engine_download_gb('halogen', hm)} GB, {free}, resumable{reuse_suffix('halogen', hm)})"),
         ("gufo_model", p.get("gufo_model") and f"download {common.engine_model_label('gufo', gm)} for gufo (~{common.engine_download_gb('gufo', gm)} GB, {free}, resumable{reuse_suffix('gufo', gm)})"),
         ("stock", p.get("stock") and f"download the stock {p['stock']} (~{common.quant_gb(p['stock'])} GB, {free}, resumable)"),
@@ -1236,6 +1245,8 @@ def cmd_setup(a):
         print("\n" + tui.paint("1", "your choices") + "\n" + tui.summary_row("engine", [f"{it} ·" for it in [common.ename(eng), *mine][:-1]] + [mine[-1]], width)
               + "\n" + tui.summary_row("extras", extras_units, width))
         print("\n" + tui.paint("1", "about to") + "\n" + "\n".join(textwrap.fill(s, tui.term_width(), initial_indent=f"  {n}. ", subsequent_indent="     ") for n, (_, s) in enumerate(steps, 1)))
+        if plan and plan.get("tip"):
+            print("\n" + plan["tip"])
         if not tui.ask_yn("Continue?", True):
             sys.exit("nothing changed")  # main() puts the answers back
     UNDO = None
@@ -1317,6 +1328,8 @@ def cmd_use(a):
         print("\n" + tui.paint("1", "about to") + "\n" + "\n".join(
             textwrap.fill(s, tui.term_width(), initial_indent=f"  {n}. ", subsequent_indent="     ")
             for n, (_, s) in enumerate(steps, 1)))
+        if plan.get("tip"):
+            print("\n" + plan["tip"])
         if not tui.ask_yn("Continue?", True):
             sys.exit("nothing changed")
     tracker = _step_tracker = tui.StepTracker(steps)

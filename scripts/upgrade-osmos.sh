@@ -14,6 +14,8 @@ URL=http://127.0.0.1:$PORT
 mkdir -p "$HOME/.cache"; LOG="$HOME/.cache/osmos-upgrade.log"  # per-user dir: a fixed /tmp name can be a planted symlink
 
 DIR=$(bash "$START" --print-dir)
+DDIR="${DIR/#$HOME/~}"
+DLOG="${LOG/#$HOME/~}"
 [ -d "$DIR/.git" ] && [ -f "$DIR/Makefile" ] || { echo "FAIL: $DIR is not a libosmos git checkout (set OSMOS_DIR)"; exit 1; }
 git -C "$DIR" fetch -q --tags origin || { echo "FAIL: could not reach the libosmos remote (offline?)"; exit 1; }
 
@@ -42,7 +44,6 @@ if [ "$BUILD_ONLY" = 0 ] && ! MISSING=$(bash "$START" --check); then
   echo "      run server/start-osmos.sh once (its installer fetches them again), then re-run this"; exit 1
 fi
 DIRTY=$(git -C "$DIR" status --porcelain --untracked-files=no)
-[ -n "$DIRTY" ] && echo "      keeping your local edits: $(echo "$DIRTY" | awk '{print $2}' | tr '\n' ' ')"
 
 co(){ if [ -n "$BRANCH" ]; then git -C "$DIR" checkout -q -B "$BRANCH" "$1"; else git -C "$DIR" checkout -q "$1"; fi; }
 move(){  # check out $1 carrying local edits over (plain checkout refuses any file the release touches); on a conflict, undo
@@ -92,19 +93,21 @@ rollback(){
 }
 
 TOTAL=5; [ "$BUILD_ONLY" = 1 ] && TOTAL=2
-echo "[1/$TOTAL] checking out $TAG in $DIR (running: $CUR)"
+LIVE=$(PIDS)
+echo "[1/$TOTAL] checking out $TAG in $DDIR ($([ -n "$LIVE" ] && echo "running: $CUR" || echo "current: $CUR"))"
+[ -n "$DIRTY" ] && echo "      keeping your local edits: $(echo "$DIRTY" | awk '{print $2}' | tr '\n' ' ')"
 # before anything is stopped: a conflict with your local edits ends the upgrade with the old server still up
 move "$TAG" || { echo "FAIL: $TAG changes the same lines as your local edits (kept, still on $CUR) - commit or stash them, then re-run"; exit 1; }
 trap 'echo; rollback interrupted' INT TERM HUP  # Ctrl-C or a closed terminal from here on: back to $CUR, not a half-built $TAG
-echo "[2/$TOTAL] stopping osmos, building $TAG (log: $LOG)"
+echo "[2/$TOTAL] $([ -n "$LIVE" ] && echo "stopping osmos, building $TAG" || echo "building $TAG") (log: $DLOG)"
 stop
-build "$LOG" || { tail -5 "$LOG"; rollback "build failed (log: $LOG)"; }
+build "$LOG" || { tail -5 "$LOG"; rollback "build failed (log: $DLOG)"; }
 GOT=$("$DIR/bin/osmos-api" --version 2>/dev/null)
 case "$GOT" in *"${TAG#v}"*) ;; *) rollback "built binary says '${GOT:-nothing}', wanted ${TAG#v}" ;; esac
 if [ "$BUILD_ONLY" = 0 ]; then
   echo "[3/5] starting on $TAG (loading ~91 GiB takes a few minutes)"
   start "$LOG.server"; SPID=$!
-  wait_up "$SPID" || { tail -5 "$LOG.server"; rollback "not answering after 20 min (log: $LOG.server)"; }
+  wait_up "$SPID" || { tail -5 "$LOG.server"; rollback "not answering after 20 min (log: $DLOG.server)"; }
   echo "      serving $GOT"
   echo "[4/5] answer + decode check (the first request fills the expert cache: slow, so it is not timed)"
   python3 "$REPO/scripts/engine-acceptance.py" "$URL" 10 || rollback "acceptance"
@@ -112,5 +115,7 @@ if [ "$BUILD_ONLY" = 0 ]; then
 fi
 # the tag it replaced is the ./harness config rollback (only an exact tag: this script checks out tags)
 . "$REPO/scripts/lib-pins.sh"
-pin_set OSMOS_TAG "" "$TAG" "$(git -C "$DIR" describe --tags --exact-match "$OLD" 2>/dev/null)" || echo "      WARN: could not write $PINS"
-echo "OK: osmos $CUR → $TAG, $([ "$BUILD_ONLY" = 1 ] && echo built || echo running) (previous commit kept as rollback point: git -C $DIR checkout $OLD)"
+OLD_TAG=$(git -C "$DIR" describe --tags --exact-match "$OLD" 2>/dev/null)
+pin_set OSMOS_TAG "" "$TAG" "$OLD_TAG" || echo "      WARN: could not write $PINS"
+RB=$([ -n "$OLD_TAG" ] && echo "./harness config" || echo "git -C $DDIR checkout ${OLD:0:9}")
+echo "OK: osmos $CUR → $TAG, $([ "$BUILD_ONLY" = 1 ] && echo built || echo running) (rollback: $RB)"

@@ -388,6 +388,8 @@ def model_rows(ids, engine, cur, name=None, groups=None):
              "current" * (cur in groups.get(m, [m]))] for m in ids]
     w = [max(len(r[i]) for r in rows) for i in range(6)]
     pub = any(r[4].startswith("~") for r in rows)
+    meas = any(r[4] and not r[4].startswith("~") for r in rows)
+    has_w = engine in common.WEIGHTS_ASK and any(common.has_abl(engine, x) for m in ids for x in groups.get(m, [m]))
     build = lambda n: {"  ".join(f"{c:<{w[i]}}" for i, c in enumerate(r[:n]) if w[i]).rstrip(): m for r, m in zip(rows, ids)}  # noqa: E731
     first = ""
     if not tui.fits(list(build(6))):  # an 80-column window: the tag moves to a note, as in the model menu
@@ -401,7 +403,10 @@ def model_rows(ids, engine, cur, name=None, groups=None):
     rows = build(6)
     note_parts = [p for p in ("GB = download" if has_dl else "", "RAM = Strata's figure (Flash-Next: RAM+VRAM)" if engine == "strata" and w[2] else "") if p]
     note = first + "; ".join(note_parts) if (first or note_parts) else ""
-    speed = f"t/s = decode measured here with your {common.weights_pref()} weights" + (", ~ = published" if pub else "") if w[4] else ""
+    speed = (f"t/s = decode measured here" + (f" ({common.weights_pref()} weights)" if has_w else "") + (", ~ = published" if pub else "")
+             if meas else ("t/s = decode, ~ = published" if pub else "")) if w[4] else ""
+    if not first and note and speed and len(f"{note}; {speed}") <= 76:
+        return rows, [f"{note}; {speed}"]
     return rows, [n for n in (note, speed) if n]
 
 

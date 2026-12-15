@@ -320,10 +320,10 @@ def ask_yn(question, default=False, notes=()):
                            stdout=subprocess.PIPE, text=True)
         out = r.stdout.strip()
         if out in ("Yes", "No"):
-            print(out.lower())
+            print(paint(orange(), ">") + f" {out.lower()}")
             return out == "Yes"
         if r.returncode == 1 and IN_MENU:  # Esc in ./harness config: No, back to the menu like its submenus
-            print("no")
+            print(paint(orange(), ">") + " no")
             return False
         if r.returncode in (1, 130):  # Esc / Ctrl-C cancel the wizard: a yes/no is not a menu, there is no level above
             cancel()
@@ -411,6 +411,8 @@ def fmt_elapsed(secs):
 _SUB_STEP = re.compile(r"^\s*\[\d+/\d+\]\s+")
 _PROGRESS_LINE = re.compile(r"^\s*\[(Hugging Face|ModelScope)\]")
 _OK_LINE = re.compile(r"^\s*OK:\s+")
+_DEEP_INDENT = re.compile(r"^\s{6,}")
+_FETCH_PROGRESS = re.compile(r"^\s*\d+(?:\.\d+)?\s*/\s*\d+(?:\.\d+)?\s*[KMGT]?B\s*\(\s*\d+(?:\.\d+)?%\)")
 
 
 def format_sub_prefix(text, indent="  "):
@@ -421,6 +423,8 @@ def format_sub_prefix(text, indent="  "):
         return indent + text.lstrip()
     if _OK_LINE.match(text):
         return indent + paint("32", "✓") + " " + _OK_LINE.sub("", text, count=1)
+    if _DEEP_INDENT.match(text):
+        return indent + "  " + text.lstrip()
     return indent + text
 
 
@@ -476,14 +480,21 @@ def run_indented(cmd, env=None, indent="  "):
         pass
     proc = subprocess.Popen(cmd, env=env, stdin=sys.stdin, stdout=slave, stderr=slave)
     os.close(slave)
-    at_start, buf = True, ""
+    at_start, buf, progress_open = True, "", False
     out = sys.stdout
+
+    def close_progress():
+        nonlocal progress_open
+        if progress_open:
+            out.write("\n")
+            progress_open = False
 
     def emit_line_prefix(s):
         nonlocal at_start
         if not s:
             return
         if at_start:
+            close_progress()
             out.write(format_sub_prefix(s, indent))
             at_start = False
         else:
@@ -503,17 +514,28 @@ def run_indented(cmd, env=None, indent="  "):
                 break
             text = chunk.decode("utf-8", errors="replace").replace("\r\n", "\n")
             for part in re.split(r"(\r|\n)", text):
-                if part in ("\r", "\n"):
+                if part == "\n" and at_start and _FETCH_PROGRESS.match(buf):
+                    # Collapse repeated line-per-tick download stats (e.g. libosmos fetch.py) into one live line
+                    cols = shutil.get_terminal_size((80, 24)).columns
+                    line = _clip(f"{indent}  {buf.strip()}", max(20, cols - 1))
+                    out.write(("\r\x1b[K" if progress_open else "") + line)
+                    progress_open = True
+                    buf = ""
+                    at_start = True
+                elif part in ("\r", "\n"):
                     if buf:
                         emit_line_prefix(buf)
                         buf = ""
+                    else:
+                        close_progress()
                     out.write(part)
                     at_start = True
                 elif part:
                     if at_start:
                         buf += part
-                        # Wait up to 12 chars if it could still be a "[k/m] " prefix
-                        if len(buf) < 12 and (buf.lstrip() == "" or (buf.lstrip().startswith("[") and "]" not in buf)):
+                        # Wait for "[k/m] " prefixes (<12 chars) or a full progress-stat line (<100 chars)
+                        lead = buf.lstrip()
+                        if (len(buf) < 12 and (not lead or (lead.startswith("[") and "]" not in buf))) or (lead and lead[0].isdigit() and len(buf) < 100):
                             continue
                         emit_line_prefix(buf)
                         buf = ""
@@ -523,6 +545,7 @@ def run_indented(cmd, env=None, indent="  "):
     finally:
         if buf:
             emit_line_prefix(buf)
-            out.flush()
+        close_progress()
+        out.flush()
         os.close(master)
     return proc.wait()

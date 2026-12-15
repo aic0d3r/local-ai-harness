@@ -827,9 +827,19 @@ def offer_upgrade(eng, msg, deferred=False):
     if sys.stdin.isatty():
         print()
     tui.notice(msg)
+    if not upgrader(eng):
+        return False
+    m = common.engine_model(eng)
+    need = common.catalog().get(m, {}).get(f"{eng}_min")
+    have = engine_have(eng)
+    if need and have and (_ver(have) or ("v", ())) < _ver(need):
+        what = common.engine_model_label(eng, m)
+        q = (f"Include {common.ename(eng)} upgrade? needed for {what} ({need}+); rolls back on failure" if deferred
+             else f"Upgrade {common.ename(eng)} now? needed for {what} ({need}+); rolls back on failure")
+        return tui.ask_yn(q, True)
     q = (f"Include {common.ename(eng)} upgrade? checks it after starting, rolls back on failure" if deferred
          else f"Upgrade {common.ename(eng)} now? restarts it, checks it, rolls back on failure")
-    return bool(upgrader(eng)) and tui.ask_yn(q)
+    return tui.ask_yn(q)
 
 
 def cmd_update_check(a):

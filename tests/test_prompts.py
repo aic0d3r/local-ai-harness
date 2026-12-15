@@ -350,3 +350,58 @@ finally:
     for n, f in saved_use.items():
         setattr(h, n, f)
 print("ok: ./harness use matches setup UX (about to + Continue?, compact setup.sh, StepTracker)")
+
+# gum ask_yn echoes "> yes", format_sub_prefix aligns 6-space notes, run_indented collapses repeated fetch progress on a PTY
+real_run = h.subprocess.run
+try:
+    with fake(Tty()), contextlib.redirect_stdout(io.StringIO()) as buf:
+        h.shutil.which = lambda c, *a, **k: "/usr/bin/gum"
+        h.subprocess.run = lambda *a, **k: types.SimpleNamespace(returncode=0, stdout="Yes\n")
+        assert h.ask_yn("Continue?", True) is True
+        assert "> yes\n" in buf.getvalue(), buf.getvalue()
+finally:
+    h.subprocess.run = real_run
+assert h.tui.format_sub_prefix("      keeping your local edits: host.py") == "    keeping your local edits: host.py"
+# run_indented on a real PTY: consecutive "X / Y GB (P%)" progress lines overwrite in place instead of spamming lines
+PY_IND = ("import sys; sys.path.insert(0, sys.argv[1]); import tui\n"
+          "tui.run_indented([sys.executable, '-c', "
+          "'print(\"the files:\"); print(\"    0.32 / 37.99 GB (  0.8%)   19.7 MB/s  ETA  31.8 min\"); "
+          "print(\"    0.55 / 37.99 GB (  1.5%)   17.4 MB/s  ETA  35.9 min\"); print(\"done\")'])")
+m, s = pty.openpty()
+fcntl.ioctl(s, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+p = subprocess.Popen([sys.executable, "-c", PY_IND, os.path.join(ROOT, "setup")], stdin=s, stdout=s, stderr=s, close_fds=True)
+os.close(s)
+raw = b""
+while True:
+    if select.select([m], [], [], 2)[0]:
+        try:
+            chunk = os.read(m, 4096)
+            if not chunk:
+                break
+            raw += chunk
+        except OSError:
+            break
+    elif p.poll() is not None:
+        break
+os.close(m)
+assert p.wait(timeout=5) == 0
+raw_txt = raw.decode(errors="replace")
+assert "  the files:" in raw_txt and "\r\x1b[K    0.55 / 37.99 GB" in raw_txt and "  done" in raw_txt, repr(raw_txt)
+# model_rows: published-only menu skips "measured here with your stock weights" and merges GB + t/s on one line
+ds_rows, ds_notes = h.model_rows(["deepseek-1214-s", "deepseek-1214"], "osmos", "",
+                                 lambda m: h.engine_model_label("osmos", m).partition(", ")[2])
+assert ds_notes == ["GB = download; t/s = decode, ~ = published"], ds_notes
+# offer_upgrade defaults to True and names the model when installed engine < *_min
+saved_ou = (_upkeep.engine_have, _upkeep.common.engine_model, _upkeep.tui.ask_yn, _upkeep.upgrader)
+try:
+    seen_ou = []
+    _upkeep.engine_have = lambda e: "v0.28.1"
+    _upkeep.common.engine_model = lambda e: "deepseek-1214"
+    _upkeep.upgrader = lambda e: "/tmp/up"
+    _upkeep.tui.ask_yn = lambda q, d=False, notes=(): seen_ou.append((q, d)) or True
+    with fake(Tty()), contextlib.redirect_stdout(io.StringIO()):
+        assert _upkeep.offer_upgrade("osmos", "osmos v0.28.1 → v0.30.0", deferred=True) is True
+    assert seen_ou and seen_ou[0][1] is True and "needed for DeepSeek-V4.1-1214, evo (0.30.0+)" in seen_ou[0][0], seen_ou
+finally:
+    _upkeep.engine_have, _upkeep.common.engine_model, _upkeep.tui.ask_yn, _upkeep.upgrader = saved_ou
+print("ok: osmos/setup UX polish (gum > yes, live progress collapse, concise legend, required-upgrade default)")
