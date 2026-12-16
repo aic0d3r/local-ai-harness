@@ -3,7 +3,9 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
-## Unreleased
+## 2.13.0 - 2026-12-16
+
+Project Maya support, DeepSeek-V4.1-Flash-1214 q5k-dense overlay and osmos memory headroom, safe Kyojin upgrades, and tighter taint-gate checks.
 
 ### Added
 - Project Maya support (`maya`): `server/start-maya.sh`, `scripts/install-maya.sh` (clones the tested release 1.2.19 and runs Maya's setup), `scripts/upgrade-maya.sh` (checks out releases, restarts, runs acceptance, rolls back on failure and pins `MAYA_TAG` for `./harness config` rollback), `./setup.sh --maya [url]`, `setup.ps1 -Engine maya`, and Maya detection on its shared `:8080` port by `/health`'s `max_context`. Catalog entries cover GLM-5.3-Flash, DeepSeek-V4.1-Flash-1214, DeepSeek-V4.1-Flash, MiniMax-M3.1-Flash, Hy4-Flash, Inkling 2 Small, Inkling 2 Mini, Qwen4-35B-A3B, Ling-3.2-air and CYBER-FROST Flash-Next.
@@ -11,11 +13,20 @@
 - Maya ablation toggle in `./harness config` (`ablation on|off`): reruns Maya's setup with `--ablation`, sets `ablate.default` for GLM-5.3-Flash, DeepSeek, MiniMax, Inkling 2 Mini and Qwen4, and keeps the choice in `harness-maya-ablation`.
 - Maya pruning and monitoring: `./harness prune maya` finds unreferenced model folders under Maya's models root without touching configured models or the checkout, and `./harness monitor` uses `scripts/halogen-top.sh --maya` for Maya's `/metrics/prometheus`.
 - Desktop Maya recommendation in `./harness recommend`: 32-63 GB RAM with 56+ GB VRAM+RAM recommends Hy4-Flash Maya-XS, and 64+ GB RAM with 128+ GB VRAM+RAM recommends GLM-5.3-Flash; Strata keeps small-model boxes and the 128 GB-VRAM Flash-Next route.
+- DeepSeek-V4.1-Flash-1214 on osmos: third pack `ud-iq1_m-1214` (`deepseek-1214-ud`, Unsloth's `UD-IQ1_M`, ~347 GB, needs libosmos v0.30.2+), the 4.25 GB `--q5k-dense` Q5_K overlay installed by default on `osmos-evo-1214-s` and `ud-iq1_m-1214` (opt-in on `osmos-evo-1214`, where it slows greedy/agent decode), toggled in `./harness config` or with `OSMOS_Q5K_DENSE=0|1`, and `--npu` passed when `osmos-serve` links XRT.
+- Kyojin upgrade flow: `scripts/upgrade-kyojin.sh [tag]` pulls the newest GitHub release image, restarts Kyojin, runs the acceptance battery, and pins on success; any failed check stops the new image and restarts the previous pin. The profile update check points at it and `tests/upgrade-kyojin.test.sh` covers upgrade, rollback and pin persistence in CI.
 - CI coverage: `tests/upgrade-maya.test.sh` (upgrade, local edits, conflict refusal, slow-decode and dead-start rollbacks, non-Maya server on the port) runs in CI, and `tests/e2e-setup.sh` tests `setup.sh --maya` against a Maya-shaped stub.
 
 ### Changed
 - Community-benchmark prompts in setup and `./harness tune` say the first yes only measures a row (posting is confirmed after the numbers), name the target repo for the public issue, and accept `yes`/`no`; a typo at the first prompt no longer counts as a final decline.
 - `./harness tune` now opens with a `== tuning <engine> · <model> (prefill + decode, <2 min) ==` header instead of starting at the community-matrix question, and `./harness tune`/`./harness bench` show per-request progress in place on a terminal (the same one-line style as the community run).
+- osmos memory headroom preset: `./harness config` -> `osmos memory` switches between the default 8 GiB RAM kept free (14 with the sidecar) and tight 4 GiB (10 with it, about +6% decode); `OSMOS_FILL_GIB` and explicit `fill_gib` in `osmos.json` still win.
+- Maya install preview and confirmation: `scripts/install-maya.sh` prints `--plan` for qwen4 models and asks before running Maya's setup unless `--yes` is passed; the ablation choice is shown in setup's config summary.
+- Taint gate: local-only commands (localhost curl/wget, `/dev/tcp/localhost`, local rsync) no longer trip after outside content, quoted text such as `rm` in a commit message is ignored, and `>/dev/null` or `2>&1` does not count as writing `.env`.
+- Setup and installer polish: libosmos `have` lines collapse into one count and fetch/removed lines show basenames, non-halogen installs remove leftover NPU extensions, and config and engine menu lookups are cached.
+
+### Fixed
+- `scripts/harness-events.py` skips half-written or non-object session lines and reports when a session has no readable timestamps; `extensions/tool-trim` shrinks the head and tail it keeps so trimmed output fits the character limit.
 
 ## 2.12.0 - 2026-12-16
 
