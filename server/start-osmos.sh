@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # osmos (libosmos) serving the osmos-evo pack (DeepSeek-V4.1-Flash) on osmos-api :8091, or the pack the saved model names
-# in config/profiles.json (catalog "osmos": osmos-evo-1214-s, osmos-evo-1214, inkling-2-mini, inkling-2-mini-liberated, inkling-2-mini-liberated-s, osmos-evo-inkling, hy4-flash, qwen38-ud-iq3_xxs, qwen4-35b-a3b-q4). Weights (DeepSeek-1017 only): stock, or
+# in config/profiles.json (catalog "osmos": osmos-evo-1214-s, ud-iq1_m-1214, osmos-evo-1214, inkling-2-mini, inkling-2-mini-liberated, inkling-2-mini-liberated-s, osmos-evo-inkling, hy4-flash, qwen38-ud-iq3_xxs, qwen4-35b-a3b-q4). Weights (DeepSeek-1017 only): stock, or
 # abliterated = huihui-ai's UD-IQ1_M patch as an overlay (0.6 GB, the pack's own files untouched; docs/ENGINES.md#abliterated-models).
+# On DeepSeek-1214 packs (libosmos 0.30.2+), --q5k-dense (4.25 GB Q5_K dense overlay) defaults on for new installs and can be toggled in ./harness config or via OSMOS_Q5K_DENSE=1|0.
 # osmos holds ~91 GiB of the GPU heap: one big engine at a time, stop halogen/gufo first (the wizard does).
 # The pack is laid out by libosmos's own installer, which is also what fetches, verifies and (un)sets the overlay, so
 # this launcher calls it rather than repeating that logic: `osmos_install.py <pack> --serve` builds nothing that is
@@ -19,6 +20,40 @@ CFG=$OSMOS_MODELS/$PACK/osmos.json
 WEIGHTS="${OSMOS_WEIGHTS:-$(cat "$AGENT_DIR/harness-weights" 2>/dev/null)}"
 WEIGHTS=${WEIGHTS:-stock}
 case "$PACK" in *inkling*|qwen38*|qwen4*|hy4*|*-1214*) WEIGHTS=stock ;; esac  # the weights answer is DeepSeek-1017's (other packs ignore it)
+MANIFEST=$OSMOS_DIR/tools/install/packs.json
+
+# explicit q5k-dense preference: OSMOS_Q5K_DENSE=1|0|on|off|true|false, else harness-extras.json's osmos_q5k_dense; empty = unset
+q5k_dense_pref() {
+  local raw="${OSMOS_Q5K_DENSE:-}"
+  if [ -n "$raw" ]; then
+    case "${raw,,}" in
+      1|on|true|yes) echo yes ;;
+      0|off|false|no) echo no ;;
+    esac
+    return
+  fi
+  python3 - "$AGENT_DIR/harness-extras.json" <<'PY' 2>/dev/null
+import json, sys
+try:
+    v = json.load(open(sys.argv[1])).get("osmos_q5k_dense")
+    if isinstance(v, bool):
+        print("yes" if v else "no")
+except Exception:
+    pass
+PY
+}
+# true when this libosmos checkout defines a dense_q5k overlay for $PACK (v0.30.2+ on 1214 packs)
+pack_has_q5k() {
+  [ -f "$MANIFEST" ] && python3 - "$MANIFEST" "$PACK" <<'PY' 2>/dev/null
+import json, sys
+p = json.load(open(sys.argv[1])).get("packs", {}).get(sys.argv[2], {})
+sys.exit(0 if p.get("dense_q5k") else 1)
+PY
+}
+# match upgrade-osmos.sh: pass --npu when the built osmos-serve links XRT
+npu_flags() {
+  ldd "$OSMOS_DIR/bin/osmos-serve" 2>/dev/null | grep -q xrt && echo --npu
+}
 
 # the file the engine will load in place of the model's own tensors, or "stock"
 print_weights() {
@@ -52,7 +87,13 @@ serve_if_complete() {
 [ "${1:-}" = --print-dir ] && { echo "$OSMOS_DIR"; exit 0; }  # the checkout: the update check reads its tag, upgrade-osmos.sh rebuilds it
 [ "${1:-}" = --print-pack ] && { echo "$PACK"; exit 0; }
 # --install: lay the pack out (fetch, verify; the engine is built already) without serving it - the wizard's download step
-[ "${1:-}" = --install ] && { cd "$OSMOS_DIR" && exec python3 tools/install/osmos_install.py "$PACK" --models "$OSMOS_MODELS" --no-build; }
+if [ "${1:-}" = --install ]; then
+  iflags=(--models "$OSMOS_MODELS" --no-build)
+  [ -n "$(npu_flags)" ] && iflags+=(--npu)
+  # new 1214 installs default --q5k-dense on when the checkout supports it (v0.30.2+), unless toggled off
+  [ "$(q5k_dense_pref)" != no ] && pack_has_q5k && iflags+=(--q5k-dense)
+  cd "$OSMOS_DIR" && exec python3 tools/install/osmos_install.py "$PACK" "${iflags[@]}"
+fi
 if [ "${1:-}" = --check ]; then  # upgrade-osmos.sh's preflight: the pack complete, before anything is stopped
   [ -f "$CFG" ] || { echo "$CFG"; exit 1; }
   missing_files; exit
@@ -79,22 +120,49 @@ serve() {
   exec "$OSMOS_DIR/bin/osmos-api" --config "$run" --port "$PORT"
 }
 
-# already on the requested weights, and already laid out: nothing to rewrite
-want_overlay=$([ "$W" = abliterated ] && echo yes || echo no)
-have_overlay=$([ "$(print_weights)" != stock ] && echo yes || echo no)
-if [ "$want_overlay" = "$have_overlay" ]; then
-  serve_if_complete
-# a switch with the patch already on disk: set or drop osmos.json's "overlay" (and link the patch where the installer
-# would) instead of the installer, whose derived-shard check hashes the whole pack (~147 GB, minutes) and ignores
-# --trust-size (libosmos 0.7.6 layout._derive). The patch itself is still checked against its pinned size and SHA-256.
-# shortcut: repeats layout.lay's overlay step; drop this once libosmos honors --trust-size for derived shards.
-elif python3 - "$CFG" "$OSMOS_DIR/tools/install/packs.json" "$OSMOS_MODELS" "$PACK" "$W" <<'PY'
+# overlay management: 1214 packs manage dense_q5k when explicitly toggled (never stripping an existing overlay when unset, so
+# upgrades stay offline-safe); 1017 packs manage abliterated via W; other packs keep whatever osmos.json already has.
+OVERLAY_FIELD=""
+OVERLAY_FLAG=""
+WANT_OVERLAY=""
+OVERLAY_DESC=""
+if pack_has_q5k; then
+  q5k=$(q5k_dense_pref)
+  if [ -n "$q5k" ]; then
+    OVERLAY_FIELD=dense_q5k
+    OVERLAY_FLAG=--q5k-dense
+    WANT_OVERLAY=$q5k
+    OVERLAY_DESC=$([ "$q5k" = yes ] && echo "q5k-dense" || echo "stock dense")
+  fi
+else
+  case "$PACK" in
+    *inkling*|qwen38*|qwen4*|hy4*|*-1214*) ;;  # no managed overlay on this pack/checkout: preserve osmos.json as-is
+    *)
+      OVERLAY_FIELD=overlay
+      OVERLAY_FLAG=--abliterated
+      WANT_OVERLAY=$([ "$W" = abliterated ] && echo yes || echo no)
+      OVERLAY_DESC="$W weights"
+      ;;
+  esac
+fi
+
+if [ -n "$WANT_OVERLAY" ]; then
+  # already on the requested overlay state, and already laid out: nothing to rewrite
+  have_overlay=$([ "$(print_weights)" != stock ] && echo yes || echo no)
+  if [ "$WANT_OVERLAY" = "$have_overlay" ]; then
+    serve_if_complete
+  # a switch with the patch already on disk: set or drop osmos.json's "overlay" (and link the patch where the installer
+  # would) instead of the installer, whose derived-shard check hashes the whole pack (~147 GB, minutes) and ignores
+  # --trust-size (libosmos 0.7.6 layout._derive). The patch itself is still checked against its pinned size and SHA-256.
+  # shortcut: repeats layout.lay's overlay step; drop this once libosmos honors --trust-size for derived shards.
+  elif python3 - "$CFG" "$MANIFEST" "$OSMOS_MODELS" "$PACK" "$OVERLAY_FIELD" "$WANT_OVERLAY" <<'PY'
 import hashlib, json, os, sys
-cfg_path, manifest, models, pack, w = sys.argv[1:]
+cfg_path, manifest, models, pack, field, want = sys.argv[1:]
 cfg = json.load(open(cfg_path))
-if w == "abliterated":
+if want == "yes":
     m = json.load(open(manifest))
-    e = m["files"][m["packs"][pack]["overlay"]]
+    oid = m["packs"][pack][field]
+    e = m["files"][oid]
     dst = os.path.join(os.path.dirname(cfg_path), os.path.basename(e["path"]))
     # where the pack links it, else where the installer's fetcher keeps it (<models>/.hf/<org>--<repo>/<path>)
     src = next((p for p in (dst, os.path.join(models, ".hf", e["repo"].replace("/", "--"), e["path"]))
@@ -120,15 +188,21 @@ with open(tmp, "w", encoding="utf-8") as f:
     f.write("\n")
 os.replace(tmp, cfg_path)
 PY
-then
-  echo "osmos: switched to the $W weights (patch already on disk)" >&2
+  then
+    echo "osmos: switched to $OVERLAY_DESC (patch already on disk)" >&2
+    serve_if_complete
+  fi
+  patch_sz=$([ "$OVERLAY_FIELD" = dense_q5k ] && echo "4.25 GB" || echo "0.6 GB")
+  echo "osmos: switching to $OVERLAY_DESC (the installer fetches the $patch_sz patch the first time)" >&2
+else
+  # preserve an existing --q5k-dense overlay if a missing file forces a re-layout below
+  pack_has_q5k && [ "$(print_weights)" != stock ] && { WANT_OVERLAY=yes; OVERLAY_FLAG=--q5k-dense; }
   serve_if_complete
 fi
-
-echo "osmos: switching to the $W weights (the installer fetches the 0.6 GB patch the first time)" >&2
 cd "$OSMOS_DIR" || exit 1
 flags=(--models "$OSMOS_MODELS" --serve --port "$PORT")  # without --port the installer takes the first free one from 8091
-[ "$W" = abliterated ] && flags+=(--abliterated)
+[ "$WANT_OVERLAY" = yes ] && flags+=("$OVERLAY_FLAG")
+[ -n "$(npu_flags)" ] && flags+=(--npu)
 # --have the models tree so the disk preflight counts what is already on disk instead of the whole pack
 watch_budget  # the installer execs osmos-api in this pid at budget auto: its sizing is remembered too
 exec python3 tools/install/osmos_install.py "$PACK" "${flags[@]}" --trust-size --have "$OSMOS_MODELS"

@@ -119,3 +119,29 @@ OLD_TAG=$(git -C "$DIR" describe --tags --exact-match "$OLD" 2>/dev/null)
 pin_set OSMOS_TAG "" "$TAG" "$OLD_TAG" || echo "      WARN: could not write $PINS"
 RB=$([ -n "$OLD_TAG" ] && echo "./harness config" || echo "git -C $DDIR checkout ${OLD:0:9}")
 echo "OK: osmos $CUR → $TAG, $([ "$BUILD_ONLY" = 1 ] && echo built || echo running) (rollback: $RB)"
+MODELS=${OSMOS_MODELS:-$([ -d "$HOME/LLMBench/models" ] && echo "$HOME/LLMBench/models" || echo "$HOME/models")}
+python3 - "$TAG" "$MODELS" "$DDIR" <<'PY' 2>/dev/null || true
+import glob, json, os, re, sys
+tag, models, ddir = sys.argv[1:]
+m = re.match(r"v?(\d+)\.(\d+)\.(\d+)", tag)
+if not m or tuple(map(int, m.groups())) < (0, 30, 3) or not os.path.isdir(models):
+    sys.exit(0)
+stale = []
+for cfg_p in sorted(glob.glob(os.path.join(glob.escape(models), "*", "osmos.json"))):
+    name = os.path.basename(os.path.dirname(cfg_p))
+    if not (name.startswith(("osmos-evo", "ud-", "gsq-rco-coder")) and "inkling" not in name):
+        continue
+    try:
+        if not json.load(open(cfg_p)).get("engram"):
+            stale.append(name)
+    except Exception:
+        pass
+engram_dir = os.path.join(models, "engram")
+has_copies = os.path.isdir(engram_dir) and any(os.scandir(engram_dir))
+if stale or has_copies:
+    packs = " ".join(stale) if stale else "<pack>"
+    dmodels = models.replace(os.path.expanduser("~"), "~", 1) if models.startswith(os.path.expanduser("~")) else models
+    print(f"Tip: {tag} shares one external Engram across DeepSeek packs (no 203 GB ext4 copy). Re-layout to migrate"
+          f"{' and free ' + dmodels + '/engram' if has_copies else ''}: "
+          f"python3 {ddir}/tools/install/osmos_install.py {packs} --models {dmodels} --no-build")
+PY

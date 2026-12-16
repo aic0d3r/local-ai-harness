@@ -224,7 +224,7 @@ Measured and reported models on Strix Halo 128 GB ([all benchmarks](docs/BENCHMA
 | Qwen4-35B-A3B (35B MoE, 3B active, vision) | CIRU (hrx-loom 0.3.0, MASTERCLASS v6.0 DFlash2): **204.7 t/s** decode on code, 3,412 t/s prefill at 16K (MTP-3: 162.0 / 3,433; 4-stream: 270.7 t/s); halogen 0.22.4: 140.2 / 3,056; gufo 114.6 / 2,624; osmos 72.8 / 1,531; strix-llama.cpp 58.4 / 1,864 (`share-v1`, measured 2026-12-04 to 12-10) | Yes (halogen, gufo, strix-llama.cpp) |
 | Inkling 2 Mini (default) | CIRU: **95.6 t/s** decode, 2,168 t/s prefill, 1M ctx (measured); osmos 48.2 / 1,157; gufo ~47-59 (reported) | Yes (CIRU, osmos) |
 | Qwen3.8 Flash-Next 125B (keeps NPU tools) | halogen (0.21.0): **71.6 t/s**, 256K ctx (measured); Strata decodes faster, gufo prefills faster; osmos 512K pack ~51.5 t/s (reported) | Yes |
-| DeepSeek-V4.1-Flash-1214 (~768B, SSD) | osmos (v0.30.0+): `osmos-evo-1214-s` (~332 GB, Strix Halo 128 GB, reported 45.8 t/s session decode, 658 t/s prefill) and `osmos-evo-1214` (~362 GB, zero 1-bit, reported 41.3 t/s), 1M ctx | No |
+| DeepSeek-V4.1-Flash-1214 (~768B, SSD) | osmos (v0.30.2+): `osmos-evo-1214-s` (~332 GB, reported 47.6 t/s greedy / 38.8 sampled with `--q5k-dense`, 95.1% HumanEval), `ud-iq1_m-1214` (~347 GB, 97.0% HumanEval #1), `osmos-evo-1214` (~362 GB, zero 1-bit), 1M ctx | No |
 | DeepSeek-V4.1-Flash (~768B, SSD) | osmos: **36.9 t/s**, 1M ctx from SSD (~520 GB free) (measured) | Yes |
 | Hy4-Flash (SSD) | osmos: **29.5 t/s** decode, 506.9 t/s prefill at 2K, 1M ctx from SSD (157 GB), text only (measured); Strata `SQ-64`/`SQ-96`/`SQ-128` for desktop GPUs, 128K, vision (reported) | No |
 | Tess 4.5 26B-A3B (Inkling 2 Mini fine-tune) | CIRU: 96.6 t/s decode, 2,149 t/s prefill (measured) | No |

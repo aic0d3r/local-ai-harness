@@ -39,6 +39,19 @@ def osmos_fill_preset():
     return v if v in ("default", "tight") else "default"
 
 
+def osmos_q5k_dense_on(model):
+    """DeepSeek-1214 --q5k-dense state: saved toggle if set, else the installed pack's osmos.json, else on (default for new installs)."""
+    v = common.jget(common.EXTRAS, {}).get("osmos_q5k_dense")
+    if isinstance(v, bool):
+        return v
+    pack = common.catalog().get(model, {}).get("osmos")
+    if pack:
+        cfg = common.jget(os.path.join(upkeep.osmos_models_dir(), pack, "osmos.json"))
+        if isinstance(cfg, dict):
+            return bool(cfg.get("overlay"))
+    return True
+
+
 def osmos_budget_row():
     """The config row's (value, what it means): sizing mode, newest remembered budget, and RAM headroom preset."""
     headroom = "4 GiB free" if osmos_fill_preset() == "tight" else "8 GiB free"
@@ -130,6 +143,8 @@ def _config_menu():
             if rv and f"{ename} " in run_val and f"{ename} {rv}" not in run_val:
                 run_val = run_val.replace(f"{ename} ", f"{ename} {rv} ", 1)
         upd_desc = ("update available · never installs" if newer else "up to date · never installs") if upd == "1" else "never installs"
+        q5k_1214 = eng == "osmos" and _hw.menu_model("osmos").startswith("deepseek-1214")
+        q5k_on = osmos_q5k_dense_on(_hw.menu_model("osmos")) if q5k_1214 else False
         # (key, name, value, what it means), grouped under a title row each; Esc or q closes, so there is no done row
         groups = {"what runs": [
             # gufo, Strata, strix-llama.cpp: the model row below names the model
@@ -150,7 +165,8 @@ def _config_menu():
             *([("vision", "vision", "on" if common.vision_on() else "off", "image input; off frees ~1 GB, next start")] if eng and common.vision_switch(eng) else []),
             ("update", "update check", "on" if upd == "1" else "off", upd_desc),
             ("share", "bench sharing", "off" if benchmarks.share_pref() == "0" else "ask", "offer to post probe speeds"),
-            *([("osmos-budget", "osmos memory", *osmos_budget_row())] if eng == "osmos" else [])],
+            *([("osmos-budget", "osmos memory", *osmos_budget_row())] if eng == "osmos" else []),
+            *([("osmos-q5k-dense", "q5k-dense", "on" if q5k_on else "off", "Q5_K dense overlay (-0.8 GiB, +7-10% decode, 4.25 GB)")] if q5k_1214 else [])],
             "upkeep": [
             *([("upgrade", "upgrade", newer.split(" · ")[0], "restarts, rolls back on failure")] if newer else []),
             *([("rollback", "rollback", f"{common.ename(eng)} {upkeep.pin_label(rb[0])} → {upkeep.pin_label(rb[1])}", "undoes the last upgrade")] if rb else []),
@@ -331,6 +347,17 @@ def _config_menu():
                 common.jput(common.EXTRAS, st)
                 print("  osmos keeps 8 GiB RAM free (+6 GiB with sidecar) on next start" if tight else
                       "  osmos keeps 4 GiB RAM free (+6 GiB with sidecar) on next start; close heavy apps before starting")
+        elif k == "osmos-q5k-dense":
+            st = common.jget(common.EXTRAS, {})
+            new_on = not q5k_on
+            st["osmos_q5k_dense"] = new_on
+            common.jput(common.EXTRAS, st)
+            if new_on:
+                have = upkeep.engine_have("osmos")
+                need_note = f" (needs osmos 0.30.2+, you have {have or '?'})" if (upkeep._ver(have) or ("v", ())) < upkeep._ver("0.30.2") else ""
+                print(f"  q5k-dense on: takes effect on next start (fetches 4.25 GB patch once){need_note}")
+            else:
+                print("  q5k-dense off: stock Q8/Q6 dense weights on next start")
         elif k == "update":
             os.makedirs(common.AGENT, exist_ok=True)
             open(common.UPDATE_PREF, "w").write("0\n" if upd == "1" else "1\n")

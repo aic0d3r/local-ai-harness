@@ -21,6 +21,7 @@ test("footer label: only the engine's primary model uses model_label + weights; 
 	const halogen = { model_label: "Qwen3.8-Flash-Next (halogen .hgn)" };
 	expect(footerLabel({ id: "osmos-osmos-evo", name: "DeepSeek-V4.1-Flash (osmos-evo)" }, osmos, "stock")).toBe("DeepSeek-V4.1-Flash (osmos-evo) · stock");
 	expect(footerLabel({ id: "osmos-osmos-evo-1214-s", name: "osmos-evo-1214-s (osmos)" }, osmos, "abliterated")).toBe("osmos-evo-1214-s (osmos)");
+	expect(footerLabel({ id: "osmos-ud-iq1_m-1214", name: "ud-iq1_m-1214 (osmos)" }, osmos, "stock")).toBe("ud-iq1_m-1214 (osmos)");
 	expect(footerLabel({ id: "osmos-osmos-evo-1214", name: "osmos-evo-1214 (osmos)" }, osmos, "stock")).toBe("osmos-evo-1214 (osmos)");
 	expect(footerLabel({ id: "osmos-inkling-2-mini", name: "inkling-2-mini (osmos)" }, osmos, "stock")).toBe("inkling-2-mini (osmos)");
 	expect(footerLabel({ id: "osmos-qwen38-ud-iq3_xxs", name: "qwen38-ud-iq3_xxs (osmos)" }, osmos, "stock")).toBe("qwen38-ud-iq3_xxs (osmos)");

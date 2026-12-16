@@ -511,28 +511,72 @@ assert pack() == "osmos-evo"
 open(f"{ink_agent}/harness-model", "w").write("inkling2-mini\n")
 assert pack() == "inkling-2-mini" and pack(OSMOS_PACK="osmos-evo-1017") == "osmos-evo-1017"
 # the other packs the catalog names: Flash-Next fully in GPU memory, the small liberated Inkling
-for mid, want in (("flash-next-ud-iq3_xxs", "qwen38-ud-iq3_xxs"), ("qwen4-q4", "qwen4-35b-a3b-q4"), ("deepseek-1214-s", "osmos-evo-1214-s"), ("deepseek-1214", "osmos-evo-1214"), ("inkling2-mini-liberated", "inkling-2-mini-liberated"), ("inkling2-mini-liberated-s", "inkling-2-mini-liberated-s"), ("inkling2-small", "osmos-evo-inkling"), ("qwen36-q4", "osmos-evo")):
+for mid, want in (("flash-next-ud-iq3_xxs", "qwen38-ud-iq3_xxs"), ("qwen4-q4", "qwen4-35b-a3b-q4"), ("deepseek-1214-s", "osmos-evo-1214-s"), ("deepseek-1214-ud", "ud-iq1_m-1214"), ("deepseek-1214", "osmos-evo-1214"), ("inkling2-mini-liberated", "inkling-2-mini-liberated"), ("inkling2-mini-liberated-s", "inkling-2-mini-liberated-s"), ("inkling2-small", "osmos-evo-inkling"), ("qwen36-q4", "osmos-evo")):
     open(f"{ink_agent}/harness-model", "w").write(mid + "\n")
     assert pack() == want, (mid, pack())
-# DeepSeek-1214 packs have no abliterated overlay: start-osmos.sh forces stock weights even when harness-weights=abliterated
+# DeepSeek-1214 packs have no abliterated overlay: start-osmos.sh preserves an existing --q5k-dense overlay even when
+# harness-weights=abliterated, switches it cleanly when toggled, and passes --q5k-dense by default on --install (0.30.2+)
+import hashlib as _hl
 open(f"{ink_agent}/harness-model", "w").write("deepseek-1214-s\n")
 open(f"{ink_agent}/harness-weights", "w").write("abliterated\n")
 d1214_root = tempfile.mkdtemp()
 os.makedirs(f"{d1214_root}/lib/bin", exist_ok=True)
 os.makedirs(f"{d1214_root}/lib/tools/install", exist_ok=True)
 os.makedirs(f"{d1214_root}/models/osmos-evo-1214-s", exist_ok=True)
+os.makedirs(f"{d1214_root}/models/.hf/mrsirg97-rgb--osmos-evo-1214/patches", exist_ok=True)
+open(f"{d1214_root}/lib/tools/install/osmos_install.py", "w").write("#!/usr/bin/env python3\nimport sys; print('install:' + ' '.join(sys.argv[1:]))\n")
+open(f"{d1214_root}/lib/bin/osmos-api", "w").write("#!/bin/sh\nprintf 'served:%s\\n' \"$*\"\n")
 for _p in (f"{d1214_root}/lib/tools/install/osmos_install.py", f"{d1214_root}/lib/bin/osmos-api"):
-    open(_p, "w").write("#!/bin/sh\nprintf 'served:%s\\n' \"$*\"\n")
     os.chmod(_p, 0o755)
+_q5k_bytes = b"q5k-dense-patch"
+_q5k_hf = f"{d1214_root}/models/.hf/mrsirg97-rgb--osmos-evo-1214/patches/dense-Q5_K.gguf"
+open(_q5k_hf, "wb").write(_q5k_bytes)
+open(f"{d1214_root}/lib/tools/install/packs.json", "w").write(json.dumps({
+    "packs": {"osmos-evo-1214-s": {"dense_q5k": "evo-1214-dense-q5k"}},
+    "files": {"evo-1214-dense-q5k": {"repo": "mrsirg97-rgb/osmos-evo-1214", "path": "patches/dense-Q5_K.gguf",
+                                     "bytes": len(_q5k_bytes), "sha256": _hl.sha256(_q5k_bytes).hexdigest()}},
+}))
 open(f"{d1214_root}/models/osmos-evo-1214-s/m.gguf", "w").write("x")
-open(f"{d1214_root}/models/osmos-evo-1214-s/osmos.json", "w").write(json.dumps({"model": f"{d1214_root}/models/osmos-evo-1214-s/m.gguf"}))
-_r1214 = subprocess.run(["bash", so], capture_output=True, text=True, env=dict(os.environ, PI_CODING_AGENT_DIR=ink_agent, OSMOS_DIR=f"{d1214_root}/lib", OSMOS_MODELS=f"{d1214_root}/models"))
+_q5k_link = f"{d1214_root}/models/osmos-evo-1214-s/dense-Q5_K.gguf"
+os.symlink(_q5k_hf, _q5k_link)
+_cfg1214 = f"{d1214_root}/models/osmos-evo-1214-s/osmos.json"
+open(_cfg1214, "w").write(json.dumps({"model": f"{d1214_root}/models/osmos-evo-1214-s/m.gguf", "overlay": _q5k_link}))
+_env1214 = dict(os.environ, PI_CODING_AGENT_DIR=ink_agent, OSMOS_DIR=f"{d1214_root}/lib", OSMOS_MODELS=f"{d1214_root}/models")
+_env1214.pop("OSMOS_Q5K_DENSE", None)
+_r1214 = subprocess.run(["bash", so], capture_output=True, text=True, env=_env1214)
 assert _r1214.returncode == 0 and _r1214.stdout.startswith("served:--config "), (_r1214.returncode, _r1214.stdout, _r1214.stderr)
+assert json.load(open(_cfg1214)).get("overlay") == _q5k_link  # never stripped when osmos_q5k_dense is unset
+_roff = subprocess.run(["bash", so], capture_output=True, text=True, env=dict(_env1214, OSMOS_Q5K_DENSE="0"))
+assert _roff.returncode == 0 and "overlay" not in json.load(open(_cfg1214)), (_roff.stdout, _roff.stderr)
+_ron = subprocess.run(["bash", so], capture_output=True, text=True, env=dict(_env1214, OSMOS_Q5K_DENSE="1"))
+assert _ron.returncode == 0 and _ron.stdout.startswith("served:--config ") and json.load(open(_cfg1214)).get("overlay") == _q5k_link, (_ron.stdout, _ron.stderr)
+_rinst = subprocess.run(["bash", so, "--install"], capture_output=True, text=True, env=_env1214)
+assert _rinst.returncode == 0 and "--q5k-dense" in _rinst.stdout, (_rinst.returncode, _rinst.stdout, _rinst.stderr)
+_rinst0 = subprocess.run(["bash", so, "--install"], capture_output=True, text=True, env=dict(_env1214, OSMOS_Q5K_DENSE="0"))
+assert _rinst0.returncode == 0 and "--q5k-dense" not in _rinst0.stdout, (_rinst0.returncode, _rinst0.stdout, _rinst0.stderr)
+# config_menu.osmos_q5k_dense_on: reads installed osmos.json when unset, defaults on for uninstalled pack, respects extras toggle
+import config_menu as _cm
+_old_om, _old_ex = os.environ.get("OSMOS_MODELS"), h.common.EXTRAS
+os.environ["OSMOS_MODELS"] = f"{d1214_root}/models"
+h.common.EXTRAS = f"{ink_agent}/harness-extras.json"
+try:
+    assert _cm.osmos_q5k_dense_on("deepseek-1214-s") is True  # installed with overlay
+    assert _cm.osmos_q5k_dense_on("deepseek-1214-ud") is True  # not installed yet -> default on
+    open(_cfg1214, "w").write(json.dumps({"model": f"{d1214_root}/models/osmos-evo-1214-s/m.gguf"}))
+    assert _cm.osmos_q5k_dense_on("deepseek-1214-s") is False  # installed without overlay -> reflects disk
+    open(h.common.EXTRAS, "w").write(json.dumps({"osmos_q5k_dense": True}))
+    assert _cm.osmos_q5k_dense_on("deepseek-1214-s") is True
+    open(h.common.EXTRAS, "w").write(json.dumps({"osmos_q5k_dense": False}))
+    assert _cm.osmos_q5k_dense_on("deepseek-1214-s") is False
+finally:
+    h.common.EXTRAS = _old_ex
+    os.environ.pop("OSMOS_MODELS", None) if _old_om is None else os.environ.__setitem__("OSMOS_MODELS", _old_om)
 shutil.rmtree(d1214_root)
 open(f"{ink_agent}/harness-model", "w").write("inkling2-mini\n")
 shutil.rmtree(ink_agent)
 assert h.catalog_id("osmos-inkling-2-mini") == "inkling2-mini" and h.engine_title("osmos", "osmos-inkling-2-mini") == "osmos · Inkling 2 Mini"
 assert h.catalog_id("osmos-osmos-evo-1214-s") == "deepseek-1214-s" and h.engine_title("osmos", "osmos-osmos-evo-1214-s") == "osmos · DeepSeek-V4.1-1214, evo-s"
+assert h.catalog_id("osmos-ud-iq1_m-1214") == "deepseek-1214-ud" and h.engine_title("osmos", "osmos-ud-iq1_m-1214") == "osmos · DeepSeek-V4.1-1214, UD-IQ1_M"
 assert h.catalog_id("osmos-osmos-evo-1214") == "deepseek-1214" and h.engine_title("osmos", "osmos-osmos-evo-1214") == "osmos · DeepSeek-V4.1-1214, evo"
 assert h.engine_title("osmos", "osmos-osmos-evo") == "osmos · DeepSeek-V4.1-Flash (osmos-evo)"
 assert h.entries.model_profile("osmos-inkling-2-mini", h.PROFILES)["compat"] == {"thinkingFormat": "openai"}  # not DeepSeek's profile

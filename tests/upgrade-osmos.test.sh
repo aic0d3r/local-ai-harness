@@ -46,6 +46,7 @@ MK
 printf 'top\nmid\nedit-me\n' > host.txt
 rel() { echo "$1" > VERSION; [ -n "${2:-}" ] && echo "$2" > BROKEN; [ -n "${3:-}" ] && echo "$3" > host.txt; git add -A; git commit -qm "$1"; git tag "v$1"; }
 rel 0.1.0; sed -i 's/^top$/top-0.2/' host.txt; rel 0.2.0;  # 0.2.0 edits host.txt, away from our line
+ rel 0.30.3; git checkout -q v0.2.0;
  git checkout -q -b broken; rel 0.3.0 1; git checkout -q main; git checkout -q -b conflict; rel 0.4.0 "" "release-edit"; git checkout -q main
 git clone -q --bare "$T/src" "$T/origin.git"
 git clone -q "$T/origin.git" "$T/libosmos"; cd "$T/libosmos" && git checkout -q v0.1.0 && git checkout -q -B main v0.1.0
@@ -113,5 +114,17 @@ echo "== --build-only builds a new tag without the pack on disk and does not sta
 rm -f "$P/osmos.json"
 OUT=$(run --build-only v0.1.0); RC=$?
 check "exit 0, built v0.1.0, server not running" '[ "$RC" = 0 ] && echo "$OUT" | grep -q "^OK: osmos v0.2.0 → v0.1.0, built" && [ "$(ver)" = "osmos 0.1.0" ] && ! curl -sf localhost:$PORT/health >/dev/null'
+
+echo "== v0.30.3 prints external Engram re-layout tip when a DeepSeek pack lacks engram, silent once migrated"
+mkdir -p "$T/models/osmos-evo-1214-s" "$T/models/engram"
+echo '{"model": "m.gguf"}' > "$T/models/osmos-evo-1214-s/osmos.json"
+touch "$T/models/engram/copy.gguf"
+OUT=$(run --build-only v0.30.3); RC=$?
+check "v0.30.3 prints engram tip for stale DeepSeek pack" '[ "$RC" = 0 ] && echo "$OUT" | grep -q "external Engram" && echo "$OUT" | grep -q "osmos-evo-1214-s"'
+run --build-only v0.1.0 >/dev/null
+echo '{"model": "m.gguf", "engram": "e.gguf"}' > "$T/models/osmos-evo-1214-s/osmos.json"
+rm -f "$T/models/engram/copy.gguf"
+OUT=$(run --build-only v0.30.3); RC=$?
+check "v0.30.3 omits engram tip once migrated" '[ "$RC" = 0 ] && ! echo "$OUT" | grep -q "external Engram"'
 
 echo; [ "$fails" = 0 ] && echo "all checks passed" || { echo "$fails check(s) failed"; echo "--- last output:"; echo "$OUT" | tail -15; exit 1; }
