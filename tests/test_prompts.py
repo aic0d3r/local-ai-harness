@@ -362,11 +362,16 @@ try:
 finally:
     h.subprocess.run = real_run
 assert h.tui.format_sub_prefix("      keeping your local edits: host.py") == "    keeping your local edits: host.py"
-# run_indented on a real PTY: consecutive "X / Y GB (P%)" progress lines overwrite in place instead of spamming lines
-PY_IND = ("import sys; sys.path.insert(0, sys.argv[1]); import tui\n"
-          "tui.run_indented([sys.executable, '-c', "
-          "'print(\"the files:\"); print(\"    0.32 / 37.99 GB (  0.8%)   19.7 MB/s  ETA  31.8 min\"); "
-          "print(\"    0.55 / 37.99 GB (  1.5%)   17.4 MB/s  ETA  35.9 min\"); print(\"done\")'])")
+# run_indented on a real PTY: collapses repeated fetch progress in place, groups osmos 'have' lines, formats 'ok' as ✓
+PY_IND = ("import os, sys; sys.path.insert(0, sys.argv[1]); import tui\n"
+          "home = os.path.expanduser('~')\n"
+          "lines = ['the files:', "
+          "f'  have   s1  {home}/m/.hf/a/s1.gguf', f'  have   s2  {home}/m/.hf/a/s2.gguf', "
+          "'  fetch  p1  org/repo/patches/dense-Q5_K.gguf (4.3 GB)', "
+          "f'  ok   {home}/m: 250 GB free, 4 GB to fetch', "
+          "'  0.32 / 37.99 GB (  0.8%)   19.7 MB/s  ETA  31.8 min', "
+          "'  0.55 / 37.99 GB (  1.5%)   17.4 MB/s  ETA  35.9 min', 'done']\n"
+          "tui.run_indented([sys.executable, '-c', 'import sys; print(chr(10).join(sys.argv[1:]))', *lines])")
 m, s = pty.openpty()
 fcntl.ioctl(s, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
 p = subprocess.Popen([sys.executable, "-c", PY_IND, os.path.join(ROOT, "setup")], stdin=s, stdout=s, stderr=s, close_fds=True)
@@ -387,6 +392,8 @@ os.close(m)
 assert p.wait(timeout=5) == 0
 raw_txt = raw.decode(errors="replace")
 assert "  the files:" in raw_txt and "\r\x1b[K    0.55 / 37.99 GB" in raw_txt and "  done" in raw_txt, repr(raw_txt)
+assert "2 files already on disk" in raw_txt and "s1.gguf" not in raw_txt, repr(raw_txt)
+assert "fetch  dense-Q5_K.gguf (4.3 GB)" in raw_txt and "~/m: 250 GB free" in raw_txt, repr(raw_txt)
 # model_rows: published-only menu skips "measured here with your stock weights" and merges GB + t/s on one line
 ds_rows, ds_notes = h.model_rows(["deepseek-1214-s", "deepseek-1214"], "osmos", "",
                                  lambda m: h.engine_model_label("osmos", m).partition(", ")[2])

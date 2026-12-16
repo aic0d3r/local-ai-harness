@@ -551,24 +551,41 @@ assert _roff.returncode == 0 and "overlay" not in json.load(open(_cfg1214)), (_r
 _ron = subprocess.run(["bash", so], capture_output=True, text=True, env=dict(_env1214, OSMOS_Q5K_DENSE="1"))
 assert _ron.returncode == 0 and _ron.stdout.startswith("served:--config ") and json.load(open(_cfg1214)).get("overlay") == _q5k_link, (_ron.stdout, _ron.stderr)
 _rinst = subprocess.run(["bash", so, "--install"], capture_output=True, text=True, env=_env1214)
-assert _rinst.returncode == 0 and "--q5k-dense" in _rinst.stdout, (_rinst.returncode, _rinst.stdout, _rinst.stderr)
+assert _rinst.returncode == 0 and "--q5k-dense" in _rinst.stdout and "--trust-size" in _rinst.stdout, (_rinst.returncode, _rinst.stdout, _rinst.stderr)
 _rinst0 = subprocess.run(["bash", so, "--install"], capture_output=True, text=True, env=dict(_env1214, OSMOS_Q5K_DENSE="0"))
 assert _rinst0.returncode == 0 and "--q5k-dense" not in _rinst0.stdout, (_rinst0.returncode, _rinst0.stdout, _rinst0.stderr)
-# config_menu.osmos_q5k_dense_on: reads installed osmos.json when unset, defaults on for uninstalled pack, respects extras toggle
+# config_menu.osmos_q5k_dense_on and ask_osmos_q5k: reads installed osmos.json when unset, prompts once on 0.30.2+ (or upgrading to it)
 import config_menu as _cm
 _old_om, _old_ex = os.environ.get("OSMOS_MODELS"), h.common.EXTRAS
 os.environ["OSMOS_MODELS"] = f"{d1214_root}/models"
 h.common.EXTRAS = f"{ink_agent}/harness-extras.json"
+_old_q5k_hooks = (h.common.MODEL_FILE, h.upkeep.engine_have, h.tui.ask_yn, sys.stdin)
 try:
     assert _cm.osmos_q5k_dense_on("deepseek-1214-s") is True  # installed with overlay
     assert _cm.osmos_q5k_dense_on("deepseek-1214-ud") is True  # not installed yet -> default on
     open(_cfg1214, "w").write(json.dumps({"model": f"{d1214_root}/models/osmos-evo-1214-s/m.gguf"}))
     assert _cm.osmos_q5k_dense_on("deepseek-1214-s") is False  # installed without overlay -> reflects disk
+    # ask_osmos_q5k: skips when < 0.30.2 without upgrade; prompts when upgrading to 0.30.3; saves answer so not re-asked
+    h.common.MODEL_FILE = f"{ink_agent}/harness-model"
+    sys.stdin = type("Tty", (), {"isatty": lambda self: True})()
+    asked = []
+    h.tui.ask_yn = lambda q, d=False: asked.append((q, d)) or True
+    h.upkeep.engine_have = lambda e: "v0.30.1"
+    assert h.ask_osmos_q5k("") is False and not asked
+    assert h.ask_osmos_q5k("osmos v0.30.1 → v0.30.3") is True and len(asked) == 1 and asked[0][1] is True
+    assert json.load(open(h.common.EXTRAS))["osmos_q5k_dense"] is True
+    assert h.ask_osmos_q5k("osmos v0.30.1 → v0.30.3") is False and len(asked) == 1  # already answered: not re-asked
+    os.remove(h.common.EXTRAS)
+    h.upkeep.engine_have = lambda e: "v0.30.3"
+    h.tui.ask_yn = lambda q, d=False: asked.append((q, d)) or False
+    assert h.ask_osmos_q5k("") is False and json.load(open(h.common.EXTRAS))["osmos_q5k_dense"] is False
+    assert any(k == "osmos_q5k" for k, _ in h.plan_steps("osmos", {"stop": [], "download": False, "osmos_q5k": True}))
     open(h.common.EXTRAS, "w").write(json.dumps({"osmos_q5k_dense": True}))
-    assert _cm.osmos_q5k_dense_on("deepseek-1214-s") is True
+    assert _cm.osmos_q5k_dense_on("deepseek-1214-s") is True and "q5k-dense on" in _cm.choices_items("osmos")
     open(h.common.EXTRAS, "w").write(json.dumps({"osmos_q5k_dense": False}))
-    assert _cm.osmos_q5k_dense_on("deepseek-1214-s") is False
+    assert _cm.osmos_q5k_dense_on("deepseek-1214-s") is False and "q5k-dense off" in _cm.choices_items("osmos")
 finally:
+    h.common.MODEL_FILE, h.upkeep.engine_have, h.tui.ask_yn, sys.stdin = _old_q5k_hooks
     h.common.EXTRAS = _old_ex
     os.environ.pop("OSMOS_MODELS", None) if _old_om is None else os.environ.__setitem__("OSMOS_MODELS", _old_om)
 shutil.rmtree(d1214_root)

@@ -413,6 +413,31 @@ _PROGRESS_LINE = re.compile(r"^\s*\[(Hugging Face|ModelScope)\]")
 _OK_LINE = re.compile(r"^\s*OK:\s+")
 _DEEP_INDENT = re.compile(r"^\s{6,}")
 _FETCH_PROGRESS = re.compile(r"^\s*\d+(?:\.\d+)?\s*/\s*\d+(?:\.\d+)?\s*[KMGT]?B\s*\(\s*\d+(?:\.\d+)?%\)")
+_OSMOS_HAVE = re.compile(r"^\s+have\s+\S+\s+")
+_OSMOS_OK = re.compile(r"^(\s+)ok\s{2,}(.+)$")
+_OSMOS_FETCH = re.compile(r"^(\s+)fetch\s+\S+\s+\S+/([^/\s]+)(\s+\([^)]+\).*)$")
+_OSMOS_FETCHING = re.compile(r"^(\s+)fetching\s+\S+/([^/\s]+)(\s+.*)$")
+_OSMOS_REMOVED = re.compile(r"^(\s+)removed\s+\S+/([^/\s:]+)(:.*)$")
+_OSMOS_BUF_LEAD = ("have", "ok", "fetch", "fetching", "removed")
+
+
+def _format_osmos_line(line, indent="  "):
+    """Tighten libosmos installer output: green ✓ on indented ok lines, basename-only on long fetch/removed paths."""
+    home = os.path.expanduser("~")
+    m = _OSMOS_OK.match(line)
+    if m:
+        body = m.group(2).replace(home + "/", "~/")
+        return f"{indent}{m.group(1)}{paint('32', '✓')} {body}"
+    m = _OSMOS_FETCH.match(line)
+    if m:
+        return f"{indent}{m.group(1)}fetch  {m.group(2)}{m.group(3)}"
+    m = _OSMOS_FETCHING.match(line)
+    if m:
+        return f"{indent}{m.group(1)}fetching {m.group(2)}{m.group(3)}"
+    m = _OSMOS_REMOVED.match(line)
+    if m:
+        return f"{indent}{m.group(1)}removed {m.group(2)}{m.group(3)}"
+    return None
 
 
 def format_sub_prefix(text, indent="  "):
@@ -480,7 +505,7 @@ def run_indented(cmd, env=None, indent="  "):
         pass
     proc = subprocess.Popen(cmd, env=env, stdin=sys.stdin, stdout=slave, stderr=slave)
     os.close(slave)
-    at_start, buf, progress_open = True, "", False
+    at_start, buf, progress_open, have_n = True, "", False, 0
     out = sys.stdout
 
     def close_progress():
@@ -489,11 +514,20 @@ def run_indented(cmd, env=None, indent="  "):
             out.write("\n")
             progress_open = False
 
+    def flush_have():
+        nonlocal have_n
+        if have_n:
+            close_progress()
+            word = "file" if have_n == 1 else "files"
+            out.write(f"{indent}  {paint('32', '✓')} {paint('2', f'{have_n} {word} already on disk')}\n")
+            have_n = 0
+
     def emit_line_prefix(s):
         nonlocal at_start
         if not s:
             return
         if at_start:
+            flush_have()
             close_progress()
             out.write(format_sub_prefix(s, indent))
             at_start = False
@@ -516,26 +550,41 @@ def run_indented(cmd, env=None, indent="  "):
             for part in re.split(r"(\r|\n)", text):
                 if part == "\n" and at_start and _FETCH_PROGRESS.match(buf):
                     # Collapse repeated line-per-tick download stats (e.g. libosmos fetch.py) into one live line
+                    flush_have()
                     cols = shutil.get_terminal_size((80, 24)).columns
                     line = _clip(f"{indent}  {buf.strip()}", max(20, cols - 1))
                     out.write(("\r\x1b[K" if progress_open else "") + line)
                     progress_open = True
                     buf = ""
                     at_start = True
+                elif part == "\n" and at_start and _OSMOS_HAVE.match(buf):
+                    have_n += 1
+                    buf = ""
+                    at_start = True
                 elif part in ("\r", "\n"):
                     if buf:
-                        emit_line_prefix(buf)
+                        pretty = _format_osmos_line(buf, indent) if (part == "\n" and at_start) else None
+                        if pretty is not None:
+                            flush_have()
+                            close_progress()
+                            out.write(pretty)
+                            at_start = False
+                        else:
+                            emit_line_prefix(buf)
                         buf = ""
                     else:
+                        flush_have()
                         close_progress()
                     out.write(part)
                     at_start = True
                 elif part:
                     if at_start:
                         buf += part
-                        # Wait for "[k/m] " prefixes (<12 chars) or a full progress-stat line (<100 chars)
+                        # Wait for "[k/m] " prefixes (<12 chars), progress-stat lines (<100 chars), or indented osmos installer lines
                         lead = buf.lstrip()
-                        if (len(buf) < 12 and (not lead or (lead.startswith("[") and "]" not in buf))) or (lead and lead[0].isdigit() and len(buf) < 100):
+                        osmos_line = buf != lead and len(buf) < 400 and (
+                            any(lead.startswith(w + " ") or w.startswith(lead) for w in _OSMOS_BUF_LEAD))
+                        if (len(buf) < 12 and (not lead or (lead.startswith("[") and "]" not in buf))) or (lead and lead[0].isdigit() and len(buf) < 100) or osmos_line:
                             continue
                         emit_line_prefix(buf)
                         buf = ""
@@ -545,6 +594,7 @@ def run_indented(cmd, env=None, indent="  "):
     finally:
         if buf:
             emit_line_prefix(buf)
+        flush_have()
         close_progress()
         out.flush()
         os.close(master)

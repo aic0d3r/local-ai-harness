@@ -587,6 +587,8 @@ def prepare_start(plan, running, say=lambda key: None):
         return False
     if plan.pop("osmos_pack", False) and failed("osmos_pack", ["bash", os.path.join(common.REPO, common.PROFILES["engines"]["osmos"]["script"]), "--install"]):
         return False
+    if plan.pop("osmos_q5k", False) and failed("osmos_q5k", ["bash", os.path.join(common.REPO, common.PROFILES["engines"]["osmos"]["script"]), "--install"]):
+        return False
     if plan.pop("halogen_flint", False) and failed("halogen_flint", ["bash", os.path.join(common.REPO, common.PROFILES["engines"]["halogen"]["script"]), "--install"]):
         return False
     gimg = plan.pop("gufo_image", None)  # a pending upgrade's image: the pinned one is too old to install this model
@@ -716,6 +718,30 @@ def not_answering(eng):
     return f"{common.ename(eng)} is not answering on :{e['port']} - {e.get('start', 'start it first')}"
 
 
+def ask_osmos_q5k(upgrading=""):
+    """Existing DeepSeek-1214 pack on disk without --q5k-dense (and never asked): offer the 4.25 GB overlay once.
+    Saves the answer in harness-extras.json so 'no' is not asked again. -> True when enabled now."""
+    m = common.engine_model("osmos")
+    if not sys.stdin.isatty() or not m.startswith("deepseek-1214") or os.environ.get("OSMOS_Q5K_DENSE"):
+        return False
+    st = common.jget(common.EXTRAS, {})
+    if isinstance(st.get("osmos_q5k_dense"), bool):
+        return False
+    pack = common.catalog().get(m, {}).get("osmos")
+    cfg = common.jget(os.path.join(upkeep.osmos_models_dir(), pack, "osmos.json")) if pack else None
+    if not isinstance(cfg, dict) or cfg.get("overlay"):
+        return False
+    have = upkeep.engine_have("osmos")
+    new = (upgrading or "").rpartition("→")[2].strip()
+    ver = max(upkeep._ver(have) or ("v", ()), upkeep._ver(new) or ("v", ()))
+    if ver < upkeep._ver("0.30.2"):
+        return False
+    on = tui.ask_yn("Enable Q5_K dense overlay for faster decode? 4.25 GB download, -0.8 GiB VRAM, +7-10% decode", True)
+    st["osmos_q5k_dense"] = bool(on)
+    common.jput(common.EXTRAS, st)
+    return bool(on)
+
+
 def pick_engine(d, yes, want=None, on_pick=None, esc=None, engine_first=False, ask=True):
     """Questions only: -> (engine, start plan or None if it is already up). Nothing starts here.
     on_pick(engine) runs right after the choice, before any start/stop/download question (the update check).
@@ -773,15 +799,18 @@ def pick_engine(d, yes, want=None, on_pick=None, esc=None, engine_first=False, a
                 common.jput(common.EXTRAS, st)
                 print("  64 GB box detected: using CIRU preset 64gb (vision-dflash-64gb)")
         upgrading = on_pick(eng) if on_pick else False
-        # the server keeps what it loaded at start: a new default needs a restart (an upgrade restarts it anyway)
-        what = "weights" if weights_changed else "model"
-        restart = (weights_changed or common.engine_model(eng) != before or _hw.serves_other(eng, running)) and eng in running and not upgrading and (
+        q5k_added = ask_osmos_q5k(upgrading or "") if eng == "osmos" else False
+        # the server keeps what it loaded at start: a new default needs a restart (an upgrade restarts it anyway, unless q5k-dense also needs a build-first install)
+        what = "weights" if weights_changed else "q5k-dense" if q5k_added else "model"
+        restart = (weights_changed or q5k_added or common.engine_model(eng) != before or _hw.serves_other(eng, running)) and eng in running and not (upgrading and not q5k_added) and (
             not ask or tui.ask_yn(f"Restart {common.ename(eng)}? it runs other {what} than your new default", True))
         if eng in running and not restart:
             return eng, None
         plan = plan_start(eng, {k: v for k, v in running.items() if k != eng}, ask_start=not (upgrading or restart), ask=ask,
                           upgrade=upgrading or "")
         if plan:
+            if q5k_added:
+                plan["osmos_q5k"] = True
             break
         print(f"  {common.ename(eng)} not started; pick again, or Esc at the first menu to {'go back' if esc is tui.BACK else 'quit'}")
     if restart:
@@ -1150,7 +1179,8 @@ def plan_steps(eng, plan, no_tune=False, upgrade="", loose=(), pins=(), osmos_up
     # shortcut: this reads speeds() by model and weights while finish() checks the exact tune key (gufo quant included), so a
     # quant change can probe without being listed; pass that key here if it confuses anyone
     tuned = bool(_hw.measured(eng, common.engine_model(eng))) and not upgrade
-    free = f"{common.free_gb(os.path.expanduser('~'))} GB free"  # every download but halogen's lands under ~
+    free = f"{common.free_gb(os.path.expanduser('~'))} GB free"  # every download but halogen/osmos lands under ~
+    osmos_free = f"{common.free_gb(upkeep.osmos_models_dir())} GB free"
     stops = [e for e in plan["stop"] if e != eng] if plan else []  # eng itself in there = a restart onto the new answer
     p = plan or {}
     ms = common.engine_model("strata")
@@ -1176,7 +1206,8 @@ def plan_steps(eng, plan, no_tune=False, upgrade="", loose=(), pins=(), osmos_up
         ("weights", p.get("weights") and f"download the abliterated {common.ename(eng)} weights (~{p.get('weights_gb')} GB, {free}, resumable"
          + ("; gated: accept its terms on Hugging Face and run `hf auth login` first)" if eng == "strata" else ")")),
         ("g27", p.get("g27") and f"download {common.catalog()[p['g27']]['label'].split(' (')[0]} (~{p.get('g27_gb', common.catalog()[p['g27']]['download_gb'])} GB, {free}, resumable)"),
-        ("osmos_pack", p.get("osmos_pack") and f"download osmos's {common.engine_model_label('osmos', om)} pack (~{common.engine_download_gb('osmos', om)} GB, {free}, resumable{reuse_suffix('osmos', om)})"),
+        ("osmos_pack", p.get("osmos_pack") and f"download osmos's {common.engine_model_label('osmos', om)} pack (~{common.engine_download_gb('osmos', om)} GB, {osmos_free}, resumable{reuse_suffix('osmos', om)})"),
+        ("osmos_q5k", p.get("osmos_q5k") and f"enable Q5_K dense overlay (~4.25 GB, {osmos_free}, resumable)"),
         ("halogen_flint", p.get("halogen_flint") and f"download {common.engine_model_label('halogen', hm)} weights for halogen (~{common.engine_download_gb('halogen', hm)} GB, {free}, resumable{reuse_suffix('halogen', hm)})"),
         ("gufo_model", p.get("gufo_model") and f"download {common.engine_model_label('gufo', gm)} for gufo (~{common.engine_download_gb('gufo', gm)} GB, {free}, resumable{reuse_suffix('gufo', gm)})"),
         ("stock", p.get("stock") and f"download the stock {p['stock']} (~{common.quant_gb(p['stock'])} GB, {free}, resumable)"),
@@ -1231,14 +1262,14 @@ def cmd_setup(a):
     steps = []  # (plan key, text) in the order they run: the "about to" list, then a numbered header as each one starts
     tracker = _step_tracker = tui.StepTracker(steps)
     say = tracker.say
-    # osmos pack installs read the local libosmos checkout's packs.json: build the upgrade first when fetching a pack
-    osmos_upgrade_first = bool(upgrade and eng == "osmos" and plan and plan.get("osmos_pack"))
+    # osmos pack/overlay installs read the local libosmos checkout's packs.json: build the upgrade first when fetching a pack or --q5k-dense
+    osmos_upgrade_first = bool(upgrade and eng == "osmos" and plan and (plan.get("osmos_pack") or plan.get("osmos_q5k")))
     # source Strata with a pending upgrade updates inside install-strata.sh (STRATA_UPDATE=1) before setup.sh --family runs
     strata_upgrade_in_install = bool(upgrade and eng == "strata" and plan and plan.get("strata_update"))
     if not a.yes and sys.stdin.isatty():
         steps += plan_steps(eng, plan, a.no_tune, upgrade, loose, pins, osmos_upgrade_first, strata_upgrade_in_install)
         items = config_menu.choices_items(eng)
-        mine = [i for i in items if i.startswith(("model ", "weights "))]
+        mine = [i for i in items if i.startswith(("model ", "weights ", "preset ", "q5k-dense "))]
         extras = [i for i in items if i not in mine]
         width = tui.term_width() + 2
         extras_units = ([f"{it} ·" for it in extras[:-1]] + [extras[-1]] if extras else []) + ["(change: ./harness config)"]

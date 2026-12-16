@@ -92,6 +92,8 @@ if [ "${1:-}" = --install ]; then
   [ -n "$(npu_flags)" ] && iflags+=(--npu)
   # new 1214 installs default --q5k-dense on when the checkout supports it (v0.30.2+), unless toggled off
   [ "$(q5k_dense_pref)" != no ] && pack_has_q5k && iflags+=(--q5k-dense)
+  # re-laying out an existing pack (e.g. adding --q5k-dense): skip re-hashing hundreds of GB already on disk
+  [ -f "$CFG" ] && iflags+=(--trust-size --have "$OSMOS_MODELS")
   cd "$OSMOS_DIR" && exec python3 tools/install/osmos_install.py "$PACK" "${iflags[@]}"
 fi
 if [ "${1:-}" = --check ]; then  # upgrade-osmos.sh's preflight: the pack complete, before anything is stopped
