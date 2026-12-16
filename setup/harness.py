@@ -719,10 +719,10 @@ def not_answering(eng):
 
 
 def ask_osmos_q5k(upgrading=""):
-    """Existing DeepSeek-1214 pack on disk without --q5k-dense (and never asked): offer the 4.25 GB overlay once.
+    """Existing DeepSeek-1214-s / UD-IQ1_M pack on disk without --q5k-dense (and never asked): offer the 4.25 GB overlay once.
     Saves the answer in harness-extras.json so 'no' is not asked again. -> True when enabled now."""
     m = common.engine_model("osmos")
-    if not sys.stdin.isatty() or not m.startswith("deepseek-1214") or os.environ.get("OSMOS_Q5K_DENSE"):
+    if not sys.stdin.isatty() or m not in config_menu.Q5K_DEFAULT_MODELS or os.environ.get("OSMOS_Q5K_DENSE"):
         return False
     st = common.jget(common.EXTRAS, {})
     if isinstance(st.get("osmos_q5k_dense"), bool):

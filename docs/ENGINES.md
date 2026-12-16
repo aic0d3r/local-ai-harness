@@ -189,9 +189,10 @@ session decode, 71.6 t/s at 8 streams, 652 t/s prefill at 64K, and 95.1% HumanEv
 All three share one 202.8 GB Engram table and DSpark drafter. On libosmos v0.30.3+, DeepSeek loads the Engram via
 external `--engram` with no split-stamping and no 203 GB ext4 copy across 5-shard and 6-shard packs (re-laying out
 older v0.30.0-0.30.2 folders drops the stale shard link and frees `<models>/engram/`; `./harness prune` still tracks
-any copies left there). On v0.30.2+, `start-osmos.sh --install` enables the 4.25 GB `--q5k-dense` overlay (`-0.8 GiB`
-VRAM, +7-10% decode) by default and passes `--npu` when `osmos-serve` links XRT. Toggle `q5k-dense` in `./harness
-config` or with `OSMOS_Q5K_DENSE=0|1`. None of the 1214 packs have an abliterated overlay, so `start-osmos.sh` keeps
+any copies left there). On v0.30.2+, `start-osmos.sh --install` enables the 4.25 GB `--q5k-dense` overlay (`-0.8 GiB` VRAM, +7-10% decode) by
+default on `osmos-evo-1214-s` and `ud-iq1_m-1214` (opt-in on `osmos-evo-1214`, where libosmos v0.30.2 reports slower
+greedy/agent decode with it) and passes `--npu` when `osmos-serve` links XRT. Toggle `q5k-dense` in `./harness config`
+or with `OSMOS_Q5K_DENSE=0|1`. None of the 1214 packs have an abliterated overlay, so `start-osmos.sh` keeps
 stock weights and sends `temperature 1.0`, `top_p 1.0` (matching `packs.json`).
 
 **Measuring.** `./harness tune` is the quick subset of `bench` (same prompts and code path): 3 short-code decodes and one 8K cold prefill,

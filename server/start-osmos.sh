@@ -2,7 +2,7 @@
 # osmos (libosmos) serving the osmos-evo pack (DeepSeek-V4.1-Flash) on osmos-api :8091, or the pack the saved model names
 # in config/profiles.json (catalog "osmos": osmos-evo-1214-s, ud-iq1_m-1214, osmos-evo-1214, inkling-2-mini, inkling-2-mini-liberated, inkling-2-mini-liberated-s, osmos-evo-inkling, hy4-flash, qwen38-ud-iq3_xxs, qwen4-35b-a3b-q4). Weights (DeepSeek-1017 only): stock, or
 # abliterated = huihui-ai's UD-IQ1_M patch as an overlay (0.6 GB, the pack's own files untouched; docs/ENGINES.md#abliterated-models).
-# On DeepSeek-1214 packs (libosmos 0.30.2+), --q5k-dense (4.25 GB Q5_K dense overlay) defaults on for new installs and can be toggled in ./harness config or via OSMOS_Q5K_DENSE=1|0.
+# On DeepSeek-1214 packs (libosmos 0.30.2+), --q5k-dense (4.25 GB Q5_K dense overlay) defaults on for new osmos-evo-1214-s / ud-iq1_m-1214 installs (opt-in on osmos-evo-1214) and can be toggled in ./harness config or via OSMOS_Q5K_DENSE=1|0.
 # osmos holds ~91 GiB of the GPU heap: one big engine at a time, stop halogen/gufo first (the wizard does).
 # The pack is laid out by libosmos's own installer, which is also what fetches, verifies and (un)sets the overlay, so
 # this launcher calls it rather than repeating that logic: `osmos_install.py <pack> --serve` builds nothing that is
@@ -90,8 +90,12 @@ serve_if_complete() {
 if [ "${1:-}" = --install ]; then
   iflags=(--models "$OSMOS_MODELS" --no-build)
   [ -n "$(npu_flags)" ] && iflags+=(--npu)
-  # new 1214 installs default --q5k-dense on when the checkout supports it (v0.30.2+), unless toggled off
-  [ "$(q5k_dense_pref)" != no ] && pack_has_q5k && iflags+=(--q5k-dense)
+  # new 1214-s / ud-iq1_m-1214 installs default --q5k-dense on (v0.30.2+); osmos-evo-1214 stays stock dense unless opted in
+  q5k_p=$(q5k_dense_pref)
+  case "$PACK" in
+    osmos-evo-1214-s|ud-iq1_m-1214) [ "$q5k_p" != no ] && pack_has_q5k && iflags+=(--q5k-dense) ;;
+    *) [ "$q5k_p" = yes ] && pack_has_q5k && iflags+=(--q5k-dense) ;;
+  esac
   # re-laying out an existing pack (e.g. adding --q5k-dense): skip re-hashing hundreds of GB already on disk
   [ -f "$CFG" ] && iflags+=(--trust-size --have "$OSMOS_MODELS")
   cd "$OSMOS_DIR" && exec python3 tools/install/osmos_install.py "$PACK" "${iflags[@]}"
