@@ -142,6 +142,8 @@ test("star nudge fires once on the 3rd pi session and honors HARNESS_NO_STAR", a
 	fs.writeFileSync(stamp, ""); // fresh update stamp so only star nudge runs
 	notes.length = 0;
 
+	const ci = process.env.CI;
+	process.env.CI = ""; // CI runners set it; maybeStarNudge skips the nudge under CI
 	process.env.HARNESS_NO_STAR = "1";
 	await handlers.session_start({}, ctx);
 	delete process.env.HARNESS_NO_STAR;
@@ -165,4 +167,6 @@ test("star nudge fires once on the 3rd pi session and honors HARNESS_NO_STAR", a
 	const before = notes.length;
 	await handlers.session_start({}, ctx);
 	expect(notes.length).toBe(before);
+	if (ci === undefined) delete process.env.CI;
+	else process.env.CI = ci;
 });
