@@ -55,14 +55,34 @@ const NET_BASH = /\b(curl|wget|lynx|httpie|ssh|scp|rsync|git\s+(clone|fetch|pull
 const CODE_NET = /tools\s*(?:\.\s*['"]?|\[\s*['"])((?:mcp__(?:ddg|jina|firecrawl|exa|brave|tavily|perplexity|context7|playwright|browserless|http)[_t])|webfetch|websearch|fetch|fetch_url|read_url|browser|list_mcp_resources|read_mcp_resource|list_mcp_resource_templates)/i;
 const CODE_BASH = /tools\s*\.\s*['"]?bash['"]?\s*\(/i;
 
+/** True only when every curl/wget segment in probe targets localhost/loopback by host (not ?localhost in a remote URL). */
+export const isLocalOnlyFetch = (probe: string) => {
+	const segs = probe.split(/[|;&\n]+/).filter((s) => /\b(curl|wget)\b/i.test(s));
+	if (segs.length === 0) return false;
+	return segs.every((s) => {
+		const urls = s.match(/https?:\/\/[^\s'"]+/gi) ?? [];
+		return urls.length > 0 && urls.every((u) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(u));
+	});
+};
+
+/** Bash that pulled bytes from elsewhere: its stdout carries remote text. A localhost-only curl/wget is local. */
+function bashFetchesOutside(cmd: string): boolean {
+	if (!NET_BASH.test(cmd)) return false;
+	return cmd.split(/[|;&\n]+/).some((s) => {
+		if (!NET_BASH.test(s) && !/https?:\/\//i.test(s)) return false;
+		if (!/\b(curl|wget)\b/i.test(s)) return true;
+		return !isLocalOnlyFetch(s);
+	});
+}
+
 /** Is this tool result outside content? Local file reads and project greps are not. */
 export function isOutsideContent(toolName: string, input: any): boolean {
 	if (NET_TOOL.test(toolName) || NET_MCP.test(toolName)) return true;
-	if (toolName === "bash") return NET_BASH.test(String(input?.command ?? ""));
+	if (toolName === "bash") return bashFetchesOutside(String(input?.command ?? ""));
 	if (toolName === "codemode") {
 		const code = String(input?.code ?? "");
 		if (CODE_NET.test(code)) return true;
-		if (CODE_BASH.test(code) && NET_BASH.test(code)) return true;
+		if (CODE_BASH.test(code) && bashFetchesOutside(code)) return true;
 	}
 	return false;
 }

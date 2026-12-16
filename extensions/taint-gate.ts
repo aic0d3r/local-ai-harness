@@ -25,7 +25,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as piAgent from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { isOutsideContent, subagentSawOutside, ev } from "./harness-profile/index.ts";
+import { isOutsideContent, subagentSawOutside, ev, isLocalOnlyFetch } from "./harness-profile/index.ts";
 
 
 // shortcut: regex heuristics on the command string. A determined agent can obfuscate around them
@@ -51,14 +51,13 @@ const SEND: [RegExp, string][] = [
 	[/\b(curl|wget)\b[^\n]*(&&|;)\s*(sudo\s+)?(((ba|z|da|k)?sh|python3?|node|perl|ruby)\b|source\s|chmod\s+\+x|\.\s+\S|\.\/\S)/i, "downloads something and runs it"],
 	[/\bgit\s+remote\s+(add|set-url)\b/, "points git at another remote"],
 	[/\bgit\s+push\b[^|;&\n]*(https?:\/\/|git@|ssh:)/, "pushes to another remote"],
-	// not inside a word or a path: ssh-keygen, ~/.ssh, src/nc/
-	[/(?<![\w.-])(?<![\w.-]+\/)(nc|ncat|netcat|telnet|scp|sftp|rsync|ssh)(?![\w-])|\/dev\/(tcp|udp)\//, "opens a connection / copies to another machine"],
+	[/(?<![\w.-])(?<![\w.-]+\/)(nc|ncat|netcat|telnet|scp|sftp|ssh)(?![\w-])|\/dev\/(tcp|udp)\/(?!(?:localhost|127\.0\.0\.1|\[::1\])(?:\/|$))/, "opens a connection / copies to another machine"],
 	[/\bgit\s+push\b[^|;&\n]*(\s-f\b|--force|--delete|\s-d\b|\s\+\S|--mirror)/, "force-pushes or deletes remote refs"],
 ];
 // credential locations. `.env` must start a path component so process.env.X and .env.example don't trip it; `>` with no
-// space before it (cat tpl >.env) writes one too.
+// space before it (cat tpl >.env) writes one too. `>/dev/null` and `2>&1` are not writes.
 const DOTENV = /(^|[\s/"'=~>])\.env(?![\w-]*\.?(example|sample|template)\b)(\b|$)/;
-const WRITEISH = /[^<]>|\btee\b|\bsed\s+-i|\b(mv|cp|rm|truncate|shred|ln)\b|\binstall\s+-m\b/; // reading .env is fine, changing it is not
+const WRITEISH = /[^<]>(?!>?\s*\/dev\/null\b|&)|\btee\b|\bsed\s+-i|\b(mv|cp|rm|truncate|shred|ln)\b|\binstall\s+-m\b/; // reading .env is fine, changing it is not
 const SECRET = /\.ssh\/|\bid_(rsa|ed25519|ecdsa)\b|\.aws\/|\.netrc\b|\.npmrc\b|\.pypirc\b|\.gnupg\b|\.pi\/agent\/auth|auth\.json\b|\.pi\/agent\/models\.json|harness-key\b|jina\.key\b|\.config\/gh\/hosts/;
 // files that run later with the user's rights: shell startup files, git hooks, cron, autostart, systemd units (user ones too)
 const STARTUP = /(^|[\s/"'=~])\.(bashrc|zshrc|bash_profile|zprofile|zshenv|profile)\b|\.git\/hooks\/|\bcrontab\b|\.config\/(autostart|systemd\/user\/)|\/etc\/(profile|cron|systemd)/;
@@ -77,25 +76,56 @@ const inside = (p: string, base: string, cwd: string) => {
 };
 
 // True only when every curl/wget segment in probe targets localhost/loopback by host (not ?localhost in a remote URL).
-const isLocalOnlyFetch = (probe: string) => {
-	const segs = probe.split(/[|;&\n]+/).filter((s) => /\b(curl|wget)\b/i.test(s));
-	if (segs.length === 0) return false;
-	return segs.every((s) => {
-		const urls = s.match(/https?:\/\/[^\s'"]+/gi) ?? [];
-		return urls.length > 0 && urls.every((u) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(u));
+// (shared with isOutsideContent in harness-profile)
+
+// local-to-local rsync copies nothing off the machine; a `[user@]host:path` or `rsync://` target does
+const hasRemoteRsync = (cmd: string) =>
+	cmd.split(/[|;&\n]+/).some((seg) => {
+		const s = seg.trim().replace(/^(?:sudo\s+(?:-\S+\s+)*)/, "");
+		if (!/^rsync\b/.test(s)) return false;
+		return s
+			.split(/\s+/)
+			.slice(1)
+			.some((a) => {
+				const t = a.replace(/^["']|["']$/g, "");
+				return !t.startsWith("-") && /^(?:[^@/\s]+@)?[^:/\s]+:/.test(t);
+			});
 	});
+
+/** Is idx inside a quoted span? A quoted `rm` is data (grep pattern, commit message) unless the command runs a string. */
+const quotedAt = (s: string, idx: number) => {
+	let q: string | null = null;
+	for (let i = 0; i < idx; i++) {
+		const c = s[i];
+		if (q === "'") {
+			if (c === "'") q = null;
+			continue;
+		}
+		if (c === "\\") {
+			i++;
+			continue;
+		}
+		if (q === '"') {
+			if (c === '"') q = null;
+			continue;
+		}
+		if (c === "'" || c === '"') q = c;
+	}
+	return q !== null;
 };
 
 /** Why this call is risky right after outside content, or null. Exported for tests. */
 export function riskyAfterOutside(toolName: string, input: any, cwd: string): string | null {
 	if (toolName === "bash") {
 		const cmd = String(input?.command ?? "");
-		const probe = runsString.test(cmd) ? cmd : emptyQuotes(cmd);
+		const runs = runsString.test(cmd);
+		const probe = runs ? cmd : emptyQuotes(cmd);
 		for (const [re, why] of SEND) {
 			if (!re.test(probe)) continue;
 			if ((why === "uploads data with curl" || why === "downloads something and runs it") && isLocalOnlyFetch(probe)) continue;
 			return why;
 		}
+		if (hasRemoteRsync(cmd)) return "opens a connection / copies to another machine";
 		if (SECRET.test(cmd) || (DOTENV.test(cmd) && WRITEISH.test(cmd)) || ENV_DUMP.test(cmd)) return "touches credentials or dumps the environment";
 		if (STARTUP.test(cmd) && (WRITEISH.test(cmd) || /\bchmod\b|\bcrontab\b(?!\s+-l\b)/.test(cmd))) return "changes a shell startup file, git hook or cron job";
 		if (WIPE.test(cmd)) return "formats or overwrites a disk";
@@ -103,6 +133,7 @@ export function riskyAfterOutside(toolName: string, input: any, cwd: string): st
 		// bare `cd` (no path, e.g. `cd && rm -rf .` or `cd; rm -rf .`) moves to $HOME
 		const cds = [...cmd.matchAll(/(?:^|[;&|]{1,2}\s*)cd(?:\s+-[LP]+)*(?:\s+--)?(?:\s+("[^"]+"|'[^']+'|[^;&|\s]+))?(?=\s*(?:$|[;&|\n]))/g)];
 		for (const rm of cmd.matchAll(RM_RECURSIVE)) {
+			if (!runs && quotedAt(cmd, rm.index!)) continue;
 			const hit = cds.filter((c) => c.index! < rm.index!).pop();
 			const dir = hit ? (hit[1] ?? "~") : undefined;
 			const targets = rm[0].split(/\s+/).slice(1).filter((a) => a && !a.startsWith("-"));

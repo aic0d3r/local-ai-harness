@@ -11,6 +11,8 @@ test("isOutsideContent: network tools and fetching bash are outside, local reads
 	expect(isOutsideContent("read_mcp_resource", {})).toBe(true);
 	expect(isOutsideContent("bash", { command: "gh issue view 42 --comments" })).toBe(true);
 	expect(isOutsideContent("bash", { command: "curl -s https://api.example/v1/x" })).toBe(true);
+	expect(isOutsideContent("bash", { command: "curl -s http://localhost:3000/health" })).toBe(false); // loopback stays local
+	expect(isOutsideContent("bash", { command: "curl -s http://localhost:3000 && git clone https://github.com/x/y" })).toBe(true);
 	expect(isOutsideContent("bash", { command: "grep -rn foo src/" })).toBe(false);
 	expect(isOutsideContent("read", { path: "src/a.ts" })).toBe(false);
 	expect(isOutsideContent("mcp__serena__find_symbol", {})).toBe(false); // local LSP over project code
