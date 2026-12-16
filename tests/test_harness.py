@@ -541,7 +541,7 @@ _q5k_link = f"{d1214_root}/models/osmos-evo-1214-s/dense-Q5_K.gguf"
 os.symlink(_q5k_hf, _q5k_link)
 _cfg1214 = f"{d1214_root}/models/osmos-evo-1214-s/osmos.json"
 open(_cfg1214, "w").write(json.dumps({"model": f"{d1214_root}/models/osmos-evo-1214-s/m.gguf", "overlay": _q5k_link}))
-_env1214 = dict(os.environ, PI_CODING_AGENT_DIR=ink_agent, OSMOS_DIR=f"{d1214_root}/lib", OSMOS_MODELS=f"{d1214_root}/models")
+_env1214 = dict(os.environ, PI_CODING_AGENT_DIR=ink_agent, XDG_CACHE_HOME=d1214_root, OSMOS_DIR=f"{d1214_root}/lib", OSMOS_MODELS=f"{d1214_root}/models")
 _env1214.pop("OSMOS_Q5K_DENSE", None)
 _r1214 = subprocess.run(["bash", so], capture_output=True, text=True, env=_env1214)
 assert _r1214.returncode == 0 and _r1214.stdout.startswith("served:--config "), (_r1214.returncode, _r1214.stdout, _r1214.stderr)
