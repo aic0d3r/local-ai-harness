@@ -13,6 +13,10 @@
 - Desktop Maya recommendation in `./harness recommend`: 32-63 GB RAM with 56+ GB VRAM+RAM recommends Hy4-Flash Maya-XS, and 64+ GB RAM with 128+ GB VRAM+RAM recommends GLM-5.3-Flash; Strata keeps small-model boxes and the 128 GB-VRAM Flash-Next route.
 - CI coverage: `tests/upgrade-maya.test.sh` (upgrade, local edits, conflict refusal, slow-decode and dead-start rollbacks, non-Maya server on the port) runs in CI, and `tests/e2e-setup.sh` tests `setup.sh --maya` against a Maya-shaped stub.
 
+### Changed
+- Community-benchmark prompts in setup and `./harness tune` say the first yes only measures a row (posting is confirmed after the numbers), name the target repo for the public issue, and accept `yes`/`no`; a typo at the first prompt no longer counts as a final decline.
+- `./harness tune` now opens with a `== tuning <engine> · <model> (prefill + decode, <2 min) ==` header instead of starting at the community-matrix question, and `./harness tune`/`./harness bench` show per-request progress in place on a terminal (the same one-line style as the community run).
+
 ## 2.12.0 - 2026-12-16
 
 DeepSeek-V4.1-Flash-1214 on osmos, default multi-stream serving with desktop RAM headroom on osmos, 8-slot Qwen4 concurrency on Halogen, and cleaner cloud model footer stats.

@@ -1135,8 +1135,11 @@ def finish(eng, mod, no_tune, launch=False, share=False):
     saved = common.jget(os.path.join(common.AGENT, "harness-tuned.json"), {}).get(_hw.hw_key(eng, mod), {})
     tuned = saved if no_tune else {}
     if not no_tune:
+        solo = _step_tracker is None  # ./harness tune or a config restart: no step header announces the probe
+        if solo:
+            print(f"== tuning {upkeep.versioned_title(eng, mod)} (prefill + decode, <2 min) ==")
         m = benchmarks.share_measure(eng, mod) if benchmarks.want_share(eng, mod, share) else None  # yes: one share-v1 run feeds the probe and the post
-        if not m:
+        if not m and not solo:
             print(f"== probing {upkeep.versioned_title(eng, mod)} (prefill + decode, <2 min) ==")
         tuned = benchmarks.tune(eng, mod, m[0]) if m else benchmarks.tune(eng, mod)
         if "error" in tuned:

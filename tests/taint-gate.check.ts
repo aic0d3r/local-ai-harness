@@ -149,6 +149,8 @@ test("not gated: json parsing, local servers, reading startup files, npm install
 		// a cd inside the project keeps the rm inside it
 		"cd sub && rm -rf ../build",
 		"cd sub && rm -rf .",
+		// trailing whitespace before && must not become an empty rm target
+		"cd /tmp && rm -rf kagent && mkdir kagent",
 	]) expect(risky("bash", { command }, CWD), command).toBeNull();
 });
 

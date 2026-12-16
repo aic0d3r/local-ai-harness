@@ -225,24 +225,35 @@ def bench(engine, model_id, runs=3, depths=(2048, 8192, 32768), quick=False):
     port, ctx = common.PROFILES["engines"][engine]["port"], _hw.engine_ctx(engine)
     depths = [d for d in ((8192, 2048) if quick else depths) if not ctx or d * 2 <= ctx][:1 if quick else None]
     busy = []  # another client's requests between ours: an agent on the same engine halves decode
-    s = lambda p, n: busy.append(server_busy(f"http://127.0.0.1:{port}", None)) or stream_once(port, model_id, p, n, 300 if quick else 900)
-    for _ in range(2):
-        s(f"[{uuid.uuid4().hex[:8]}] {BENCH_CODE}", 128)
-    cells = {}
-    add = lambda k, v: cells.setdefault(k, []).append(v)
-    for i in range(runs):
-        n = uuid.uuid4().hex[:8]
-        add("decode_code", s(f"[{n}] {BENCH_CODE}", 256)[2])
-        if not quick:
-            add("decode_prose", s(f"[{n}] {BENCH_PROSE}", 256)[2])
-        for d in depths:
-            if quick and i:
-                break  # quick: one cold prefill, the rest are decode repeats
-            base = f"[{n}] Read this and answer the question after it.\n{bench_text(d, f'{n}{d}')}"
-            ptok, ttft, _ = s(base, 1)
-            add(f"prefill_{d}", ptok / ttft if ptok and ttft else 0)
+    tty, step = sys.stdout.isatty(), [0]
+    total = 2 + (runs + (1 if depths else 0) if quick else runs * (2 + 2 * len(depths)))
+    def s(p, n, label):
+        if tty:  # one line redrawn in place, like --share
+            step[0] += 1
+            print(f"\r\033[K  {step[0]}/{total} {label}…", end="", flush=True)
+        busy.append(server_busy(f"http://127.0.0.1:{port}", None))
+        return stream_once(port, model_id, p, n, 300 if quick else 900)
+    try:
+        for _ in range(2):
+            s(f"[{uuid.uuid4().hex[:8]}] {BENCH_CODE}", 128, "warm-up")
+        cells = {}
+        add = lambda k, v: cells.setdefault(k, []).append(v)
+        for i in range(runs):
+            n = uuid.uuid4().hex[:8]
+            add("decode_code", s(f"[{n}] {BENCH_CODE}", 256, f"code answer {i + 1}/{runs}")[2])
             if not quick:
-                add(f"decode_code_at_{d}", s(f"{base}\n\n{BENCH_CODE}", 256)[2])
+                add("decode_prose", s(f"[{n}] {BENCH_PROSE}", 256, f"prose answer {i + 1}/{runs}")[2])
+            for d in depths:
+                if quick and i:
+                    break  # quick: one cold prefill, the rest are decode repeats
+                base = f"[{n}] Read this and answer the question after it.\n{bench_text(d, f'{n}{d}')}"
+                ptok, ttft, _ = s(base, 1, f"{d // 1024}K prompt")
+                add(f"prefill_{d}", ptok / ttft if ptok and ttft else 0)
+                if not quick:
+                    add(f"decode_code_at_{d}", s(f"{base}\n\n{BENCH_CODE}", 256, f"code answer after {d // 1024}K")[2])
+    finally:
+        if tty:
+            print("\r\033[K", end="", flush=True)
     return {"protocol": common.BENCH_ID, "engine": engine, "model": model_id, "ctx": ctx, "runs": runs, "quick": quick, "power": power_profile(),
             "shared": any(busy[2:]),  # the two warm-ups excluded
             "when": time.strftime("%Y-%m-%d %H:%M"), "median": {k: round(statistics.median(v), 1) for k, v in cells.items()},
@@ -476,13 +487,19 @@ def ask_post(payload, table):
     """Post only on an explicit yes, which also attests it was measured here; v shows the exact post first. True when sent."""
     if not sys.stdin.isatty():
         return False
-    while (a := input("Post it publicly as a GitHub issue? Measured on this machine; nothing in it identifies you or this machine,\n"
-                      "  but like any issue it shows the GitHub account that opens it. [y/N, v = view the exact post] ").strip().lower()) == "v":
-        print("\n" + table + "\n\n" + json.dumps(payload) + "\n")
-    if a != "y":
-        return False
-    print("  " + publish_share(payload, table))
-    return True
+    q = (f"Post this row to {SHARE_REPO} as a public GitHub issue? It states the run was measured on this machine;\n"
+         "  the row holds no identifying data, but like any issue it shows the GitHub account that opens it. [y/N, v = view the exact post] ")
+    while True:
+        a = input(q).strip().lower()
+        if a == "v":
+            print("\n" + table + "\n\n" + json.dumps(payload) + "\n")
+        elif a in ("y", "yes"):
+            print("  " + publish_share(payload, table))
+            return True
+        elif a in ("", "n", "no"):
+            return False
+        else:
+            print("  y, n or v")
 
 
 def publish_share(payload, table):
@@ -492,7 +509,7 @@ def publish_share(payload, table):
     if shutil.which("gh") and subprocess.run(["gh", "auth", "status"], capture_output=True).returncode == 0:
         r = subprocess.run(["gh", "issue", "create", "-R", SHARE_REPO, "-t", title, "-b", body], capture_output=True, text=True)
         if r.returncode == 0:
-            return f"posted: {r.stdout.strip()}\n  in the matrix in about a minute; comment /remove there to withdraw it"
+            return f"✓ posted: {r.stdout.strip()}\n  the row appears in the matrix in about a minute; comment /remove on it to withdraw"
     url = f"https://github.com/{SHARE_REPO}/issues/new?" + urllib.parse.urlencode({"title": title, "body": body})
     try:
         import webbrowser
@@ -574,7 +591,11 @@ def want_share(eng, mod, always=False):
     seen[k] = {"a": "asked", "ver": ver}
     common.jput(f, seen)
     again = f"Engine updated ({st['ver']} -> {ver}). " if st.get("a") == "posted" and st.get("ver") != ver else ""
-    if input(f"\n{again}Also add this hardware to the community benchmark matrix? ~45 s instead of ~25 s;\n  you see the result before anything is sent, and it holds no identifying data. [y/N] ").strip().lower() != "y":
+    q = (f"\n{again}Also measure a row for the community benchmark matrix? ~45 s instead of ~25 s;\n"
+         "  you see the numbers before anything is posted, and the row holds no identifying data. [y/N] ")
+    while (a := input(q).strip().lower()) not in ("", "n", "no", "y", "yes"):
+        print("  y or n, Enter for no")
+    if a not in ("y", "yes"):
         seen[k] = {"a": "declined", "ver": ver}
         common.jput(f, seen)
         return False

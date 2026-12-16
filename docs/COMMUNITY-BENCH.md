@@ -17,9 +17,9 @@ run on real Windows yet; a report either way helps.
 
 A server that wants a key: `--key`, or `HARNESS_ENDPOINT_KEY` in the environment. Close other GPU work first.
 
-You may not need to run it by hand. Before `./harness setup` or `./harness tune` probes a model, it asks whether to add
-the result to the matrix. A yes runs this benchmark in place of the probe (about 45 s instead of 25), so one run sets
-the speed line and fills the post. Setup asks once per engine and model, and again after an engine upgrade if you
+You may not need to run it by hand. Before `./harness setup` or `./harness tune` probes a model, it asks whether to measure
+a community-matrix row as well. A yes runs this benchmark in place of the probe (about 45 s instead of 25), so one run
+sets the speed line and supplies the row; you still see the result and confirm before it is posted. Setup asks once per engine and model, and again after an engine upgrade if you
 posted before; `./harness tune` asks every time. Turn the question off in `./harness config` (bench sharing) or with
 `HARNESS_NO_SHARE=1`.
 

@@ -105,7 +105,7 @@ export function riskyAfterOutside(toolName: string, input: any, cwd: string): st
 		for (const rm of cmd.matchAll(RM_RECURSIVE)) {
 			const hit = cds.filter((c) => c.index! < rm.index!).pop();
 			const dir = hit ? (hit[1] ?? "~") : undefined;
-			const targets = rm[0].split(/\s+/).slice(1).filter((a) => !a.startsWith("-"));
+			const targets = rm[0].split(/\s+/).slice(1).filter((a) => a && !a.startsWith("-"));
 			if (targets.some((t) => t === "*" || t === "/" || !inside(t, dir ? resolveFrom(cwd, dir) : cwd, cwd))) return "deletes recursively outside the project";
 		}
 		return null;

@@ -2150,8 +2150,26 @@ h.want_share("halogen", "m"); assert len(asked) == 3  # never answered: ask agai
 open(f"{h.AGENT}/harness-share-pref", "w").write("0\n")
 h.jput(f"{h.AGENT}/harness-share.json", {})
 h.want_share("halogen", "m"); assert len(asked) == 3  # config says off
-# a yes: one share-v1 run feeds the probe (tune) and the post; no second probe
 os.remove(f"{h.AGENT}/harness-share-pref")
+# a typo asks again instead of counting as a final decline; "yes" also works
+h.jput(f"{h.AGENT}/harness-share.json", {})
+answers = iter(["maybe", "yes"])
+builtins.input = lambda p="": next(answers)
+assert h.want_share("halogen", "m", always=True) is True
+# ask_post: v shows the exact post and asks again; the prompt names the repo; typo re-asks
+prompts = []
+seq = iter(["v", "yes"])
+builtins.input = lambda p="": prompts.append(p) or next(seq)
+saved_publish = h.publish_share
+h.publish_share = lambda payload, table: "sent"
+with contextlib.redirect_stdout(io.StringIO()) as post_out:
+    assert h.ask_post({"x": 1}, "| table |") is True
+assert "| table |" in post_out.getvalue() and "aic0d3r/local-ai-harness" in prompts[0] and len(prompts) == 2
+prompts.clear()
+builtins.input = lambda p="": prompts.append(p) or "n" if len(prompts) > 1 else "what"
+assert h.ask_post({"x": 1}, "| table |") is False and len(prompts) == 2
+builtins.input, h.publish_share = (lambda p="": "y" if "matrix" in p else "n"), saved_publish
+# a yes: one share-v1 run feeds the probe (tune) and the post; no second probe
 builtins.input = lambda p="": "y" if "matrix" in p else "n"
 m = ({"decode": 80.0, "decode_prose": 55.0, "prefill": 2000.0, "depth": 16384, "shared": False, "runs": {"decode": [78.0, 80.0, 95.0]}}, "CIRU", "m", 0)
 steps = []
