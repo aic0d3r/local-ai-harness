@@ -2166,7 +2166,8 @@ with contextlib.redirect_stdout(io.StringIO()) as post_out:
     assert h.ask_post({"x": 1}, "| table |") is True
 assert "| table |" in post_out.getvalue() and "aic0d3r/local-ai-harness" in prompts[0] and len(prompts) == 2
 prompts.clear()
-builtins.input = lambda p="": prompts.append(p) or "n" if len(prompts) > 1 else "what"
+answers = iter(["what", "n"])
+builtins.input = lambda p="": prompts.append(p) or next(answers)
 assert h.ask_post({"x": 1}, "| table |") is False and len(prompts) == 2
 builtins.input, h.publish_share = (lambda p="": "y" if "matrix" in p else "n"), saved_publish
 # a yes: one share-v1 run feeds the probe (tune) and the post; no second probe
