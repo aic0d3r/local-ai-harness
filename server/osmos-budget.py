@@ -15,7 +15,7 @@ Off with harness-osmos-budget = auto (./harness config). State: ~/.cache/local-a
 import glob, hashlib, json, os, re, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "setup"))
-from common import AGENT
+from common import AGENT, EXTRAS
 MODE = os.path.join(AGENT, "harness-osmos-budget")  # remember (default) | auto
 SIDECAR = os.path.join(AGENT, "harness-sidecar")    # "0" = the ling-tiny sidecar is off (setup.sh's answer)
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "local-ai-harness")  # harness.py's LOGDIR
@@ -35,9 +35,17 @@ def mode():
         return "remember"
 
 
+def fill_preset():
+    try:
+        v = json.load(open(EXTRAS)).get("osmos_fill")
+        return v if v in ("default", "tight") else "default"
+    except (OSError, ValueError, AttributeError):
+        return "default"
+
+
 def fill_default():
-    """fill_gib for a pack that sets none: OSMOS_FILL_GIB (>0) if set, else 8 (osmos's own default, leaves desktop/browser
-    headroom without zram thrashing) when the sidecar is off, and 14 when it is on (~6 GiB when ling-tiny wakes)."""
+    """fill_gib for a pack that sets none: OSMOS_FILL_GIB (>0) if set, else desktop headroom (8 default, 4 tight via
+    ./harness config -> osmos memory) plus 6 GiB when the ling-tiny sidecar is on."""
     raw = os.environ.get("OSMOS_FILL_GIB", "").strip()
     if raw:
         try:
@@ -46,11 +54,12 @@ def fill_default():
                 return int(v) if v.is_integer() else v
         except ValueError:
             pass
+    base = 4 if fill_preset() == "tight" else 8
     try:
         off = open(SIDECAR).read().strip() == "0"
     except OSError:
         off = False
-    return 8 if off else 14
+    return base if off else base + 6
 
 
 def parallel_default():
@@ -184,7 +193,7 @@ if __name__ == "__main__":
         assert decide({**s, "left_gib": 1.0}, 100 * GiB - 1)[0] is None  # no spare at all: any less is too little
         import tempfile
         d = tempfile.mkdtemp()
-        SIDECAR, RUN, STATE, MODE = (os.path.join(d, n) for n in ("sidecar", "run.json", "state.json", "mode"))
+        SIDECAR, RUN, STATE, MODE, EXTRAS = (os.path.join(d, n) for n in ("sidecar", "run.json", "state.json", "mode", "extras.json"))
         old_par = os.environ.pop("OSMOS_PARALLEL", None)
         old_fill = os.environ.pop("OSMOS_FILL_GIB", None)
         try:
@@ -195,9 +204,15 @@ if __name__ == "__main__":
             json.dump({"model": "m"}, open(c, "w"))
             k8 = key(c, d)
             assert pick(c, d)[0] == RUN and json.load(open(RUN))["fill_gib"] == 8 and json.load(open(RUN))["parallel"] == PARALLEL_DEFAULT and "fill_gib" not in json.load(open(c))
+            json.dump({"osmos_fill": "tight"}, open(EXTRAS, "w"))
+            assert fill_default() == 4 and key(c, d) != k8 and json.load(open(pick(c, d)[0]))["fill_gib"] == 4
+            open(SIDECAR, "w").write("1")
+            assert fill_default() == 10 and json.load(open(pick(c, d)[0]))["fill_gib"] == 10  # tight + 6 GiB sidecar
             os.environ["OSMOS_FILL_GIB"] = "12"
             assert key(c, d) != k8 and json.load(open(pick(c, d)[0]))["fill_gib"] == 12
             os.environ.pop("OSMOS_FILL_GIB", None)
+            json.dump({"osmos_fill": "default"}, open(EXTRAS, "w"))
+            open(SIDECAR, "w").write("0")
             os.environ["OSMOS_PARALLEL"] = "4"
             assert key(c, d) != k8 and json.load(open(pick(c, d)[0]))["parallel"] == 4
             os.environ["OSMOS_PARALLEL"] = "99"  # out of osmos-api's 1..64 range: falls back to default

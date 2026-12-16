@@ -34,13 +34,19 @@ def osmos_budget_mode():
         return "remember"
 
 
+def osmos_fill_preset():
+    v = common.jget(common.EXTRAS, {}).get("osmos_fill", "default")
+    return v if v in ("default", "tight") else "default"
+
+
 def osmos_budget_row():
-    """The config row's (value, what it means): the mode, and the newest remembered budget (server/osmos-budget.py keeps one per config)."""
+    """The config row's (value, what it means): sizing mode, newest remembered budget, and RAM headroom preset."""
+    headroom = "4 GiB free" if osmos_fill_preset() == "tight" else "8 GiB free"
     if osmos_budget_mode() != "remember":
-        return "size every start", "~3 min, adapts to what else runs"
+        return f"size every start · {headroom}", "~3 min, adapts to what else runs"
     saved = sorted(common.jget(os.path.join(common.LOGDIR, "osmos-budget.json"), {}).values(), key=lambda v: v.get("when", ""))
     size = f", {saved[-1]['budget_gib']:.0f} GiB" if saved else ""
-    return f"reuse last sizing{size}", "saves ~3 min per start"
+    return f"reuse{size} · {headroom}", "saves ~3 min; next start"
 
 
 def switch_now(eng):
@@ -306,11 +312,25 @@ def _config_menu():
             st["sandbox"] = got.split()[0]
             common.jput(common.EXTRAS, st)
         elif k == "osmos-budget":
-            os.makedirs(common.AGENT, exist_ok=True)
             remember = osmos_budget_mode() == "remember"
-            open(common.OSMOS_BUDGET_MODE, "w").write("auto\n" if remember else "remember\n")
-            print("  osmos sizes its memory on every start (~3 min, adapts to what else runs)" if remember else
-                  "  osmos reuses the last sized memory when as much is free (one build; sizes again when less is)")
+            tight = osmos_fill_preset() == "tight"
+            got = tui.choose("osmos memory (takes effect on next start):", [
+                f"sizing    {'reuse last sizing' if remember else 'size every start'}  -> {'size every start (~3 min)' if remember else 'reuse last sizing'}",
+                f"headroom  {'tight (4 GiB free)' if tight else 'default (8 GiB free)'}  -> {'default (8 GiB, desktop headroom)' if tight else 'tight (4 GiB, ~+6% decode; +6 GiB w/ sidecar)'}",
+            ], False, esc=tui.BACK)
+            if got is tui.BACK:
+                continue
+            if got.startswith("sizing"):
+                os.makedirs(common.AGENT, exist_ok=True)
+                open(common.OSMOS_BUDGET_MODE, "w").write("auto\n" if remember else "remember\n")
+                print("  osmos sizes its memory on every start (~3 min, adapts to what else runs)" if remember else
+                      "  osmos reuses the last sized memory when as much is free (one build; sizes again when less is)")
+            else:
+                st = common.jget(common.EXTRAS, {})
+                st["osmos_fill"] = "default" if tight else "tight"
+                common.jput(common.EXTRAS, st)
+                print("  osmos keeps 8 GiB RAM free (+6 GiB with sidecar) on next start" if tight else
+                      "  osmos keeps 4 GiB RAM free (+6 GiB with sidecar) on next start; close heavy apps before starting")
         elif k == "update":
             os.makedirs(common.AGENT, exist_ok=True)
             open(common.UPDATE_PREF, "w").write("0\n" if upd == "1" else "1\n")

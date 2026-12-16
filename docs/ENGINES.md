@@ -242,7 +242,8 @@ is free than at its sizing (`server/osmos-budget.py`).
 
 **RAM kept free (`fill_gib`) and concurrency (`parallel`).** osmos keeps 8 GiB of RAM free beside its budget by default,
 and serves 1 lane unless `osmos.json` sets `"parallel"`. The harness injects `fill_gib` 8 when the ling-tiny sidecar is
-off (14 when it is on, since the sidecar needs ~6 GiB when it wakes; `OSMOS_FILL_GIB` overrides) and `parallel` 8
+off (14 when it is on, since the sidecar needs ~6 GiB when it wakes; `./harness config` -> `osmos memory` switches to
+tight 4/10 GiB headroom for ~+6% decode with fewer background apps, and `OSMOS_FILL_GIB` overrides) and `parallel` 8
 (`OSMOS_PARALLEL` overrides, 1..64) into the run copy of the config so browsers and desktop apps have RAM headroom
 without zram thrashing and parallel subagents share osmos's paged KV pool out of the box (`auto` subagents cap at 4 on
 osmos). Any `fill_gib` or `parallel` you set in `osmos.json` wins. Measured here (osmos-evo stock, libosmos 0.15.1, 2026-11-23, nothing else using the engine; 4 cold 8K prompts and
