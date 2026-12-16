@@ -86,6 +86,12 @@ def extensions(no_halogen=False):
             shutil.copy(src, dst)
             print(f"  installed {b}")
             n += 1
+    if no_halogen:
+        for b in NPU_EXTENSIONS:
+            p = os.path.join(EXT_DIR, b)
+            if os.path.isfile(p):
+                os.remove(p)
+                print(f"  removed {b} (needs halogen on :8731)")
     for old in ("context-prune", "npu-triage", "ling-tiny-triage"):  # measured no-ops, deleted from the repo (extensions/README.md)
         p = os.path.join(EXT_DIR, old + ".ts")
         if os.path.isfile(p):

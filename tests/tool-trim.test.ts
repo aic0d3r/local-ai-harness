@@ -28,6 +28,15 @@ test("ansi colours, progress frames and repeated lines are collapsed", () => {
 	expect(clean("a\na\nb")).toBe("a\na\nb");
 });
 
+test("few long lines still honor the character limit", () => {
+	const many = Array.from({ length: 100 }, (_, i) => String(i).padStart(4, "0") + "x".repeat(500)).join("\n");
+	const r = trim(many, "/tmp/x");
+	expect(r.cut).toBe(true);
+	expect(r.text.length).toBeLessThanOrEqual(LIMITS.chars);
+	expect(r.text).toContain("middle lines omitted of 100");
+	expect(r.text).toContain("/tmp/x");
+});
+
 test("one huge line is capped, not dropped", () => {
 	const r = trim("x".repeat(5000), "/tmp/x");
 	expect(r.text.length).toBeLessThan(2200);

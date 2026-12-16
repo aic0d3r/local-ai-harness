@@ -311,7 +311,10 @@ def has_weights(engine, model):
         return os.path.isfile(os.path.join(kdir, "config.json")) and os.path.isfile(os.path.join(kdir, "model.safetensors.index.json"))
     if engine == "osmos":
         pack = cat.get(model, {}).get("osmos") or ("osmos-evo" if model == "deepseek" else "")
-        return bool(pack and any(os.path.isfile(os.path.join(d, pack, "osmos.json")) for d in (os.path.join(home, "LLMBench", "models"), os.path.join(home, "models"))))
+        odir = os.environ.get("OSMOS_MODELS") or os.path.join(home, "LLMBench", "models")
+        if not os.environ.get("OSMOS_MODELS") and not os.path.isdir(odir):
+            odir = os.path.join(home, "models")
+        return bool(pack and os.path.isfile(os.path.join(odir, pack, "osmos.json")))
     return False
 
 

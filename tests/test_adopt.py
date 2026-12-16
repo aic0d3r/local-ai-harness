@@ -35,6 +35,11 @@ open(os.path.join(EXT, "subagent", "index.ts"), "a").write("// drift")  # a chan
 assert "installed subagent/" in run(adopt.extensions, True)
 run(adopt.extensions, False)
 assert os.path.isfile(os.path.join(EXT, "npu-retrieval.ts"))  # with halogen they come too
+out = run(adopt.extensions, True)  # switching back off removes the stale NPU extensions
+assert not os.path.exists(os.path.join(EXT, "npu-retrieval.ts")) and not os.path.exists(os.path.join(EXT, "auto-guard.ts")), out
+assert "removed npu-retrieval.ts" in out, out
+run(adopt.extensions, False)
+assert os.path.isfile(os.path.join(EXT, "npu-retrieval.ts"))
 
 # provider: from a mock /v1/models; an existing provider and saved defaults are left alone
 class H(http.server.BaseHTTPRequestHandler):

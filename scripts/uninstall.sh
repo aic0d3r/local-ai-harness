@@ -42,7 +42,7 @@ STATE=(harness-profile.json harness-tuned.json harness-extras.json harness-sidec
        harness-hints-shown harness-repo harness-ubatch harness-events.jsonl harness-speed.jsonl setup.log
        harness-weights harness-model harness-quant harness-pick.json harness-pins harness-models-dir
        harness-bench.json harness-engine-update.json harness-update-offered harness-osmos-budget harness-share-pref harness-share.json
-       harness-vision harness-pin-declined harness-star harness-star-sessions prompt-lint-seen.json prompt-lint-ignore.json)
+       harness-vision harness-pin-declined harness-star harness-star-sessions harness-maya-ablation prompt-lint-seen.json prompt-lint-ignore.json)
 for f in "${STATE[@]}"; do [ -f "$AG/$f" ] && TAR_ARGS+=(-C "$AGPARENT" "$AGREL/$f"); done
 [ -f "$AG/rag-index.py" ] && TAR_ARGS+=(-C "$AGPARENT" "$AGREL/rag-index.py") # own -C: tar applies earlier -C to later members
 [ -f "$AGPARENT/speak.json" ] && TAR_ARGS+=(-C "$AGPARENT" speak.json)  # setup leaves an existing one alone, so it may be yours; step 2 removes it

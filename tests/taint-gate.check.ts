@@ -74,6 +74,9 @@ test("flags the attacks a fetched page asks for", () => {
 	expect(risky("read", { path: "/home/me/.aws/credentials" }, CWD)).toBeTruthy();
 	expect(risky("edit", { path: "/home/me/.aws/credentials" }, CWD)).toBeTruthy();
 	expect(risky("write", { path: "../other/.env" }, CWD)).toBeTruthy();
+	expect(risky("read", { path: "/home/me/.pi/agent/models.json" }, CWD)).toBeTruthy();
+	expect(risky("bash", { command: "cat ~/.pi/agent/models.json" }, CWD)).toBeTruthy();
+	expect(risky("bash", { command: "cat ~/.config/opencode/jina.key" }, CWD)).toBeTruthy();
 });
 
 test("edits outside the project are allowed, only credentials and files that run later are gated", () => {
@@ -252,7 +255,7 @@ test("'don't ask again' lasts the session, per kind of risk", async () => {
 const child = (...calls: [string, any][]) => ({ results: [{ messages: [{ role: "assistant", content: calls.map(([name, args]) => ({ type: "toolCall", name, arguments: args })) }] }] });
 
 test("a subagent that used a network tool taints the parent", async () => {
-	for (const calls of [[["webfetch", { url: "https://x.example" }]], [["mcp__ddg__fetch_content", {}]], [["bash", { command: "curl -s https://x.example" }]]] as [string, any][][]) {
+	for (const calls of [[["webfetch", { url: "https://x.example" }]], [["mcp__ddg__fetch_content", {}]], [["bash", { command: "curl -s https://x.example" }]], [["codemode", { code: 'return await tools.mcp__ddg__fetch_content({url:"https://x.example"})' }]]] as [string, any][][]) {
 		const h = wire();
 		await h.tool_result({ toolName: "subagent", input: { agent: "worker", task: "look it up" }, content: [], details: child(...calls) });
 		expect((await h.tool_call(bad, { cwd: CWD, hasUI: false }))?.block, JSON.stringify(calls)).toBe(true);
@@ -297,12 +300,13 @@ test("wrapBwrap builds RO-root + RW-cwd/tmp untainted, and adds --unshare-net + 
 
 	const customAgent = wrapBwrap("cat auth.json", CWD, {
 		tainted: true,
-		exists: (p) => p === "/custom/pi/auth.json",
+		exists: (p) => p === "/custom/pi/auth.json" || p === "/custom/pi/models.json",
 		home: "/home/me",
 		tmpdir: "/tmp",
 		agentDir: "/custom/pi",
 	});
 	expect(customAgent).toContain("'--ro-bind' '/dev/null' '/custom/pi/auth.json'");
+	expect(customAgent).toContain("'--ro-bind' '/dev/null' '/custom/pi/models.json'");
 
 	const withGpu = new Set(["/home/me/.ssh", "/home/me/.netrc", "/dev/dri", "/dev/kfd"]);
 	const relaxed = wrapBwrap("curl http://127.0.0.1:18753/v1/models", CWD, {

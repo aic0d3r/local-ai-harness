@@ -213,6 +213,7 @@ def catalog_id(served):
 
 def free_gb(path):
     """GB free where path is, or would be created: the nearest existing parent."""
+    path = os.path.abspath(path)
     while not os.path.isdir(path) and path != os.path.dirname(path):
         path = os.path.dirname(path)
     return shutil.disk_usage(path).free // 2**30

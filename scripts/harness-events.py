@@ -5,8 +5,19 @@ import json, sys
 from collections import defaultdict
 
 def window(session):
-    lines = [json.loads(l) for l in open(session) if l.strip()]
+    lines = []
+    for line in open(session):
+        if not line.strip():
+            continue
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue  # a crash can leave a half-written last line
+        if isinstance(e, dict):
+            lines.append(e)
     ts = [e["timestamp"] for e in lines if isinstance(e.get("timestamp"), str)]
+    if not lines or not ts:
+        return None
     # +60s: compaction/commit events land just after the last message entry
     from datetime import datetime, timedelta
     end = (datetime.fromisoformat(max(ts).replace("Z", "+00:00")) + timedelta(seconds=60)).isoformat().replace("+00:00", "Z")
@@ -56,7 +67,11 @@ if __name__ == "__main__":
         out, _ = summarize(ev2, "/r", "2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z", "a")
         assert out[0].startswith("compaction       2x"), out
         print("selftest ok"); sys.exit(0)
-    cwd, start, end, sid = window(sys.argv[1])
+    w = window(sys.argv[1])
+    if w is None:
+        print("no readable entries or timestamps in session file", file=sys.stderr)
+        sys.exit(1)
+    cwd, start, end, sid = w
     try: events = [json.loads(l) for l in open(sys.argv[2]) if l.strip()]
     except FileNotFoundError: events = []
     out, fails = summarize(events, cwd, start, end, sid)

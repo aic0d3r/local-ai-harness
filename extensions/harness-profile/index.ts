@@ -51,10 +51,19 @@ const NET_MCP = /^mcp__(ddg|jina|firecrawl|exa|brave|tavily|perplexity|context7|
 /** bash that pulled bytes from elsewhere: its stdout carries remote text. */
 const NET_BASH = /\b(curl|wget|lynx|httpie|ssh|scp|rsync|git\s+(clone|fetch|pull)|npm\s+(view|show|info)|pip(?:3)?\s+download|docker\s+pull|gh\s+(issue|pr|api|gist|release))\b|https?:\/\//i;
 
+/** A codemode script that calls a network tool or a network bash command. */
+const CODE_NET = /tools\s*(?:\.\s*['"]?|\[\s*['"])((?:mcp__(?:ddg|jina|firecrawl|exa|brave|tavily|perplexity|context7|playwright|browserless|http)[_t])|webfetch|websearch|fetch|fetch_url|read_url|browser|list_mcp_resources|read_mcp_resource|list_mcp_resource_templates)/i;
+const CODE_BASH = /tools\s*\.\s*['"]?bash['"]?\s*\(/i;
+
 /** Is this tool result outside content? Local file reads and project greps are not. */
 export function isOutsideContent(toolName: string, input: any): boolean {
 	if (NET_TOOL.test(toolName) || NET_MCP.test(toolName)) return true;
 	if (toolName === "bash") return NET_BASH.test(String(input?.command ?? ""));
+	if (toolName === "codemode") {
+		const code = String(input?.code ?? "");
+		if (CODE_NET.test(code)) return true;
+		if (CODE_BASH.test(code) && NET_BASH.test(code)) return true;
+	}
 	return false;
 }
 

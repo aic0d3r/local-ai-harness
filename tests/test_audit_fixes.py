@@ -205,6 +205,49 @@ try:
     finally:
         urllib.request.urlopen, common.strata_key = real_open, real_skey
 
+    # 8. free_gb resolves a single-component relative path that does not exist yet
+    assert common.free_gb("relative-models-dir-not-there") > 0
+
+    # 9. Qwen4 abliterated plans run the stock install before the abliterated download
+    calls = []
+    real_run = _h.subprocess.run
+    try:
+        _h.subprocess.run = lambda cmd, *a, **k: calls.append(cmd) or types.SimpleNamespace(returncode=0)
+        plan = {"stop": [], "download": False, "weights": "gufo", "weights_gb": 25, "halogen_flint": True}
+        assert _h.prepare_start(plan, {}) is True
+    finally:
+        _h.subprocess.run = real_run
+    stock_i = next(i for i, c in enumerate(calls) if "start-halogen.sh" in str(c))
+    abl_i = next(i for i, c in enumerate(calls) if "download-abliterated.sh" in str(c))
+    assert stock_i < abl_i, calls
+
+    # 9b. has_weights honors OSMOS_MODELS for osmos packs on another disk
+    old_om = os.environ.get("OSMOS_MODELS")
+    try:
+        od = os.path.join(TMP, "osmos-custom")
+        os.makedirs(os.path.join(od, "osmos-evo-1214-s"))
+        open(os.path.join(od, "osmos-evo-1214-s", "osmos.json"), "w").write("{}")
+        os.environ["OSMOS_MODELS"] = od
+        assert _hw.has_weights("osmos", "deepseek-1214-s")
+    finally:
+        if old_om is None: os.environ.pop("OSMOS_MODELS", None)
+        else: os.environ["OSMOS_MODELS"] = old_om
+
+    # 10. model-info prints maya_opts (list of dicts) instead of crashing
+    r = subprocess.run([sys.executable, os.path.join(REPO, "setup", "harness.py"), "model-info", "glm-5.3-flash", "maya_opts"],
+                       capture_output=True, text=True, env={**os.environ, "PI_CODING_AGENT_DIR": AGENT})
+    assert r.returncode == 0 and json.loads(r.stdout)[0]["id"] == "glm-maya-xs", (r.returncode, r.stdout, r.stderr)
+
+    # 11. harness-events tolerates a truncated last session line and an empty session file
+    sfile, efile = os.path.join(TMP, "s.jsonl"), os.path.join(TMP, "e.jsonl")
+    open(sfile, "w").write('{"timestamp":"2026-01-01T00:00:00Z","cwd":"/r","id":"x"}\n{"timestamp":"2026-01')
+    open(efile, "w").close()
+    p = subprocess.run([sys.executable, os.path.join(REPO, "scripts", "harness-events.py"), sfile, efile], capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    open(sfile, "w").close()
+    p = subprocess.run([sys.executable, os.path.join(REPO, "scripts", "harness-events.py"), sfile, efile], capture_output=True, text=True)
+    assert p.returncode == 1 and "Traceback" not in p.stderr, p.stderr
+
     print("ok: test_audit_fixes passed!")
 finally:
     shutil.rmtree(AGENT, ignore_errors=True)

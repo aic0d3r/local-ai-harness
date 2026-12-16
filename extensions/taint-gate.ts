@@ -59,7 +59,7 @@ const SEND: [RegExp, string][] = [
 // space before it (cat tpl >.env) writes one too.
 const DOTENV = /(^|[\s/"'=~>])\.env(?![\w-]*\.?(example|sample|template)\b)(\b|$)/;
 const WRITEISH = /[^<]>|\btee\b|\bsed\s+-i|\b(mv|cp|rm|truncate|shred|ln)\b|\binstall\s+-m\b/; // reading .env is fine, changing it is not
-const SECRET = /\.ssh\/|\bid_(rsa|ed25519|ecdsa)\b|\.aws\/|\.netrc\b|\.npmrc\b|\.pypirc\b|\.gnupg\b|\.pi\/agent\/auth|auth\.json\b|\.config\/gh\/hosts/;
+const SECRET = /\.ssh\/|\bid_(rsa|ed25519|ecdsa)\b|\.aws\/|\.netrc\b|\.npmrc\b|\.pypirc\b|\.gnupg\b|\.pi\/agent\/auth|auth\.json\b|\.pi\/agent\/models\.json|harness-key\b|jina\.key\b|\.config\/gh\/hosts/;
 // files that run later with the user's rights: shell startup files, git hooks, cron, autostart, systemd units (user ones too)
 const STARTUP = /(^|[\s/"'=~])\.(bashrc|zshrc|bash_profile|zprofile|zshenv|profile)\b|\.git\/hooks\/|\bcrontab\b|\.config\/(autostart|systemd\/user\/)|\/etc\/(profile|cron|systemd)/;
 // env run as a command (also `sudo env`, `command env`, /usr/bin/env, `env 2>&1 | …`), not `venv env` or `process.env`
@@ -124,7 +124,7 @@ export function riskyAfterOutside(toolName: string, input: any, cwd: string): st
 const shQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 const SECRET_DIRS = [".ssh", ".aws", ".gnupg", ".config/gh"];
-const SECRET_FILES = [".netrc", ".npmrc", ".pypirc", ".pi/agent/auth.json"];
+const SECRET_FILES = [".netrc", ".npmrc", ".pypirc", ".pi/agent/auth.json", ".pi/agent/models.json", ".config/opencode/jina.key"];
 
 /** Wrap a bash command in bubblewrap: RO root, RW cwd + tmp; when tainted, hide credential paths (and drop net unless relaxed). Exported for tests. */
 export function wrapBwrap(
@@ -154,7 +154,9 @@ export function wrapBwrap(
 			const p = path.join(home, rel);
 			if (exists(p)) args.push("--tmpfs", p);
 		}
-		const secretFiles = new Set([...SECRET_FILES.map((rel) => path.join(home, rel)), path.join(agentDir, "auth.json")]);
+		const cache = process.env.XDG_CACHE_HOME || path.join(home, ".cache");
+		const strataKey = path.join(process.env.STRATA_DATA || path.join(cache, "local-ai-harness", "strata-data"), "harness-key");
+		const secretFiles = new Set([...SECRET_FILES.map((rel) => path.join(home, rel)), path.join(agentDir, "auth.json"), path.join(agentDir, "models.json"), strataKey]);
 		for (const p of secretFiles) {
 			if (exists(p)) args.push("--ro-bind", "/dev/null", p);
 		}

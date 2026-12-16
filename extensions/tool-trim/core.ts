@@ -26,11 +26,25 @@ export function trim(text: string, savedTo: string): { text: string; cut: boolea
 	const lines = clean(text).split("\n").map((l) => (l.length > LIMITS.lineChars ? (lineCut = true, `${l.slice(0, LIMITS.lineChars)} [line cut, ${l.length} chars; full original output: ${savedTo}]`) : l));
 	const joined = lines.join("\n");
 	if (lines.length <= LIMITS.lines && joined.length <= LIMITS.chars) return { text: joined, cut: lineCut };
-	if (lines.length <= LIMITS.head + LIMITS.tail) return { text: joined, cut: lineCut }; // few but long lines: already capped per line
-	const head = lines.slice(0, LIMITS.head), tail = lines.slice(-LIMITS.tail);
-	const omitted = lines.length - head.length - tail.length;
-	const marker = `[tool-trim: ${omitted} middle lines omitted of ${lines.length}; full original output: ${savedTo}]`;
-	return { text: [...head, marker, ...tail].join("\n"), cut: true };
+	const markerFor = (omitted: number) => `[tool-trim: ${omitted} middle lines omitted of ${lines.length}; full original output: ${savedTo}]`;
+	// Start from the head/tail limits and shrink until lines plus the marker fit the character limit too.
+	let h = Math.min(LIMITS.head, lines.length);
+	let t = Math.min(LIMITS.tail, lines.length - h);
+	if (h + t >= lines.length) {
+		h = Math.max(1, Math.min(h, Math.ceil(lines.length / 2)));
+		t = Math.min(lines.length - h, Math.ceil(lines.length / 2));
+	}
+	const size = (a: number, b: number) => lines.slice(0, a).join("\n").length + (a && b ? 1 : 0) + (b ? lines.slice(lines.length - b).join("\n").length : 0);
+	const reserve = markerFor(lines.length).length + 1;
+	while (h + t > 1 && size(h, t) > LIMITS.chars - reserve) {
+		if (h >= t && h > 1) h--;
+		else if (t > 1) t--;
+		else if (h > 1) h--;
+		else t--;
+	}
+	const omitted = lines.length - h - t;
+	if (omitted <= 0) return { text: joined.slice(0, LIMITS.chars) + ` [cut; full original output: ${savedTo}]`, cut: true };
+	return { text: [...lines.slice(0, h), markerFor(omitted), ...lines.slice(lines.length - t)].join("\n"), cut: true };
 }
 
 // Commands whose output the agent already bounded itself, or that read a saved full output back.

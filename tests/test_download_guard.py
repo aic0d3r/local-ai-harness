@@ -55,6 +55,9 @@ for d in (z, os.path.join(home, "models", "halogen-qwen3.8-flash-next")):
 out = subprocess.run(["bash", f"{REPO}/server/start-halogen.sh", "--print-stock"], env=dict(env, HALOGEN_MODELS=os.path.join(T, "zdisk")),
                      capture_output=True, text=True).stdout.strip()
 assert out == os.path.join(z, "qwen38-flash-next-v2.hgn"), out
+# download-halogen.sh resumes into the remembered folder too when HALOGEN_MODELS is not set again
+r = subprocess.run(["bash", f"{REPO}/scripts/download-halogen.sh"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+assert os.path.join(T, "bigdisk", "halogen-qwen3.8-flash-next") in r.stdout, (r.stdout, r.stderr)
 
 # 4. no script clones or snapshot-downloads a whole model repo: every fetch names its files (hf_dl REPO files... / --include)
 for f in glob.glob(f"{REPO}/scripts/*.sh") + glob.glob(f"{REPO}/server/*.sh") + [f"{REPO}/setup.sh"]:

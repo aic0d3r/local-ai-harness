@@ -1,8 +1,9 @@
 """python3 tests/test_prompts.py - the wizard's and the shell's questions: a typo in a long menu asks again (it used to pick
 option 1), Esc closes the settings menu, a long question wraps inside a 40-column terminal, Ctrl-C/Ctrl-D/Esc cancel the
 shell prompt, and with no terminal the default is taken and said."""
-import builtins, contextlib, fcntl, io, os, pty, re, select, struct, subprocess, sys, termios, time, types
+import builtins, contextlib, fcntl, io, os, pty, re, select, struct, subprocess, sys, tempfile, termios, time, types
 
+os.environ["PI_CODING_AGENT_DIR"] = tempfile.mkdtemp()  # isolate from the user's real harness-tuned.json
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "setup"))
 import harness as h

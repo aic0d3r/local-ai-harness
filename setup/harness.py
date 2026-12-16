@@ -175,7 +175,10 @@ def cmd_model_info(a):
     v = e.get(a.field)
     if v is None:
         sys.exit(1)
-    print(" ".join(v) if isinstance(v, list) else v)
+    if isinstance(v, list):
+        print(" ".join(v) if all(isinstance(x, str) for x in v) else json.dumps(v))
+    else:
+        print(v)
 
 
 def cmd_find_gguf(a):
@@ -441,7 +444,7 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
             return None
         plan["halogen_flint"] = True
     if engine == "halogen" and not flint and not os.path.isfile(common.halogen_ckpt()):
-        base = os.environ.get("HALOGEN_MODELS") or os.path.expanduser("~/models")  # scripts/download-halogen.sh's folder
+        base = common.halogen_models_dir()  # scripts/download-halogen.sh's folder (env or remembered)
         free, need = common.free_gb(base), common.PROFILES["recommend"]["halogen_download_gb"] + 11  # the script's margin: 135 for 124
         if free < need:  # before the question: nobody should agree to a download that cannot finish
             print(f"halogen needs ~{need} GB for its download and only {free} GB are free where {base} is.\n"
@@ -620,8 +623,6 @@ def prepare_start(plan, running, say=lambda key: None):
         return False  # before the weights: abliterated CIRU is patched from the stock folder
     if plan.pop("kyojin_install", False) and failed("kyojin_install", ["bash", os.path.join(common.REPO, common.PROFILES["engines"]["kyojin"]["script"]), "--install"]):
         return False
-    if wd and failed("weights", ["bash", os.path.join(common.REPO, "scripts", "download-abliterated.sh"), wd, "--yes"]):
-        return False  # before the install: abliterated Strata installs on top of gufo's shards
     g27 = plan.pop("g27", False)
     plan.pop("g27_gb", None)
     if g27 and failed("g27", ["bash", os.path.join(common.REPO, "scripts", "download-qwen38-27b.sh"), "--yes"], env=dict(os.environ, GUFO_FAMILY=g27)):
@@ -639,6 +640,8 @@ def prepare_start(plan, running, say=lambda key: None):
     sq = plan.pop("stock", False)
     if sq and failed("stock", ["bash", os.path.join(common.REPO, "scripts", "download-stock.sh"), "--yes"], env=dict(os.environ, GUFO_QUANT=sq)):
         return False  # same for stock: Strata installs on top of the shared UD-Q4_K_XL
+    if wd and failed("weights", ["bash", os.path.join(common.REPO, "scripts", "download-abliterated.sh"), wd, "--yes"]):
+        return False  # after the stock Qwen4 files it patches; before the install: abliterated Strata uses gufo's shards
     inst, sup = plan.pop("install", None), plan.pop("strata_update", False)
     extra_env = {}
     if inst == "maya" and plan.get("maya_model"):
@@ -1247,17 +1250,17 @@ def plan_steps(eng, plan, no_tune=False, upgrade="", loose=(), pins=(), osmos_up
         ("upgrade", osmos_upgrade_first and f"upgrade {upgrade}"),
         ("stop", stops and f"stop {', '.join(map(common.ename, stops))}" + (" and the ling-tiny sidecar" if _hw.sidecar_up() else "")),
         ("qwen4_mtp", p.get("qwen4_mtp") and "update Qwen4-35B-A3B's MTP draft layer to Qwen's 2026-12-07 release: faster decoding, same answers (~1-3 GB)"),
-        ("download", p.get("download") and f"download halogen (~124 GB, {common.free_gb(os.environ.get('HALOGEN_MODELS') or os.path.expanduser('~/models'))} GB free, resumable{reuse_suffix('halogen', common.DEFAULT_MODEL)})"),
+        ("download", p.get("download") and f"download halogen (~124 GB, {common.free_gb(common.halogen_models_dir())} GB free, resumable{reuse_suffix('halogen', common.DEFAULT_MODEL)})"),
         ("ciru_install", p.get("ciru_install") and f"install CIRU and {common.engine_model_label('ciru', cm)} ({ciru_sz}, {free}, resumable{reuse_suffix('ciru', cm)})"),
         ("kyojin_install", p.get("kyojin_install") and f"download GLM-5.3-Flash EXL3 (~100 GB) and pull Kyojin's container (~11 GB, {free}, resumable)"),
-        ("weights", p.get("weights") and f"download the abliterated {common.ename(eng)} weights (~{p.get('weights_gb')} GB, {free}, resumable"
-         + ("; gated: accept its terms on Hugging Face and run `hf auth login` first)" if eng == "strata" else ")")),
         ("g27", p.get("g27") and f"download {common.catalog()[p['g27']]['label'].split(' (')[0]} (~{p.get('g27_gb', common.catalog()[p['g27']]['download_gb'])} GB, {free}, resumable)"),
         ("osmos_pack", p.get("osmos_pack") and f"download osmos's {common.engine_model_label('osmos', om)} pack (~{common.engine_download_gb('osmos', om)} GB, {osmos_free}, resumable{reuse_suffix('osmos', om)})"),
         ("osmos_q5k", p.get("osmos_q5k") and f"enable Q5_K dense overlay (~4.25 GB, {osmos_free}, resumable)"),
         ("halogen_flint", p.get("halogen_flint") and f"download {common.engine_model_label('halogen', hm)} weights for halogen (~{common.engine_download_gb('halogen', hm)} GB, {free}, resumable{reuse_suffix('halogen', hm)})"),
         ("gufo_model", p.get("gufo_model") and f"download {common.engine_model_label('gufo', gm)} for gufo (~{common.engine_download_gb('gufo', gm)} GB, {free}, resumable{reuse_suffix('gufo', gm)})"),
         ("stock", p.get("stock") and f"download the stock {p['stock']} (~{common.quant_gb(p['stock'])} GB, {free}, resumable)"),
+        ("weights", p.get("weights") and f"download the abliterated {common.ename(eng)} weights (~{p.get('weights_gb')} GB, {free}, resumable"
+         + ("; gated: accept its terms on Hugging Face and run `hf auth login` first)" if eng == "strata" else ")")),
         ("install", p.get("install") == "strata" and (
             f"install Strata with {common.catalog()[ms]['label']} (" + ("reuses weights on disk)" if _hw.has_weights("strata", ms) else f"its setup downloads ~{common.engine_download_gb('strata', ms)} GB, resumable{reuse_suffix('strata', ms)})") if ms != common.DEFAULT_MODEL else
             f"install Strata for the {common.weights_pref()} weights (" + ("orca-uncensored in place" if common.weights_pref() == "abliterated" else "shared stock UD-Q4_K_XL in place") + ")")),

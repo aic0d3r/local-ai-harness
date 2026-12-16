@@ -15,6 +15,10 @@ test("isOutsideContent: network tools and fetching bash are outside, local reads
 	expect(isOutsideContent("read", { path: "src/a.ts" })).toBe(false);
 	expect(isOutsideContent("mcp__serena__find_symbol", {})).toBe(false); // local LSP over project code
 	expect(isOutsideContent("edit", { path: "a.ts" })).toBe(false);
+	expect(isOutsideContent("codemode", { code: 'return await tools.mcp__ddg__fetch_content({url:"https://x.example"})' })).toBe(true);
+	expect(isOutsideContent("codemode", { code: 'return await tools.bash({command:"curl -s https://x.example"})' })).toBe(true);
+	expect(isOutsideContent("codemode", { code: 'return await tools.mcp__serena__find_symbol({name_path_pattern:"x"})' })).toBe(false);
+	expect(isOutsideContent("codemode", { code: 'return await tools.bash({command:"grep -rn foo src/"})' })).toBe(false);
 });
 
 test("screenWindow: null on ordinary output, a window around the signal", () => {

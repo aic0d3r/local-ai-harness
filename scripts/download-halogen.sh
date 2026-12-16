@@ -8,7 +8,9 @@ set -u
 . "$(dirname "$0")/lib-hf.sh"
 . "$(dirname "$0")/lib-prompt.sh"
 REV="${HALOGEN_WEIGHTS_REV:-c464b5b51c968ff54ea78647a4b2556355b36d2c}"
-DL_DIR="${HALOGEN_MODELS:-$HOME/models}/halogen-qwen3.8-flash-next"
+AGENT="${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}"
+BASE="${HALOGEN_MODELS:-$(cat "$AGENT/harness-models-dir" 2>/dev/null)}"
+DL_DIR="${BASE:-$HOME/models}/halogen-qwen3.8-flash-next"
 AVAIL=$(free_gb "$DL_DIR")
 HAVE_GB=$(du -sBG "$DL_DIR" 2>/dev/null | cut -f1 | tr -dc 0-9)  # a resume only needs the part still missing
 NEED=$((135 - ${HAVE_GB:-0}))
@@ -24,7 +26,7 @@ hf_bin || exit 1
 mkdir -p "$DL_DIR"
 # a folder other than ~/models: remember it, the launcher looks there first (uninstall removes the note)
 if [ -n "${HALOGEN_MODELS:-}" ]; then
-  AGENT="${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}"; mkdir -p "$AGENT" && echo "$HALOGEN_MODELS" > "$AGENT/harness-models-dir"
+  mkdir -p "$AGENT" && echo "$HALOGEN_MODELS" > "$AGENT/harness-models-dir"
 fi
 echo "  downloading (resumable - re-run if interrupted) ..."
 # named files only, never the repo: it carries ~190 GB of optional variants (tests/test_download_guard.py keeps it that way)
