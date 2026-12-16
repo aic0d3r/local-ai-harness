@@ -3,11 +3,20 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
-## Unreleased
+## 2.12.0 - 2026-12-16
+
+DeepSeek-V4.1-Flash-1214 on osmos, default multi-stream serving with desktop RAM headroom on osmos, 8-slot Qwen4 concurrency on Halogen, and cleaner cloud model footer stats.
 
 ### Added
 - DeepSeek-V4.1-Flash-1214 support on osmos (`libosmos` v0.30.0+): adds the `DeepSeek-V4.1-1214` route with both `osmos-evo-1214-s` (`deepseek-1214-s`, Strix Halo 128 GB edition, ~332 GB) and `osmos-evo-1214` (`deepseek-1214`, zero 1-bit pack, ~362 GB) at 1M context, enforces `osmos_min` `0.30.0`, keeps both packs on stock weights when `harness-weights` is set to `abliterated`, names them separately in pi's model list and footer, and tracks libosmos v0.30.0's `<models>/engram/` shared-Engram copies in `./harness prune`.
-- Multi-stream serving for osmos by default: `server/osmos-budget.py` now injects `"parallel": 8` (`OSMOS_PARALLEL` overrides; an explicit `"parallel"` in `osmos.json` still wins) into the run config so `./harness tune` probes concurrent streams and `auto` parallel subagents run concurrently on osmos like CIRU and halogen.
+- Multi-stream serving and desktop memory headroom for osmos by default: `server/osmos-budget.py` injects `"parallel": 8` (`OSMOS_PARALLEL` overrides) and `"fill_gib": 8` when the sidecar is off (`14` when on; `OSMOS_FILL_GIB` overrides; explicit values in `osmos.json` win), and `auto` parallel subagents cap at 4 on osmos so concurrent tasks stay responsive without starving desktop apps or triggering zram spikes.
+
+### Changed
+- Halogen Qwen4 concurrency: `server/start-halogen.sh` now sets `HALOGEN_KV_SLOTS` to 8 on 96+ GB hosts (4 on smaller machines; `HALOGEN_KV_SLOTS` overrides) so Halogen 0.22.4 serves up to 8 concurrent streams with drafting over one pooled KV.
+- osmos upgrade and setup prompts: `scripts/upgrade-osmos.sh` prints `~`-shortened paths, distinguishes stopped from running servers, and points rollbacks to `./harness config`; setup and `./harness use` collapse live download progress in place, default required engine upgrades to Yes, and tighten menu legends.
+
+### Fixed
+- Cloud model footer stats and antigravity usage: `extensions/harness-status` now skips client-side t/s and prefill rates for cloud providers, deduplicates antigravity's intermediate `cacheRead: 0` running estimates so branch token totals and cache hit % stay accurate, formats million-token counts as `M` instead of `1000.0k`, and stops duplicating the `agy-usage` status pill.
 
 ## 2.11.1 - 2026-12-15
 
