@@ -33,6 +33,9 @@ assert not u["reasoning"] and "compat" not in u and u["maxTokens"] == 1024  # ma
 assert entries.build_provider("http://x/v1", "vllm", "vllm-m1", 4096)["models"][0]["name"] == "m1 (vllm)"
 assert entries.build_provider("http://x/v1", "vllm", "m1", 4096, name="Mine")["models"][0]["name"] == "Mine"
 assert entries.build_provider("http://x/v1", "gufo", "m", 65536, max_tokens=4096)["models"][0]["maxTokens"] == 4096  # an explicit value wins
+# pi's models.json schema only allows text/image: a server-advertised "video" is dropped, an unknown-only list falls back to text
+assert entries.build_provider("http://x/v1", "maya", "inkling-2-mini", 262144, ["text", "image", "video"])["models"][0]["input"] == ["text", "image"]
+assert entries.build_provider("http://x/v1", "maya", "m", 262144, ["audio"])["models"][0]["input"] == ["text"]
 # thinking models get room to think (32k); halogen Qwen4 generated 12k on 0.22.4 (2026-12-09), only Flash-Next keeps 8192
 assert entries.default_max_tokens("ciru", "Qwen4-35B-A3B-Ciru-MASTERCLASS", 262144) == 32768
 assert entries.default_max_tokens("halogen", "halogen-qwen4-35b-a3b", 262144) == 32768

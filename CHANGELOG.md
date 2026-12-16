@@ -3,6 +3,13 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## 2.13.1 - 2026-12-16
+
+Valid `models.json` when a server advertises input types pi does not accept.
+
+### Fixed
+- `setup/entries.py` keeps only `text` and `image` in a model's `input` (falling back to `text`), so servers advertising `video` such as Maya's `/v1/models` no longer write an invalid `models.json` that made pi warn `Invalid models.json schema` at startup.
+
 ## 2.13.0 - 2026-12-16
 
 Project Maya support, DeepSeek-V4.1-Flash-1214 q5k-dense overlay and osmos memory headroom, safe Kyojin upgrades, and tighter taint-gate checks.

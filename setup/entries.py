@@ -46,7 +46,7 @@ def build_provider(base_url, engine, model_id, ctx, inputs=("text",), profiles=N
     # servers that prefix their ids with the engine (osmos-osmos-evo-a) need not repeat it in the name
     shown = model_id[len(engine) + 1:] if model_id.lower().startswith(engine.lower() + "-") else model_id
     entry = {"id": model_id, "name": name or mp.get("name") or f"{shown} ({engine})", "reasoning": mp["reasoning"],
-             "input": list(inputs), "contextWindow": ctx, "maxTokens": max_tokens, "samplingParams": mp["samplingParams"]}
+             "input": [x for x in inputs if x in ("text", "image")] or ["text"], "contextWindow": ctx, "maxTokens": max_tokens, "samplingParams": mp["samplingParams"]}
     for k in ("compat", "thinkingLevelMap"):
         if k in mp:
             entry[k] = mp[k]
