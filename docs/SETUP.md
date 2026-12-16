@@ -43,7 +43,7 @@ The full walkthrough of `./setup.sh`, the `./harness` commands and `./start.sh`.
      `--sidecar`);
    - the engine update check (any engine with a known release source: halogen, gufo, Strata, Maya, osmos, CIRU, Kyojin, strix-llama.cpp,
      plain llama.cpp, vLLM, Ollama).
-     On halogen, gufo, Strata, osmos and strix-llama.cpp it offers the safe upgrade right away (`scripts/upgrade-<engine>.sh`: update, restart,
+     On halogen, gufo, Strata, Maya, osmos, CIRU, Kyojin and strix-llama.cpp it offers the safe upgrade right away (`scripts/upgrade-<engine>.sh`: update, restart,
      check, roll back on failure); on the others it prints the upgrade command. If an upgrade passes its checks but runs worse, the
      `rollback` row in `./harness config` puts it back on the previous version (Strata: Docker only; osmos rebuilds the previous tag and checks it) or keeps the new one and deletes the older versions. A passing upgrade keeps only the new version and the rollback;
      `./harness prune` deletes older engine versions and downloaded weights nothing in use loads (a terminal ticks the rows; no terminal lists them, `--yes` takes all). `start.sh` repeats the one-line notice once a day per engine,

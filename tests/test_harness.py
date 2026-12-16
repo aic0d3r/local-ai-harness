@@ -2509,6 +2509,12 @@ assert subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--check"], env
 open(f"{mdir}/part2.safetensors", "w").write("y")
 assert subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--check"], env=k_env, capture_output=True, text=True).returncode == 0
 assert h.upkeep.ENGINE_REPOS["kyojin"] == "ghcr.io/yamz-labs/kyojin-glm"
+assert h.upgrader("kyojin") and h.upgrader("kyojin").endswith("upgrade-kyojin.sh")
+_k_eh, _k_http = h.engine_have, h.http
+h.engine_have = lambda e: "1.9.3"
+h.http = lambda url, *a, **k: __import__("io").BytesIO(b'{"tag_name": "v1.9.4", "html_url": "https://github.com/Yamz-Labs/kyojin/releases/tag/v1.9.4"}')
+assert h.engine_update("kyojin") == "Kyojin v1.9.3 → v1.9.4 · notes: https://github.com/Yamz-Labs/kyojin/releases/tag/v1.9.4", h.engine_update("kyojin")
+h.engine_have, h.http = _k_eh, _k_http
 assert "kyojin" in h.upkeep.ROLLBACK_PINS and h.upkeep.current_images("kyojin") == [img_pin]
 
 # plan_start + prepare_start for kyojin

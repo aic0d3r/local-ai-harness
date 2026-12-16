@@ -276,7 +276,7 @@ def run_upgrade(eng, indent="", args=()):
 
 
 def upgrader(eng):
-    """scripts/upgrade-<engine>.sh (halogen, gufo, strata, osmos, llamacpp): pull, restart, check, pin, roll back on failure. -> path or None."""
+    """scripts/upgrade-<engine>.sh (one per engine with an upgrader): pull/checkout, restart, check, pin, roll back on failure. -> path or None."""
     p = os.path.join(common.REPO, "scripts", f"upgrade-{eng}.sh")
     return p if os.path.exists(p) else None
 

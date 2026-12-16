@@ -69,7 +69,7 @@
                  "script": "server/start-kyojin.sh", "model_label": "GLM-5.3-Flash (EXL3)", "model": "glm-5.3-flash", "ctx": 131072, "input": ["text", "image"],
                  "start": "server/start-kyojin.sh (KYOJIN_CTX, KYOJIN_PORT); server/start-kyojin.sh --install first",
                  "update": { "have": "image server/start-kyojin.sh | pin server/start-kyojin.sh DEFAULT_VERSION KYOJIN_VERSION", "latest": "gh:Yamz-Labs/kyojin",
-                             "how": "KYOJIN_VERSION={new} KYOJIN_FLOAT=1 server/start-kyojin.sh, then restart Kyojin (the launcher pins 1.9.3)" } },
+                             "how": "scripts/upgrade-kyojin.sh (pulls the release image, restarts Kyojin, checks it, pins on success, rolls back on failure)" } },
     "lmstudio": { "port": 1234,  "probe": "/v1/models",  "provider": "lmstudio","npu": false, "managed": false, "loses": "NPU tools (guard, triage, dedup)" }
   },
   "routes": {

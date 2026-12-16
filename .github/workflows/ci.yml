@@ -58,3 +58,4 @@ jobs:
           bash tests/upgrade-gufo.test.sh
           bash tests/upgrade-ciru.test.sh
           bash tests/upgrade-maya.test.sh
+          bash tests/upgrade-kyojin.test.sh

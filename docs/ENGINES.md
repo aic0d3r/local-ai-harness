@@ -387,6 +387,9 @@ The launcher binds `127.0.0.1:8092` (`KYOJIN_PORT`) so it does not collide with 
 the weights read-only at `/models`, and defaults to 131,072 tokens (`KYOJIN_CTX`, up to 524,288). At 131K context a 128 GB
 box keeps roughly 10 GiB free, so close large browser sessions or desktop apps before starting. The first launch compiles
 HIP and Triton kernels into `~/.cache/kyojin` (`KYOJIN_CACHE_DIR`, ~4 min) and reuses them on later starts.
+Update: `scripts/upgrade-kyojin.sh [tag]` pulls the newest GitHub release image (its `v` tag dropped to match
+`ghcr.io/yamz-labs/kyojin-glm:<tag>`), restarts Kyojin, runs the acceptance battery, and pins on success; any failed check
+stops the new image and restarts the previous pin.
 
 **API and thinking behavior.** Kyojin exposes OpenAI endpoints (`/v1/chat/completions`, `/v1/models` with `glm-5.3-exl3`,
 `/tokenize`, `/health`), OpenAI tool calls, and native image input, with no Anthropic `/v1/messages` endpoint (use
