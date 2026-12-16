@@ -1332,7 +1332,7 @@ def cmd_setup(a):
     if not a.yes and sys.stdin.isatty():
         steps += plan_steps(eng, plan, a.no_tune, upgrade, loose, pins, osmos_upgrade_first, strata_upgrade_in_install)
         items = config_menu.choices_items(eng)
-        mine = [i for i in items if i.startswith(("model ", "weights ", "preset ", "q5k-dense "))]
+        mine = [i for i in items if i.startswith(("model ", "weights ", "ablation ", "preset ", "q5k-dense "))]
         extras = [i for i in items if i not in mine]
         width = tui.term_width() + 2
         extras_units = ([f"{it} ·" for it in extras[:-1]] + [extras[-1]] if extras else []) + ["(change: ./harness config)"]

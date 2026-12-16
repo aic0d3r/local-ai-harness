@@ -20,7 +20,7 @@ def choices_items(eng=None):
     preset = [f"preset {common.ciru_preset()}"] if eng and common.ciru_preset_switch(eng) else []
     q5k = [f"q5k-dense {'on' if osmos_q5k_dense_on(cm) else 'off'}"] if eng == "osmos" and cm.startswith("deepseek-1214") else []
     abl = [f"ablation {'on' if common.maya_ablation_on(_hw.menu_model(eng)) else 'off'}"] if eng == "maya" and common.maya_supports_ablation(_hw.menu_model(eng)) else []
-    return [f"model {model}", *weights, *preset, *q5k, *abl, f"sidecar {'on' if common.sidecar_on(eng) else 'off'}",
+    return [f"model {model}", *weights, *abl, *preset, *q5k, f"sidecar {'on' if common.sidecar_on(eng) else 'off'}",
             f"voice {'on' if common.jget(common.EXTRAS, {}).get('voice') else 'off'}", f"update check {'on' if common.update_pref() == '1' else 'off'}", f"bench sharing {'off' if benchmarks.share_pref() == '0' else 'ask'}"]
 
 
@@ -189,6 +189,7 @@ def _config_menu():
             *([("ciru-preset", "preset", cpre, common.CIRU_PRESETS[cpre][4])] if cpre else []),
             # vllm, ollama, lmstudio, a custom endpoint: their weights are not ours; a model without an abliterated build has one
             *([("weights", "weights", common.weights_pref(), "every engine, next start")] if (not eng or eng in common.WEIGHTS_ASK) and not no_abl else []),
+            *([("maya-ablate", "ablation", "on" if may_abl_on else "off", "Maya refusal direction; reruns its setup, next start")] if may_abl else []),
             ("running", "running", run_val, "stop" if ours or tiny else "")],
             "extras": [
             ("agent", "agent", "none" if common.no_pi() else "pi", "engine only" if common.no_pi() else "extensions, providers, MCP"),
@@ -199,7 +200,6 @@ def _config_menu():
             ("sandbox", "sandbox", common.jget(common.EXTRAS, {}).get("sandbox", "relaxed"),
                 "bash bwrap when tainted"),
             *([("vision", "vision", "on" if common.vision_on() else "off", "image input; off frees ~1 GB, next start")] if eng and common.vision_switch(eng) else []),
-            *([("maya-ablate", "ablation", "on" if may_abl_on else "off", "Maya refusal direction; reruns its setup, next start")] if may_abl else []),
             ("update", "update check", "on" if upd == "1" else "off", upd_desc),
             ("share", "bench sharing", "off" if benchmarks.share_pref() == "0" else "ask", "offer to post probe speeds"),
             *([("osmos-budget", "osmos memory", *osmos_budget_row())] if eng == "osmos" else []),

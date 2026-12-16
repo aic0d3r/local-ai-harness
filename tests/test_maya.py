@@ -164,6 +164,35 @@ assert [os.path.basename(x[2]) for x in plan] == ["old-model"], plan
 freed = h.upkeep.prune(["maya"], yes=True)
 assert freed > 0 and not os.path.exists(f"{MODELS}/old-model") and os.path.isdir(f"{MODELS}/Maya-S"), freed
 
+# config menu: Maya ablation sits under 'what runs' right after weights, and choices_items lists it after weights
+saved = {n: getattr(h, n) for n in ("active", "running_engines", "sidecar_up", "rollback_pins", "prune_plans", "weight_plan", "choose",
+                                    "osmos_budget_row", "installed_version")}
+saved_cm = (h.common.maya_ablation_on, h.upkeep.engine_update, h.tui.choose, h.sys.stdin)
+try:
+    h.active = lambda: {"engine": "maya", "model": "glm-5.3-flash"}
+    h.running_engines, h.sidecar_up, h.rollback_pins, h.prune_plans, h.weight_plan = (lambda: []), (lambda: False), (lambda e: {}), (lambda r: ({}, 0)), (lambda engs, live=None: [])
+    h.osmos_budget_row, h.installed_version = (lambda: ("x", "x")), (lambda e: "v1")
+    h.common.maya_ablation_on, h.upkeep.engine_update = (lambda m=None: True), (lambda e: "")
+    h.sys.stdin = types.SimpleNamespace(isatty=lambda: True)
+    seen_rows, seen_headers = [], []
+    def _choose(q, o, y, esc=None, notes=(), headers=(), start=None):
+        seen_headers.extend(headers)
+        seen_rows.extend(o)
+        return esc
+    h.tui.choose = _choose
+    h.cmd_config(None)
+    body = [o for o in seen_rows if o not in seen_headers]
+    keys = [o.split("  ")[0] for o in body]
+    assert "ablation" in keys and keys[keys.index("ablation") + 1] == "running", keys  # no weights row for Maya
+    # under 'what runs': before the '── extras' header
+    assert seen_rows.index(next(o for o in seen_rows if o.startswith("ablation"))) < seen_rows.index("── extras"), seen_rows
+    items = h.config_menu.choices_items("maya")
+    assert items.index(next(i for i in items if i.startswith("ablation "))) == items.index(next(i for i in items if i.startswith("model "))) + 1, items
+finally:
+    for n, v in saved.items():
+        setattr(h, n, v)
+    h.common.maya_ablation_on, h.upkeep.engine_update, h.tui.choose, h.sys.stdin = saved_cm
+
 # monitor uses halogen-top.sh --maya
 TOP = os.path.join(os.path.realpath(ROOT), "scripts", "halogen-top.sh")
 assert h.monitor_cmd("maya") == ["bash", TOP, "--maya"]
