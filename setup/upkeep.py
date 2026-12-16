@@ -545,6 +545,61 @@ def _osmos_orphans(root, packs):
     return out
 
 
+def _maya_paths(v):
+    """Absolute path-like strings anywhere in a Maya config (installer paths, pack/model args)."""
+    if isinstance(v, str):
+        if v.startswith(("/", "~", "./", "../")):
+            yield os.path.abspath(os.path.expanduser(v))
+    elif isinstance(v, dict):
+        for x in v.values():
+            yield from _maya_paths(x)
+    elif isinstance(v, list):
+        for x in v:
+            yield from _maya_paths(x)
+
+
+def maya_model_dirs():
+    """-> (all top-level model folders under Maya's models roots, folders referenced by an installed config).
+    Never includes the checkout, dot dirs or the shared refusal-directions folder."""
+    d = common.launcher_out("server/start-maya.sh", "--print-dir")
+    if not d or not os.path.isdir(d):
+        return [], []
+    roots, used_real = set(), set()
+    for p in glob.glob(os.path.join(glob.escape(d), "maya-*.json")):
+        if p.endswith(".shared-settings.json"):
+            continue
+        try:
+            cfg = json.load(open(p))
+        except (OSError, ValueError):
+            continue
+        inst = cfg.get("installer") or {}
+        root = inst.get("models_dir") or (os.path.join(inst["data_dir"], "models") if inst.get("data_dir") else
+                                          os.path.join(os.path.dirname(d), "Maya-data", "models"))
+        root = os.path.abspath(os.path.expanduser(str(root)))
+        roots.add(root)
+        for q in _maya_paths(cfg):
+            try:
+                rel = os.path.relpath(q, root)
+            except ValueError:
+                continue
+            if rel not in (".", "..") and not rel.startswith(".." + os.sep):
+                used_real.add(os.path.realpath(os.path.join(root, rel.split(os.sep)[0])))
+    top = []
+    for root in sorted(roots):
+        if not os.path.isdir(root):
+            continue
+        for name in sorted(os.listdir(root)):
+            p = os.path.join(root, name)
+            if not os.path.isdir(p) or os.path.islink(p) or name.startswith(".") or name in ("refusal-directions", "engram"):
+                continue
+            if os.path.isfile(os.path.join(p, "maya.py")):
+                continue  # never the checkout
+            top.append(p)
+    by_real = {os.path.realpath(p): p for p in top}
+    used = [by_real[r] for r in used_real if r in by_real]
+    return top, used
+
+
 def weight_sets():
     """-> [(engine, label, path, readers)] of the weight sets the harness's scripts downloaded that are on disk, each found through its
     launcher with the answer spelled out (stock and abliterated, every quant); readers: the engines that load it, the one that downloaded
@@ -605,6 +660,7 @@ def weight_sets():
     osmos_packs = [d for d in glob.glob(os.path.join(glob.escape(osmos_dir), "*")) if os.path.isfile(os.path.join(d, "osmos.json"))]
     sets += [("osmos", f"pack {os.path.basename(d)}", d, ("osmos",)) for d in osmos_packs]
     sets += [("osmos", f"orphaned {sn}/{os.path.basename(p)}", p, ("osmos",)) for sn, p in _osmos_orphans(osmos_dir, osmos_packs)]
+    sets += [("maya", f"model {os.path.basename(p)}", p, ("maya",)) for p in maya_model_dirs()[0]]
     sets += [("sidecar", "Ling-3.0-tiny GGUF", f, ("sidecar",)) for f in sidecar_ggufs()]
     seen, unique = set(), []
     for s in sets:
@@ -646,8 +702,10 @@ def weight_plan(engs, live=None):
              "ciru": _ciru_loads,
              "kyojin": lambda: [common.launcher_out("server/start-kyojin.sh", "--print-model")],
              "llamacpp": lambda: [common.launcher_out("server/start-qwen36.sh", "--print-model"), common.launcher_out("server/start-qwen36.sh", "--print-lora")],
+             "maya": lambda: maya_model_dirs()[1],
              "osmos": lambda: [os.path.join(osmos_models_dir(), common.launcher_out("server/start-osmos.sh", "--print-pack"))]}
     used = [p for e in live for p in loads.get(e, lambda: [])()] + (sidecar_ggufs() if common.sidecar_on() or _hw.sidecar_up() else [])
+    used += maya_model_dirs()[1]  # configured Maya models stay, whichever engine is active
     fn_base = os.path.dirname(_set_dir(common.launcher_out("server/start-gufo-flashnext.sh", "--print-model", GUFO_MODEL="", GUFO_MODELS_DIR="", GUFO_27B_DIR="", GUFO_WEIGHTS="stock", GUFO_QUANT=common.DEFAULT_QUANT)))
     if fn_base and any(u and (u.startswith(fn_base + "/") and not u.endswith("HUIHUI-V2-Qwen3.8-Flash-Next-LoRA-F32.gguf")) for u in used):
         used += [os.path.join(fn_base, f) for f in ("mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf", "mmproj-BF16.gguf")]

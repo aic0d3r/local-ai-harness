@@ -5,7 +5,11 @@ In the guest:  .\\setup.ps1 -Url http://192.168.122.1:8080"""
 import http.server, json, os, sys
 
 host, port = (sys.argv[1] if len(sys.argv) > 1 else "192.168.122.1"), int(sys.argv[2] if len(sys.argv) > 2 else 8080)
-BODY = json.dumps({"data": [{"id": "stub-model", "context_length": 65536, "architecture": {"input_modalities": ["text", "image"]}}]}).encode()
+MAYA = os.environ.get("STUB_MAYA") == "1"
+MODEL_ID = "maya-maya-s-v2-iq2_xxs" if MAYA else "stub-model"
+BODY = json.dumps({"data": [{"id": MODEL_ID, "context_length": 65536, "architecture": {"input_modalities": ["text", "image"]}}]}).encode()
+HEALTH = json.dumps({"status": "ok", "max_context": 65536, "version": "1.2.19", "model": MODEL_ID,
+                     "model_label": "GLM-5.3-Flash · Maya-S", "images": True}).encode()
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -42,11 +46,14 @@ class H(http.server.BaseHTTPRequestHandler):
             self.wfile.write(f"data: {c}\n\n".encode())
 
     def do_GET(self):
-        self.send_response(200 if self.path.startswith("/v1/models") else 404)
-        self.send_header("Content-Length", str(len(BODY)) if self.path.startswith("/v1/models") else "0")
+        ok = self.path.startswith("/v1/models") or self.path == "/health" or self.path.startswith("/props")
+        self.send_response(200 if ok else 404)
+        body = HEALTH if (MAYA and self.path == "/health") else b'{"status":"ok"}' if self.path == "/health" else \
+            BODY if self.path.startswith("/v1/models") else b'{"default_generation_settings":{"n_ctx":65536},"total_slots":1}'
+        self.send_header("Content-Length", str(len(body)) if ok else "0")
         self.end_headers()
-        if self.path.startswith("/v1/models"):
-            self.wfile.write(BODY)
+        if ok:
+            self.wfile.write(body)
 
 
 print(f"stub engine on http://{host}:{port}/v1/models (Ctrl-C to stop)")

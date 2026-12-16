@@ -7,6 +7,8 @@
 #   ./scripts/halogen-top.sh --vllm [url] [interval_s]   any vLLM-style /metrics (CIRU, osmos, vLLM; default
 #       http://127.0.0.1:8000): same dashboard minus the halogen-only prompt-cache panel. Prefill t/s counts only
 #       the tokens vLLM computed (prefix-cache hits excluded), timed per request, so it reads a little low.
+#   ./scripts/halogen-top.sh --maya [url] [interval_s]   Project Maya (default http://127.0.0.1:8080): reads its
+#       /metrics/prometheus (llama-server metric names, plus maya:requests_total and draft counters).
 #       HALOGEN_URL overrides the url for any engine.
 #
 # halogen only bumps its token counters when a request *finishes*, so mid-request
@@ -21,11 +23,13 @@ import collections, datetime, json, os, shutil, signal, sys, time, urllib.reques
 _a = sys.argv[1:]
 STRATA = "--strata" in _a
 VLLM = "--vllm" in _a
-_a = [x for x in _a if x not in ("--strata", "--vllm")]
-STRATA = STRATA and not VLLM
+MAYA = "--maya" in _a
+_a = [x for x in _a if x not in ("--strata", "--vllm", "--maya")]
+STRATA = STRATA and not VLLM and not MAYA
+VLLM = VLLM and not MAYA
 _url = next((x for x in _a if x.startswith("http")), None)
 URL = (_url or os.environ.get("HALOGEN_URL") or
-       ("http://127.0.0.1:8080" if STRATA else "http://127.0.0.1:8000" if VLLM else "http://127.0.0.1:8731")).rstrip("/")
+       ("http://127.0.0.1:8080" if (STRATA or MAYA) else "http://127.0.0.1:8000" if VLLM else "http://127.0.0.1:8731")).rstrip("/")
 
 
 def _num(x):
@@ -37,7 +41,7 @@ def _num(x):
 
 _nums = [x for x in _a if not x.startswith("http")]
 if any(_num(x) is None for x in _nums):
-    print("usage: halogen-top.sh [--strata|--vllm] [http://host:port] [interval_s]", file=sys.stderr)
+    print("usage: halogen-top.sh [--strata|--vllm|--maya] [http://host:port] [interval_s]", file=sys.stderr)
     sys.exit(2)
 INTERVAL = max(0.2, float(_nums[0]) if _nums else 1.0)
 HIST = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
@@ -115,11 +119,28 @@ VLLM_MAP = {
 }
 
 
+MAYA_MAP = {
+    "llamacpp:prompt_tokens_total": "llamacpp:prompt_tokens_total",
+    "llamacpp:prompt_seconds_total": "llamacpp:prompt_seconds_total",
+    "llamacpp:tokens_predicted_total": "llamacpp:tokens_predicted_total",
+    "llamacpp:tokens_predicted_seconds_total": "llamacpp:tokens_predicted_seconds_total",
+    "halogen:requests_total": "maya:requests_total",
+    "halogen:prompt_tokens_cached_total": "llamacpp:prompt_tokens_cached_total",
+    "halogen:draft_tokens_accepted_total": "maya:drafts_accepted_total",
+    "halogen:draft_tokens_total": "maya:drafts_offered_total",
+    "llamacpp:requests_processing": "llamacpp:requests_processing",
+    "halogen:kv_pool_waiting_for_room": "llamacpp:requests_deferred",
+}
+
+
 def scrape():
     m = {}
-    for line in get("/metrics?format=prometheus" if STRATA else "/metrics", js=False).splitlines():
+    path = "/metrics/prometheus" if MAYA else "/metrics?format=prometheus" if STRATA else "/metrics"
+    for line in get(path, js=False).splitlines():
         if line and not line.startswith("#"):
             name, _, val = line.rpartition(" ")
+            if MAYA and "{" in name:
+                continue  # labelled maya:decode_*_{answers=...} series are not the total counters we map
             if VLLM:
                 name = name.split("{")[0]  # sum the label variants (finished_reason, engine)
                 try:
@@ -141,11 +162,23 @@ def scrape():
             m["llamacpp:prompt_tokens_total"] -= m.get("vllm:prefix_cache_hits_total", 0.0)
     if VLLM:
         m.update({k: m[v] for k, v in VLLM_MAP.items() if v in m})
+    if MAYA:
+        m.update({k: m[v] for k, v in MAYA_MAP.items() if v in m})
     h, cache = {}, {}
     try:
         h = get("/v1/models" if VLLM else "/health")
         if VLLM:
             h = {"model": h["data"][0]["id"]}
+        elif MAYA:
+            v = h.get("version") or ""
+            mh = {"model": h.get("model_label") or h.get("model") or "maya", "version": {"api": str(v)}}
+            try:
+                props = get("/props")
+                if props.get("total_slots"):
+                    mh["slots"] = props["total_slots"]
+            except Exception:
+                pass
+            h = mh
     except Exception:
         pass
     try:
@@ -327,8 +360,8 @@ def render(m, h, cache, offline):
     W = shutil.get_terminal_size((100, 30)).columns
     L = []
     up = time.time() - t0
-    hal = not (STRATA or VLLM)  # halogen-only: hit/miss cache panel
-    model = h.get("model", "strata" if STRATA else "vllm" if VLLM else "halogen")
+    hal = not (STRATA or VLLM or MAYA)  # halogen-only: hit/miss cache panel
+    model = h.get("model", "strata" if STRATA else "maya" if MAYA else "vllm" if VLLM else "halogen")
     ver = (h.get("version") or {}).get("api", "")
     status = RED("● OFFLINE") if offline else GRN("● online")
     L.append(f" {B(model)} {DIM('v' + ver) if ver else ''}  {DIM(URL)}   {status}"
@@ -417,7 +450,7 @@ def render(m, h, cache, offline):
         L.append(row("TOTALS",
                      f"{g('halogen:requests_total'):,.0f} requests  ·  "
                      f"{human(g(KEYS['prompt_tokens']))} prompt tok  ·  {human(g(KEYS['pred_tokens']))} generated"))
-        if not (STRATA or VLLM):
+        if not (STRATA or VLLM or MAYA):
             nl = npu_line()
             if nl:
                 L.append(row("NPU", nl))

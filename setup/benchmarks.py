@@ -714,11 +714,14 @@ def cmd_bench(a):
 def monitor_cmd(eng, url=None, once=False):
     """argv of the live monitor for an engine, or None. Strata: its own `strata monitor` (Textual, optional: Strata's
     venv has it when its setup installed the monitor requirements; --once needs none), else our scripts/halogen-top.sh
-    --strata. halogen: halogen-top.sh. Any other engine whose /metrics is vLLM-style (CIRU, osmos, vLLM): halogen-top.sh
-    --vllm (not for --once: that one's tail below prints and returns). Else none."""
+    --strata. halogen: halogen-top.sh. Maya: halogen-top.sh --maya (its /metrics/prometheus uses llama-server names).
+    Any other engine whose /metrics is vLLM-style (CIRU, osmos, vLLM): halogen-top.sh --vllm (not for --once: that one's
+    tail below prints and returns). Else none."""
     top = os.path.join(common.REPO, "scripts", "halogen-top.sh")
     if eng == "halogen":
         return ["bash", top, *([url] if url else [])]
+    if eng == "maya":
+        return ["bash", top, "--maya", *([url] if url else [])]
     if eng != "strata":
         url = url or f"http://127.0.0.1:{common.PROFILES['engines'].get(eng, {}).get('port', 8000)}"
         try:

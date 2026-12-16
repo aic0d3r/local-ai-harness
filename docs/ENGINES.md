@@ -169,13 +169,13 @@ On desktop NVIDIA and AMD cards it is the engine for the big models the harness 
 
 | catalog | Maya setup id | files |
 |---|---|---|
-| `glm-5.3-flash` | `glm-maya-s` | Maya-S, 96.5 GB |
+| `glm-5.3-flash` | `glm-maya-xs` / `s24` / `s` / `m` / `l` | 73 / 95 / 97 / 116 / 156 GB; picked from VRAM + RAM (XS under 128 GB, S24 for 24 GB cards, S/M/L at 128/160/192 GB) |
 | `deepseek-1214-maya-xs` | `deepseek-1214-maya-xs` | Maya-XS, ~121 GB memory |
 | `deepseek` | `deepseek-maya-s` | Maya-S, 340 GB |
-| `minimax-m3.1-flash` | `minimax-maya-xs` | Maya-XS, 93 GB |
-| `hy4-flash` | `hy4-flash-maya-s` | Maya-S, 53 GB + 63.4 GB table |
+| `minimax-m3.1-flash` | `minimax-maya-xs` / `maya-s` | 93 / 122 GB; S from 160 GB |
+| `hy4-flash` | `hy4-flash-maya-xs` / `s` / `m` / `l` | 108 / 116 / 132 / 153 GB; S/M/L from 68/80/104 GB VRAM + RAM |
 | `inkling2-small` | `inkling-2-small` | IQ1_S-mix 129.7 GB or IQ2_XXS-mix 150 GB |
-| `qwen4-q4`, `inkling2-mini`, `flash-next` | `qwen4-ud-q4_k_xl`, `inkling-2-mini`, `cyber-frost` | smaller models |
+| `qwen4-q4`, `inkling2-mini`, `flash-next`, `ling-3.2-air-maya-s` | `qwen4-ud-q4_k_xl`, `inkling-2-mini`, `cyber-frost`, `ling-3.2-air-maya-s` | smaller models; Ling M/L from 56/68 GB |
 
 ```bash
 ./setup.sh                          # wizard: pick maya, then the model; scripts/install-maya.sh clones and builds it
@@ -187,13 +187,26 @@ scripts/upgrade-maya.sh             # check out the newest release, restart, che
 
 `scripts/install-maya.sh` clones Project Maya at the launcher's tested tag (`server/start-maya.sh --print-tag`, 1.2.19)
 and runs its `setup.sh --yes --no-start --model <id> --download-model`. The first build takes 20-40 minutes. The launcher
-reads `config/profiles.json` (`catalog.*.maya`, `maya_cfg`): for example GLM-5.3-Flash's config is
-`maya-maya-s-v2-iq2_xxs.json` and it serves the id `maya-maya-s-v2-iq2_xxs`. Maya reloads configs itself when its
-Models page switches models; the harness passes the saved model's config on start.
+reads `config/profiles.json` (`catalog.*.maya`, `maya_cfg`, `maya_opts`): GLM and Hy4 pick the size that fits this PC's
+VRAM + RAM (see the table above), so a 24 GB card gets Maya-XS or S24 instead of a model it cannot hold well; the chosen
+config (for example GLM-S's `maya-maya-s-v2-iq2_xxs.json`) serves its own `maya-*` id, mapped back to the catalog model
+by `common.catalog_id`. `server/start-maya.sh` also falls back to the catalog default config when only that exists.
+
+The harness recommendation on desktop NVIDIA/AMD cards (32-63 GB RAM with 56+ GB VRAM+RAM: Hy4-Flash Maya-XS; 64+ GB
+RAM with 128+ GB VRAM+RAM: GLM-5.3-Flash) picks Maya, while Strata keeps the small-model boxes and the 128 GB-VRAM
+Flash-Next route.
+
+**Ablation.** Maya ships a refusal-direction file for GLM-5.3-Flash, DeepSeek-V4.1-Flash/1214, MiniMax-M3.1-Flash,
+Inkling 2 Mini and Qwen4-35B-A3B. `./harness config -> ablation` saves on/off in `harness-maya-ablation`, reruns Maya's
+setup with `--setup --ablation on|off` (a few KB direction file, no model download) and patches the config's
+`ablate.default` when on; the config menu shows the row only for models with a direction file.
 
 `scripts/upgrade-maya.sh [tag]` fetches tags, checks out the release, restarts Maya (Maya recompiles changed engine
 sources at start), runs `scripts/engine-acceptance.py` (answer + decode above 15 t/s) and rolls back on failure. A
 passing upgrade writes `MAYA_TAG` and `PREV_MAYA_TAG` to `harness-pins`, so `./harness config` offers the rollback.
+`./harness prune maya` lists model folders under Maya's models directory that no installed `maya-*.json` config
+references; configured model folders and the checkout are never offered. `./harness monitor` runs
+`scripts/halogen-top.sh --maya`, which reads Maya's `/metrics/prometheus` (llama-server names plus `maya:*` counters).
 Reported user speeds on desktop cards (self-reported, mixed Maya releases and quants): GLM-5.3-Flash 27 t/s on one RTX
 3090, 44-45 t/s on two R9700s, 148.6 t/s on two RTX 5090s plus an RTX 4090; DeepSeek-V4.1-Flash 44 t/s on an RTX 4090
 and 18 t/s on an RX 7900 XTX; Qwen4-35B-A3B 139 t/s on an RX 7900 XTX. None of these was measured on this box. On

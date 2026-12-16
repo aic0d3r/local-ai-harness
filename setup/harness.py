@@ -156,7 +156,23 @@ def cmd_recommend(a):
 
 def cmd_model_info(a):
     """One catalog field of a model (start-strata.sh and install-strata.sh read it); exit 1 when the model or field is not there."""
-    v = common.catalog().get(a.id, {}).get(a.field)
+    e = common.catalog().get(a.id, {})
+    if a.field in ("maya", "maya_cfg", "maya_label", "maya_gb", "maya_default", "maya_cfg_default"):
+        if a.field in ("maya_default", "maya_cfg_default"):
+            v = e.get("maya" if a.field == "maya_default" else "maya_cfg")
+        elif e.get("maya_opts"):
+            t = _hw.maya_target(a.id)
+            v = {"maya": t.get("id"), "maya_cfg": t.get("cfg"), "maya_label": t.get("label"), "maya_gb": t.get("gb")}[a.field]
+        else:
+            v = {"maya": e.get("maya"), "maya_cfg": e.get("maya_cfg"), "maya_label": e.get("maya_label"), "maya_gb": e.get("maya_gb")}[a.field]
+        if v is None or v == "":
+            sys.exit(1)
+        print(v)
+        return
+    if a.field == "maya_ablate":
+        print("1" if common.maya_supports_ablation(a.id) else "0")
+        return
+    v = e.get(a.field)
     if v is None:
         sys.exit(1)
     print(" ".join(v) if isinstance(v, list) else v)
@@ -469,10 +485,12 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
             plan["weights"], plan["weights_gb"] = "gufo", common.WEIGHTS_ENGINES["gufo"][1]
     if engine == "maya" and not maya_installed():
         m = common.engine_model("maya")
+        tgt = _hw.maya_target(m)
         free = common.free_gb(os.path.expanduser("~"))
-        gb = common.engine_download_gb("maya", m) or 0
+        gb = tgt.get("gb") or common.engine_download_gb("maya", m) or 0
+        variant = f" ({tgt.get('label')})" if tgt.get("label") and tgt.get("label") != "Maya" else ""
         what = f"~{gb} GB model download" if gb else "the model files its setup fetches"
-        if not yes(f"Install Maya for {common.model_name(m)}? not installed yet; {maya_how()}; {what}, {free} GB free",
+        if not yes(f"Install Maya for {common.model_name(m)}{variant}? not installed yet; {maya_how()}; {what}, {free} GB free",
                    False, [f"the install {maya_how()}; the model download is resumable"]):
             return None
         plan["install"] = "maya"
@@ -1244,7 +1262,7 @@ def plan_steps(eng, plan, no_tune=False, upgrade="", loose=(), pins=(), osmos_up
             f"install Strata with {common.catalog()[ms]['label']} (" + ("reuses weights on disk)" if _hw.has_weights("strata", ms) else f"its setup downloads ~{common.engine_download_gb('strata', ms)} GB, resumable{reuse_suffix('strata', ms)})") if ms != common.DEFAULT_MODEL else
             f"install Strata for the {common.weights_pref()} weights (" + ("orca-uncensored in place" if common.weights_pref() == "abliterated" else "shared stock UD-Q4_K_XL in place") + ")")),
         ("install", p.get("install") == "maya" and (
-            f"install Maya with {common.model_name(p.get('maya_model') or common.engine_model('maya'))} (~{common.engine_download_gb('maya', p.get('maya_model') or common.engine_model('maya'))} GB model download, {free}, first build 20-40 min)")),
+            f"install Maya with {common.model_name(p.get('maya_model') or common.engine_model('maya'))} ({_hw.maya_target(p.get('maya_model') or common.engine_model('maya')).get('label')}, ~{_hw.maya_target(p.get('maya_model') or common.engine_model('maya')).get('gb')} GB model download, {free}, first build 20-40 min)")),
         ("upgrade", upgrade and not (osmos_upgrade_first or strata_upgrade_in_install) and f"upgrade {upgrade}"),
         ("start", None if (plan and upgrade and not (osmos_upgrade_first or strata_upgrade_in_install)) else
          (f"restart {common.ename(eng)} on {common.engine_model_label(eng, common.engine_model(eng))}" if eng in plan["stop"] else f"start {common.ename(eng)}")

@@ -81,6 +81,36 @@ def gufo_ctx(quant, cap):
     return ctx_for_spare(cap["fast_gb"] - q["gib"] - common.PROFILES["recommend"]["extras_gb"]) or tiers[-1]["ctx"]
 
 
+def maya_target(model, hw=None, cap=None):
+    """Maya setup id/config/label/download for model on this box: the variant that fits VRAM+RAM (GLM and Hy4
+    have XS/S/M/L sizes; MiniMax and Ling have two), else the catalog's static default. -> {id, cfg, label, gb}."""
+    entry = common.catalog().get(model) or common.catalog().get(common.catalog_id(model)) or {}
+    opts = entry.get("maya_opts") or []
+    fallback = {"id": entry.get("maya"), "cfg": entry.get("maya_cfg"), "label": "Maya", "gb": entry.get("download_gb")}
+    if not opts:
+        return fallback
+    hw, cap = hw or hardware(), cap or capacity()
+    if hw.get("gpu") not in ("amd", "nvidia") or not cap:
+        return fallback
+    vram, ram = float(cap.get("vram_gb") or 0), mem_gb(hw)
+    unified = "Strix Halo" in str(cap.get("gpu_name", "")) or "Gorgon Halo" in str(cap.get("gpu_name", ""))
+    if not unified and vram <= 0:
+        return fallback  # failed probe: keep the static default rather than guess
+    total = ram if unified else ram + vram
+    if unified and total >= 120:  # a 128 GB Halo reports ~124 GB for system RAM
+        total += 4
+    if total <= 0:
+        return fallback
+    if model == "glm-5.3-flash":
+        if total >= 192: want = "glm-maya-l"
+        elif total >= 160: want = "glm-maya-m"
+        elif total >= 128: want = "glm-maya-s24" if (not unified and 0 < vram <= 24) else "glm-maya-s"
+        else: want = "glm-maya-xs"
+        return next((o for o in opts if o["id"] == want), fallback)
+    fits = [o for o in opts if total >= o.get("min_gb", 0)]
+    return fits[-1] if fits else opts[0]
+
+
 def recommend(hw, cap):
     """-> {engine|None, model, quant, ctx, kv, tested, download_gb, why}. Table in config/profiles.json ("recommend" and
     "catalog"). Flash-Next on a 128 GB Strix Halo or 128 GB+ of VRAM, Inkling 2 Mini below that (CIRU on a Strix Halo,
@@ -121,6 +151,16 @@ def recommend(hw, cap):
                 return none(f"{vram} GB VRAM + {ram} GB RAM: Strata's UD-Q4_K_XL (the abliterated weights) needs ~{R['strata_min_gb']} GB of RAM and VRAM together to keep every expert in memory (Strata's figure)")
             return out(engine="strata", model=common.DEFAULT_MODEL, download_gb=common.quant_gb(common.DEFAULT_QUANT),
                        why=f"{vram} GB VRAM + {ram} GB RAM: Strata runs the abliterated Flash-Next you chose (UD-Q4_K_XL layout).{small}")
+        # desktop GPUs with enough VRAM+RAM for a big model (GLM-5.3-Flash, DeepSeek-1214, MiniMax about 128 GB
+        # recommended): Maya; Strata keeps the small-model boxes and the 128 GB-VRAM Flash-Next route
+        # smaller desktop boxes (32-63 GB RAM) where Hy4-Flash Maya-XS fits keep Maya too; GLM-XS needs 64 GB RAM
+        maya_mid = ("glm-5.3-flash" if ram >= 64 and ram + vram >= 128 else
+                    "hy4-flash" if 32 <= ram < 64 and ram + vram >= 56 else None)
+        if hw.get("gpu") in ("amd", "nvidia") and 0 < vram < R["flash_next_min_vram_gb"] and maya_mid:
+            mid = maya_mid
+            mt = maya_target(mid, hw, cap)
+            return out(engine="maya", model=mid, quant=mt.get("label"), ctx=cat[mid].get("ctx"), download_gb=mt.get("gb") or 0,
+                       why=f"{vram:g} GB VRAM + {ram:g} GB RAM: Maya {mt.get('label')} runs {common.model_name(mid)} (big-model engine: GLM-5.3-Flash, DeepSeek-V4.1-Flash-1214, MiniMax, Hy4; Strata stays the small-model pick)")
         order = R["strata_order"] if vram >= R["flash_next_min_vram_gb"] else R["inkling_order"]
         for mid in order:  # the biggest pack whose RAM need (experts + ~10 GB, Strata's rule) fits
             if ram >= cat[mid]["ram_gb"]:
@@ -241,12 +281,13 @@ def has_weights(engine, model):
         fn = f"{'Huihui-' if common.weights_pref() == 'abliterated' else ''}Qwen3.8-27B{'-abliterated' if common.weights_pref() == 'abliterated' else ''}-UD-{q}_K_XL.gguf"
         return any(os.path.isfile(os.path.join(d, fn)) for d in (os.path.join(home, "LLMBench", "models", "qwen38-27b"), os.path.join(home, "models", "qwen38-27b")))
     if engine == "maya":
-        d, cfg = common.maya_dir(), cat.get(model, {}).get("maya_cfg")
+        d = common.maya_dir()
         if not d or not os.path.isdir(d):
             return False
-        bases = [cfg[:-5]] if cfg and cfg.endswith(".json") else []
-        if cat.get(model, {}).get("maya"):
-            bases.append("maya-" + cat[model]["maya"])
+        e = cat.get(model, {})
+        configs = [e.get("maya_cfg")] + [o.get("cfg") for o in e.get("maya_opts", ())]
+        ids = [e.get("maya")] + [o.get("id") for o in e.get("maya_opts", ())]
+        bases = [c[:-5] for c in configs if c and c.endswith(".json")] + ["maya-" + i for i in ids if i]
         return any(os.path.isfile(os.path.join(d, base + suf + ".json")) for base in bases for suf in ("", "-hip", "-metal", "-intel"))
     if engine == "strata" and cat.get(model, {}).get("strata"):
         fam, size = cat[model]["strata"][:2]  # a family folder holds every size of it (Inkling-2-Mini-SQ-20.strata.done): match the size
@@ -372,6 +413,7 @@ def model_rows(ids, engine, cur, name=None, groups=None):
     groups: {id: its quants}, a row per model: download and RAM span the quants, 'current' if any of them is."""
     cat, name, groups = common.catalog(), name or common.model_name, groups or {}
     dl = lambda m: (common.PROFILES["recommend"]["halogen_download_gb"] if m == common.DEFAULT_MODEL else cat[m].get("halogen_gb")) if engine == "halogen" else \
+        maya_target(m).get("gb") if engine == "maya" and cat[m].get("maya_opts") else \
         common.engine_download_gb(engine, m) or (common.quant_gb(common.DEFAULT_QUANT) if m == common.DEFAULT_MODEL else None)  # noqa: E731
     ram = lambda m: (cat[m].get("ram_gb") or (common.PROFILES["recommend"]["strata_min_gb"] if m == common.DEFAULT_MODEL else None)) if engine == "strata" else None  # noqa: E731
 

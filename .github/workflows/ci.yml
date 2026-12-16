@@ -57,3 +57,4 @@ jobs:
           bash tests/upgrade-halogen.test.sh
           bash tests/upgrade-gufo.test.sh
           bash tests/upgrade-ciru.test.sh
+          bash tests/upgrade-maya.test.sh

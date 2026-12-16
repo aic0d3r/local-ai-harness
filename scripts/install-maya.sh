@@ -16,6 +16,8 @@ ID=$(python3 "$HP" model-info "$MODEL_ID" maya 2>/dev/null) || { MODEL_ID=glm-5.
 LABEL=$(python3 "$HP" model-info "$MODEL_ID" label 2>/dev/null | cut -d'(' -f1 | sed 's/[[:space:]]*$//'); LABEL=${LABEL:-$MODEL_ID}
 WHAT=$(python3 "$HP" model-info "$MODEL_ID" maya_label 2>/dev/null)
 GB=$(python3 "$HP" model-info "$MODEL_ID" maya_gb 2>/dev/null || python3 "$HP" model-info "$MODEL_ID" download_gb 2>/dev/null)
+ABLATE="${MAYA_ABLATION:-$(cat "$AGENT_DIR/harness-maya-ablation" 2>/dev/null)}"
+case "$ABLATE" in on|off) [ "$(python3 "$HP" model-info "$MODEL_ID" maya_ablate 2>/dev/null)" = 1 ] || ABLATE="" ;; *) ABLATE="" ;; esac
 
 if MAYA_MODEL=$MODEL_ID bash "$START" --check 2>/dev/null && [ "${MAYA_REINSTALL:-0}" != 1 ]; then
   echo "  Maya already installed for $MODEL_ID ($ID)"; exit 0
@@ -58,9 +60,28 @@ fi
 
 EXTRA=()
 [ -n "${MAYA_MODELS_DIR:-}" ] && EXTRA+=(--models-dir "$MAYA_MODELS_DIR")
-echo "  Maya setup: $DIR/setup.sh --yes --no-start --model $ID --download-model"
+[ "${MAYA_REINSTALL:-0}" = 1 ] && EXTRA+=(--setup)
+[ -n "$ABLATE" ] && EXTRA+=(--ablation "$ABLATE")
+echo "  Maya setup: $DIR/setup.sh --yes --no-start --model $ID --download-model${ABLATE:+ --ablation $ABLATE}"
 BROWSER=true MAYA_NO_OPEN=1 bash "$DIR/setup.sh" --yes --no-start --model "$ID" --download-model "${EXTRA[@]}" < /dev/null \
   || { echo "  Maya setup failed - re-run to resume, or run ./setup.sh in $DIR to see its questions" >&2; exit 1; }
-[ -n "$(MAYA_MODEL=$MODEL_ID bash "$START" --print-config 2>/dev/null)" ] \
-  || { echo "  Maya setup finished but wrote no config for $MODEL_ID ($ID) in $DIR" >&2; exit 1; }
-echo "  Maya installed in $DIR ($MODEL_ID: $ID)"
+CFG=$(MAYA_MODEL=$MODEL_ID bash "$START" --print-config 2>/dev/null)
+[ -n "$CFG" ] || { echo "  Maya setup finished but wrote no config for $MODEL_ID ($ID) in $DIR" >&2; exit 1; }
+if [ -n "$ABLATE" ]; then
+  python3 - "$CFG" "$ABLATE" <<'PY'
+import json, sys
+p, want = sys.argv[1], sys.argv[2]
+yy = json.load(open(p))
+a = yy.get("ablate")
+if want == "on":
+    if isinstance(a, dict):
+        a["default"] = True
+        json.dump(yy, open(p, "w"), indent=1)
+    else:
+        print("  ! Maya has no refusal-direction file for this model in its config; ablation stays off")
+elif want == "off":
+    yy.pop("ablate", None)
+    json.dump(yy, open(p, "w"), indent=1)
+PY
+fi
+echo "  Maya installed in $DIR ($MODEL_ID: $ID${ABLATE:+, ablation $ABLATE})"

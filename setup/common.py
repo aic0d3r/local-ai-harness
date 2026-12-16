@@ -255,6 +255,41 @@ def weights_pref():
 VISION = os.path.join(AGENT, "harness-vision")
 
 
+# ---------- Maya refusal ablation: one saved answer, applied by Maya's own --ablation setup ----------
+MAYA_ABLATION = os.path.join(AGENT, "harness-maya-ablation")
+MAYA_ABLATE_MODELS = ("glm-5.3-flash", "deepseek", "deepseek-1214-maya-xs", "minimax-m3.1-flash", "inkling2-mini", "qwen4-q4")
+
+
+def maya_ablation_pref():
+    """Saved Maya ablation answer: 'on', 'off', or '' when not asked yet."""
+    try:
+        v = open(MAYA_ABLATION).read().strip()
+        return v if v in ("on", "off") else ""
+    except OSError:
+        return ""
+
+
+def maya_supports_ablation(model):
+    """Catalog model Maya can load a refusal-direction file for (the setup downloads it, ~few KB)."""
+    cid = catalog_id(model) if model else ""
+    return "maya" in catalog().get(cid, {}).get("engines", ()) and cid in MAYA_ABLATE_MODELS
+
+
+def maya_ablation_on(model=None):
+    """Whether Maya's refusal direction defaults on: saved answer, else the installed config's ablate.default."""
+    p = maya_ablation_pref()
+    if p:
+        return p == "on"
+    cfg = launcher_out("server/start-maya.sh", "--print-config", MAYA_MODEL=model or "")
+    if cfg:
+        try:
+            a = json.load(open(cfg)).get("ablate")
+            return isinstance(a, dict) and a.get("default") is True
+        except (OSError, ValueError):
+            pass
+    return False
+
+
 def vision_on():
     try:
         return open(VISION).read().strip() != "0"

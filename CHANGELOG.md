@@ -7,6 +7,11 @@
 
 ### Added
 - Project Maya support (`maya`): `server/start-maya.sh`, `scripts/install-maya.sh` (clones the tested release 1.2.19 and runs Maya's setup), `scripts/upgrade-maya.sh` (checks out releases, restarts, runs acceptance, rolls back on failure and pins `MAYA_TAG` for `./harness config` rollback), `./setup.sh --maya [url]`, `setup.ps1 -Engine maya`, and Maya detection on its shared `:8080` port by `/health`'s `max_context`. Catalog entries cover GLM-5.3-Flash, DeepSeek-V4.1-Flash-1214, DeepSeek-V4.1-Flash, MiniMax-M3.1-Flash, Hy4-Flash, Inkling 2 Small, Inkling 2 Mini, Qwen4-35B-A3B, Ling-3.2-air and CYBER-FROST Flash-Next.
+- Maya hardware-aware model sizes: GLM-5.3-Flash and Hy4-Flash gain `maya_opts` variants (XS/S24/S/M/L and XS/S/M/L) chosen from VRAM + RAM, with MiniMax and Ling also picking their larger size on bigger boxes; `model-info` exposes the dynamic `maya`/`maya_cfg` and `server/start-maya.sh` falls back to the default config.
+- Maya ablation toggle in `./harness config` (`ablation on|off`): reruns Maya's setup with `--ablation`, sets `ablate.default` for GLM-5.3-Flash, DeepSeek, MiniMax, Inkling 2 Mini and Qwen4, and keeps the choice in `harness-maya-ablation`.
+- Maya pruning and monitoring: `./harness prune maya` finds unreferenced model folders under Maya's models root without touching configured models or the checkout, and `./harness monitor` uses `scripts/halogen-top.sh --maya` for Maya's `/metrics/prometheus`.
+- Desktop Maya recommendation in `./harness recommend`: 32-63 GB RAM with 56+ GB VRAM+RAM recommends Hy4-Flash Maya-XS, and 64+ GB RAM with 128+ GB VRAM+RAM recommends GLM-5.3-Flash; Strata keeps small-model boxes and the 128 GB-VRAM Flash-Next route.
+- CI coverage: `tests/upgrade-maya.test.sh` (upgrade, local edits, conflict refusal, slow-decode and dead-start rollbacks, non-Maya server on the port) runs in CI, and `tests/e2e-setup.sh` tests `setup.sh --maya` against a Maya-shaped stub.
 
 ## 2.12.0 - 2026-12-16
 

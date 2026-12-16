@@ -117,5 +117,21 @@ kill "$STUB" 2>/dev/null; wait "$STUB" 2>/dev/null; STUB=0
 run python3 "$REPO/setup/harness.py" verify strata stub-model >/dev/null 2>&1; V2=$?
 check "./harness verify fails (exit 1) once the engine is gone" '[ "$V2" = 1 ]'
 
+echo "== setup.sh --maya (pi-only install against a Maya-shaped stub)"
+STUB_MAYA=1 python3 "$REPO/tests/windows-vm/stub-engine.py" 127.0.0.1 $PORT >/dev/null 2>&1 & STUB=$!
+for _ in $(seq 1 20); do (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null && break; sleep 0.25; done
+mayaenv(){ env -i HOME="$H" PI_HOME="$H/maya" PATH="$H/bin:/usr/bin:/bin:/usr/local/bin" "$@"; }
+OUTM=$(mayaenv bash "$REPO/setup.sh" --maya "http://127.0.0.1:$PORT" --no-sidecar < /dev/null 2>&1); RCM=$?
+MA="$H/maya/agent"
+check "setup.sh --maya exits 0" '[ "$RCM" = 0 ]'
+check "models.json has the maya provider and the Maya stub model at 65536" \
+  'python3 -c "import json,sys; m=json.load(open(sys.argv[1]))[\"providers\"][\"maya\"][\"models\"][0]; sys.exit(m[\"id\"]!=\"maya-maya-s-v2-iq2_xxs\" or m[\"contextWindow\"]!=65536)" "$MA/models.json"'
+check "the active profile names maya (not strata) on :$PORT" \
+  'python3 -c "import json,sys; f=json.load(open(sys.argv[1])); sys.exit(f[\"engine\"]!=\"maya\" or f[\"provider\"]!=\"maya\")" "$MA/harness-profile.json"'
+DOCM=$(mayaenv bash "$REPO/setup.sh" --doctor < /dev/null 2>&1); RCDM=$?
+check "setup.sh --doctor passes on the maya install and detects it on the shared port" \
+  '[ "$RCDM" = 0 ] && echo "$DOCM" | grep -q "maya up (:8080)" && echo "$DOCM" | grep -q "maya answered" && echo "$DOCM" | grep -q "doctor: all checks passed"'
+kill "$STUB" 2>/dev/null; wait "$STUB" 2>/dev/null; STUB=0
+
 if [ "$fails" -gt 0 ]; then echo; echo "setup output:"; echo "$OUT" | tail -40; echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"

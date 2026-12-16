@@ -1,5 +1,5 @@
 """Interactive ./harness config menu and saved-choice helpers split out of harness.py."""
-import os, sys
+import os, subprocess, sys
 import benchmarks, common, hw as _hw, tui, upkeep
 
 _h = None  # bound by harness.py to itself (works under both __main__ and `import harness`)
@@ -19,7 +19,8 @@ def choices_items(eng=None):
     weights = [] if ink and not common.has_abl(eng, cm) or eng in ("halogen", "gufo", "strata", "llamacpp", "maya") and not common.has_abl(eng, common.engine_model(eng)) else [f"weights {common.weights_pref()}"]
     preset = [f"preset {common.ciru_preset()}"] if eng and common.ciru_preset_switch(eng) else []
     q5k = [f"q5k-dense {'on' if osmos_q5k_dense_on(cm) else 'off'}"] if eng == "osmos" and cm.startswith("deepseek-1214") else []
-    return [f"model {model}", *weights, *preset, *q5k, f"sidecar {'on' if common.sidecar_on(eng) else 'off'}",
+    abl = [f"ablation {'on' if common.maya_ablation_on(_hw.menu_model(eng)) else 'off'}"] if eng == "maya" and common.maya_supports_ablation(_hw.menu_model(eng)) else []
+    return [f"model {model}", *weights, *preset, *q5k, *abl, f"sidecar {'on' if common.sidecar_on(eng) else 'off'}",
             f"voice {'on' if common.jget(common.EXTRAS, {}).get('voice') else 'off'}", f"update check {'on' if common.update_pref() == '1' else 'off'}", f"bench sharing {'off' if benchmarks.share_pref() == '0' else 'ask'}"]
 
 
@@ -149,6 +150,8 @@ def _config_menu():
         upd_desc = ("update available · never installs" if newer else "up to date · never installs") if upd == "1" else "never installs"
         q5k_1214 = eng == "osmos" and _hw.menu_model("osmos").startswith("deepseek-1214")
         q5k_on = osmos_q5k_dense_on(_hw.menu_model("osmos")) if q5k_1214 else False
+        may_abl = eng == "maya" and common.maya_supports_ablation(_hw.menu_model("maya"))
+        may_abl_on = common.maya_ablation_on(_hw.menu_model("maya")) if may_abl else False
         # (key, name, value, what it means), grouped under a title row each; Esc or q closes, so there is no done row
         groups = {"what runs": [
             # gufo, Strata, strix-llama.cpp: the model row below names the model
@@ -167,6 +170,7 @@ def _config_menu():
             ("sandbox", "sandbox", common.jget(common.EXTRAS, {}).get("sandbox", "relaxed"),
                 "bash bwrap when tainted"),
             *([("vision", "vision", "on" if common.vision_on() else "off", "image input; off frees ~1 GB, next start")] if eng and common.vision_switch(eng) else []),
+            *([("maya-ablate", "ablation", "on" if may_abl_on else "off", "Maya refusal direction; reruns its setup, next start")] if may_abl else []),
             ("update", "update check", "on" if upd == "1" else "off", upd_desc),
             ("share", "bench sharing", "off" if benchmarks.share_pref() == "0" else "ask", "offer to post probe speeds"),
             *([("osmos-budget", "osmos memory", *osmos_budget_row())] if eng == "osmos" else []),
@@ -259,6 +263,34 @@ def _config_menu():
                 print("  voice off (nothing uninstalled; /speak and /talk stay available)")
             else:
                 _h.install_extensions((common.active() or {}).get("engine", "halogen"), ["--voice"], verbose=False, launch=False)  # never start an engine from a toggle
+        elif k == "maya-ablate":
+            new_on = not may_abl_on
+            old_pref = common.maya_ablation_pref()
+            os.makedirs(common.AGENT, exist_ok=True)
+            open(common.MAYA_ABLATION, "w").write(("on" if new_on else "off") + "\n")
+            print(f"  saved: Maya ablation {'on' if new_on else 'off'}")
+            if not tui.ask_yn(f"Apply Maya ablation {'on' if new_on else 'off'} now? reruns Maya's setup and restarts it", True):
+                continue
+            running = {x["engine"]: x for x in _hw.detect()["engines"]}
+            was = "maya" in running
+            others = {k: v for k, v in running.items() if k != "maya"}
+            if was and not _h.stop_engine("maya", running):
+                if old_pref: open(common.MAYA_ABLATION, "w").write(old_pref + "\n")
+                else: os.remove(common.MAYA_ABLATION)
+                continue
+            env = dict(os.environ, MAYA_REINSTALL="1", MAYA_ABLATION="on" if new_on else "off", MAYA_MODEL=common.engine_model("maya"))
+            if subprocess.run(["bash", os.path.join(common.REPO, "scripts", "install-maya.sh"), "--yes"], env=env).returncode:
+                if old_pref: open(common.MAYA_ABLATION, "w").write(old_pref + "\n")
+                else: os.remove(common.MAYA_ABLATION)
+                print("  ! Maya setup failed; ablation unchanged")
+                if was:
+                    plan = _h.plan_start("maya", others, ask_start=False)
+                    if plan is not None: _h.start_engine("maya", others, plan)
+                continue
+            if was:
+                plan = _h.plan_start("maya", others, ask_start=False)
+                if plan is None or not _h.start_engine("maya", others, plan):
+                    print("  ! Maya did not restart; run ./start.sh")
         elif k == "vision":
             on = not common.vision_on()
             running = {x["engine"]: x for x in _hw.detect()["engines"]}

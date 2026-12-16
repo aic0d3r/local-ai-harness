@@ -1,4 +1,5 @@
-"""python3 tests/test_maya.py - Project Maya wiring: profile/catalog mapping, launcher flags, detection and install plan."""
+"""python3 tests/test_maya.py - Project Maya wiring: profile/catalog mapping, variant choice, launcher flags, ablation,
+detection, install plan, prune inventory and monitor selection (no GPU, no real Maya)."""
 import http.server, json, os, subprocess, sys, tempfile, threading, types
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -12,9 +13,13 @@ import harness as h
 assert h.PROFILES["engines"]["maya"]["provider"] == "maya" and h.PROFILES["engines"]["maya"]["script"] == "server/start-maya.sh"
 CAT = h.catalog()
 assert "maya" in CAT["glm-5.3-flash"]["engines"] and CAT["glm-5.3-flash"]["maya"] == "glm-maya-s"
+assert [o["id"] for o in CAT["glm-5.3-flash"]["maya_opts"]] == ["glm-maya-xs", "glm-maya-s24", "glm-maya-s", "glm-maya-m", "glm-maya-l"]
+assert [o["id"] for o in CAT["hy4-flash"]["maya_opts"]] == ["hy4-flash-maya-xs", "hy4-flash-maya-s", "hy4-flash-maya-m", "hy4-flash-maya-l"]
 assert "maya" in CAT["deepseek-1214-maya-xs"]["engines"] and CAT["deepseek-1214-maya-xs"]["maya_cfg"] == "maya-deepseek-1214-maya-xs.json"
 assert h.catalog_id("maya-maya-s-v2-iq2_xxs") == "glm-5.3-flash"
 assert h.catalog_id("maya-glm-maya-s") == "glm-5.3-flash"
+assert h.catalog_id("maya-maya-s24") == "glm-5.3-flash"
+assert h.catalog_id("maya-hy4-flash-maya-l") == "hy4-flash"
 assert h.catalog_id("maya-deepseek-1214-maya-xs") == "deepseek-1214-maya-xs"
 assert h.catalog_id("maya-minimax-maya-xs") == "minimax-m3.1-flash"
 assert h.catalog_id("maya-inkling-2-mini") == "inkling2-mini"
@@ -25,6 +30,34 @@ for mid, params in (("maya-maya-s-v2-iq2_xxs", {"temperature": 1.0, "top_p": 0.9
     mp = h.entries.model_profile(mid)
     assert mp["reasoning"] and mp["samplingParams"] == params, (mid, mp)
 assert h._hw.engine_title("maya", "maya-maya-s-v2-iq2_xxs") == "maya · GLM-5.3-Flash"
+
+# hardware-aware size choice: GLM XS/S24/S/M/L and Hy4 XS/S/M/L
+def mt(model, ram, vram, name="RTX 4090"):
+    return h._hw.maya_target(model, {"gpu": "nvidia", "ram_gb": ram, "mem_gb": ram},
+                             {"gpu_name": name, "vram_gb": vram, "fast_gb": vram})
+assert mt("glm-5.3-flash", 64, 24)["id"] == "glm-maya-xs"
+assert mt("glm-5.3-flash", 104, 24)["id"] == "glm-maya-s24"
+assert mt("glm-5.3-flash", 96, 32)["id"] == "glm-maya-s"
+assert mt("glm-5.3-flash", 112, 48)["id"] == "glm-maya-m"
+assert mt("glm-5.3-flash", 128, 64)["id"] == "glm-maya-l"
+assert mt("hy4-flash", 40, 16)["id"] == "hy4-flash-maya-xs"
+assert mt("hy4-flash", 48, 24)["id"] == "hy4-flash-maya-s"
+assert mt("hy4-flash", 64, 24)["id"] == "hy4-flash-maya-m"
+assert mt("hy4-flash", 96, 24)["id"] == "hy4-flash-maya-l"
+
+# desktop recommendation picks Maya for big models (about 128 GB VRAM+RAM), Strata stays for small cards / 128 GB VRAM Flash-Next
+rec = h.recommend({"gpu": "nvidia", "ram_gb": 96, "npu": False},
+                  {"gpu_name": "NVIDIA RTX 4090", "vram_gb": 32, "fast_gb": 32, "disk_free_gb": 500})
+assert rec["engine"] == "maya" and rec["model"] == "glm-5.3-flash" and rec["quant"] == "Maya-S", rec
+rec = h.recommend({"gpu": "nvidia", "ram_gb": 48, "npu": False},
+                  {"gpu_name": "NVIDIA RTX 4060", "vram_gb": 16, "fast_gb": 16, "disk_free_gb": 500})
+assert rec["engine"] == "maya" and rec["model"] == "hy4-flash" and rec["quant"] == "Maya-XS", rec
+rec = h.recommend({"gpu": "nvidia", "ram_gb": 64, "npu": False},
+                  {"gpu_name": "NVIDIA RTX 4090", "vram_gb": 24, "fast_gb": 24, "disk_free_gb": 500})
+assert rec["engine"] == "strata" and rec["model"] == "inkling2-mini", rec
+rec = h.recommend({"gpu": "nvidia", "ram_gb": 64, "npu": False},
+                  {"gpu_name": "NVIDIA RTX 4090", "vram_gb": 128, "fast_gb": 128, "disk_free_gb": 500})
+assert rec["engine"] == "strata" and rec["model"].startswith("flash-next"), rec
 
 # checkout: launcher --print-* read the saved model's config; has_weights follows it
 MDIR = os.environ["MAYA_DIR"]
@@ -48,6 +81,13 @@ assert launch("--print-run", MAYA_MODEL="minimax-m3.1-flash").stdout.strip() == 
 assert launch("--check", MAYA_MODEL="minimax-m3.1-flash").returncode == 1
 out = launch("x", MAYA_PORT="18088").stdout.strip()
 assert out == f"--config {MDIR}/maya-maya-s-v2-iq2_xxs.json --port 18088", out
+# model-info exposes the dynamic variant fields scripts use
+assert subprocess.run(["python3", os.path.join(ROOT, "setup/harness.py"), "model-info", "glm-5.3-flash", "maya_cfg_default"],
+                      capture_output=True, text=True, env=os.environ).stdout.strip() == "maya-maya-s-v2-iq2_xxs.json"
+assert subprocess.run(["python3", os.path.join(ROOT, "setup/harness.py"), "model-info", "glm-5.3-flash", "maya_ablate"],
+                      capture_output=True, text=True, env=os.environ).stdout.strip() == "1"
+assert subprocess.run(["python3", os.path.join(ROOT, "setup/harness.py"), "model-info", "hy4-flash", "maya_ablate"],
+                      capture_output=True, text=True, env=os.environ).stdout.strip() == "0"
 
 # detection on a shared :8080: Maya's /health max_context tells it from Strata/gufo/llama.cpp
 class Mock(http.server.BaseHTTPRequestHandler):
@@ -73,25 +113,59 @@ finally:
 
 # plan_start asks to install Maya when the saved model's config is missing, and prepare_start runs install-maya.sh
 asked, ran = [], []
-real = h.tui.ask_yn, h.common.free_gb, h.subprocess.run, h.common.launcher_out
+real = h.tui.ask_yn, h.common.free_gb, h.subprocess.run, h.common.launcher_out, h._hw.maya_target
 try:
     h.tui.ask_yn = lambda q, d=False, notes=(): asked.append(q) or True
     h.common.free_gb = lambda *_: 500
     h.subprocess.run = lambda cmd, *a, **k: ran.append(cmd) or types.SimpleNamespace(returncode=0, stdout="", stderr="")
+    h.common.launcher_out = lambda *a, **k: ""
+    h._hw.maya_target = lambda *a, **k: {"id": "glm-maya-s", "cfg": "maya-maya-s-v2-iq2_xxs.json", "label": "Maya-S", "gb": 97}
     os.remove(f"{MDIR}/maya-maya-s-v2-iq2_xxs.json")
     plan = h.plan_start("maya", {}, ask_start=False)
     assert plan and plan["install"] == "maya" and plan["maya_model"] == "glm-5.3-flash", plan
-    assert asked and "Install Maya for GLM-5.3-Flash?" in asked[0] and "~100 GB" in asked[0], asked
+    assert asked and "Install Maya for GLM-5.3-Flash (Maya-S)?" in asked[0] and "~97 GB" in asked[0], asked
     assert h.prepare_start(plan, {})
     call = next(c for c in ran if "install-maya.sh" in str(c))
     assert call[-1] == "--yes", call
 finally:
-    h.tui.ask_yn, h.common.free_gb, h.subprocess.run, h.common.launcher_out = real
+    h.tui.ask_yn, h.common.free_gb, h.subprocess.run, h.common.launcher_out, h._hw.maya_target = real
 
-# scripts/install-maya.sh builds the saved model with Maya's setup and the catalog's setup id
-if os.path.exists(f"{MDIR}/maya-maya-s-v2-iq2_xxs.json"): os.remove(f"{MDIR}/maya-maya-s-v2-iq2_xxs.json")
-open(f"{MDIR}/setup.sh", "w").write('#!/bin/sh\ncase "$*" in *"--model glm-maya-s"*) echo "{}" > "$(dirname "$0")/maya-maya-s-v2-iq2_xxs.json" ;; esac\n')
+# scripts/install-maya.sh builds the saved model and applies the ablation setting
+SETUP = os.path.join(MDIR, "setup.sh")
+open(SETUP, "w").write('#!/bin/sh\nprintf "%s\\n" "$*" >> "$(dirname "$0")/args.log"\n'
+                       'case "$*" in *"--model deepseek-1214-maya-xs"*) '
+                       'printf \'{"ablate":{"file":"/x/d.gguf","default":false}}\\n\' > "$(dirname "$0")/maya-deepseek-1214-maya-xs.json" ;; esac\n')
+if os.path.exists(f"{MDIR}/maya-deepseek-1214-maya-xs.json"): os.remove(f"{MDIR}/maya-deepseek-1214-maya-xs.json")
+env = {**os.environ, "MAYA_DIR": MDIR, "MAYA_MODEL": "deepseek-1214-maya-xs", "MAYA_ABLATION": "on"}
+r = subprocess.run(["bash", os.path.join(ROOT, "scripts", "install-maya.sh"), "--yes"], capture_output=True, text=True, env=env)
+assert r.returncode == 0 and os.path.isfile(f"{MDIR}/maya-deepseek-1214-maya-xs.json"), (r.returncode, r.stdout, r.stderr)
+assert "--ablation on" in open(f"{MDIR}/args.log").read()
+assert json.load(open(f"{MDIR}/maya-deepseek-1214-maya-xs.json"))["ablate"]["default"] is True
+# off reruns setup with --ablation off and removes the direction record from the config
 r = subprocess.run(["bash", os.path.join(ROOT, "scripts", "install-maya.sh"), "--yes"], capture_output=True, text=True,
-                   env={**os.environ, "MAYA_DIR": MDIR, "MAYA_MODEL": "glm-5.3-flash"})
-assert r.returncode == 0 and os.path.isfile(f"{MDIR}/maya-maya-s-v2-iq2_xxs.json"), (r.returncode, r.stdout, r.stderr)
-print("ok: Maya profile, catalog mapping, launcher, detection and install")
+                   env={**env, "MAYA_REINSTALL": "1", "MAYA_ABLATION": "off"})
+assert r.returncode == 0 and "--ablation off" in open(f"{MDIR}/args.log").read(), (r.returncode, r.stdout, r.stderr)
+assert "ablate" not in json.load(open(f"{MDIR}/maya-deepseek-1214-maya-xs.json"))
+assert h.common.maya_supports_ablation("glm-5.3-flash") and h.common.maya_supports_ablation("qwen4-q4")
+assert not h.common.maya_supports_ablation("hy4-flash") and not h.common.maya_supports_ablation("flash-next")
+
+# prune inventory: configured model folders stay in use; an unreferenced folder under Maya's models dir is offered
+MODELS = f"{T}/maya-models"
+os.makedirs(f"{MODELS}/Maya-S/pack"); os.makedirs(f"{MODELS}/old-model/pack")
+open(f"{MODELS}/Maya-S/pack/model.gguf", "w").write("x")
+open(f"{MODELS}/old-model/pack/model.gguf", "w").write("y")
+json.dump({"installer": {"models_dir": MODELS}, "args": ["--glm-pack", f"{MODELS}/Maya-S/pack"]},
+          open(f"{MDIR}/maya-maya-s-v2-iq2_xxs.json", "w"))
+top, used = h.upkeep.maya_model_dirs()
+assert os.path.join(MODELS, "Maya-S") in used and os.path.join(MODELS, "old-model") in top, (top, used)
+os.environ["MAYA_DIR"] = MDIR
+plan = h.upkeep.weight_plan(["maya"], live={"maya"})
+assert [os.path.basename(x[2]) for x in plan] == ["old-model"], plan
+freed = h.upkeep.prune(["maya"], yes=True)
+assert freed > 0 and not os.path.exists(f"{MODELS}/old-model") and os.path.isdir(f"{MODELS}/Maya-S"), freed
+
+# monitor uses halogen-top.sh --maya
+TOP = os.path.join(os.path.realpath(ROOT), "scripts", "halogen-top.sh")
+assert h.monitor_cmd("maya") == ["bash", TOP, "--maya"]
+assert h.monitor_cmd("maya", "http://nas:8080", True) == ["bash", TOP, "--maya", "http://nas:8080"]
+print("ok: Maya profile, variants, ablation, launcher, detection, install, prune and monitor")

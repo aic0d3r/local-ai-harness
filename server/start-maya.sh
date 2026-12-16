@@ -27,15 +27,20 @@ ID=$(python3 "$HP" model-info "$MODEL" maya 2>/dev/null) || {
   ID=$(python3 "$HP" model-info "$MODEL" maya 2>/dev/null) || ID=glm-maya-s
 }
 CFG_NAME=$(python3 "$HP" model-info "$MODEL" maya_cfg 2>/dev/null) || CFG_NAME="maya-$ID.json"
+STATIC_ID=$(python3 "$HP" model-info "$MODEL" maya_default 2>/dev/null) || STATIC_ID="$ID"
+STATIC_CFG=$(python3 "$HP" model-info "$MODEL" maya_cfg_default 2>/dev/null) || STATIC_CFG="maya-$STATIC_ID.json"
 
 cfg_file() {
   if [ -n "${MAYA_CONFIG:-}" ]; then [ -f "$MAYA_CONFIG" ] && echo "$MAYA_CONFIG"; return 0; fi
   [ -n "$DIR" ] || return 0
-  local base=${CFG_NAME%.json} f
-  for f in "$DIR/$base.json" "$DIR/$base-hip.json" "$DIR/$base-metal.json" "$DIR/$base-intel.json" "$DIR/maya-$ID.json" \
-           "$DIR/maya-$ID-hip.json" "$DIR/$CFG_NAME"; do
-    [ -f "$f" ] && { echo "$f"; return 0; }
+  local base f
+  for base in "${CFG_NAME%.json}" "${STATIC_CFG%.json}" "maya-$ID" "maya-$STATIC_ID"; do
+    for f in "$DIR/$base.json" "$DIR/$base-hip.json" "$DIR/$base-metal.json" "$DIR/$base-intel.json"; do
+      [ -f "$f" ] && { echo "$f"; return 0; }
+    done
   done
+  [ -f "$DIR/$CFG_NAME" ] && { echo "$DIR/$CFG_NAME"; return 0; }
+  [ -f "$DIR/$STATIC_CFG" ] && { echo "$DIR/$STATIC_CFG"; return 0; }
   return 0
 }
 
@@ -50,7 +55,7 @@ case "${1:-}" in
       if [ -f "$RUN" ]; then echo "$RUN"; else echo "$CFG"; fi
       exit 0
     fi
-    for RUN in "$DIR/run-$(basename "${CFG_NAME%.json}").sh" "$DIR/run-maya-$ID.sh"; do
+    for RUN in "$DIR/run-$(basename "${CFG_NAME%.json}").sh" "$DIR/run-$(basename "${STATIC_CFG%.json}").sh" "$DIR/run-maya-$ID.sh" "$DIR/run-maya-$STATIC_ID.sh"; do
       [ -n "$DIR" ] && [ -f "$RUN" ] && { echo "$RUN"; exit 0; }
     done
     exit 0 ;;
