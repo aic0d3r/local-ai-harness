@@ -62,7 +62,20 @@ EXTRA=()
 [ -n "${MAYA_MODELS_DIR:-}" ] && EXTRA+=(--models-dir "$MAYA_MODELS_DIR")
 [ "${MAYA_REINSTALL:-0}" = 1 ] && EXTRA+=(--setup)
 [ -n "$ABLATE" ] && EXTRA+=(--ablation "$ABLATE")
-echo "  Maya setup: $DIR/setup.sh --yes --no-start --model $ID --download-model${ABLATE:+ --ablation $ABLATE}"
+[ "${MAYA_DOWNLOAD_EXTRAS:-0}" = 1 ] && EXTRA+=(--download-extras)
+[ "${MAYA_NO_BUILD:-0}" = 1 ] && EXTRA+=(--no-build)
+echo "  Maya setup: $DIR/setup.sh --yes --no-start --model $ID --download-model ${EXTRA[*]}"
+case "$ID" in
+  qwen4-*)
+    if [ "${1:-}" != --yes ] || [ "${MAYA_PREVIEW:-0}" = 1 ]; then
+      echo "  What Maya would download and build (plan only, nothing changed yet):"
+      BROWSER=true MAYA_NO_OPEN=1 bash "$DIR/setup.sh" --yes --plan --model "$ID" --download-model "${EXTRA[@]}" \
+        < /dev/null 2>&1 | sed 's/^/    /' || true
+    fi ;;
+esac
+if [ "${1:-}" != --yes ]; then
+  prompt_yn "run Maya's setup now?" y || { echo "  aborted" >&2; exit 1; }
+fi
 BROWSER=true MAYA_NO_OPEN=1 bash "$DIR/setup.sh" --yes --no-start --model "$ID" --download-model "${EXTRA[@]}" < /dev/null \
   || { echo "  Maya setup failed - re-run to resume, or run ./setup.sh in $DIR to see its questions" >&2; exit 1; }
 CFG=$(MAYA_MODEL=$MODEL_ID bash "$START" --print-config 2>/dev/null)
