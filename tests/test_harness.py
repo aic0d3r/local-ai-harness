@@ -2577,6 +2577,7 @@ assert h.benchmarks.pick_streams(rate({1: 100, 2: 104}), progress=prog.append) =
 assert h.benchmarks.pick_streams(rate({1: 95, 2: 150, 4: 190, 8: 200})) == (4, 190)
 assert h.benchmarks.pick_streams(rate({1: 95, 2: 150, 4: 190, 8: 240})) == (8, 240)
 assert h.benchmarks.auto_parallel("llamacpp", 8) == 7 and h.benchmarks.auto_parallel("llamacpp", 4) == 3 and h.benchmarks.auto_parallel("llamacpp", 1) == 1
+assert h.benchmarks.auto_parallel("osmos", 8) == 4 and h.benchmarks.auto_parallel("osmos", 4) == 3 and h.benchmarks.auto_parallel("osmos", 1) == 1
 assert h.benchmarks.parallel_line("llamacpp", {"streams": 1, "streams_tps": 100.0}) == ""
 assert "parallel: 8 streams -> 366.5 t/s total (45.8/stream) · subagents auto=7" in h.benchmarks.parallel_line("llamacpp", {"streams": 8, "streams_tps": 366.5})
 h.jput(os.path.join(h.AGENT, "harness-profile.json"), {})

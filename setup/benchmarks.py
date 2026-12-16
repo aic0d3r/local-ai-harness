@@ -106,10 +106,11 @@ def pick_streams(agg, gain=1.15, progress=None):
 
 
 def auto_parallel(eng, streams):
-    """Default parallel subagent count when config is 'auto': CIRU preset override, else max(1, streams - 1), else 4."""
+    """Default parallel subagent count when config is 'auto': CIRU preset override, else max(1, streams - 1) (capped at 4 on osmos), else 4."""
     if eng and common.ciru_preset_switch(eng):
         return common.CIRU_PRESETS[common.ciru_preset()][3]
-    return max(1, streams - 1) if type(streams) is int and streams >= 1 else 4
+    n = max(1, streams - 1) if type(streams) is int and streams >= 1 else 4
+    return min(4, n) if eng == "osmos" else n
 
 
 def parallel_line(eng, tuned):

@@ -38,7 +38,7 @@ const concurrency = (): number => {
 	};
 	const ex = read("harness-extras.json"), prof = read("harness-profile.json");
 	const preset = prof.engine === "ciru" && (prof.model === "Qwen4-35B-A3B-Ciru-MASTERCLASS" || prof.model === "Qwen4-35B-A3B-Ciru-CROWN") ? (ex.ciru_preset || "balanced") : undefined;
-	return workersFor(ex.parallel, prof.streams, preset);
+	return workersFor(ex.parallel, prof.streams, preset, prof.engine);
 };
 const COLLAPSED_ITEM_COUNT = 10;
 const PER_TASK_OUTPUT_CAP = 50 * 1024;

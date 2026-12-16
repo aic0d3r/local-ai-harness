@@ -60,6 +60,11 @@ test("parallel workers: the config number wins, else preset, else max(1, streams
 	expect(workersFor("auto", 8, "64gb")).toBe(2);
 	expect(workersFor(6, 8, "interactive")).toBe(6);
 	expect(workersFor("auto", 8, "unknown")).toBe(7);
+	// osmos caps auto workers at 4 (keeps per-stream speed and avoids SSD/RAM contention); explicit numeric still wins
+	expect(workersFor("auto", 8, undefined, "osmos")).toBe(4);
+	expect(workersFor("auto", 4, undefined, "osmos")).toBe(3);
+	expect(workersFor("auto", 1, undefined, "osmos")).toBe(1);
+	expect(workersFor(6, 8, undefined, "osmos")).toBe(6);
 });
 
 test("empty or failed subagent detection catches exit-0 with 0 tokens and no text", () => {

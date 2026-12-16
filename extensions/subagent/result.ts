@@ -30,11 +30,12 @@ export const withPrevious = (task: string, previous: string): string => task.rep
 const CIRU_PRESET_WORKERS: Record<string, number> = { balanced: 4, interactive: 2, "long-1m": 2, "64gb": 2 };
 
 /** Parallel tasks run at once: the `./harness config -> parallel` number, else the active CIRU MASTERCLASS preset's
- *  default, else max(1, streams - 1) from `./harness tune` (keeps the main session's slot), else 4 when unprobed. */
-export const workersFor = (pref: unknown, streams: unknown, ciruPreset?: unknown): number => {
+ *  default, else max(1, streams - 1) from `./harness tune` (capped at 4 on osmos to avoid SSD/RAM contention), else 4 when unprobed. */
+export const workersFor = (pref: unknown, streams: unknown, ciruPreset?: unknown, engine?: unknown): number => {
 	const n = (v: unknown) => (Number.isInteger(v) && (v as number) >= 1 ? (v as number) : 0);
 	const p = typeof ciruPreset === "string" ? CIRU_PRESET_WORKERS[ciruPreset] : 0;
-	return n(pref) || p || (n(streams) ? Math.max(1, n(streams) - 1) : 4);
+	const auto = n(streams) ? Math.max(1, n(streams) - 1) : 4;
+	return n(pref) || p || (engine === "osmos" ? Math.min(4, auto) : auto);
 };
 
 /** One-line parallel performance suffix: worker count, wall time, aggregate output tok/s, and prefix-cache hit %. */

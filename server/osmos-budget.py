@@ -36,13 +36,21 @@ def mode():
 
 
 def fill_default():
-    """fill_gib for a pack that sets none. 4 over osmos's own 8 measured +6% decode, +3.5% prefill on osmos-evo
-    (0.15.1, 128 GB Strix Halo, 2026-11-23: budget 94.82 -> 98.73 GiB); the sidecar needs ~6 GiB when it wakes, so 8 unless it is off."""
+    """fill_gib for a pack that sets none: OSMOS_FILL_GIB (>0) if set, else 8 (osmos's own default, leaves desktop/browser
+    headroom without zram thrashing) when the sidecar is off, and 14 when it is on (~6 GiB when ling-tiny wakes)."""
+    raw = os.environ.get("OSMOS_FILL_GIB", "").strip()
+    if raw:
+        try:
+            v = float(raw)
+            if v > 0:
+                return int(v) if v.is_integer() else v
+        except ValueError:
+            pass
     try:
         off = open(SIDECAR).read().strip() == "0"
     except OSError:
         off = False
-    return 4 if off else 8
+    return 8 if off else 14
 
 
 def parallel_default():
@@ -177,25 +185,31 @@ if __name__ == "__main__":
         import tempfile
         d = tempfile.mkdtemp()
         SIDECAR, RUN, STATE, MODE = (os.path.join(d, n) for n in ("sidecar", "run.json", "state.json", "mode"))
-        assert fill_default() == 8  # sidecar never asked: it may wake, keep osmos's own 8
-        open(SIDECAR, "w").write("0")
-        assert fill_default() == 4
-        c = os.path.join(d, "osmos.json")
-        json.dump({"model": "m"}, open(c, "w"))
         old_par = os.environ.pop("OSMOS_PARALLEL", None)
+        old_fill = os.environ.pop("OSMOS_FILL_GIB", None)
         try:
-            k4 = key(c, d)
-            assert pick(c, d)[0] == RUN and json.load(open(RUN))["fill_gib"] == 4 and json.load(open(RUN))["parallel"] == PARALLEL_DEFAULT and "fill_gib" not in json.load(open(c))
+            assert fill_default() == 14  # sidecar never asked: it may wake (~6 GiB over the 8 GiB desktop reserve)
+            open(SIDECAR, "w").write("0")
+            assert fill_default() == 8
+            c = os.path.join(d, "osmos.json")
+            json.dump({"model": "m"}, open(c, "w"))
+            k8 = key(c, d)
+            assert pick(c, d)[0] == RUN and json.load(open(RUN))["fill_gib"] == 8 and json.load(open(RUN))["parallel"] == PARALLEL_DEFAULT and "fill_gib" not in json.load(open(c))
+            os.environ["OSMOS_FILL_GIB"] = "12"
+            assert key(c, d) != k8 and json.load(open(pick(c, d)[0]))["fill_gib"] == 12
+            os.environ.pop("OSMOS_FILL_GIB", None)
             os.environ["OSMOS_PARALLEL"] = "4"
-            assert key(c, d) != k4 and json.load(open(pick(c, d)[0]))["parallel"] == 4
+            assert key(c, d) != k8 and json.load(open(pick(c, d)[0]))["parallel"] == 4
             os.environ["OSMOS_PARALLEL"] = "99"  # out of osmos-api's 1..64 range: falls back to default
             assert parallel_default() == PARALLEL_DEFAULT
             os.environ.pop("OSMOS_PARALLEL", None)
             open(SIDECAR, "w").write("1")
-            assert key(c, d) != k4 and json.load(open(pick(c, d)[0]))["fill_gib"] == 8  # sidecar on: its own budget, 8
+            assert key(c, d) != k8 and json.load(open(pick(c, d)[0]))["fill_gib"] == 14  # sidecar on: its own budget, 14
             json.dump({"model": "m", "fill_gib": 6, "parallel": 2}, open(c, "w"))
             assert pick(c, d)[0] == c  # the user's own fill_gib and parallel, nothing to add: their file as it is
         finally:
             if old_par is not None:
                 os.environ["OSMOS_PARALLEL"] = old_par
+            if old_fill is not None:
+                os.environ["OSMOS_FILL_GIB"] = old_fill
         print("ok")
