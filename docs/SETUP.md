@@ -17,7 +17,7 @@ The full walkthrough of `./setup.sh`, the `./harness` commands and `./start.sh`.
    first) shows the installed version, the measured decode and prefill speed of the model each would run, which one is current, running
    (and its model) or recommended, what you lose off halogen (the NPU tools) and which running engine a start would stop.
    llama.cpp, LM Studio, Ollama and vLLM get their own row only while they answer; otherwise one "Another server on this
-   box" row lists them. Picking an engine that is down offers to start it (halogen, gufo, Strata, osmos, CIRU, Kyojin, strix-llama.cpp), asks before
+   box" row lists them. Picking an engine that is down offers to start it (halogen, gufo, Strata, Maya, osmos, CIRU, Kyojin, strix-llama.cpp), asks before
    stopping the one holding the memory, and waits until it answers. On a fresh box with no engine running the menu still
    shows, halogen first on an NPU box, and picking halogen without a checkpoint offers the ~124 GB download
    ([`scripts/download-halogen.sh`](../scripts/download-halogen.sh)). Other engines print how to start them. A start you decline (or one this
@@ -41,7 +41,7 @@ The full walkthrough of `./setup.sh`, the `./harness` commands and `./start.sh`.
    - whether to run the **ling-tiny sidecar**, asked on the first wizard run and shown in the summary after that (default no on halogen and on cards under 24 GB, yes elsewhere; it holds ~8 GiB of GPU memory, and "no" means the main
      model writes commits and summaries, with compaction blocking on it; non-interactive: `./setup.sh --no-sidecar` /
      `--sidecar`);
-   - the engine update check (any engine with a known release source: halogen, gufo, Strata, osmos, CIRU, Kyojin, strix-llama.cpp,
+   - the engine update check (any engine with a known release source: halogen, gufo, Strata, Maya, osmos, CIRU, Kyojin, strix-llama.cpp,
      plain llama.cpp, vLLM, Ollama).
      On halogen, gufo, Strata, osmos and strix-llama.cpp it offers the safe upgrade right away (`scripts/upgrade-<engine>.sh`: update, restart,
      check, roll back on failure); on the others it prints the upgrade command. If an upgrade passes its checks but runs worse, the
@@ -64,7 +64,7 @@ and it never downloads the sidecar model without a saved answer or a terminal.
   `./start-halogen.sh`, which is written on first launch.
 - `--no-halogen` installs pi without container management: a laptop pi against your own providers, or against a remote
   Strix Halo appliance via `baseUrl` + `PI_NPU_BASE`.
-- `--strata [url]` and `--gufo [url]` do a pi-only install with a provider for that engine.
+- `--strata [url]`, `--maya [url]` and `--gufo [url]` do a pi-only install with a provider for that engine.
 - `--endpoint URL [--name N] [--key K] [--model ID] [--ctx N]` uses any OpenAI-compatible server (another machine, a hosted gateway) as the main engine: no launcher, the key stays in `models.json` ([docs/ENGINES.md](ENGINES.md#any-openai-compatible-server-a-custom-endpoint)).
 - `--no-pi` (also asked by the wizard) skips all pi wiring: engine and ling-tiny sidecar only, then prints the
   OpenAI-compatible endpoints for opencode or any other agent. Independent of `--no-halogen`. The pi extensions (NPU

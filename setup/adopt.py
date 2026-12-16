@@ -3,10 +3,10 @@
 setup.sh calls the sections below, setup.ps1 calls `all`. Stdlib only. Never installs or starts an engine.
 
   adopt.py extensions [--no-halogen]   copy extensions/ into pi (the NPU ones only with halogen); write the harness-repo marker
-  adopt.py provider URL ENGINE         add a provider for a running engine (strata, gufo) to models.json, from its /v1/models
+  adopt.py provider URL ENGINE         add a provider for a running engine (strata, maya, gufo) to models.json, from its /v1/models
   adopt.py halogen-providers           the halogen + ling-tiny sidecar providers and pi's startup defaults (setup.sh's halogen path)
   adopt.py templates | skills | packages | agents
-  adopt.py all [--engine strata|gufo] [--url URL]   everything above + mcp.json + image cap + sidecar off + engine doctor
+  adopt.py all [--engine strata|maya|gufo] [--url URL]   everything above + mcp.json + image cap + sidecar off + engine doctor
 """
 import filecmp, glob, hashlib, json, os, platform, shutil, subprocess, sys, tarfile, tempfile, urllib.request, zipfile
 

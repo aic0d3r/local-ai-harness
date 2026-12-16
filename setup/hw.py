@@ -144,7 +144,7 @@ def serves_other(engine, running):
     """gufo or halogen is up on another model than the saved answer (their served names map back via catalog_id).
     Not Strata: its served ids are not ours to map."""
     served = running.get(engine, {}).get("models") or []
-    return engine in ("gufo", "halogen") and bool(served) and common.catalog_id(served[0]) != common.engine_model(engine)
+    return engine in ("gufo", "halogen", "maya") and bool(served) and common.catalog_id(served[0]) != common.engine_model(engine)
 
 
 def runnable(route, hw):
@@ -240,6 +240,14 @@ def has_weights(engine, model):
         q = "Q8" if model.endswith("-q8") else "Q4"
         fn = f"{'Huihui-' if common.weights_pref() == 'abliterated' else ''}Qwen3.8-27B{'-abliterated' if common.weights_pref() == 'abliterated' else ''}-UD-{q}_K_XL.gguf"
         return any(os.path.isfile(os.path.join(d, fn)) for d in (os.path.join(home, "LLMBench", "models", "qwen38-27b"), os.path.join(home, "models", "qwen38-27b")))
+    if engine == "maya":
+        d, cfg = common.maya_dir(), cat.get(model, {}).get("maya_cfg")
+        if not d or not os.path.isdir(d):
+            return False
+        bases = [cfg[:-5]] if cfg and cfg.endswith(".json") else []
+        if cat.get(model, {}).get("maya"):
+            bases.append("maya-" + cat[model]["maya"])
+        return any(os.path.isfile(os.path.join(d, base + suf + ".json")) for base in bases for suf in ("", "-hip", "-metal", "-intel"))
     if engine == "strata" and cat.get(model, {}).get("strata"):
         fam, size = cat[model]["strata"][:2]  # a family folder holds every size of it (Inkling-2-Mini-SQ-20.strata.done): match the size
         done = glob.glob(os.path.join(glob.escape(common.strata_data_dir()), "Strata-data", "models", f"{fam}*", "*.done"))
@@ -589,16 +597,33 @@ def strix_container(port):
         return False
 
 
+def maya_at(port):
+    """True when :port answers Project Maya's /health (its max_context field), or lists a maya-* model id."""
+    try:
+        h = json.load(common.http(f"http://127.0.0.1:{port}/health"))
+        if isinstance(h, dict) and ("max_context" in h or "model_label" in h):
+            return True
+    except Exception:
+        pass
+    try:
+        ids = [str(m.get("id") or "").lower() for m in json.load(common.http(f"http://127.0.0.1:{port}/v1/models")).get("data", [])]
+        return any(i.startswith("maya-") for i in ids)
+    except Exception:
+        return False
+
+
 def identify(name, port):
-    """Several engines share :8080 (strata / strix-llama.cpp / llama.cpp / gufo): tell them apart by what answers."""
+    """Several engines share :8080 (strata / maya / strix-llama.cpp / llama.cpp / gufo): tell them apart by what answers."""
     if name in ("llamacpp", "llama-server", "gufo"):  # llama.cpp tags its models owned_by=llamacpp, gufo owned_by=gufo; Strata also serves /props, so that is no tell
         try:
             owner = any(m.get("owned_by") == ("gufo" if name == "gufo" else "llamacpp") for m in json.load(common.http(f"http://127.0.0.1:{port}/v1/models"))["data"])
         except (OSError, ValueError, LookupError):
             return False
         return owner if name == "gufo" or not owner else strix_container(port) == (name == "llamacpp")
+    if name == "maya":
+        return maya_at(port)
     if name == "strata":
-        return not identify("llamacpp", port) and not identify("llama-server", port) and not identify("gufo", port)
+        return not identify("llamacpp", port) and not identify("llama-server", port) and not identify("gufo", port) and not identify("maya", port)
     return True
 
 
@@ -936,7 +961,7 @@ def engine_title(eng, mod):
     the model they run. The raw id stays what the server and pi use."""
     cfg = common.PROFILES["engines"].get(eng, {})
     cid = common.catalog_id(mod) if mod else ""
-    entry = common.catalog().get(mod or "") or (common.catalog()[cid] if eng in ("halogen", "gufo", "strata", "osmos", "ciru") and mod else {})  # gufo serves qwen3.8-27b-q8 for qwen38-27b-q8
+    entry = common.catalog().get(mod or "") or (common.catalog()[cid] if eng in ("halogen", "gufo", "strata", "maya", "osmos", "ciru") and mod else {})  # gufo serves qwen3.8-27b-q8 for qwen38-27b-q8
     pack = (eng in ("osmos", "ciru") or (eng == "halogen" and cid != common.DEFAULT_MODEL)) and eng in entry.get("engines", ())  # non-default catalog models override engine model_label
     name = (pack and (entry.get("ciru_label") if eng == "ciru" else None)) or (pack and entry["label"].split(" (")[0]) or cfg.get("model_label") or (entry.get("label") or mod or "").split(" (")[0]  # catalog labels carry a parenthesis of notes
     return f"{common.ename(eng)} · {name or 'no model'}"

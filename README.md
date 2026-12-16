@@ -74,8 +74,8 @@ Every layer keeps unnecessary tokens off your main model ([measured A/B gains](#
 
 ### Safe switching, upgrades, and rollback
 
-Run `./harness use <engine>` or `./harness config` to swap among eleven local engines (CIRU, halogen, osmos, Strata,
-gufo, Kyojin, `strix-llama.cpp`, plus your existing Ollama, LM Studio, vLLM, or `llama.cpp` server) and optional cloud
+Run `./harness use <engine>` or `./harness config` to swap among twelve local engines (CIRU, halogen, osmos, Strata,
+Maya, gufo, Kyojin, `strix-llama.cpp`, plus your existing Ollama, LM Studio, vLLM, or `llama.cpp` server) and optional cloud
 hybrid models. Engine upgrades self-test against a live prompt with automatic rollback on failure, flag decode/prefill
 slowdowns over 5%, and offer one-step manual rollback in `./harness config`. `./harness prune` clears old engine
 versions and unused weights.
@@ -91,7 +91,7 @@ side effects.
 
 | Tool | What it does | What this harness adds |
 |---|---|---|
-| Ollama, LM Studio | Runs models inside its own engine | Installs Strix Halo-tuned engines (halogen, gufo, Strata, osmos, CIRU, Kyojin, strix-llama.cpp) while keeping Ollama and LM Studio available to switch to |
+| Ollama, LM Studio | Runs models inside its own engine | Installs tuned engines (halogen, gufo, Strata, Maya, osmos, CIRU, Kyojin, strix-llama.cpp) while keeping Ollama and LM Studio available to switch to |
 | [llama-swap](https://github.com/mostlygeek/llama-swap) | Proxies and hot-swaps models across OpenAI/Anthropic-compatible servers (`llama.cpp`, `vLLM`, or custom commands) | Detects your GPU and installs Strix Halo-tuned engines; probes speed and sizes the coding agent per model and server; adds search, sidecar, and taint-gate extensions |
 | [Harbor](https://github.com/av/harbor) | Launches a Docker stack of 30+ backends (`harbor launch pi` passes URL and model IDs) | Adds Strata, gufo, osmos, and CIRU; tunes pi's context, output cap, compaction, thinking levels, and vision per engine; pins newer halogen (0.19.1 for Flash-Next, tested to 0.21.0; 0.22.4 for Qwen4-35B-A3B; Harbor defaults to 0.6.3 as of Nov 2026); self-tests upgrades with rollback |
 
@@ -105,10 +105,10 @@ git clone https://github.com/aic0d3r/local-ai-harness && cd local-ai-harness
 
 Setup asks every question first and installs nothing until you confirm (menus use arrow keys; `Esc` goes back). Before
 running, have [uv](https://docs.astral.sh/uv) installed for code search and Serena, plus Docker if you choose a
-containerized engine (`halogen`, `gufo`, `Kyojin`, or `Strata`; setup never runs `sudo` to install Docker). If
+containerized engine (`halogen`, `gufo`, `Kyojin`, or `Strata`; setup never runs `sudo` to install Docker). Maya is a source build with its own setup, no Docker needed. If
 [pi](https://pi.dev) or Serena is missing, setup offers to install them (`[y/N]`, or `./setup.sh --install-tools`).
 
-On Linux, `./harness setup` installs and starts whichever engine you select (`halogen`, `gufo`, `Strata`, `osmos`,
+On Linux, `./harness setup` installs and starts whichever engine you select (`halogen`, `gufo`, `Strata`, `Maya`, `osmos`,
 `CIRU`, `Kyojin`, or `strix-llama.cpp`). If you use Ollama, vLLM, LM Studio, or `llama.cpp`, start that server first.
 Use `./harness setup` for the interactive wizard and `./setup.sh` for scripted flags (`--doctor` for a live ping,
 `--voice` for speech-to-text and text-to-speech, `--no-sidecar`, or `--no-pi`). Full flag reference and crash
@@ -125,7 +125,7 @@ git clone https://github.com/aic0d3r/local-ai-harness; cd local-ai-harness
 powershell -ExecutionPolicy Bypass -File .\setup.ps1   # 3. offers Git, Python (winget), uv, and Serena
 ```
 
-`setup.ps1` connects pi to your running Strata server; it leaves engine installation and startup to you
+`setup.ps1` connects pi to your running Strata or Maya server; it leaves engine installation and startup to you
 ([docs/WINDOWS.md](docs/WINDOWS.md)). On macOS, run Strata natively and connect with `./setup.sh --strata <url>`.
 
 ## Hardware and OS support
@@ -134,13 +134,13 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1   # 3. offers Git, Python (
 |---|---|---|
 | Strix Halo, 128 GB | halogen (Qwen3.8 Flash-Next, Qwen4-35B-A3B), CIRU (Inkling 2 Mini, Qwen4-35B-A3B), [osmos](docs/ENGINES.md#osmos-deepseek-v41-flash-from-the-ssd-1m-context-strix-halo) (DeepSeek-V4.1-Flash / Hy4-Flash, 1M context), or Kyojin (GLM-5.3-Flash) | Verified (GLM-5.3-Flash reported) |
 | Strix Halo, 64 GB | CIRU (Inkling 2 Mini), context sized to fit | Experimental |
-| NVIDIA RTX 20-50, AMD RX 7000/9000 | Strata (Inkling 2 Mini; Flash-Next with 128 GB VRAM) | Community-tested via Strata |
+| NVIDIA RTX 20-50, AMD RX 7000/9000 | Strata (Inkling 2 Mini; Flash-Next with 128 GB VRAM), Maya (GLM-5.3-Flash, DeepSeek-V4.1-Flash, MiniMax, Hy4, Inkling 2 Small; multi-GPU) | Community-tested via Strata and Maya |
 | Intel Arc, Apple Silicon, other | Strata, Ollama, LM Studio, vLLM, or llama.cpp (you start it, setup connects) | Experimental (connect only) |
 
 | OS | Status | Notes |
 |---|---|---|
 | Linux | Verified | `./harness setup` installs, starts, upgrades, and rolls back engines |
-| Windows | Beta | `setup.ps1` wires pi to a running Strata; no `./harness` wizard or launchers |
+| Windows | Beta | `setup.ps1` wires pi to a running Strata, Maya or gufo; no `./harness` wizard or launchers |
 | macOS | Experimental | Connect to a running engine (`./setup.sh --strata <url>`); launchers are Linux only |
 
 Status notes: Strix Halo 64 GB is sized for 64 GB memory but has not run on physical hardware here; NVIDIA and AMD
@@ -232,7 +232,7 @@ Measured and reported models on Strix Halo 128 GB ([all benchmarks](docs/BENCHMA
 | Ornith-1.5-35B-A3B (Qwen3.6 coding tune) | strix-llama.cpp: ~59 t/s (reported) | No |
 | Flint 40B A2.5B (Recursive coding agent) | strix-llama.cpp: ~53.6 t/s (reported) | No |
 | Inkling 2 Small | osmos: 256K ctx from SSD, ~30 t/s maintainer report (22.5 in osmos README) | No |
-| GLM-5.3-Flash (320B MoE, EXL3) | Kyojin (`ghcr.io/yamz-labs/kyojin-glm:1.9.3`), 128 GB: ~27.4-36.8 t/s decode, 633 t/s prefill (reported), 131K-512K ctx, vision | No |
+| GLM-5.3-Flash (320B MoE, EXL3) | Kyojin (`ghcr.io/yamz-labs/kyojin-glm:1.9.3`), 128 GB: ~27.4-36.8 t/s decode, 633 t/s prefill (reported), 131K-512K ctx, vision; Maya on NVIDIA/AMD desktop GPUs (reported: 27 t/s on one RTX 3090) | No |
 | Qwen3.8-27B | gufo | Yes |
 
 ## Faster, more accurate, fewer tokens

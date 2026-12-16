@@ -1,14 +1,14 @@
-# Run a local AI coding agent on Windows with Strata (beta)
+# Run a local AI coding agent on Windows with Strata or Maya (beta)
 
 Windows support is in beta. See [What is tested](#what-is-tested).
 
 This harness sets up the [pi](https://github.com/earendil-works/pi) coding agent against a local engine. On Windows
-the engine is [Strata](https://github.com/Niko1221/Strata) (or gufo): you install and run it with its own tools, and
+the engine is [Strata](https://github.com/Niko1221/Strata), [Project Maya](https://github.com/mw00/project-maya) or gufo: you install and run it with its own tools, and
 `setup.ps1` wires pi to it.
 
 ## Steps
 
-1. Install Strata with its own installer (Terminal or desktop app) and start it. Check it answers:
+1. Install Strata or Project Maya with its own installer and start it. Check it answers:
    `curl.exe -s http://127.0.0.1:8080/v1/models`.
 2. Install pi: `irm https://pi.dev/install.ps1 | iex`. pi needs Node.js 22.19+, which its installer asks for.
 3. Get the harness. With Git: `git clone https://github.com/aic0d3r/local-ai-harness; cd local-ai-harness`. Without Git,
@@ -25,7 +25,7 @@ the engine is [Strata](https://github.com/Niko1221/Strata) (or gufo): you instal
    The script first checks that the engine answers at `-Url` (it never installs or starts one), then asks whether to wire
    pi. `-NoPi` skips pi, Git Bash, Python, uv and Serena and just prints the OpenAI-compatible endpoint, for opencode or another
    agent; the choice is saved and `-Pi` turns pi wiring back on.
-5. Start pi in your project and pick the Strata model.
+5. Start pi in your project and pick the engine's model.
 
 ## What `setup.ps1` does
 
@@ -34,10 +34,10 @@ the engine is [Strata](https://github.com/Niko1221/Strata) (or gufo): you instal
   winget is missing (for example Windows 11 IoT LTSC).
 - Offers uv (runs the semble and ddg search tools) and Serena (symbol-level code navigation).
 - Runs `setup\adopt.py`, the same code `setup.sh` uses on Linux: extensions, the provider read from `/v1/models`,
-  skills, packages, the pinned `rtk`, MCP servers, then the Strata checks.
+  skills, packages, the pinned `rtk`, MCP servers, then the engine checks.
 - Offers to add `~\.local\bin` to your user PATH so `rtk` is found.
 
-It never installs, starts or upgrades an engine. Use Strata's own tools for that.
+It never installs, starts or upgrades an engine. Use the engine's own tools for that.
 
 ## Not covered on Windows yet
 
@@ -48,7 +48,7 @@ It never installs, starts or upgrades an engine. Use Strata's own tools for that
 ## What is tested
 
 `setup.ps1` is verified on a clean Windows 11 VM against a stub engine: install, guards and MCP
-(`tests/windows-vm/`). It is not yet verified on Windows hardware with a real Strata, so engine start failures
+(`tests/windows-vm/`). It is not yet verified on Windows hardware with a real Strata or Maya, so engine start failures
 (DLL shadowing, Smart App Control) are untested here. Tell us what you hit in
 [Discussions](https://github.com/aic0d3r/local-ai-harness/discussions) or an issue, with the output of
 `.\setup.ps1` and your Windows build.

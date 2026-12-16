@@ -16,7 +16,7 @@ def choices_items(eng=None):
         if pv and pv not in model:
             model = f"{model} {pv}"
     # the weights answer means nothing to a model without an abliterated build (Qwen3.6, Inkling off CIRU)
-    weights = [] if ink and not common.has_abl(eng, cm) or eng in ("halogen", "gufo", "strata", "llamacpp") and not common.has_abl(eng, common.engine_model(eng)) else [f"weights {common.weights_pref()}"]
+    weights = [] if ink and not common.has_abl(eng, cm) or eng in ("halogen", "gufo", "strata", "llamacpp", "maya") and not common.has_abl(eng, common.engine_model(eng)) else [f"weights {common.weights_pref()}"]
     preset = [f"preset {common.ciru_preset()}"] if eng and common.ciru_preset_switch(eng) else []
     q5k = [f"q5k-dense {'on' if osmos_q5k_dense_on(cm) else 'off'}"] if eng == "osmos" and cm.startswith("deepseek-1214") else []
     return [f"model {model}", *weights, *preset, *q5k, f"sidecar {'on' if common.sidecar_on(eng) else 'off'}",
@@ -125,7 +125,7 @@ def _config_menu():
             notes.append("! osmos runs the other weights until its next start")
         elif own:
             notes.append(f"{common.ename(eng)} runs {_hw.engine_title(eng, p.get('model')).split(' · ', 1)[1]} only; other engines offer other models")
-        no_abl = eng in ("halogen", "gufo", "strata", "llamacpp") and not common.has_abl(eng, common.engine_model(eng)) or eng == "osmos" and _hw.osmos_own() \
+        no_abl = eng in ("halogen", "gufo", "strata", "llamacpp", "maya") and not common.has_abl(eng, common.engine_model(eng)) or eng == "osmos" and _hw.osmos_own() \
             or eng == "ciru" and not common.has_abl(eng, common.engine_model(eng))
         live = {e["engine"]: e["port"] for e in _hw.running_engines()}
         ours = [e for e in live if common.PROFILES["engines"][e].get("script")]  # vllm, ollama, lmstudio, your own llama-server: not ours to stop

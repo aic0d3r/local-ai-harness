@@ -206,6 +206,7 @@ def engine_menu(running, esc=None):
                       or not (e in STRIX_ONLY or (e == "llamacpp" and hw["gpu"] != "amd")))
     order = sorted(filter(fits, common.PROFILES["engines"]), key=lambda e: (e != cur, e not in running, e != rec, not (hw["npu"] and e == "halogen"),
                                                        not (hw["gpu"] == "nvidia" and e == "strata"),
+                                                       not (hw["gpu"] in ("nvidia", "amd") and e == "maya"),
                                                        "script" not in common.PROFILES["engines"][e], e))
     holder = heap_holder(running)
     # an engine without a launcher is yours to start: listed only while it answers, the rest share one row
@@ -356,6 +357,18 @@ def strata_how():
     return f"pulls {img} (~1.5 GB, no compile)" if img else "git clone into ~/coding/Strata if needed, then its setup builds the engine"
 
 
+def maya_installed():
+    """Maya's checkout and the saved model's config exist (start-maya.sh --print-config)."""
+    return bool(common.launcher_out("server/start-maya.sh", "--print-config", MAYA_MODEL=common.engine_model("maya")))
+
+
+def maya_how():
+    """How scripts/install-maya.sh installs Maya here: the pinned release, then Maya's own setup builds the engine."""
+    tag = common.launcher_out("server/start-maya.sh", "--print-tag")
+    d = os.environ.get("MAYA_DIR") or "~/coding/project-maya"
+    return f"git clones project-maya{' v' + tag if tag else ''} into {d}, then its setup builds the engine (20-40 min first time) and fetches the model"
+
+
 def halogen_preflight():
     """What halogen's launcher needs on the host, checked before the 124 GB download -> list of problems (empty = fine)."""
     if not shutil.which("docker"):
@@ -454,6 +467,16 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
                        False, ["gated: accept its terms on Hugging Face and run `hf auth login` first"]):
                 return None
             plan["weights"], plan["weights_gb"] = "gufo", common.WEIGHTS_ENGINES["gufo"][1]
+    if engine == "maya" and not maya_installed():
+        m = common.engine_model("maya")
+        free = common.free_gb(os.path.expanduser("~"))
+        gb = common.engine_download_gb("maya", m) or 0
+        what = f"~{gb} GB model download" if gb else "the model files its setup fetches"
+        if not yes(f"Install Maya for {common.model_name(m)}? not installed yet; {maya_how()}; {what}, {free} GB free",
+                   False, [f"the install {maya_how()}; the model download is resumable"]):
+            return None
+        plan["install"] = "maya"
+        plan["maya_model"] = m
     # gufo and Strata share one stock GGUF (Unsloth's UD-Q4_K_XL, latest Dynamic): fetch it once, whichever comes first.
     # gufo may follow the hardware pick to a smaller quant; Strata only runs UD-Q4_K_XL.
     q = common.saved_quant(engine)
@@ -599,8 +622,13 @@ def prepare_start(plan, running, say=lambda key: None):
     if sq and failed("stock", ["bash", os.path.join(common.REPO, "scripts", "download-stock.sh"), "--yes"], env=dict(os.environ, GUFO_QUANT=sq)):
         return False  # same for stock: Strata installs on top of the shared UD-Q4_K_XL
     inst, sup = plan.pop("install", None), plan.pop("strata_update", False)
+    extra_env = {}
+    if inst == "maya" and plan.get("maya_model"):
+        extra_env["MAYA_MODEL"] = plan.pop("maya_model")
+    if sup:
+        extra_env["STRATA_UPDATE"] = "1"
     return not (inst and failed("install", ["bash", os.path.join(common.REPO, "scripts", f"install-{inst}.sh"), "--yes"],
-                                **({"env": dict(os.environ, STRATA_UPDATE="1")} if sup else {})))
+                                **({"env": dict(os.environ, **extra_env)} if extra_env else {})))
 
 
 def start_engine(engine, running, plan=None, wait_s=900):
@@ -932,6 +960,7 @@ def rollback_engine(eng):
     now, prev, _ = next(iter(pins.values()))
     ln, lp = upkeep.pin_label(now), upkeep.pin_label(prev)
     opt_back, opt_keep = (f"Roll back to {lp}  (rebuilds and checks it, a few minutes)", f"Keep {ln}  (nothing to delete: osmos builds in place)") if eng == "osmos" else \
+        (f"Roll back to {lp}  (checks it out and restarts, checks it)", f"Keep {ln}  (nothing to delete: checked out in place)") if eng == "maya" else \
         (f"Roll back to {lp}  (restarts {common.ename(eng)} if running)", f"Keep {ln}, delete older versions  (frees their disk)")
     pick = tui.choose(f"{common.ename(eng)} {ln}: roll back, or keep it?", [opt_back, opt_keep], False, esc=tui.BACK)
     if pick is tui.BACK:
@@ -945,9 +974,9 @@ def rollback_engine(eng):
         ver = upkeep.pin_label(old) if e == "strata" and old else (old or dflt)
         if eng == e and need and ver and (upkeep._ver(ver) or ("v", ())) < upkeep._ver(need):
             return print(f"! {common.ename(eng)} {lp} cannot load {common.model_name(m)} (it needs {need}): pick another model first (./harness config), then roll back")
-    if eng == "osmos":  # a source build: upgrade-osmos.sh checks out, rebuilds, checks, and goes back to now if that fails
+    if eng in ("osmos", "maya"):  # a source checkout: the upgrader checks out the previous tag, restarts, checks, and goes back if that fails
         if subprocess.run(["bash", upkeep.upgrader(eng), prev]).returncode:
-            return print(f"! the rollback to {lp} failed; osmos stays on {ln}")
+            return print(f"! the rollback to {lp} failed; {common.ename(eng)} stays on {ln}")
         upkeep.write_rollback(upkeep.rollback_pins(eng), forget=True)  # one step: no row offering {ln} again
         return upkeep.clear_update_cache()
     running = {x["engine"]: x for x in _hw.detect()["engines"]}
@@ -1214,6 +1243,8 @@ def plan_steps(eng, plan, no_tune=False, upgrade="", loose=(), pins=(), osmos_up
         ("install", p.get("install") == "strata" and (
             f"install Strata with {common.catalog()[ms]['label']} (" + ("reuses weights on disk)" if _hw.has_weights("strata", ms) else f"its setup downloads ~{common.engine_download_gb('strata', ms)} GB, resumable{reuse_suffix('strata', ms)})") if ms != common.DEFAULT_MODEL else
             f"install Strata for the {common.weights_pref()} weights (" + ("orca-uncensored in place" if common.weights_pref() == "abliterated" else "shared stock UD-Q4_K_XL in place") + ")")),
+        ("install", p.get("install") == "maya" and (
+            f"install Maya with {common.model_name(p.get('maya_model') or common.engine_model('maya'))} (~{common.engine_download_gb('maya', p.get('maya_model') or common.engine_model('maya'))} GB model download, {free}, first build 20-40 min)")),
         ("upgrade", upgrade and not (osmos_upgrade_first or strata_upgrade_in_install) and f"upgrade {upgrade}"),
         ("start", None if (plan and upgrade and not (osmos_upgrade_first or strata_upgrade_in_install)) else
          (f"restart {common.ename(eng)} on {common.engine_model_label(eng, common.engine_model(eng))}" if eng in plan["stop"] else f"start {common.ename(eng)}")

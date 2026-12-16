@@ -23,6 +23,9 @@
 #   ./setup.sh --strata [url]   pi-only install + a provider for Strata (github.com/Niko1221/Strata,
 #                               NVIDIA/AMD desktop GPUs; default http://127.0.0.1:8080). Install
 #                               and start Strata itself first, per its README.
+#   ./setup.sh --maya [url]     same pi-only install for Project Maya (github.com/mw00/project-maya,
+#                               NVIDIA/AMD desktop GPUs and big models; default http://127.0.0.1:8080).
+#                               Install and start Maya itself first, or use ./setup.sh for the wizard.
 #   ./setup.sh --gufo [url]     same pi-only install for gufo (default http://127.0.0.1:8080, what
 #                               server/start-gufo-flashnext.sh serves). Stop halogen first.
 #   ./setup.sh --no-pi          engine/server + sidecar only: do not wire pi (no extensions, models.json,
@@ -45,14 +48,15 @@ if [ $# -eq 0 ] && [ -z "${HARNESS_ENGINE:-}" ]; then  # the wizard sets HARNESS
     "${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}/harness-profile.json" 2>/dev/null)
   [ -n "$SAVED_ENG" ] && [ "$SAVED_ENG" != halogen ] && exec python3 -u "$(dirname "$(readlink -f "$0")")/setup/harness.py" refresh
 fi
-INSTALL_TOOLS=0; HALOGEN_CKPT=""; SIDECAR_SET=""; AGENT_SET=""; DOCTOR=0; REFUSALS=0; REFRESH_MCP=0; VOICE=0; NO_HALOGEN=0; STRATA=0; GUFO=0; ENG=strata; ENG_URL=http://127.0.0.1:8080
+INSTALL_TOOLS=0; HALOGEN_CKPT=""; SIDECAR_SET=""; AGENT_SET=""; DOCTOR=0; REFUSALS=0; REFRESH_MCP=0; VOICE=0; NO_HALOGEN=0; STRATA=0; GUFO=0; MAYA=0; ENG=strata; ENG_URL=http://127.0.0.1:8080
 STRATA_KEY=$(cat "${STRATA_DATA:-${XDG_CACHE_HOME:-$HOME/.cache}/local-ai-harness/strata-data}/harness-key" 2>/dev/null)  # Strata in Docker serves only with a key
 while [ $# -gt 0 ]; do
   case "$1" in
     --endpoint)    shift; exec python3 -u "$(dirname "$(readlink -f "$0")")/setup/harness.py" endpoint "$@" ;;  # any OpenAI-compatible server: see ./harness endpoint --help
     --no-halogen)  NO_HALOGEN=1; shift ;;
     --halogen) case "${2:-}" in ""|-*) HALOGEN_CKPT=auto; shift ;; *) HALOGEN_CKPT="$2"; shift 2 ;; esac ;;  # a following flag is not a checkpoint path
-    --strata|--gufo) [ "$1" = --gufo ] && { GUFO=1; ENG=gufo; } || STRATA=1; NO_HALOGEN=1
+    --strata|--gufo|--maya)
+               case "$1" in --gufo) GUFO=1; ENG=gufo ;; --maya) MAYA=1; ENG=maya ;; *) STRATA=1; ENG=strata ;; esac; NO_HALOGEN=1
                case "${2:-}" in http*) ENG_URL="${2%/}"; shift 2 ;; *) shift ;; esac ;;
     --doctor)  DOCTOR=1; shift ;;
     --refusals) REFUSALS=1; DOCTOR=1; shift ;;
@@ -182,7 +186,7 @@ if [ "$DOCTOR" = 1 ]; then
                                     && ok "core extensions in place" || fail "extensions missing - run ./setup.sh"
   # halogen provider is only ours on NPU installs (--no-halogen skips it and the NPU extensions)
   # the sidecar entry is ours on every install (compaction and branch summaries find it in the model registry); the halogen
-  # provider only on an NPU install: --no-halogen and the --strata/--gufo/--endpoint installs have no halogen, no NPU extensions
+  # provider only on an NPU install: --no-halogen and the --strata/--gufo/--maya/--endpoint installs have no halogen, no NPU extensions
   python3 -c 'import json,os,sys;p=json.load(open(sys.argv[1]))["providers"];p["llamacpp-tiny"];sys.exit(0 if "halogen" in p or not os.path.exists(sys.argv[2]) else 1)' "$MODELS_JSON" "$EXT_DIR/npu-retrieval.ts" 2>/dev/null \
                                     && ok "providers configured"   || fail "providers missing - run ./setup.sh"
   [ -f "$AGENT_DIR/mcp.json" ]  && ok "mcp.json present (serena+ddg+jina+semble)" || warn "no mcp.json - serena/ddg/jina/semble unavailable (run ./setup.sh)"
@@ -236,7 +240,7 @@ if [ "$DOCTOR" = 1 ]; then
     warn "  supported main engine: halogen only (see docs/ENGINES.md)."
   fi
   [ -f "$REPO/start-halogen.sh" ]   && ok "start-halogen.sh ready" || warn "no start-halogen.sh yet (written on first --halogen launch)"
-  for e in strata gufo; do
+  for e in strata gufo maya; do
     if python3 -c "import json;json.load(open('$MODELS_JSON'))['providers']['$e']" 2>/dev/null; then
       if [[ "$RUNNING" == *" $e "* ]]; then ok "$e up (:8080)"
       elif [ "$e" = "${ACT:-}" ]; then fail "$e down (the active engine) - ./start.sh starts it"
@@ -331,7 +335,7 @@ echo "== 2. pi providers (models.json) =="
 if [ "$NO_HALOGEN" = 1 ]; then
   ok "pi-only install: halogen provider, NPU extensions and container management skipped"
   ok "point pi at your own provider, or at a remote halogen appliance by setting its baseUrl in models.json"
-  if [ "$STRATA" = 1 ] || [ "$GUFO" = 1 ]; then
+  if [ "$STRATA" = 1 ] || [ "$GUFO" = 1 ] || [ "$MAYA" = 1 ]; then
     python3 "$REPO/setup/adopt.py" provider "$ENG_URL" "$ENG" && ok "$ENG provider configured in $MODELS_JSON" || fail "$ENG provider not added (reason above); $MODELS_JSON left untouched"
     eng_up && ok "$ENG up ($ENG_URL)" || warn "$ENG not answering at $ENG_URL - start it before using pi"
   fi
@@ -622,7 +626,7 @@ if [ "$NO_PI" = 1 ]; then
   [ "$NO_HALOGEN" = 1 ] && echo "  main engine: $ENG_URL/v1" || echo "  main engine: http://127.0.0.1:$HAL_PORT/v1 (halogen)"
   exit 0
 fi
-if [ "$STRATA" = 1 ] || [ "$GUFO" = 1 ]; then
+if [ "$STRATA" = 1 ] || [ "$GUFO" = 1 ] || [ "$MAYA" = 1 ]; then
   echo "use it:  pi --provider $ENG --model <model id above>   (no NPU tools on $ENG, see docs/ENGINES.md)"; exit 0
 fi
 [ "$NO_HALOGEN" = 1 ] && exit 0  # the smoke test below is for halogen

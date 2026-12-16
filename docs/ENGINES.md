@@ -1,9 +1,9 @@
-# Inference engines: halogen, gufo, Strata, osmos, CIRU, Kyojin, strix-llama.cpp and the rest
+# Inference engines: halogen, gufo, Strata, Maya, osmos, CIRU, Kyojin, strix-llama.cpp and the rest
 
 Any OpenAI-compatible server (or cloud provider) works with pi. Only Strix Halo was measured here. On Strix Halo,
-**halogen and gufo are the best options**. The harness can install and start halogen, gufo, Strata, osmos, CIRU, Kyojin and
-strix-llama.cpp (`./setup.sh`, `./harness use`); for a plain llama.cpp `llama-server`, vLLM, Ollama and LM Studio it
-detects what is running and wires pi to it, and you start them yourself. strix-llama.cpp (engine id `llamacpp`) is
+**halogen and gufo are the best options**. The harness can install and start halogen, gufo, Strata, Maya, osmos, CIRU,
+Kyojin and strix-llama.cpp (`./setup.sh`, `./harness use`); for a plain llama.cpp `llama-server`, vLLM, Ollama and LM
+Studio it detects what is running and wires pi to it, and you start them yourself. strix-llama.cpp (engine id `llamacpp`) is
 [halo-box's Strix Halo fork](https://github.com/halo-box/strix-llama.cpp) in Docker and only recommended on Strix Halo;
 a llama-server on :8080 counts as strix-llama.cpp only when its `llamacpp-8080` container serves it, otherwise it is plain llama.cpp
 (engine id `llama-server`). The NPU tools (guard, triage, dedup) ride on halogen's NPU sidecars, which no other engine exposes, so
@@ -18,6 +18,7 @@ llama.cpp).
 | **strix-llama.cpp (halo-box fork, Vulkan)** | Docker image via `server/start-qwen36.sh` (nothing to build), release zips or source; full control, MTP/DFlash2 spec decode, vision, local GGUFs, no network needed to run, **262k ctx** max | Qwen3.6-35B-A3B (85 t/s with MTP), tuning: see [the llama.cpp path](LLAMACPP.md) |
 | **gufo** | open engine, Flash-Next, Qwen4-35B-A3B (MTP) and Qwen3.8-27B (DFlash2 draft), vision | open-source Flash-Next, the **27B** |
 | **Strata** | Docker image or source, ISTA packs; NVIDIA and AMD desktop GPUs too | open source, smaller boxes, Inkling 2 Mini at 128K |
+| **Maya** | source checkout + its own setup, OpenAI/Anthropic APIs on :8080; NVIDIA and AMD desktop GPUs, multi-GPU, Intel Arc | big models on desktop cards: GLM-5.3-Flash, DeepSeek-V4.1-Flash-1214, MiniMax-M3.1-Flash, Hy4-Flash, Inkling 2 Small ([below](#maya-big-models-on-nvidia-and-amd-desktop-gpus)) |
 | **osmos** (libosmos) | streams experts from the SSD | DeepSeek-V4.1-Flash (~768B), Hy4-Flash, or Inkling 2 Mini at **1M ctx** on one box |
 | **CIRU** | vLLM 0.34 ROCm + CIRU's native gfx1151 HIP kernels + Inco AI's DFlash 2 drafter for Inkling 2 Mini; `hrx-loom` for Qwen4-35B-A3B; Strix Halo only | the fastest **Inkling 2 Mini** (1M ctx) and **Qwen4-35B-A3B** (262K ctx), vision ([below](#ciru-inkling-2-mini-and-qwen4-35b-a3b)) |
 | **Kyojin** | EXL3 + DFlash2 ROCm (`gfx1151`) container on `:8092`; Strix Halo 128 GB only | **GLM-5.3-Flash** (320B MoE, EXL3), 131K-512K ctx, vision ([below](#kyojin-glm-53-flash-strix-halo)) |
@@ -78,7 +79,7 @@ pi --provider strata --model <id>        # id: `curl -s localhost:8080/v1/models
 ```
 
 **Windows:** install Strata with its own installer (Terminal or desktop app), start it, then from a PowerShell in this repo
-`powershell -ExecutionPolicy Bypass -File .\setup.ps1 [-Engine gufo] [-Url http://host:8080]`. It runs `setup\adopt.py`
+`powershell -ExecutionPolicy Bypass -File .\setup.ps1 [-Engine maya|gufo] [-Url http://host:8080]`. It runs `setup\adopt.py`
 (the same code `setup.sh` uses for the pi side): extensions, the provider read from `/v1/models`, skills, packages, the pinned
 `rtk`, MCP servers, then the Strata checks. It needs pi, Git for Windows (pi's `bash` tool) and Python 3, and offers those through
 winget (with download links where winget is missing, e.g. LTSC), plus uv (the semble and ddg search tools) and Serena. pi itself
@@ -157,6 +158,46 @@ cd Strata && ROCM_PATH=/nonexistent ./setup.sh --yes --family unsloth --model UD
   verifies them by size and SHA-256.
 - `--no-start` leaves the server down. Start it without opening a browser:
   `.venv/bin/python serve/server.py --engine strata --config strata-<model>.json --port 8080`.
+
+## Maya: big models on NVIDIA and AMD desktop GPUs
+
+[Project Maya](https://github.com/mw00/project-maya) (MIT) runs big MoE models on NVIDIA and AMD cards, with experts
+spread across VRAM, RAM and the SSD. It serves an OpenAI-compatible API at `http://127.0.0.1:8080/v1` and Anthropic's at
+`/v1/messages`, so it also shares `:8080` with Strata, gufo and llama.cpp; the harness tells it apart by its `/health`
+(`max_context`). On Strix Halo Maya is slower than CIRU, osmos and halogen, so the Strix Halo routes stay as they are.
+On desktop NVIDIA and AMD cards it is the engine for the big models the harness otherwise offers only on Strix Halo:
+
+| catalog | Maya setup id | files |
+|---|---|---|
+| `glm-5.3-flash` | `glm-maya-s` | Maya-S, 96.5 GB |
+| `deepseek-1214-maya-xs` | `deepseek-1214-maya-xs` | Maya-XS, ~121 GB memory |
+| `deepseek` | `deepseek-maya-s` | Maya-S, 340 GB |
+| `minimax-m3.1-flash` | `minimax-maya-xs` | Maya-XS, 93 GB |
+| `hy4-flash` | `hy4-flash-maya-s` | Maya-S, 53 GB + 63.4 GB table |
+| `inkling2-small` | `inkling-2-small` | IQ1_S-mix 129.7 GB or IQ2_XXS-mix 150 GB |
+| `qwen4-q4`, `inkling2-mini`, `flash-next` | `qwen4-ud-q4_k_xl`, `inkling-2-mini`, `cyber-frost` | smaller models |
+
+```bash
+./setup.sh                          # wizard: pick maya, then the model; scripts/install-maya.sh clones and builds it
+./harness use maya                  # or wire the saved model directly
+scripts/install-maya.sh             # clone the tested release (1.2.19) into ~/coding/project-maya, run Maya's setup
+server/start-maya.sh                # start it on :8080 (MAYA_DIR, MAYA_PORT, MAYA_MODEL, MAYA_CONFIG)
+scripts/upgrade-maya.sh             # check out the newest release, restart, check decode, roll back on failure
+```
+
+`scripts/install-maya.sh` clones Project Maya at the launcher's tested tag (`server/start-maya.sh --print-tag`, 1.2.19)
+and runs its `setup.sh --yes --no-start --model <id> --download-model`. The first build takes 20-40 minutes. The launcher
+reads `config/profiles.json` (`catalog.*.maya`, `maya_cfg`): for example GLM-5.3-Flash's config is
+`maya-maya-s-v2-iq2_xxs.json` and it serves the id `maya-maya-s-v2-iq2_xxs`. Maya reloads configs itself when its
+Models page switches models; the harness passes the saved model's config on start.
+
+`scripts/upgrade-maya.sh [tag]` fetches tags, checks out the release, restarts Maya (Maya recompiles changed engine
+sources at start), runs `scripts/engine-acceptance.py` (answer + decode above 15 t/s) and rolls back on failure. A
+passing upgrade writes `MAYA_TAG` and `PREV_MAYA_TAG` to `harness-pins`, so `./harness config` offers the rollback.
+Reported user speeds on desktop cards (self-reported, mixed Maya releases and quants): GLM-5.3-Flash 27 t/s on one RTX
+3090, 44-45 t/s on two R9700s, 148.6 t/s on two RTX 5090s plus an RTX 4090; DeepSeek-V4.1-Flash 44 t/s on an RTX 4090
+and 18 t/s on an RX 7900 XTX; Qwen4-35B-A3B 139 t/s on an RX 7900 XTX. None of these was measured on this box. On
+Strix Halo our own test (v1.1.90) was 15-19% slower than osmos at long context, and CIRU remains the pick there.
 
 ## osmos: DeepSeek-V4.1-Flash from the SSD, 1M context (Strix Halo)
 
@@ -432,7 +473,7 @@ have no weights toggle, and the weights menu says so; osmos's liberated Inkling 
 **What setup recommends.** Flash-Next needs a 128 GB Strix Halo (halogen, or gufo without the NPU) or 128 GB+ of VRAM;
 below that it recommends Inkling 2 Mini. A smaller Strix Halo gets CIRU with its KV pool sized to the memory left (1M
 context from ~90 GB addressable; less is arithmetic, not measured), or Strata's 19.4 GB pack when even that does not fit.
-gufo and CIRU target Strix Halo (gfx1151) only, so every other AMD or NVIDIA box gets Strata: Inkling 2 Mini from 32 GB
+gufo and CIRU target Strix Halo (gfx1151) only, so every other AMD or NVIDIA box gets Strata for small models: Inkling 2 Mini from 32 GB
 RAM, or with 128 GB+ VRAM the biggest Flash-Next ISTA pack whose RAM need fits (Strata's rule: experts + ~10 GB).
 Nothing below 32 GB RAM. An abliterated answer keeps `flash-next`. The engine launchers are bash, so they run on Linux only.
 Windows has a beta pi-side installer (`setup.ps1`, see the Windows paragraph above). On a Mac, run Strata natively and point pi

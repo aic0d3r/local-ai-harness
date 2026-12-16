@@ -1,14 +1,14 @@
 <#
 .SYNOPSIS
-  Windows installer: sets pi up (extensions, provider, skills, MCP) for a Strata or gufo that is already running.
+  Windows installer: sets pi up (extensions, provider, skills, MCP) for a Strata, Maya or gufo that is already running.
   The work is done by setup\adopt.py (shared with Linux); this script only finds Python and offers the prerequisites.
-  It never installs or starts an engine: use Strata's own installer for that.
+  It never installs or starts an engine: use the engine's own installer for that.
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\setup.ps1
-  powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Engine gufo -Url http://192.168.1.20:8080
+  powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Engine maya -Url http://192.168.1.20:8080
 #>
 param(
-  [ValidateSet('strata', 'gufo')][string]$Engine = 'strata',
+  [ValidateSet('strata', 'maya', 'gufo')][string]$Engine = 'strata',
   [string]$Url = 'http://127.0.0.1:8080',
   [switch]$Yes,
   [switch]$NoPi,
@@ -58,7 +58,7 @@ function Have-GitBash {
 # the engine is installed and started with its own tools; here we only check it answers (never install or start it)
 function Test-Engine { try { [void](Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 "$($Url.TrimEnd('/'))/v1/models"); return $true } catch { return $false } }
 while (-not (Test-Engine)) {
-  Write-Host "No engine answering at $Url. Install and start Strata with its own installer (https://github.com/Niko1221/Strata), or gufo, then check:  curl.exe -s $Url/v1/models"
+  Write-Host "No engine answering at $Url. Install and start Strata (https://github.com/Niko1221/Strata), Project Maya (https://github.com/mw00/project-maya), or gufo, then check:  curl.exe -s $Url/v1/models"
   if ($Yes -or -not (Ask 'Started it? Check again')) { Write-Host "  continuing without an engine; start it before using your agent"; break }
 }
 

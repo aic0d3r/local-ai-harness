@@ -3,6 +3,11 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## Unreleased
+
+### Added
+- Project Maya support (`maya`): `server/start-maya.sh`, `scripts/install-maya.sh` (clones the tested release 1.2.19 and runs Maya's setup), `scripts/upgrade-maya.sh` (checks out releases, restarts, runs acceptance, rolls back on failure and pins `MAYA_TAG` for `./harness config` rollback), `./setup.sh --maya [url]`, `setup.ps1 -Engine maya`, and Maya detection on its shared `:8080` port by `/health`'s `max_context`. Catalog entries cover GLM-5.3-Flash, DeepSeek-V4.1-Flash-1214, DeepSeek-V4.1-Flash, MiniMax-M3.1-Flash, Hy4-Flash, Inkling 2 Small, Inkling 2 Mini, Qwen4-35B-A3B, Ling-3.2-air and CYBER-FROST Flash-Next.
+
 ## 2.12.0 - 2026-12-16
 
 DeepSeek-V4.1-Flash-1214 on osmos, default multi-stream serving with desktop RAM headroom on osmos, 8-slot Qwen4 concurrency on Halogen, and cleaner cloud model footer stats.

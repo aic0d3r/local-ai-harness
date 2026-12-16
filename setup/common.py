@@ -31,6 +31,18 @@ def halogen_models_dir():
         return os.path.expanduser("~/models")
 
 
+def maya_dir():
+    """Project Maya's checkout: $MAYA_DIR, else the first of the usual folders that has maya.py; "" when none is installed."""
+    env = os.environ.get("MAYA_DIR")
+    if env:
+        return os.path.expanduser(env)
+    for p in ("~/coding/project-maya", "~/project-maya", "~/maya", "~/src/project-maya"):
+        d = os.path.expanduser(p)
+        if os.path.isfile(os.path.join(d, "maya.py")) or os.path.isfile(os.path.join(d, "maya.sh")):
+            return d
+    return ""
+
+
 def strata_key():
     """The bearer token Strata's Docker image serves with (docs/DOCKER.md: always a key); server/start-strata.sh drops it in the volume."""
     try:
@@ -188,6 +200,14 @@ def catalog_id(served):
     s = norm(served)
     hit = next((k for k, v in catalog().items()  # Strata serves its own ids: family and size both have to be in them
                 if len(v.get("strata") or ()) == 2 and norm(v["strata"][0]) in s and norm(v["strata"][1]) in s), None)
+    if not hit and served and served.lower().startswith("maya-"):  # another quant of a Maya family (maya-maya-s24 -> GLM-5.3-Flash)
+        fam = next((k for key, k in (("glm", "glm-5.3-flash"), ("maya-maya", "glm-5.3-flash"), ("minimax", "minimax-m3.1-flash"), ("hy4", "hy4-flash"),
+                                      ("deepseek-1214", "deepseek-1214-maya-xs"), ("deepseek", "deepseek"),
+                                      ("inkling-2-small", "inkling2-small"), ("inkling", "inkling2-mini"),
+                                      ("qwen4", "qwen4-q4"), ("ling-3.2", "ling-3.2-air-maya-s"), ("cyber-frost", "flash-next"))
+                     if key in served.lower()), None)
+        if fam and "maya" in catalog().get(fam, {}).get("engines", ()):
+            hit = fam
     return hit or max((k for k in catalog() if norm(k) in s), key=len, default=DEFAULT_MODEL)
 
 

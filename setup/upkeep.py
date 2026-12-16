@@ -292,6 +292,7 @@ ROLLBACK_PINS = {
     "llamacpp": ("server/start-qwen36.sh", {"LLAMACPP_VULKAN_IMAGE": "VULKAN_IMAGE", "LLAMACPP_ROCM_IMAGE": "ROCM_IMAGE"}),
     "strata": ("server/start-strata.sh", {"STRATA_IMAGE": None}),
     "osmos": ("server/start-osmos.sh", {"OSMOS_TAG": None}),
+    "maya": ("server/start-maya.sh", {"MAYA_TAG": None}),
     "ciru": ("server/start-ciru.sh", {"CIRU_TAG": "DEFAULT_TAG", "CIRU_LOOM_VERSION": "DEFAULT_LOOM_VERSION",
                                       "CIRU_QWEN4_REV": "DEFAULT_QWEN4_REV", "CIRU_CROWN_REV": "DEFAULT_CROWN_REV", "CIRU_ULTRA_REV": "DEFAULT_ULTRA_REV"})}
 
@@ -311,17 +312,17 @@ def rollback_pins(eng):
         return {}
     if eng == "strata":
         default = common.launcher_out(f, "--print-image", STRATA_FLOAT="1")  # empty for a source install: not covered
-    elif eng == "osmos":  # only while the checkout is still the tag the upgrade left
+    elif eng in ("osmos", "maya"):  # only while the checkout is still the tag the upgrade left
         default = ""
         tag = subprocess.run(["git", "-C", common.launcher_out(f, "--print-dir"), "describe", "--tags", "--exact-match"], capture_output=True, text=True).stdout.strip()
-        if kv.get("OSMOS_TAG") != tag:
+        if kv.get(f"{eng.upper()}_TAG") != tag:
             return {}
     out = {}
     for n, var in names.items():
         if var:
             m = re.search(rf"^{var}=(\S+)", src, re.M)
             default = m and m.group(1)
-        if (default or eng == "osmos") and kv.get(f"PREV_{n}") and n in kv and kv.get(f"BASE_{n}") == default:
+        if (default or eng in ("osmos", "maya")) and kv.get(f"PREV_{n}") and n in kv and kv.get(f"BASE_{n}") == default:
             out[n] = (kv[n], kv[f"PREV_{n}"], default)
     return out
 
@@ -395,7 +396,7 @@ def pin_images(eng, pins):
 ENGINE_REPOS = common.ENGINE_REPOS  # the image repos per engine (common: hw.engine_containers matches containers by them too)
 
 
-PRUNE_ENGINES = [*ENGINE_REPOS, "ciru", "osmos", "sidecar"]  # ./harness prune with no engine: images where an engine has a repo, weights everywhere
+PRUNE_ENGINES = [*ENGINE_REPOS, "ciru", "osmos", "maya", "sidecar"]  # ./harness prune with no engine: images where an engine has a repo, weights everywhere
 
 
 def image_id(ref):
