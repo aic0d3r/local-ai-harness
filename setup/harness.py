@@ -214,6 +214,9 @@ def heap_holder(running):
 STRIX_ONLY = ("halogen", "gufo", "ciru", "kyojin")  # built for gfx1151 only (docs/ENGINES.md)
 
 
+_MENU_VERS = {}  # pick_engine clears it: a redrawn engine menu reuses installed versions instead of rerunning every launcher
+
+
 def engine_menu(running, esc=None):
     """One screen: state, model, last speed, what you lose, memory conflicts. -> engine name, or BACK."""
     cur = (common.active() or {}).get("engine")
@@ -231,7 +234,14 @@ def engine_menu(running, esc=None):
     # an engine without a launcher is yours to start: listed only while it answers, the rest share one row
     others = [e for e in order if not common.PROFILES["engines"][e].get("script") and e not in running]
     shown = [e for e in order if e not in others]
-    vers = {e: upkeep.installed_version(e) for e in shown}
+    keys = {e: (e, common.engine_model(e)) for e in shown}
+    vers = {e: _MENU_VERS.get(keys[e]) for e in shown}
+    todo = [e for e, v in vers.items() if v is None]
+    if todo:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(8, len(todo))) as ex:
+            for e, v in zip(todo, ex.map(upkeep.installed_version, todo)):
+                vers[e] = _MENU_VERS[keys[e]] = v
     # the model each would run: what it serves, else what the saved answer means for it
     would = lambda e: (running.get(e, {}).get("models") or [None])[0] or common.engine_model(e)  # noqa: E731
     speed = {e: _hw.tg(_hw.decode_text(e, would(e))) for e in shown}
@@ -797,6 +807,7 @@ def pick_engine(d, yes, want=None, on_pick=None, esc=None, engine_first=False, a
     ask=False (./setup.sh): no restart/stop/download/start question, its "about to" list confirms them all.
     With esc=BACK every menu inside returns (BACK, None) instead of quitting, so ./harness config can go back."""
     running = {x["engine"]: x for x in d["engines"]}
+    _MENU_VERS.clear()
     if want:
         eng = want.partition("/")[0]
         if eng not in common.PROFILES["engines"]:

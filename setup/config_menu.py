@@ -107,6 +107,30 @@ def _config_menu():
     hints = os.path.join(common.AGENT, "harness-hints-shown")
     last = None  # (key, row) picked last round: its row changed = say so above the redrawn menu
     newer = None  # the engine update line, checked once (network) and again after an upgrade
+    cache = {}  # slow probes reused across redraws: versions, rollback pins, reclaim size, running set
+
+    def forget(*kinds):
+        for key in list(cache):
+            if key[0] in kinds:
+                cache.pop(key)
+
+    def version(e):
+        key = ("ver", e, common.engine_model(e))
+        if key not in cache:
+            cache[key] = upkeep.installed_version(e)
+        return cache[key]
+
+    def versioned_title(e, m):
+        key = ("title", e, m)
+        if key not in cache:
+            cache[key] = upkeep.versioned_title(e, m)
+        return cache[key]
+
+    def osmos_weights_file():
+        if ("wf", "osmos") not in cache:
+            cache[("wf", "osmos")] = common.weights_file("osmos")
+        return cache[("wf", "osmos")]
+
     while True:
         p = common.active() or {}
         upd = common.update_pref()
@@ -122,19 +146,24 @@ def _config_menu():
         if eng and eng != common.CUSTOM:  # a row stays short (80 columns); the numbers go under the question
             w, tuned = _hw.measured(eng, p.get("model")) or (None, {})
             notes.append(f"{common.ename(eng)}: {benchmarks.speed_line(eng, p.get('model'), tuned, w)}")
-        if eng == "osmos" and not _hw.osmos_own() and (common.weights_file("osmos") != "stock") != (common.weights_pref() == "abliterated"):  # osmos.json = its last start
+        if eng == "osmos" and not _hw.osmos_own() and (osmos_weights_file() != "stock") != (common.weights_pref() == "abliterated"):  # osmos.json = its last start
             notes.append("! osmos runs the other weights until its next start")
         elif own:
             notes.append(f"{common.ename(eng)} runs {_hw.engine_title(eng, p.get('model')).split(' · ', 1)[1]} only; other engines offer other models")
         no_abl = eng in ("halogen", "gufo", "strata", "llamacpp", "maya") and not common.has_abl(eng, common.engine_model(eng)) or eng == "osmos" and _hw.osmos_own() \
             or eng == "ciru" and not common.has_abl(eng, common.engine_model(eng))
-        live = {e["engine"]: e["port"] for e in _hw.running_engines()}
+        if ("live",) not in cache:
+            cache[("live",)] = ({e["engine"]: e["port"] for e in _hw.running_engines()}, _hw.sidecar_up())
+        live, tiny = cache[("live",)]
         ours = [e for e in live if common.PROFILES["engines"][e].get("script")]  # vllm, ollama, lmstudio, your own llama-server: not ours to stop
-        tiny = _hw.sidecar_up()
-        rb = next(iter(upkeep.rollback_pins(eng).values()), None)
+        if ("pins", eng) not in cache:
+            cache[("pins", eng)] = upkeep.rollback_pins(eng)
+        rb = next(iter(cache[("pins", eng)].values()), None)
         if newer is None:
             newer = upkeep.engine_update(eng) if eng and upd == "1" and upkeep.upgrader(eng) else ""
-        old = upkeep.prune_plans(upkeep.ENGINE_REPOS)[1] + sum(x[3] for x in upkeep.weight_plan(upkeep.PRUNE_ENGINES))  # ~1 s: docker inspects, the launchers' --print-image and --print-model
+        if ("reclaim",) not in cache:
+            cache[("reclaim",)] = upkeep.prune_plans(upkeep.ENGINE_REPOS)[1] + sum(x[3] for x in upkeep.weight_plan(upkeep.PRUNE_ENGINES))  # ~1 s: docker inspects, the launchers' --print-image and --print-model
+        old = cache[("reclaim",)]
         # model label with installed CIRU package version (e.g. 'Qwen4-35B-A3B, Ciru MASTERCLASS v6.1')
         m_lbl = common.engine_model_label(eng, _hw.menu_model(eng)) if multi else ""
         c_ver = upkeep._local_ciru_ver(_hw.menu_model(eng)) if eng == "ciru" and _hw.menu_model(eng).startswith("qwen4") else ""
@@ -143,7 +172,7 @@ def _config_menu():
         # running row: compact memory ('66/125 GiB free') + running engine/package version
         run_val = _hw.mem_line(live, tiny, ports=False).replace(" of ", "/")
         for re_eng in live:
-            rv = (upkeep._local_ciru_ver(common.engine_model(re_eng)) if re_eng == "ciru" and common.engine_model(re_eng).startswith("qwen4") else "") or upkeep.installed_version(re_eng)
+            rv = (upkeep._local_ciru_ver(common.engine_model(re_eng)) if re_eng == "ciru" and common.engine_model(re_eng).startswith("qwen4") else "") or version(re_eng)
             ename = common.ename(re_eng)
             if rv and f"{ename} " in run_val and f"{ename} {rv}" not in run_val:
                 run_val = run_val.replace(f"{ename} ", f"{ename} {rv} ", 1)
@@ -155,7 +184,7 @@ def _config_menu():
         # (key, name, value, what it means), grouped under a title row each; Esc or q closes, so there is no done row
         groups = {"what runs": [
             # gufo, Strata, strix-llama.cpp: the model row below names the model
-            ("engine", "engine", (f"{common.ename(eng)} {upkeep.installed_version(eng)}".rstrip() if multi else upkeep.versioned_title(eng, p["model"])) if eng else "-", "switch engine"),
+            ("engine", "engine", (f"{common.ename(eng)} {version(eng)}".rstrip() if multi else versioned_title(eng, p["model"])) if eng else "-", "switch engine"),
             *([("model", "model", m_lbl, "switch model")] if multi else []),
             *([("ciru-preset", "preset", cpre, common.CIRU_PRESETS[cpre][4])] if cpre else []),
             # vllm, ollama, lmstudio, a custom endpoint: their weights are not ours; a model without an abliterated build has one
@@ -416,3 +445,13 @@ def _config_menu():
         elif k == "hints" and os.path.exists(hints):
             os.remove(hints)
             print("  sudo hints will show on the next ./setup.sh run")
+        if k in ("engine", "model", "upgrade", "rollback"):
+            forget("ver", "title", "pins", "live", "reclaim", "wf")
+        elif k in ("weights", "maya-ablate"):
+            forget("ver", "title", "pins", "live", "reclaim", "wf")
+        elif k in ("running", "sidecar", "vision", "ciru-preset"):
+            forget("live", "reclaim")
+        elif k == "osmos-q5k-dense":
+            forget("reclaim", "wf")
+        elif k == "prune":
+            forget("reclaim")
