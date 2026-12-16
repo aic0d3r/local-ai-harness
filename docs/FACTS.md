@@ -54,6 +54,7 @@ Decode = output t/s. Short prompts read faster than long context; both are liste
 | Strix Halo (128 GB unified) | gufo v0.40.0 | qwen4-q4 (MTP 12-04) | 96.6 / 91.6 t/s | 2567.4 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | CIRU v1.7.0 | ciru-inkling-2-mini | 88.7 / 70.8 t/s | 2019.8 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | halogen v0.21.0 | halogen-qwen3.8-flash-next | 82.0 / 71.1 t/s | 1779.1 t/s | 70W | 1 |
+| Strix Halo (128 GB unified) | maya v1.2.19 | qwen4-35b-a3b | 75.7 / 70.0 t/s | 1154.4 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | osmos v0.25.2 | osmos-qwen4-35b-a3b-q4 | 72.8 / 67.4 t/s | 1530.9 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | maya v1.2.19 | inkling-2-mini | 62.9 / 48.3 t/s | 1162.3 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | strix-llama.cpp b13672 | qwen4-q4 (MTP 12-04) | 58.4 / 49.1 t/s | 1863.6 t/s | 70W | 1 |
