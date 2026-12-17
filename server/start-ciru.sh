@@ -19,9 +19,9 @@ MODELS=${CIRU_MODELS:-$([ -d "$HOME/LLMBench/models" ] && echo "$HOME/LLMBench/m
 SRC=${CIRU_DIR:-$ENGINES/ciru-inkling}
 DEFAULT_TAG=v1.7.0
 DEFAULT_LOOM_VERSION=0.3.0
-DEFAULT_QWEN4_REV=454ca0b34ea1456ffd5269ae3fa206c4f4b7e411
-DEFAULT_CROWN_REV=1ebe756e08be1a0cdfae5b5cd652b5e98b5908d6
-DEFAULT_ULTRA_REV=6c9c3269dc36f79496493f0ff5e8d783da2db987
+DEFAULT_QWEN4_REV=75cf69347241302f19d0e9e13c43bc63647ff304
+DEFAULT_CROWN_REV=4ca63a27187ebd6bc0085967450f488681d5c4f1
+DEFAULT_ULTRA_REV=002ba3a5f30a005f9593dc684dfde2412f4fc68f
 SCRIPT_DIR=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 . "$SCRIPT_DIR/../scripts/lib-pins.sh"
 TAG="${CIRU_TAG:-$(pin_value CIRU_TAG "$DEFAULT_TAG")}"
@@ -49,11 +49,11 @@ case "$FAMILY" in
     SERVE=$MODEL NAME=ciru-tess-4.5 PREFIX=$HOME/.local/opt/tess-4.5-halo-v1.6.0 BUNDLED=1 ;;
   qwen4-q4|qwen4|qwen4-crown)  # Ciru MASTERCLASS v6.1 (~44 GB) or Ciru CROWN Q8-class (~55 GB) on hrx-loom 0.3.0
     if [ "$FAMILY" = qwen4-crown ]; then
-      HF_REPO=ciruai/Qwen4-35B-A3B-Ciru-CROWN HF_REV="${CIRU_HF_REV:-$(pin_value CIRU_CROWN_REV "$DEFAULT_CROWN_REV")}"  # 2026-12-12
+      HF_REPO=ciruai/Qwen4-35B-A3B-Ciru-CROWN HF_REV="${CIRU_HF_REV:-$(pin_value CIRU_CROWN_REV "$DEFAULT_CROWN_REV")}"  # 2026-12-16
       MODEL=$MODELS/Qwen4-35B-A3B-Ciru-CROWN
       GGUF='parameter/sovereign78-core-00001-of-00002.gguf parameter/ple-00002-of-00002.gguf'
     else
-      HF_REPO=ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS HF_REV="${CIRU_HF_REV:-$(pin_value CIRU_QWEN4_REV "$DEFAULT_QWEN4_REV")}"  # 2026-12-12 v6.1
+      HF_REPO=ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS HF_REV="${CIRU_HF_REV:-$(pin_value CIRU_QWEN4_REV "$DEFAULT_QWEN4_REV")}"  # 2026-12-14 v6.1
       MODEL=$MODELS/Qwen4-35B-A3B-Ciru-MASTERCLASS
       GGUF='parameter/winner-v5e-core-00001-of-00002.gguf parameter/ple-00002-of-00002.gguf'
     fi
@@ -67,7 +67,7 @@ case "$FAMILY" in
     fi
     SERVE=$MODEL MTP='parameter/mtp-foundry-g4.gguf parameter/dflash2-qwen4-q4_k.gguf' PRESET=${CIRU_LOOM_PRESET:-$DEF_PRESET} LOOM=1 ;;
   qwen4-ultra)  # CiruHaloUltra Q8_0 on hrx-loom 0.3.0 (59.1 GB target + 2.0 GB MTP-3 draft + 0.9 GB vision)
-    HF_REPO=ciruai/Qwen4-35B-A3B-CiruHaloUltra HF_REV="${CIRU_HF_REV:-$(pin_value CIRU_ULTRA_REV "$DEFAULT_ULTRA_REV")}"  # 2026-12-12
+    HF_REPO=ciruai/Qwen4-35B-A3B-CiruHaloUltra HF_REV="${CIRU_HF_REV:-$(pin_value CIRU_ULTRA_REV "$DEFAULT_ULTRA_REV")}"  # 2026-12-14
     MODEL=$MODELS/Qwen4-35B-A3B-CiruHaloUltra
     SERVE=$MODEL GGUF=parameter/Qwen4-35B-A3B-CiruHaloUltra.gguf MTP=parameter/mtp-Qwen4-35B-A3B-Q8_0.gguf LOOM=1 ;;
 esac

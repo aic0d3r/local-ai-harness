@@ -484,7 +484,7 @@ h.http = lambda url, *a, **k: __import__("io").BytesIO(
     b'{"info": {"version": "0.3.0"}}' if "pypi.org" in url
     else b'# Qwen4 35B A3B \xc2\xb7 Ciru Ultra\n' if "CiruHaloUltra" in url and "/raw/" in url
     else b'# Qwen4 35B A3B \xc2\xb7 Ciru MASTERCLASS v6.2\n' if "/raw/deadbeef" in url
-    else b'# Qwen4 35B A3B \xc2\xb7 Ciru MASTERCLASS v6.1\n' if "/raw/454ca0b" in url
+    else b'# Qwen4 35B A3B \xc2\xb7 Ciru MASTERCLASS v6.1\n' if "/raw/75cf693" in url
     else b'{"sha": "deadbeef00000000000000000000000000000000"}')
 assert h.engine_update("ciru") == "CIRU · Ciru MASTERCLASS v6.1 → v6.2 · notes: https://huggingface.co/ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS/commits/main", h.engine_update("ciru")
 # stale .hf-rev on disk matching remote must not hide a rolled-back pin
@@ -493,8 +493,8 @@ os.makedirs(_c_mdir, exist_ok=True); open(os.path.join(_c_mdir, ".hf-rev"), "w")
 assert h.engine_update("ciru").startswith("CIRU · Ciru MASTERCLASS "), h.engine_update("ciru")
 os.remove(os.path.join(_c_mdir, ".hf-rev"))
 open(h.MODEL_FILE, "w").write("qwen4-ultra\n")
-assert h.engine_update("ciru") == "CIRU · CiruHaloUltra Q8_0 6c9c326 → deadbee · notes: https://huggingface.co/ciruai/Qwen4-35B-A3B-CiruHaloUltra/commits/main", h.engine_update("ciru")
-h.http = lambda url, *a, **k: __import__("io").BytesIO(b'{"info": {"version": "0.3.0"}}' if "pypi.org" in url else b'{"sha": "6c9c3269dc36f79496493f0ff5e8d783da2db987"}')
+assert h.engine_update("ciru") == "CIRU · CiruHaloUltra Q8_0 002ba3a → deadbee · notes: https://huggingface.co/ciruai/Qwen4-35B-A3B-CiruHaloUltra/commits/main", h.engine_update("ciru")
+h.http = lambda url, *a, **k: __import__("io").BytesIO(b'{"info": {"version": "0.3.0"}}' if "pypi.org" in url else b'{"sha": "002ba3a5f30a005f9593dc684dfde2412f4fc68f"}')
 assert h.engine_update("ciru") == "", h.engine_update("ciru")
 open(h.MODEL_FILE, "w").write("inkling2-mini\n")
 h.engine_have = lambda e: "v1.7.0"
