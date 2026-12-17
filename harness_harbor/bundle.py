@@ -65,9 +65,17 @@ def merge_agent_env(overrides: dict[str, str | None], trial_timeout_s: float | i
 
 def semble_install_command() -> str:
     """Best-effort install + offline model pre-warm for `semble` during Harbor container setup.
-    Never fails the install if a container lacks Python 3.10+ or wheel build tools."""
+    Skips tiny non-repo workspaces (<20 source files, e.g. most TB tasks) so container setup stays fast,
+    and never fails the install if a container lacks Python 3.10+ or wheel build tools."""
     return (
         "set +e; "
+        'if [ "${HARNESS_HARBOR_FORCE_SEMBLE:-0}" != "1" ]; then '
+        '  n=$(find . /app -maxdepth 4 -type f \\( '
+        '-name "*.py" -o -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.jsx" '
+        '-o -name "*.go" -o -name "*.rs" -o -name "*.java" -o -name "*.c" -o -name "*.cpp" -o -name "*.h" '
+        '\\) -not -path "*/.git/*" -not -path "*/node_modules/*" -not -path "*/.venv/*" 2>/dev/null | head -n 20 | wc -l); '
+        '  if [ "${n:-0}" -lt 20 ]; then exit 0; fi; '
+        "fi; "
         "if ! command -v semble >/dev/null 2>&1; then "
         "  if command -v uv >/dev/null 2>&1; then uv tool install --quiet semble==0.9.2 || true; "
         "  elif command -v python3 >/dev/null 2>&1; then "

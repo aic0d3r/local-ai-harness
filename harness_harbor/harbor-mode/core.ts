@@ -54,10 +54,7 @@ export function buildHarborPrompt(cwd: string, opts: HarborPromptOptions): strin
 	if (opts.hasSemble) {
 		lines.push("- search_code: semantic code search to locate relevant files/symbols in unfamiliar repos before grepping.");
 	}
-	lines.push(
-		"",
-		"Use the facts the task and its files give you (dates, versions, paths, data) over your own assumptions. Before finishing, check boundary cases (overflow, empty/zero inputs, error paths) beyond existing tests.",
-	);
+	lines.push("", "Use the facts the task and its files give you (dates, versions, paths, data) over your own assumptions.");
 
 	const parts = [lines.join("\n")];
 	for (const file of opts.contextFiles ?? []) {

@@ -96,4 +96,6 @@ class LocalAiHarness(LocalAiHarnessMixin, ModelLimitsMixin, Pi):
     async def install(self, environment: BaseEnvironment) -> None:
         await super().install(environment)
         if self._get_env("HARNESS_HARBOR_NO_SEMBLE") != "1":  # type: ignore[attr-defined]
-            await self.exec_as_agent(environment, command=semble_install_command())
+            force = self._get_env("HARNESS_HARBOR_FORCE_SEMBLE")  # type: ignore[attr-defined]
+            env = {"HARNESS_HARBOR_FORCE_SEMBLE": force} if force else None
+            await self.exec_as_agent(environment, command=semble_install_command(), env=env)
