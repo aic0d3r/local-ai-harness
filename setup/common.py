@@ -1,5 +1,5 @@
 """Shared paths, config JSON/HTTP/subprocess helpers, and catalog lookups for setup/."""
-import glob, hashlib, json, os, re, shutil, subprocess, sys, urllib.parse, urllib.request
+import functools, glob, hashlib, json, os, re, shutil, subprocess, sys, urllib.parse, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jsonio
 
@@ -187,6 +187,7 @@ def active():
     return jget(os.path.join(AGENT, "harness-profile.json"))
 
 
+@functools.lru_cache(maxsize=256)
 def catalog_id(served):
     """The catalog id a served model id is (qwen3.8-27b-q8 -> qwen38-27b-q8; Strata's qwen3.6-35b-a3b-ud-q4_k_xl ->
     qwen36-q4, from the catalog's own strata [family, size]): longest catalog id inside the served name, DEFAULT_MODEL

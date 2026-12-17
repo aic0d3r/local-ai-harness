@@ -28,32 +28,41 @@ def mem_gb(hw):
     return hw.get("mem_gb", hw["ram_gb"])
 
 
+_gpu_cap = {}
+
+
 def capacity():
     """What hardware() leaves out. fast_gb: memory the GPU reads at full speed (NVIDIA VRAM; AMD VRAM+GTT, the whole
     shared pool on an APU; Apple unified RAM). Best effort: a failed probe gives 0/"" and the recommendation says so."""
     h = hardware()
-    name, vram, fast = "", 0, float(h["ram_gb"])
-    try:
-        if h["gpu"] == "nvidia":
-            rows = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], capture_output=True, text=True).stdout.splitlines()
-            name = rows[0].rpartition(",")[0].strip()
-            vram = sum((int(r.rpartition(",")[2]) + 512) // 1024 for r in rows)  # every card; a "24 GB" card reports 24564 MiB
-            fast = float(vram)
-        elif h["gpu"] == "amd":
-            pools = [sum(int(open(f"{c}/mem_info_{k}_total").read()) for k in ("vram", "gtt")) / 2**30 for c in glob.glob("/sys/class/drm/card[0-9]/device") if os.path.exists(f"{c}/mem_info_gtt_total")]
-            fast = max(pools) if pools else 0.0
-            vram = max([int(open(f).read()) / 2**30 for f in glob.glob("/sys/class/drm/card[0-9]/device/mem_info_vram_total")] or [0])
-            try:  # pciutils is not installed everywhere; the name is a label, the sizes above do not need it
-                lines = [l for l in subprocess.run(["lspci"], capture_output=True, text=True).stdout.splitlines() if re.search(r"VGA|Display|3D", l) and "AMD" in l]
-                name = re.sub(r"\s*(\[[^\]]*\]|\(rev [^)]*\))", "", lines[0].split("[AMD/ATI]", 1)[-1].split(": ", 1)[-1]).strip() if lines else ""
-            except OSError:
-                name = ""
-            # Strix Halo is gfx1151 (KFD gfx_target_version 110501): recognised from the kernel even without lspci or a new enough pci.ids
-            if "Strix Halo" not in name and any("gfx_target_version 110501" in open(p).read() for p in glob.glob("/sys/class/kfd/kfd/topology/nodes/*/properties")):
-                name = "Strix Halo"
-            name = name or "AMD GPU"
-    except Exception:
-        pass
+    gkey = (h["gpu"], h["ram_gb"])
+    if gkey in _gpu_cap:
+        name, vram, fast = _gpu_cap[gkey]
+    else:
+        name, vram, fast = "", 0, float(h["ram_gb"])
+        try:
+            if h["gpu"] == "nvidia":
+                rows = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], capture_output=True, text=True).stdout.splitlines()
+                name = rows[0].rpartition(",")[0].strip()
+                vram = sum((int(r.rpartition(",")[2]) + 512) // 1024 for r in rows)  # every card; a "24 GB" card reports 24564 MiB
+                fast = float(vram)
+            elif h["gpu"] == "amd":
+                pools = [sum(int(open(f"{c}/mem_info_{k}_total").read()) for k in ("vram", "gtt")) / 2**30 for c in glob.glob("/sys/class/drm/card[0-9]/device") if os.path.exists(f"{c}/mem_info_gtt_total")]
+                fast = max(pools) if pools else 0.0
+                vram = max([int(open(f).read()) / 2**30 for f in glob.glob("/sys/class/drm/card[0-9]/device/mem_info_vram_total")] or [0])
+                # Strix Halo is gfx1151 (KFD gfx_target_version 110501): check kernel first so Strix Halo skips slow lspci
+                if any("gfx_target_version 110501" in open(p).read() for p in glob.glob("/sys/class/kfd/kfd/topology/nodes/*/properties")):
+                    name = "Strix Halo"
+                else:
+                    try:  # pciutils is not installed everywhere; the name is a label, the sizes above do not need it
+                        lines = [l for l in subprocess.run(["lspci"], capture_output=True, text=True).stdout.splitlines() if re.search(r"VGA|Display|3D", l) and "AMD" in l]
+                        name = re.sub(r"\s*(\[[^\]]*\]|\(rev [^)]*\))", "", lines[0].split("[AMD/ATI]", 1)[-1].split(": ", 1)[-1]).strip() if lines else ""
+                    except OSError:
+                        name = ""
+                name = name or "AMD GPU"
+        except Exception:
+            pass
+        _gpu_cap[gkey] = (name, vram, fast)
     d = os.environ.get("ENGINE_DIR") or next((p for p in map(os.path.expanduser, ("~/LLMBench/models", "~/models")) if os.path.isdir(p)), os.path.expanduser("~/models"))
     while d != os.path.dirname(d) and not os.path.isdir(d):
         d = os.path.dirname(d)
@@ -956,6 +965,27 @@ MTP_SHARED = ("gufo", "llamacpp", "strata")  # run the stock Qwen4 GGUF: Qwen's 
 _mtp = {}
 
 
+def _read_qwen4_mtp():
+    """Read the memoized Qwen4 MTP head (1204/1207) directly in Python instead of spawning update-qwen4-mtp.sh -> start-qwen36.sh -> python3."""
+    shard = os.environ.get("QWEN36_GGUF") or find_shared_gguf("qwen4-q4", extra_dir=os.environ.get("QWEN36_DIR", ""),
+                                                              alt_name=os.environ.get("QWEN36_ALT_MODEL", ""), allow_incomplete=True)
+    if not shard or not os.path.isfile(shard) or "/models--" in shard and "/snapshots/" in shard or "/Strata-data/" in shard:
+        return ""
+    parent = os.path.dirname(shard)
+    if os.path.basename(parent) != "UD-Q4_K_XL":
+        return ""
+    root = os.path.dirname(parent)
+    sha = (common.jget(os.path.join(root, ".hf-verified.json"), {}) or {}).get(f"UD-Q4_K_XL/{os.path.basename(shard)}", {}).get("sha256")
+    if not sha:
+        return ""
+    try:
+        txt = open(os.path.join(common.REPO, "scripts", "update-qwen4-mtp.sh")).read(4096)
+    except OSError:
+        return ""
+    shas = dict(re.findall(r"^(OLD_SHA|NEW_SHA)=([0-9a-f]{64})\b", txt, re.M))
+    return "1204" if sha == shas.get("OLD_SHA") else "1207" if sha == shas.get("NEW_SHA") else ""
+
+
 def mtp_head(engine, model):
     """Which MTP head the stock Qwen4-35B-A3B copy carries: '1204' (before Qwen's 2026-12-07 update) or '1207', for the engines
     that read the shared GGUF; '' for own packs and until the copy has been hashed once. Tune keys and results carry it.
@@ -964,8 +994,7 @@ def mtp_head(engine, model):
     if engine not in MTP_SHARED or common.catalog_id(model) != "qwen4-q4":
         return ""
     if "mtp" not in _mtp:
-        out = subprocess.run(["bash", os.path.join(common.REPO, "scripts", "update-qwen4-mtp.sh"), "--mtp"], capture_output=True, text=True).stdout.strip()
-        _mtp["mtp"] = out if re.fullmatch(r"\d{4}", out) else ""
+        _mtp["mtp"] = _read_qwen4_mtp()
     return _mtp["mtp"]
 
 

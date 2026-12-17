@@ -8,9 +8,9 @@ def git(*a, timeout=15):
     return r.returncode, r.stdout.strip()
 
 
-def harness_release():
+def harness_release(fetch=True):
     """Newest release tag (vX.Y.Z) this checkout does not contain yet -> (tag, commits it adds), or None (also offline)."""
-    if git("fetch", "--quiet", "--tags", timeout=10)[0]:
+    if fetch and git("fetch", "--quiet", "--tags", timeout=10)[0]:
         return None
     rc, tags = git("tag", "--list", "v*", "--sort=-v:refname")
     tag = "" if rc else tags.split("\n")[0]
@@ -18,13 +18,29 @@ def harness_release():
     return (tag, int(n)) if not rc and n.isdigit() and int(n) else None
 
 
+def _bg_fetch_tags():
+    """Refresh remote tags in the background when .git/FETCH_HEAD is missing or older than 1 hour, so setup never blocks on network."""
+    fh = os.path.join(common.REPO, ".git", "FETCH_HEAD")
+    try:
+        if time.time() - os.path.getmtime(fh) < 3600:
+            return
+    except OSError:
+        pass
+    try:
+        subprocess.Popen(["git", "-C", common.REPO, "fetch", "--quiet", "--tags"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        pass
+
+
 def harness_update_offer():
     """If a newer harness release is out, offer a fast-forward to it, then restart the wizard on the new code."""
     if not sys.stdin.isatty() or os.environ.get("HARNESS_NO_UPDATE_CHECK") == "1":
         return
     try:
-        rel = harness_release()
+        rel = harness_release(fetch=False)
         if not rel:
+            _bg_fetch_tags()
             return
         tag, n = rel
         if git("status", "--porcelain")[1]:

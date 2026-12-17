@@ -9,6 +9,7 @@
 # already built, downloads only what is missing, and execs osmos-api.
 set -u
 OSMOS_DIR=${OSMOS_DIR:-$([ -d "$HOME/LLMBench/engines/libosmos" ] && echo "$HOME/LLMBench/engines/libosmos" || echo "$HOME/coding/libosmos")}
+[ "${1:-}" = --print-dir ] && { echo "$OSMOS_DIR"; exit 0; }  # the checkout: the update check reads its tag, upgrade-osmos.sh rebuilds it
 OSMOS_MODELS=${OSMOS_MODELS:-$([ -d "$HOME/LLMBench/models" ] && echo "$HOME/LLMBench/models" || echo "$HOME/models")}
 AGENT_DIR=${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}
 # the release's default pack since 0.7.6 (osmos-evo-a, its base, still answers under its old id); the saved model picks Inkling
@@ -84,7 +85,6 @@ serve_if_complete() {
   echo "osmos: missing from the pack, the installer fetches it again: $(echo "$miss" | tr '\n' ' ')" >&2
 }
 [ "${1:-}" = --print-weights ] && { print_weights; exit 0; }
-[ "${1:-}" = --print-dir ] && { echo "$OSMOS_DIR"; exit 0; }  # the checkout: the update check reads its tag, upgrade-osmos.sh rebuilds it
 [ "${1:-}" = --print-pack ] && { echo "$PACK"; exit 0; }
 # --install: lay the pack out (fetch, verify; the engine is built already) without serving it - the wizard's download step
 if [ "${1:-}" = --install ]; then

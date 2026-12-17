@@ -142,4 +142,35 @@ assert done_ev.wait(1.0)
 time.sleep(0.05)  # allow background thread to persist refreshed values
 refreshed = common.jget(cache_file, {})
 assert refreshed.get("reclaim") == 12 * 10**9 and refreshed.get("stale_tools") == [], refreshed
-print("ok: tools group, setup config entry, and instant config cache")
+
+# _read_qwen4_mtp reads .hf-verified.json directly without spawning bash/python3
+q4_root = tempfile.mkdtemp()
+q4_dir = os.path.join(q4_root, "UD-Q4_K_XL")
+os.makedirs(q4_dir)
+q4_shard = os.path.join(q4_dir, "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf")
+open(q4_shard, "w").close()
+common.jput(os.path.join(q4_root, ".hf-verified.json"), {
+    "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf": {
+        "sha256": "df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6"
+    }
+})
+prev_gguf = os.environ.get("QWEN36_GGUF")
+os.environ["QWEN36_GGUF"] = q4_shard
+try:
+    assert hw._read_qwen4_mtp() == "1207"
+finally:
+    if prev_gguf is None: os.environ.pop("QWEN36_GGUF", None)
+    else: os.environ["QWEN36_GGUF"] = prev_gguf
+
+# harness_update_offer checks local tags only (no blocking git fetch) and spawns background fetch when FETCH_HEAD is stale
+fetched, popened = [], []
+real_git, real_popen, real_stdin = upkeep.git, upkeep.subprocess.Popen, upkeep.sys.stdin
+upkeep.git = lambda *a, **kw: (fetched.append(a), (0, ""))[1]
+upkeep.subprocess.Popen = lambda cmd, **kw: popened.append(cmd)
+upkeep.sys.stdin = type("T", (), {"isatty": lambda self: True})()
+try:
+    upkeep.harness_update_offer()
+finally:
+    upkeep.git, upkeep.subprocess.Popen, upkeep.sys.stdin = real_git, real_popen, real_stdin
+assert not any(a and a[0] == "fetch" for a in fetched), fetched
+print("ok: tools group, setup config entry, instant config cache, and setup speedups")
