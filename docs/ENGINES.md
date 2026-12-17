@@ -233,18 +233,22 @@ still answers as an alias. Libosmos names the 1017 pack `osmos-evo-1017` and rem
 when DeepSeek-V4.1-Flash-1214 arrived (`osmos-evo-a` stays aliased to `osmos-evo-1017`). Existing `osmos-evo` folders
 still launch as before.
 
-For **DeepSeek-V4.1-Flash-1214** (libosmos v0.30.0+, 1M context, stock only), setup offers three packs under the
+For **DeepSeek-V4.1-Flash-1214** (libosmos v0.30.0+, 1M context, stock only), setup offers four packs under the
 `DeepSeek-V4.1-Flash-1214` route: `osmos-evo-1214-s` (`deepseek-1214-s`, Strix Halo 128 GB edition, 124.7 GB shards +
-shared 202.8 GB MXFP8 Engram + 4.7 GB DSpark, ~332 GB total; libosmos v0.30.2 reports 47.6 t/s greedy / 38.8 sampled
-session decode, 71.6 t/s at 8 streams, 652 t/s prefill at 64K, and 95.1% HumanEval-164 with `--q5k-dense`),
+shared 202.8 GB MXFP8 Engram + 4.7 GB DSpark, ~332 GB total; libosmos v0.30.2/v0.31.0 reports 48.1 t/s greedy / 38.8 sampled
+session decode, 68.9-71.6 t/s at 8 streams, 652 t/s prefill at 64K, and 95.1% HumanEval-164 with `--q5k-dense`),
 `ud-iq1_m-1214` (`deepseek-1214-ud`, Unsloth's `UD-IQ1_M`, 139.8 GB shards, ~347 GB total, needs v0.30.2+; reported
-97.0% HumanEval-164, 44.1 t/s greedy / 36.7 sampled with `--q5k-dense`), and `osmos-evo-1214` (`deepseek-1214`, zero
+97.0% HumanEval-164, 44.1 t/s greedy / 36.7-39.1 sampled with `--q5k-dense`),
+`ud-q2_k_xl-1214` (`deepseek-1214-ud-q2`, Unsloth's `UD-Q2_K_XL` at 2.89 bpw with zero 1-bit weights, 199.6 GB shards,
+~407 GB total, needs v0.31.2+; reported 29.1 t/s greedy / 26.1 sampled, and 34.3 / 32.1 t/s with `--q5k-dense`), and `osmos-evo-1214` (`deepseek-1214`, zero
 1-bit quality pack, 154.8 GB shards, ~362 GB total; reported 41.3 t/s greedy session decode and 92.1% HumanEval-164).
-All three share one 202.8 GB Engram table and DSpark drafter. On libosmos v0.30.3+, DeepSeek loads the Engram via
-external `--engram` with no split-stamping and no 203 GB ext4 copy across 5-shard and 6-shard packs (re-laying out
+All four share one 202.8 GB Engram table and DSpark drafter. On libosmos v0.30.3+, DeepSeek loads the Engram via
+external `--engram` with no split-stamping and no 203 GB ext4 copy across 5-, 6-, and 7-shard packs (re-laying out
 older v0.30.0-0.30.2 folders drops the stale shard link and frees `<models>/engram/`; `./harness prune` still tracks
-any copies left there). On v0.30.2+, `start-osmos.sh --install` enables the 4.25 GB `--q5k-dense` overlay (`-0.8 GiB` VRAM, +7-10% decode) by
-default on `osmos-evo-1214-s` and `ud-iq1_m-1214` (opt-in on `osmos-evo-1214`, where libosmos v0.30.2 reports slower
+any copies left there), and `--vision` defers projector GPU upload until the first image request. Libosmos v0.31.0-0.31.2
+adds 0-ULP `MXFP4`/`MXFP8`/`Q4_0` kernel acceleration, sub-expert NVMe streaming, and deterministic stall-time GPU lookahead
+(lifting heavy-streaming packs including `ud-q2_k_xl-1214` and standalone 502 GB lossless DeepSeek-1214). On v0.30.2+, `start-osmos.sh --install` enables the 4.25 GB `--q5k-dense` overlay (`-0.8 GiB` VRAM, +7-10% decode on 1214-s/ud and +18-23% on `ud-q2_k_xl-1214`) by
+default on `osmos-evo-1214-s`, `ud-iq1_m-1214`, and `ud-q2_k_xl-1214` (opt-in on `osmos-evo-1214`, where libosmos v0.30.2 reports slower
 greedy/agent decode with it) and passes `--npu` when `osmos-serve` links XRT. Toggle `q5k-dense` in `./harness config`
 or with `OSMOS_Q5K_DENSE=0|1`. None of the 1214 packs have an abliterated overlay, so `start-osmos.sh` keeps
 stock weights and sends `temperature 1.0`, `top_p 1.0` (matching `packs.json`).
