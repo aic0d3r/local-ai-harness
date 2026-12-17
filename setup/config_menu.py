@@ -208,7 +208,8 @@ def _config_menu():
             *([("upgrade", "upgrade", newer.split(" · ")[0], "restarts, rolls back on failure")] if newer else []),
             *([("rollback", "rollback", f"{common.ename(eng)} {upkeep.pin_label(rb[0])} → {upkeep.pin_label(rb[1])}", "undoes the last upgrade")] if rb else []),
             *([("prune", "reclaim", f"{old / 1e9:.1f} GB", "old versions, unused weights")] if old else []),
-            *([("hints", "sudo hints", "shown", "one-time system tips")] if os.path.exists(hints) else [])]}
+            *([("hints", "sudo hints", "shown", "one-time system tips")] if os.path.exists(hints) else [])],
+            "tools": [(k, k, cmd, desc) for k, cmd, desc in common.TOOLS]}
         cells = [c for g in groups.values() for c in g]
         # align column 2 over short values (<=22 chars) so long model/running lines don't push every other row's help off-screen
         w = [max(len(c[1]) for c in cells), max((len(c[2]) for c in cells if c[3] and len(c[2]) <= 22), default=0)]
@@ -223,13 +224,15 @@ def _config_menu():
         options = [o for t, g in groups.items() if g for o in (f"── {t}", *(row[c[0]] for c in g))]
         if last and last[0] != "running" and row.get(last[0], last[1]) != last[1]:  # running: memory moves by itself; its step says what it did
             print(tui.paint("32", "✓ " + " ".join(next(c for c in cells if c[0] == last[0])[1:3])))  # 'sidecar on': the row's value, not its help
-        pick = tui.choose("Change which setting?", options, False, esc="done", notes=notes[:2], headers=titles,  # Esc at the top closes quietly
+        pick = tui.choose("Change which setting?", options, False, esc="done", notes=[*notes[:2], common.next_hint(live)], headers=titles,  # Esc at the top closes quietly
                       start=last and row.get(last[0]))
         if pick == "done":
             return
         k = next(key for key, r in row.items() if r == pick)
         last = (k, row[k])
-        if k == "running":
+        if k in {t[0] for t in common.TOOLS}:
+            common.run_tool(k)
+        elif k == "running":
             names = [common.ename(e) for e in ours] + (["the ling-tiny sidecar"] if tiny else [])
             if not names:
                 print("  nothing the harness started is running")
@@ -455,3 +458,5 @@ def _config_menu():
             forget("reclaim", "wf")
         elif k == "prune":
             forget("reclaim")
+        elif k in {t[0] for t in common.TOOLS}:
+            forget("ver", "title", "pins", "live", "reclaim", "wf")

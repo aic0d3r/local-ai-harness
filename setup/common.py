@@ -448,3 +448,40 @@ def short_model(m):
 def quant_of(m):
     """'UD-Q8_K_XL' from the catalog label ('Qwen3.8 27B dense, UD-Q8_K_XL (+ DFlash2 draft; ...)')."""
     return model_name(m).partition(", ")[2] if m in catalog() else ""
+
+
+TOOLS_TITLE = "── tools"
+TOOLS = (  # (menu key, command, one-line description): the `── tools` group in setup and ./harness config
+    ("monitor", "./harness monitor", "live speed dashboard"),
+    ("tune", "./harness tune", "re-measure speed (~25 s)"),
+    ("bench", "./harness bench", "speed benchmark"),
+    ("status", "./harness status", "what is active, is it answering"),
+    ("doctor", "./setup.sh --doctor", "health check and live reply"),
+)
+
+
+def tool_rows():
+    """The wizard menus' tool rows: (key, aligned label) in TOOLS order."""
+    w = max(len(k) for k, _, _ in TOOLS)
+    return [(k, f"{k:<{w}}  {d}") for k, _, d in TOOLS]
+
+
+def run_tool(name):
+    """Run a tools row's command in this terminal; Ctrl-C stops it and returns to the menu."""
+    cmd = next(c for k, c, _ in TOOLS if k == name)
+    try:
+        subprocess.run(cmd.split(), cwd=REPO)
+    except KeyboardInterrupt:
+        pass
+
+
+def next_hint(running=()):
+    """One line for a menu's notes: what to run next, from the saved profile and the engines already known to be up."""
+    eng = (active() or {}).get("engine")
+    if not eng or (eng not in PROFILES["engines"] and not (eng == CUSTOM and custom_endpoint())):
+        return "next  ./setup.sh   run setup"
+    if eng not in running and not (eng == CUSTOM and custom_endpoint()):
+        return "next  ./setup.sh --doctor   check why it is not ready"
+    if no_pi():
+        return "next  ./start.sh   start the engine (pi wiring off)"
+    return "next  ./start.sh ~/your-project   start pi on a project"

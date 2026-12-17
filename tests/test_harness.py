@@ -928,7 +928,7 @@ assert calls == ["restart_offer", "agent", "update_offer", "plan_start ask=False
 asked, saved = [], {n: getattr(h, n) for n in ("engine_menu", "plan_start", "ask_weights", "ask_yn", "ask_route", "ask_model")}
 h.engine_menu = lambda r, esc=None, start=None: "halogen"
 h.ask_model = lambda e, back=False: False  # halogen loads two models now (Flash-Next, Flint): the model menu is tested below
-h.ask_route = lambda esc=None: None  # the model-first menu is tested below
+h.ask_route = lambda esc=None, running=(): None  # the model-first menu is tested below
 h.ask_weights = lambda e, back=False: False
 h.plan_start = lambda e, r, ask_start=True, ask=True, **kw: asked.append(ask_start) or {"stop": [], "download": False, "ask": ask}
 real_stdin, h.sys.stdin = h.sys.stdin, types.SimpleNamespace(isatty=lambda: True)
@@ -959,13 +959,13 @@ assert asked == [False, True], asked
 # Esc in the engine menu reached from the model menu goes back to the model menu; without a model menu it is the first menu
 saved = {n: getattr(h, n) for n in ("ask_route", "engine_menu", "choose_engine", "offer_recommendation", "ask_weights", "plan_start")}
 seq = iter([h.ENGINE_MENU, ("gufo", None)])
-h.ask_route = lambda esc=None: next(seq)
+h.ask_route = lambda esc=None, running=(): next(seq)
 h.engine_menu = lambda r, esc=None, start=None: h.BACK if esc is h.BACK else "halogen"
 assert h.choose_engine({}, None) == ("gufo", None, False)
-h.ask_route = lambda esc=None: None
+h.ask_route = lambda esc=None, running=(): None
 assert h.choose_engine({}, None) == ("halogen", None, True) and h.choose_engine({}, h.BACK) is h.BACK  # ./harness config: back to its menu
 # ./harness config's engine row: the engine menu, never the model menu first
-h.ask_route = lambda esc=None: (_ for _ in ()).throw(AssertionError("model menu opened"))
+h.ask_route = lambda esc=None, running=(): (_ for _ in ()).throw(AssertionError("model menu opened"))
 assert h.choose_engine({}, None, engine_first=True) == ("halogen", None, True) and h.choose_engine({}, h.BACK, engine_first=True) is h.BACK
 # a start that did not happen (declined, or the box cannot run it) asks again instead of leaving the wizard
 picks, plans = iter([("gufo", None, False), ("halogen", None, False)]), iter([None, {"stop": None, "download": False}])
@@ -981,7 +981,7 @@ saved = {n: getattr(h, n) for n in ("ask_route", "engine_menu", "offer_recommend
 prev_stdin, h.sys.stdin = h.sys.stdin, types.SimpleNamespace(isatty=lambda: True)
 menus, model_calls, weight_calls = [], [], []
 routes = iter([h.ENGINE_MENU])
-h.ask_route = lambda esc=None: next(routes, h.BACK)
+h.ask_route = lambda esc=None, running=(): next(routes, h.BACK)
 h.engine_menu = lambda r, esc=None, start=None: menus.append(start) or "halogen"
 h.offer_recommendation = lambda e: False
 mret = iter([h.BACK, True, True])
@@ -1005,7 +1005,7 @@ for e in ("osmos", "halogen", "gufo", "strata"):
     h.choose = lambda q, o, y, esc=None, notes=(), e=e, headers=(), start=None: titles.update({e: list(headers)}) or rows[e].extend(o) or esc
     h.cmd_config(None)
 # grouped under title rows, and no done row: Esc or q closes
-assert titles["osmos"] == ["── what runs", "── extras"] and rows["osmos"][0] == "── what runs" and "done" not in rows["osmos"], rows["osmos"]
+assert titles["osmos"] == ["── what runs", "── extras", "── tools"] and rows["osmos"][0] == "── what runs" and "done" not in rows["osmos"], rows["osmos"]
 rows = {e: [o for o in r if o not in titles[e]] for e, r in rows.items()}
 # a model without an abliterated build has no weights row (strata's saved model here is Flash-Next, which has one)
 h.MODEL_FILE_SAVED = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
@@ -1146,7 +1146,7 @@ h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if x.startswith
 assert h.ask_route() == ("osmos", "deepseek") and h.model_pref() == "deepseek" and not h.osmos_own()
 h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if "Inkling" in x)
 assert h.ask_route() == ("ciru", "inkling2-mini") and h.osmos_own()  # CIRU first; osmos would serve the same answer
-h.choose = lambda q, o, y, esc=None, notes=(): o[-1]
+h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if x.startswith("Pick an engine"))
 assert h.ask_route() is h.ENGINE_MENU
 # Qwen4 first, a row per engine this box runs it on, fastest first; then Inkling 2 Mini; Flash-Next keeps the recommended tag
 order = []
@@ -1217,7 +1217,7 @@ h.ask_route(h.BACK)
 ink = next(o for o in routes_seen[-1][1] if o.startswith("Inkling"))
 assert "strata" in ink and "current = Inkling 2 Mini" in routes_seen[-1][2][0] and any("stays on strata" in n and "CIRU" in n for n in routes_seen[-1][2]), routes_seen[-1]  # narrow window: the tag is in the note
 # the text rule: the question is one line, at most 2 notes under it
-assert all(len(q) <= 78 and len(n) <= 2 for q, _, n in routes_seen[-2:]), routes_seen[-2:]
+assert all(len(q) <= 78 and len(n) <= 3 for q, _, n in routes_seen[-2:]), routes_seen[-2:]
 h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if x.startswith("Inkling"))
 assert h.ask_route() == ("strata", "inkling2-mini")
 h.active = saved_active
@@ -1293,7 +1293,7 @@ assert not set(h.STRIX_ONLY) & set(names) and "strata" in names, names
 
 # words, not marks; engines we cannot start share one row until they answer, and picking it asks which
 assert re.search(r"Qwen3\.6-35B-A3B +current$", seen[0]) and seen[1].startswith("strata")  # nothing saved: start-qwen36.sh serves Qwen3.6, and the menu says so  # current without running: it is down and seen[1].endswith("recommended") and not any(s in o for o in seen for s in (" | ", "*", " !")), seen
-assert seen[-1].startswith("Another server on this box (") and "vllm" not in names, seen
+assert any(o.startswith("Another server on this box (") for o in seen) and "vllm" not in names, seen
 seen.clear()
 h.engine_menu({"halogen": {"engine": "halogen", "port": 1, "models": ["m"]}})
 assert "halogen" in [o.split()[0] for o in seen], seen  # running: still listed

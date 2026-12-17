@@ -335,54 +335,62 @@ def _model_fam(m):
     return common.model_name(m).partition(", ")[0] if m and m in common.catalog() else ""
 
 
-def ask_route(esc=None):
+def ask_route(esc=None, running=()):
     """Strix Halo: ask which MODEL to run and pick its best engine (profiles.json \"routes\"). Saves the model answer.
     -> (engine, model), None when the box is not a Strix Halo / there is no terminal, ENGINE_MENU when the user wants
     the engine instead, or esc (BACK) for Esc. Esc in the quant menu comes back here."""
     if not sys.stdin.isatty() or "Strix Halo" not in capacity().get("gpu_name", ""):
         return None
-    hw, routes = hardware(), {k: v for k, v in common.PROFILES["routes"].items() if not k.startswith("_")}
-    # the recommendation: Flash-Next (the first route, halogen's NPU tools); under 128 GB Inkling 2 Mini (recommend())
-    rec_k = "inkling2" if mem_gb(hw) < common.PROFILES["recommend"]["halogen_min_ram_gb"] else next(iter(routes))
-    # shortcut: the Inkling row still offers CIRU when ciru_fit() says no (a small GTT pool); add the fit to best_engine if that happens
-    other = "Pick an engine instead"
-    cur = (common.active() or {}).get("engine")
-    runs = lambda k: bool(cur and routes[k]["model"] and (menu_model(cur) == routes[k]["model"] or _model_fam(menu_model(cur)) == _model_fam(routes[k]["model"])))  # noqa: E731
-    stay = {}  # route -> (your engine's entry, the fastest one): the model you run stays on your engine
-    for k, r in routes.items():
-        mine, best = next((e for e in r["engines"] if e["engine"] == cur), None), best_engine(r, hw)
-        if k != EVERY_ENGINE and runs(k) and mine and best and mine is not best:
-            stay[k] = (mine, best)
-    # Qwen4: a row per engine it runs on here; every other model: one row, on your engine or its fastest
-    rows = [(k, b, route_speed(b, r["model"]), route_prefill(b, r["model"])) for k, r in routes.items()
-            for b in (runnable(r, hw) if k == EVERY_ENGINE else [stay[k][0] if k in stay else best_engine(r, hw)]) if b]
-    rows.sort(key=lambda x: (x[0] != EVERY_ENGINE, x[0] != "inkling2", -speed_num(x[2])))  # Qwen4, Inkling 2 Mini, then the rest; fastest first
-    w = [max(len(c) for c in col) for col in zip(*[(routes[k]["label"].split(" (")[0], common.ename(b["engine"]), tg(s), p) for k, b, s, p in rows])]
-    is_cur = lambda k, b: b["engine"] == cur and runs(k)  # noqa: E731
-    build = lambda rec: {(f"{routes[k]['label'].split(' (')[0]:<{w[0]}}  {common.ename(b['engine']):<{w[1]}}  {tg(s):>{w[2]}}  {p:>{w[3]}}  "  # noqa: E731
-                          + ", ".join(t for t, on in (("current", rec and is_cur(k, b)), ("recommended", rec and k == rec_k),
-                                                      ("on disk", rec and not is_cur(k, b) and has_weights(b["engine"], b.get("model", routes[k]["model"])))) if on)).rstrip(): (k, b)
-                         for k, b, s, p in rows}
-    labels, first = build(True), ""
-    if not tui.fits([*labels]):  # an 80-column window: the tags move to the detail line
-        now = next((routes[k]["label"].split(" (")[0] for k, b, *_ in rows if is_cur(k, b)), None)
-        labels, first = build(False), f"recommended = {routes[rec_k]['label'].split(' (')[0]}; " + (f"current = {now}; " if now else "")
-    notes = [f"{first}fastest first; tg/pp = decode/prefill t/s, {common.weights_pref()} weights" + (", ~ = published" if any(x.startswith("~") for r in rows for x in r[2:]) else "")]
-    notes += [f"{routes[k]['label'].split(' (')[0]} stays on {common.ename(cur)}, your engine; {common.ename(b['engine'])} runs it faster ({route_speed(b, routes[k]['model'])})"
-              for k, (m, b) in stay.items() if speed_num(route_speed(b, routes[k]["model"])) > speed_num(route_speed(m, routes[k]["model"]))]
     while True:
-        pick = tui.choose("Which model do you want to run?", [*labels, other], False, esc, notes)
-        if pick is tui.BACK:
-            return tui.BACK
-        if pick == other:
-            return ENGINE_MENU
-        k, b = labels[pick]
-        model = b.get("model", routes[k]["model"])  # an engine can run its own build of the route's model (osmos's Flash-Next pack)
-        if model:
-            model = ask_variant(model, b["engine"], tui.BACK)
-            if model is tui.BACK:
+        hw, routes = hardware(), {k: v for k, v in common.PROFILES["routes"].items() if not k.startswith("_")}
+        # the recommendation: Flash-Next (the first route, halogen's NPU tools); under 128 GB Inkling 2 Mini (recommend())
+        rec_k = "inkling2" if mem_gb(hw) < common.PROFILES["recommend"]["halogen_min_ram_gb"] else next(iter(routes))
+        # shortcut: the Inkling row still offers CIRU when ciru_fit() says no (a small GTT pool); add the fit to best_engine if that happens
+        other = "Pick an engine instead"
+        cur = (common.active() or {}).get("engine")
+        runs = lambda k: bool(cur and routes[k]["model"] and (menu_model(cur) == routes[k]["model"] or _model_fam(menu_model(cur)) == _model_fam(routes[k]["model"])))  # noqa: E731
+        stay = {}  # route -> (your engine's entry, the fastest one): the model you run stays on your engine
+        for k, r in routes.items():
+            mine, best = next((e for e in r["engines"] if e["engine"] == cur), None), best_engine(r, hw)
+            if k != EVERY_ENGINE and runs(k) and mine and best and mine is not best:
+                stay[k] = (mine, best)
+        # Qwen4: a row per engine it runs on here; every other model: one row, on your engine or its fastest
+        rows = [(k, b, route_speed(b, r["model"]), route_prefill(b, r["model"])) for k, r in routes.items()
+                for b in (runnable(r, hw) if k == EVERY_ENGINE else [stay[k][0] if k in stay else best_engine(r, hw)]) if b]
+        rows.sort(key=lambda x: (x[0] != EVERY_ENGINE, x[0] != "inkling2", -speed_num(x[2])))  # Qwen4, Inkling 2 Mini, then the rest; fastest first
+        w = [max(len(c) for c in col) for col in zip(*[(routes[k]["label"].split(" (")[0], common.ename(b["engine"]), tg(s), p) for k, b, s, p in rows])]
+        is_cur = lambda k, b: b["engine"] == cur and runs(k)  # noqa: E731
+        build = lambda rec: {(f"{routes[k]['label'].split(' (')[0]:<{w[0]}}  {common.ename(b['engine']):<{w[1]}}  {tg(s):>{w[2]}}  {p:>{w[3]}}  "  # noqa: E731
+                              + ", ".join(t for t, on in (("current", rec and is_cur(k, b)), ("recommended", rec and k == rec_k),
+                                                          ("on disk", rec and not is_cur(k, b) and has_weights(b["engine"], b.get("model", routes[k]["model"])))) if on)).rstrip(): (k, b)
+                             for k, b, s, p in rows}
+        labels, first = build(True), ""
+        if not tui.fits([*labels]):  # an 80-column window: the tags move to the detail line
+            now = next((routes[k]["label"].split(" (")[0] for k, b, *_ in rows if is_cur(k, b)), None)
+            labels, first = build(False), f"recommended = {routes[rec_k]['label'].split(' (')[0]}; " + (f"current = {now}; " if now else "")
+        notes = [f"{first}fastest first; tg/pp = decode/prefill t/s, {common.weights_pref()} weights" + (", ~ = published" if any(x.startswith("~") for r in rows for x in r[2:]) else "")]
+        notes += [f"{routes[k]['label'].split(' (')[0]} stays on {common.ename(cur)}, your engine; {common.ename(b['engine'])} runs it faster ({route_speed(b, routes[k]['model'])})"
+                  for k, (m, b) in stay.items() if speed_num(route_speed(b, routes[k]["model"])) > speed_num(route_speed(m, routes[k]["model"]))]
+        notes.append(common.next_hint(running))
+        tools_title, tools = tui.paint("2", common.TOOLS_TITLE), dict((r, k) for k, r in common.tool_rows())
+        while True:
+            pick = tui.choose("Which model do you want to run?", [*labels, other, tools_title, *tools], False, esc, notes)
+            if pick is tui.BACK:
+                return tui.BACK
+            if pick in tools:
+                common.run_tool(tools[pick])
+                break
+            if pick == tools_title:
                 continue
-        return b["engine"], model
+            if pick == other:
+                return ENGINE_MENU
+            k, b = labels[pick]
+            model = b.get("model", routes[k]["model"])  # an engine can run its own build of the route's model (osmos's Flash-Next pack)
+            if model:
+                model = ask_variant(model, b["engine"], tui.BACK)
+                if model is tui.BACK:
+                    continue
+            return b["engine"], model
 
 
 def ask_variant(model, engine, esc=None):

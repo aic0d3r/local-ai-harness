@@ -7,6 +7,9 @@
 
 Valid `models.json` when a server advertises input types pi does not accept.
 
+### Changed
+- The setup wizard's first menu and `./harness config` now have a `── tools` group (`monitor`, `tune`, `bench`, `status`, `doctor`): picking a row runs it and returns to the menu. Both menus also show a `next` line in their notes (`./start.sh ~/your-project` when the saved engine is up, `./setup.sh --doctor` when it is down, `./setup.sh` when nothing is configured).
+
 ### Fixed
 - `setup/entries.py` keeps only `text` and `image` in a model's `input` (falling back to `text`), so servers advertising `video` such as Maya's `/v1/models` no longer write an invalid `models.json` that made pi warn `Invalid models.json schema` at startup.
 - Esc in the setup menus now goes back one level: an engine's model and weights submenus return to `Which engine?` with the cursor on that engine (also in `./harness config`), and answering `No` to `Continue?` returns to the first menu with the answers kept instead of exiting with `nothing changed`.

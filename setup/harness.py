@@ -220,60 +220,70 @@ _MENU_VERS = {}  # pick_engine clears it: a redrawn engine menu reuses installed
 def engine_menu(running, esc=None, start=None):
     """One screen: state, model, last speed, what you lose, memory conflicts. -> engine name, or BACK.
     start: the engine to put the cursor on (back from its model/weights submenu)."""
-    cur = (common.active() or {}).get("engine")
-    hw = _hw.hardware()  # fresh box: the recommended engine, halogen where it can run, then the NVIDIA engines on an NVIDIA box, then engines we can start for you
-    cap = _hw.capacity()
-    rec = _hw.recommend(hw, cap)["engine"]
-    # off a Strix Halo, hide the engines that cannot start there (strix-llama.cpp's images need an AMD GPU), unless up or saved
-    fits = lambda e: ("Strix Halo" in cap.get("gpu_name", "") or e in running or e == cur  # noqa: E731
-                      or not (e in STRIX_ONLY or (e == "llamacpp" and hw["gpu"] != "amd")))
-    order = sorted(filter(fits, common.PROFILES["engines"]), key=lambda e: (e != cur, e not in running, e != rec, not (hw["npu"] and e == "halogen"),
-                                                       not (hw["gpu"] == "nvidia" and e == "strata"),
-                                                       not (hw["gpu"] in ("nvidia", "amd") and e == "maya"),
-                                                       "script" not in common.PROFILES["engines"][e], e))
-    holder = heap_holder(running)
-    # an engine without a launcher is yours to start: listed only while it answers, the rest share one row
-    others = [e for e in order if not common.PROFILES["engines"][e].get("script") and e not in running]
-    shown = [e for e in order if e not in others]
-    keys = {e: (e, common.engine_model(e)) for e in shown}
-    vers = {e: _MENU_VERS.get(keys[e]) for e in shown}
-    todo = [e for e, v in vers.items() if v is None]
-    if todo:
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=min(8, len(todo))) as ex:
-            for e, v in zip(todo, ex.map(upkeep.installed_version, todo)):
-                vers[e] = _MENU_VERS[keys[e]] = v
-    # the model each would run: what it serves, else what the saved answer means for it
-    would = lambda e: (running.get(e, {}).get("models") or [None])[0] or common.engine_model(e)  # noqa: E731
-    speed = {e: _hw.tg(_hw.decode_text(e, would(e))) for e in shown}
-    pp = {e: _hw.prefill_text(e, would(e)) for e in shown}
-    # the family only (the quant is in the model menu), except the 27B, whose Q4/Q8 differ a lot
-    mod = {e: common.short_model(common.catalog_id(would(e))) if "27B" in common.model_name(common.catalog_id(would(e))) else
-           _hw.engine_title(e, would(e)).split(" · ", 1)[1].split(" (")[0].split(", ")[0] for e in shown}
-    mod = {e: n if len(n) <= 24 else n[:23] + "…" for e, n in mod.items()}  # a served id can be ~40 columns: gum cuts a row at the window edge
-    tag = {e: ", ".join(t for t, on in (("current", e == cur), ("running", e in running), ("recommended", e == rec),
-                                        ("on disk", e not in running and e != cur and _hw.has_weights(e, common.catalog_id(would(e))))) if on) for e in shown}
-    cols = [{e: common.ename(e) for e in shown}, vers, mod, speed, pp, tag]
-    w = [max(map(len, c.values())) for c in cols]
-    labels = {"  ".join(f"{c[e]:{'>' if i in (3, 4) else '<'}{w[i]}}" for i, c in enumerate(cols) if w[i]).rstrip(): e for e in shown}
-    start_lbl = next((l for l, e in labels.items() if e == start), None)
-    other = f"Another server on this box ({', '.join(map(common.ename, others))})"
-    keep = [common.ename(e) for e in order if common.PROFILES["engines"][e].get("loses") == "nothing"]
-    lost = sorted({common.PROFILES["engines"][e].get("loses") for e in order} - {"nothing", None})
-    lost = [x.split(" (")[0] for x in lost]  # 'NPU tools (guard, triage, dedup)': the name is enough on one line
-    notes = ["; ".join(([f"only {', '.join(keep)} keep{'s' if len(keep) == 1 else ''} the {', '.join(lost)}"] if keep and lost else [])
-                       + ([f"starting another stops {', '.join(map(common.ename, holder))}"] if holder else []))]
-    if any(speed.values()):
-        notes.append("model = what it runs; tg/pp = measured decode/prefill t/s, blank = not yet")
     while True:
-        choice = tui.choose("Which engine?", [*labels] + ([other] if others else []), False, esc, [n for n in notes if n],
-                             **({'start': start_lbl} if start_lbl else {}))
-        if choice is tui.BACK or choice in labels:
-            return tui.BACK if choice is tui.BACK else labels[choice]
-        ports = {f"{common.ename(e)} on :{common.PROFILES['engines'][e]['port']}": e for e in others}
-        pick = tui.choose("Which server will you run? the harness connects to it, you start it", list(ports), False, tui.BACK)
-        if pick is not tui.BACK:
-            return ports[pick]
+        cur = (common.active() or {}).get("engine")
+        hw = _hw.hardware()  # fresh box: the recommended engine, halogen where it can run, then the NVIDIA engines on an NVIDIA box, then engines we can start for you
+        cap = _hw.capacity()
+        rec = _hw.recommend(hw, cap)["engine"]
+        # off a Strix Halo, hide the engines that cannot start there (strix-llama.cpp's images need an AMD GPU), unless up or saved
+        fits = lambda e: ("Strix Halo" in cap.get("gpu_name", "") or e in running or e == cur  # noqa: E731
+                          or not (e in STRIX_ONLY or (e == "llamacpp" and hw["gpu"] != "amd")))
+        order = sorted(filter(fits, common.PROFILES["engines"]), key=lambda e: (e != cur, e not in running, e != rec, not (hw["npu"] and e == "halogen"),
+                                                           not (hw["gpu"] == "nvidia" and e == "strata"),
+                                                           not (hw["gpu"] in ("nvidia", "amd") and e == "maya"),
+                                                           "script" not in common.PROFILES["engines"][e], e))
+        holder = heap_holder(running)
+        # an engine without a launcher is yours to start: listed only while it answers, the rest share one row
+        others = [e for e in order if not common.PROFILES["engines"][e].get("script") and e not in running]
+        shown = [e for e in order if e not in others]
+        keys = {e: (e, common.engine_model(e)) for e in shown}
+        vers = {e: _MENU_VERS.get(keys[e]) for e in shown}
+        todo = [e for e, v in vers.items() if v is None]
+        if todo:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=min(8, len(todo))) as ex:
+                for e, v in zip(todo, ex.map(upkeep.installed_version, todo)):
+                    vers[e] = _MENU_VERS[keys[e]] = v
+        # the model each would run: what it serves, else what the saved answer means for it
+        would = lambda e: (running.get(e, {}).get("models") or [None])[0] or common.engine_model(e)  # noqa: E731
+        speed = {e: _hw.tg(_hw.decode_text(e, would(e))) for e in shown}
+        pp = {e: _hw.prefill_text(e, would(e)) for e in shown}
+        # the family only (the quant is in the model menu), except the 27B, whose Q4/Q8 differ a lot
+        mod = {e: common.short_model(common.catalog_id(would(e))) if "27B" in common.model_name(common.catalog_id(would(e))) else
+               _hw.engine_title(e, would(e)).split(" · ", 1)[1].split(" (")[0].split(", ")[0] for e in shown}
+        mod = {e: n if len(n) <= 24 else n[:23] + "…" for e, n in mod.items()}  # a served id can be ~40 columns: gum cuts a row at the window edge
+        tag = {e: ", ".join(t for t, on in (("current", e == cur), ("running", e in running), ("recommended", e == rec),
+                                            ("on disk", e not in running and e != cur and _hw.has_weights(e, common.catalog_id(would(e))))) if on) for e in shown}
+        cols = [{e: common.ename(e) for e in shown}, vers, mod, speed, pp, tag]
+        w = [max(map(len, c.values())) for c in cols]
+        labels = {"  ".join(f"{c[e]:{'>' if i in (3, 4) else '<'}{w[i]}}" for i, c in enumerate(cols) if w[i]).rstrip(): e for e in shown}
+        start_lbl = next((l for l, e in labels.items() if e == start), None)
+        other = f"Another server on this box ({', '.join(map(common.ename, others))})"
+        keep = [common.ename(e) for e in order if common.PROFILES["engines"][e].get("loses") == "nothing"]
+        lost = sorted({common.PROFILES["engines"][e].get("loses") for e in order} - {"nothing", None})
+        lost = [x.split(" (")[0] for x in lost]  # 'NPU tools (guard, triage, dedup)': the name is enough on one line
+        notes = ["; ".join(([f"only {', '.join(keep)} keep{'s' if len(keep) == 1 else ''} the {', '.join(lost)}"] if keep and lost else [])
+                           + ([f"starting another stops {', '.join(map(common.ename, holder))}"] if holder else []))]
+        if any(speed.values()):
+            notes.append("model = what it runs; tg/pp = measured decode/prefill t/s, blank = not yet")
+        notes.append(common.next_hint(running))
+        tools_title, tools = tui.paint("2", common.TOOLS_TITLE), dict((r, k) for k, r in common.tool_rows())
+        while True:
+            choice = tui.choose("Which engine?", [*labels] + ([other] if others else []) + [tools_title, *tools], False, esc, [n for n in notes if n],
+                                 **({'start': start_lbl} if start_lbl else {}))
+            if choice is tui.BACK:
+                return tui.BACK
+            if choice in tools:
+                common.run_tool(tools[choice])
+                break
+            if choice == tools_title:
+                continue
+            if choice in labels:
+                return labels[choice]
+            ports = {f"{common.ename(e)} on :{common.PROFILES['engines'][e]['port']}": e for e in others}
+            pick = tui.choose("Which server will you run? the harness connects to it, you start it", list(ports), False, tui.BACK)
+            if pick is not tui.BACK:
+                return ports[pick]
 
 
 def stop_process(port):
@@ -755,7 +765,7 @@ def choose_engine(running, esc, engine_first=False, start_eng=None):
     menu), or BACK. Esc in the engine menu reached from the model menu goes back to the model menu. engine_first: the
     engine menu only (./harness config's engine row; the model question follows for an engine that loads several)."""
     while True:
-        route = None if engine_first else _hw.ask_route(esc)
+        route = None if engine_first else _hw.ask_route(esc, running)
         if route is tui.BACK:
             return tui.BACK
         if route and route is not _hw.ENGINE_MENU:
