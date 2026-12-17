@@ -85,7 +85,10 @@ with tempfile.TemporaryDirectory() as td:
     w.dispatch_paseo("osmos", chs, [], repo=tr, runner=fake_run)
     cmd = calls[-1]
     assert cmd[:3] == ["paseo", "run", "--no-wait"]
-    assert "antigravity/gemini-4-neon" in cmd
+    assert cmd[cmd.index("--provider") + 1] == "antigravity"
+    assert cmd[cmd.index("--model") + 1] == "gemini-4-neon"
+    assert cmd[cmd.index("--mode") + 1] == "full-access"
+    assert cmd[cmd.index("--base") + 1] == "refs/heads/master"
     assert "--worktree-mode" in cmd and cmd[cmd.index("--worktree-mode") + 1] == "branch-off"
     assert "--new-branch" in cmd and cmd[cmd.index("--new-branch") + 1] == "engine-update/osmos"
 

@@ -30,10 +30,11 @@ STATE_FILE = STATE_DIR / "watch-state.json"
 SYSTEMD_DIR = Path.home() / ".config/systemd/user"
 UNIT_NAME = "harness-engine-watch"
 
-PASEO_PROVIDER = os.environ.get("WATCH_PASEO_PROVIDER", "pi")
-PASEO_MODEL = os.environ.get("WATCH_PASEO_MODEL", "antigravity/gemini-4-neon")
+PASEO_PROVIDER = os.environ.get("WATCH_PASEO_PROVIDER", "antigravity")
+PASEO_MODEL = os.environ.get("WATCH_PASEO_MODEL", "gemini-4-neon")
+PASEO_MODE = os.environ.get("WATCH_PASEO_MODE", "full-access")
 PASEO_THINKING = os.environ.get("WATCH_PASEO_THINKING", "medium")
-BASE_BRANCH = os.environ.get("WATCH_BASE_BRANCH", "master")
+BASE_BRANCH = os.environ.get("WATCH_BASE_BRANCH", "refs/heads/master")
 
 # Non-weight/non-code HF files ignored so README or license edits do not false-trigger.
 HF_DOC_RE = re.compile(r"(^|/)(readme(\.[^/]+)?|license(\.[^/]+)?|\.gitattributes|\.gitignore|.*\.lock|.*\.md|.*\.txt)$", re.I)
@@ -385,7 +386,7 @@ def build_prompt(target: str, changes: list[dict]) -> str:
         "",
         "## Hard guardrails",
         "- **Offline only:** NEVER stop/start local inference servers, NEVER touch the GPU, NEVER pull large weights/images.",
-        "- **Local branch only:** Commit your work cleanly on this worktree branch. NEVER run `git push`, NEVER open a GitHub PR, NEVER post externally.",
+        "- **Local branch only:** Commit your work cleanly on this worktree branch (if `.git` is read-only, leave edits clean in the worktree and note it). NEVER run `git push`, NEVER open a GitHub PR, NEVER post externally.",
         "- If a change turns out to be a false alarm or needs human hardware verification first, explain why clearly without committing noise.",
         "",
         "## Required offline checks before finishing",
@@ -477,6 +478,7 @@ def dispatch_paseo(
         "paseo", "run", "--no-wait",
         "--provider", PASEO_PROVIDER,
         "--model", PASEO_MODEL,
+        *(["--mode", PASEO_MODE] if PASEO_MODE else []),
         "--thinking", PASEO_THINKING,
         "--new-workspace", "worktree",
         *wt_args,
