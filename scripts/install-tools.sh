@@ -25,7 +25,8 @@ if [ ! -x "$HOME/.local/bin/serena" ]; then
 fi
 
 # Offer upgrades for already-installed CLIs that are strictly older than config/tested-versions.json.
-while IFS=$'\t' read -r tool have need hint; do
+# Read from fd 3 so fd 0 stays attached to the user's terminal for prompt_yn.
+while IFS=$'\t' read -r -u 3 tool have need hint; do
   case "$tool" in
     serena-agent)
       if command -v uv >/dev/null && want "Upgrade Serena ($have → $need)?" n "runs: $hint"; then
@@ -51,5 +52,5 @@ while IFS=$'\t' read -r tool have need hint; do
       fi
       ;;
   esac
-done < <(python3 "$REPO/setup/versions.py" stale --cli-only 2>/dev/null)
+done 3< <(python3 "$REPO/setup/versions.py" stale --cli-only 2>/dev/null)
 exit 0

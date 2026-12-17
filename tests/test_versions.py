@@ -43,4 +43,45 @@ assert [t for t, *_ in st_all] == ["serena-agent", "semble"], st_all
 assert st_all[0] == ("serena-agent", "1.7.0", "2.1.0", "uv tool upgrade serena-agent")
 st_cli = v.stale(cli_only=True)
 assert [t for t, *_ in st_cli] == ["serena-agent"], st_cli
+
+# install-tools.sh upgrade prompt keeps fd 0 as a TTY (reading stale tools on fd 3, not stdin)
+import pty, select, subprocess
+with tempfile.TemporaryDirectory() as td:
+    bin_dir = os.path.join(td, ".local", "bin")
+    os.makedirs(bin_dir)
+    log = os.path.join(td, "uv.log")
+    for name, body in (
+        ("serena", "#!/bin/sh\necho 'Serena 1.0.0'\n"),
+        ("pi", "#!/bin/sh\necho '9.9.9'\n"),
+        ("uv", f"#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'uv 0.13.99'; else echo \"$*\" >> {log}; fi\n"),
+    ):
+        fp = os.path.join(bin_dir, name)
+        open(fp, "w").write(body)
+        os.chmod(fp, 0o755)
+    mfd, sfd = pty.openpty()
+    env = {**os.environ, "HOME": td, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    proc = subprocess.Popen(
+        ["bash", os.path.join(v.REPO, "scripts", "install-tools.sh")],
+        stdin=sfd, stdout=sfd, stderr=sfd, env=env, close_fds=True,
+    )
+    os.close(sfd)
+    buf = b""
+    sent = False
+    while proc.poll() is None or select.select([mfd], [], [], 0.05)[0]:
+        if select.select([mfd], [], [], 0.5)[0]:
+            try:
+                chunk = os.read(mfd, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            buf += chunk
+            if not sent and b"Upgrade Serena" in buf:
+                os.write(mfd, b"y\n")
+                sent = True
+    os.close(mfd)
+    out_txt = buf.decode("utf-8", "replace")
+    assert proc.wait(timeout=5) == 0, out_txt
+    assert "no terminal to answer" not in out_txt and "✓ serena upgraded" in out_txt, out_txt
+    assert "tool upgrade serena-agent" in open(log).read()
 print("ok")
