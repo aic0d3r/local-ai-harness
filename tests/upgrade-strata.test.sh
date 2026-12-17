@@ -60,7 +60,7 @@ case "$1" in
   inspect) id=${*: -1}; cut -d'|' -f1 "$S/c.$id" 2>/dev/null; exit 0 ;;  # inspect -f FMT ID -> the image it runs
   stop|rm) for id in "$@"; do case "$id" in c1|g1) if [ -n "$(pid_of "$id")" ] && kill -0 "$(pid_of "$id")" 2>/dev/null; then log "stop $id"; kill "$(pid_of "$id")"; fi; rm -f "$S/c.$id" ;; esac; done; exit 0 ;;
   run) case "$*" in *--entrypoint*) exit 0 ;; esac
-       ref=${*: -1}; d=$(digest_of "$ref"); log "run $d"; echo $$ > "$S/pid.c1"; echo "$ref|$$" > "$S/c.c1"
+       ref=${*: -1}; d=$(digest_of "$ref"); log "run $d"; echo "$*" > "$S/last_run_args"; echo $$ > "$S/pid.c1"; echo "$ref|$$" > "$S/c.c1"
        if [ ! -f "$S/c.g1" ]; then sleep 100000 & echo $! > "$S/pid.g1"; echo "ghcr.io/gufo-org/toolboxes/gufo-runtime:1|$!" > "$S/c.g1"; fi
        grep -qx "${d##*@}" "$S/dead" 2>/dev/null && exec sleep 100000
        grep -qx "${d##*@}" "$S/slow" 2>/dev/null && export FAKE_SLOW=1
@@ -80,7 +80,8 @@ serving_digest(){ grep '^run ' "$S/log" | tail -1 | cut -d' ' -f2; }
 gufo_alive(){ kill -0 "$(cat "$S/pid.g1")" 2>/dev/null; }
 
 echo "== Strata aaaa serving, the tag moved to bbbb: pull, restart on the new digest, acceptance passes"
-start; check "aaaa is up" 'wait_up'
+STRATA_DRAFTING=dflash2 STRATA_LOOP=on start; check "aaaa is up" 'wait_up'
+check "STRATA_DRAFTING and STRATA_LOOP forward to docker run" 'grep -q -- "-e DRAFTING=dflash2" "$S/last_run_args" && grep -q -- "-e LOOP=on" "$S/last_run_args"'
 echo "sha256:bbbb" > "$S/tagref:latest-test"
 runp
 check "exits 0 and says OK" '[ "$RC" = 0 ] && echo "$OUT" | grep -q "^OK: Strata .*updated and answering"'
