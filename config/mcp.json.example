@@ -2,7 +2,7 @@
   "mcpServers": {
     "serena": {
       "command": "~/.local/bin/serena",
-      "args": ["start-mcp-server", "--project-from-cwd"],
+      "args": ["start-mcp-server", "--project-from-cwd", "--agent-interface", "tools"],
       "exposure": "codemode",
       "toolExposure": {
         "safe_delete_symbol": "hidden",
@@ -44,7 +44,7 @@
     },
     "semble": {
       "command": "uvx",
-      "args": ["--from", "semble[mcp]==0.6.2", "semble"],
+      "args": ["--from", "semble[mcp]==0.9.2", "semble"],
       "exposure": "codemode",
       "toolExposure": { "*": "codemode" },
       "description": "Semble instant semantic code search (local or remote git repos; replaced the NPU rag pipeline - A/B 17/18 vs 13/18, 2026-10-10)"

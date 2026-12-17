@@ -17,7 +17,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jsonio
 
 SERENA_COMMAND = "~/.local/bin/serena"
-SERENA_ARGS = ["start-mcp-server", "--project-from-cwd"]
+# Serena 2.0+ sets agent_interface: REPL in serena_config.template.yml for new installs; the harness wraps
+# Serena's discrete tools in pi's own codemode (toolExposure + AGENTS.md), so force --agent-interface tools.
+SERENA_ARGS = ["start-mcp-server", "--project-from-cwd", "--agent-interface", "tools"]
 SERENA_DESC = "Serena LSP toolbox: symbol-precise code navigation, diagnostics, and edits"
 # "activate_project first" made small models call it with guessed args; --project-from-cwd already activates
 OLD_SERENA_DESC = SERENA_DESC + " (activate_project first)"
@@ -50,7 +52,8 @@ HIDDEN = {
 }
 
 SEMBLE_COMMAND = "uvx"
-SEMBLE_ARGS = ["--from", "semble[mcp]==0.6.2", "semble"]
+SEMBLE_ARGS = ["--from", "semble[mcp]==0.9.2", "semble"]
+OLD_SEMBLE_ARGS = (["--from", "semble[mcp]==0.6.2", "semble"],)
 SEMBLE_DESC = ("Semble instant semantic code search (local or remote git repos; replaced the NPU rag "
                "pipeline - A/B 17/18 vs 13/18, 2026-10-10)")
 # serena and semble are script-only (codemode): their ~6k tokens of declarations were read again on every cold
@@ -202,11 +205,16 @@ def cmd_migrate(path):
         servers["semble"] = semble_server()
         changed = True
         print("  semble: added to existing mcp.json")
-    elif servers["semble"].get("exposure") == "hidden" and servers["semble"].get("toolExposure") == OLD_SEMBLE:
-        servers["semble"]["exposure"] = "codemode"
-        servers["semble"]["toolExposure"] = dict(SEMBLE_EXPOSURE)
-        changed = True
-        print("  semble: migrated to codemode only")
+    else:
+        if servers["semble"].get("exposure") == "hidden" and servers["semble"].get("toolExposure") == OLD_SEMBLE:
+            servers["semble"]["exposure"] = "codemode"
+            servers["semble"]["toolExposure"] = dict(SEMBLE_EXPOSURE)
+            changed = True
+            print("  semble: migrated to codemode only")
+        if servers["semble"].get("args") in OLD_SEMBLE_ARGS:
+            servers["semble"]["args"] = list(SEMBLE_ARGS)
+            changed = True
+            print("  semble: bumped pinned version to %s" % SEMBLE_ARGS[1])
 
     if changed:
         backup_once(path, ".pre-mcp-migration")
@@ -224,7 +232,7 @@ def cmd_refresh(path):
 
     s = servers.setdefault("serena", {})
     s.setdefault("command", SERENA_COMMAND)
-    args = s.setdefault("args", ["start-mcp-server"])
+    args = s.setdefault("args", list(SERENA_ARGS))
     if not names_project(args):
         args.append("--project-from-cwd")
     s["exposure"] = "codemode"
@@ -235,6 +243,8 @@ def cmd_refresh(path):
     sm = servers.setdefault("semble", {})
     sm.setdefault("command", SEMBLE_COMMAND)
     sm.setdefault("args", list(SEMBLE_ARGS))
+    if sm.get("args") in OLD_SEMBLE_ARGS:
+        sm["args"] = list(SEMBLE_ARGS)
     sm["exposure"] = "codemode"
     sm["toolExposure"] = dict(SEMBLE_EXPOSURE)
     sm.setdefault("description", SEMBLE_DESC)
