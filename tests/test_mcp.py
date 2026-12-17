@@ -52,4 +52,19 @@ assert get()["serena"]["args"] == ["start-mcp-server", "--project", "/home/u/wor
 
 # new writes pin every uvx tool (semble and ddg), so a re-pushed release cannot change what runs
 assert all("==" in a for a in mcp.SEMBLE_ARGS[1:2] + mcp.DDG_ARGS[1:2])
+
+# fresh write uses Serena 2.x --agent-interface tools and the bumped semble pin
+fresh = os.path.join(d, "fresh.json")
+mcp.cmd_write(fresh)
+fw = json.load(open(fresh))["mcpServers"]
+assert fw["serena"]["args"] == ["start-mcp-server", "--project-from-cwd", "--agent-interface", "tools"]
+assert fw["semble"]["args"] == ["--from", "semble[mcp]==0.9.2", "semble"]
+
+# old shipped semble pin migrates to the current pin; a user-customised pin stays untouched
+put({"serena": {"args": ["--project-from-cwd"]}, "ddg": {}, "semble": {"args": ["--from", "semble[mcp]==0.6.2", "semble"]}})
+mcp.cmd_migrate(p)
+assert get()["semble"]["args"] == mcp.SEMBLE_ARGS
+put({"serena": {"args": ["--project-from-cwd"]}, "ddg": {}, "semble": {"args": ["--from", "semble[mcp]==0.8.0", "semble"]}})
+mcp.cmd_migrate(p)
+assert get()["semble"]["args"] == ["--from", "semble[mcp]==0.8.0", "semble"]
 print("ok")

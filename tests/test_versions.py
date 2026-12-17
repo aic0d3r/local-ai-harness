@@ -22,9 +22,9 @@ mcp = {"mcpServers": {"semble": {"args": ["--from", "semble[mcp]==0.7.0", "sembl
 assert v.installed("semble", mcp) == "0.7.0" and v.installed("duckduckgo-mcp-server", mcp) == "0.7.0" and v.installed("semble", {}) == ""
 
 # check(): warnings first, then one ok line; a missing tool is skipped (other doctor lines report it)
-v.installed = lambda tool, m=None: {"pi": "1.8.0", "uv": "0.13.4"}.get(tool, "")
+v.installed = lambda tool, m=None: {"pi": "1.11.0", "uv": "0.13.4"}.get(tool, "")
 out = v.check()
-assert out[0][0] == "warn" and "pi: tested on 1.7.0, you have 1.8.0" in out[0][1] and out[-1] == ("ok", "tested versions: uv 0.13.4"), out
+assert out[0][0] == "warn" and "pi: tested on 1.10.0, you have 1.11.0" in out[0][1] and out[-1] == ("ok", "tested versions: uv 0.13.4"), out
 assert len(out) == 2, out
 bad = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False); bad.write("{not json"); bad.close()
 assert v.check(bad.name) == out  # an unreadable mcp.json is not this check's problem
