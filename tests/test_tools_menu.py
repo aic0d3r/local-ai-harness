@@ -76,4 +76,70 @@ finally:
     for (mod, k), v in reals.items():
         setattr(mod, k, v)
 assert calls["live"] == 1, calls
-print("ok: tools group and next hint")
+
+# setup's tools section includes config (hidden inside ./harness config itself), and edits made via config survive Esc in setup
+assert [k for k, _ in common.tool_rows(include_config=True)] == ["config", "monitor", "tune", "bench", "status", "doctor"]
+assert all(len(r) <= 60 for _, r in common.tool_rows(include_config=True))
+assert not any(o.startswith("config") for o in seen["opts"]), seen["opts"]
+import harness  # noqa: E402
+open(os.path.join(AGENT, "harness-sidecar"), "w").write("0\n")
+harness.UNDO = harness.snapshot_answers()
+run_cfg = []
+real_run = common.subprocess.run
+def fake_cfg_run(cmd, **kw):
+    run_cfg.append(cmd)
+    open(os.path.join(AGENT, "harness-sidecar"), "w").write("1\n")
+common.subprocess.run = fake_cfg_run
+try:
+    common.run_tool("config")
+finally:
+    common.subprocess.run = real_run
+assert run_cfg == [["./harness", "config"]], run_cfg
+harness.restore_answers(harness.UNDO)
+assert open(os.path.join(AGENT, "harness-sidecar")).read().strip() == "1"
+harness.UNDO = None
+
+# ./harness config opens immediately from disk cache while slow upkeep probes refresh in the background
+import threading, time  # noqa: E402
+cache_file = os.path.join(AGENT, "harness-config-cache.json")
+common.jput(cache_file, {"reclaim": 42 * 10**9, "stale_tools": [["serena-agent", "1.7.0", "2.1.0", "uv tool upgrade serena-agent"]]})
+common.jput(common.ENGINE_UPDATE, {"engine": "gufo", "line": "gufo v1 → v2"})
+open(common.UPDATE_PREF, "w").write("1\n")
+done_ev = threading.Event()
+def slow_wp(engs, live=None):
+    time.sleep(0.15)
+    done_ev.set()
+    return [("gufo", "old", "/tmp/x", 12 * 10**9, ("gufo",))]
+def slow_stale(*a, **k):
+    time.sleep(0.15)
+    return []
+def slow_upd(e):
+    time.sleep(0.15)
+    return ""
+reals.clear()
+stub(hw, running_engines=lambda: [], sidecar_up=lambda: False, measured=lambda e, m=None: (None, {}))
+stub(upkeep, rollback_pins=lambda e: {}, prune_plans=lambda repos: ({}, 0), weight_plan=slow_wp,
+     installed_version=lambda e: "v1", upgrader=lambda e: "/x", engine_update=slow_upd)
+stub(config_menu.versions, stale=slow_stale)
+cached_opts = []
+t0 = time.monotonic()
+def capture_fast(q, opts, *a, **kw):
+    cached_opts.extend(opts)
+    return "done"
+tui.choose = capture_fast
+try:
+    config_menu._config_menu()
+    open_s = time.monotonic() - t0
+finally:
+    tui.choose = real_choose
+    for (mod, k), v in reals.items():
+        setattr(mod, k, v)
+assert open_s < 0.12, f"config menu blocked on slow probes: {open_s:.3f}s"
+assert any("42.0 GB" in o for o in cached_opts), cached_opts
+assert any("serena-agent 1.7.0 → 2.1.0" in o for o in cached_opts), cached_opts
+assert any("gufo v1 → v2" in o for o in cached_opts), cached_opts
+assert done_ev.wait(1.0)
+time.sleep(0.05)  # allow background thread to persist refreshed values
+refreshed = common.jget(cache_file, {})
+assert refreshed.get("reclaim") == 12 * 10**9 and refreshed.get("stale_tools") == [], refreshed
+print("ok: tools group, setup config entry, and instant config cache")

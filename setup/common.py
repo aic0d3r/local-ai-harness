@@ -458,21 +458,26 @@ TOOLS = (  # (menu key, command, one-line description): the `── tools` group
     ("status", "./harness status", "what is active, is it answering"),
     ("doctor", "./setup.sh --doctor", "health check and live reply"),
 )
+SETUP_TOOLS = (("config", "./harness config", "change saved settings and extras"), *TOOLS)
+_after_config = None  # hooked by harness.py so edits made via ./harness config survive Esc in setup
 
 
-def tool_rows():
-    """The wizard menus' tool rows: (key, aligned label) in TOOLS order."""
-    w = max(len(k) for k, _, _ in TOOLS)
-    return [(k, f"{k:<{w}}  {d}") for k, _, d in TOOLS]
+def tool_rows(include_config=False):
+    """The wizard menus' tool rows: (key, aligned label) in TOOLS order (with config first in setup)."""
+    items = SETUP_TOOLS if include_config else TOOLS
+    w = max(len(k) for k, _, _ in items)
+    return [(k, f"{k:<{w}}  {d}") for k, _, d in items]
 
 
 def run_tool(name):
     """Run a tools row's command in this terminal; Ctrl-C stops it and returns to the menu."""
-    cmd = next(c for k, c, _ in TOOLS if k == name)
+    cmd = next(c for k, c, _ in SETUP_TOOLS if k == name)
     try:
         subprocess.run(cmd.split(), cwd=REPO)
     except KeyboardInterrupt:
         pass
+    if name == "config" and _after_config:
+        _after_config()
 
 
 def next_hint(running=()):

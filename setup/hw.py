@@ -372,13 +372,16 @@ def ask_route(esc=None, running=()):
         notes += [f"{routes[k]['label'].split(' (')[0]} stays on {common.ename(cur)}, your engine; {common.ename(b['engine'])} runs it faster ({route_speed(b, routes[k]['model'])})"
                   for k, (m, b) in stay.items() if speed_num(route_speed(b, routes[k]["model"])) > speed_num(route_speed(m, routes[k]["model"]))]
         notes.append(common.next_hint(running))
-        tools_title, tools = tui.paint("2", common.TOOLS_TITLE), dict((r, k) for k, r in common.tool_rows())
+        tools_title, tools = tui.paint("2", common.TOOLS_TITLE), dict((r, k) for k, r in common.tool_rows(include_config=not tui.IN_MENU))
         while True:
             pick = tui.choose("Which model do you want to run?", [*labels, other, tools_title, *tools], False, esc, notes)
             if pick is tui.BACK:
                 return tui.BACK
             if pick in tools:
                 common.run_tool(tools[pick])
+                if tools[pick] == "config" and isinstance(running, dict):
+                    running.clear()
+                    running.update({e["engine"]: e for e in running_engines()})
                 break
             if pick == tools_title:
                 continue

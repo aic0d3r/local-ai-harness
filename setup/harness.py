@@ -267,7 +267,7 @@ def engine_menu(running, esc=None, start=None):
         if any(speed.values()):
             notes.append("model = what it runs; tg/pp = measured decode/prefill t/s, blank = not yet")
         notes.append(common.next_hint(running))
-        tools_title, tools = tui.paint("2", common.TOOLS_TITLE), dict((r, k) for k, r in common.tool_rows())
+        tools_title, tools = tui.paint("2", common.TOOLS_TITLE), dict((r, k) for k, r in common.tool_rows(include_config=not tui.IN_MENU))
         while True:
             choice = tui.choose("Which engine?", [*labels] + ([other] if others else []) + [tools_title, *tools], False, esc, [n for n in notes if n],
                                  **({'start': start_lbl} if start_lbl else {}))
@@ -275,6 +275,11 @@ def engine_menu(running, esc=None, start=None):
                 return tui.BACK
             if choice in tools:
                 common.run_tool(tools[choice])
+                if tools[choice] == "config":
+                    if isinstance(running, dict):
+                        running.clear()
+                        running.update({e["engine"]: e for e in _hw.running_engines()})
+                    _MENU_VERS.clear()
                 break
             if choice == tools_title:
                 continue
@@ -853,6 +858,7 @@ def pick_engine(d, yes, want=None, on_pick=None, esc=None, engine_first=False, a
         print("\n".join(textwrap.wrap("No engine is running yet. The one you pick is downloaded, installed and started for you, "
                                       f"except {', '.join(yours)}: start those yourself.", tui.term_width())))
     before_pref = common.saved_model()
+    cfg_runs = _config_runs
     start_eng = start_engine
     reopen_engine = bool(start_eng)  # Continue? = no: back to the engine menu the user came from
     origin = "route"
@@ -868,6 +874,9 @@ def pick_engine(d, yes, want=None, on_pick=None, esc=None, engine_first=False, a
             pick = choose_engine(running, esc, engine_first, start_eng)
             if pick is tui.BACK:
                 return tui.BACK, None
+        if _config_runs != cfg_runs:
+            before_pref, cfg_runs = common.saved_model(), _config_runs
+            d["engines"] = list(running.values())
         eng, route_model, from_engine = pick
         start_eng = None
         origin = "engine_menu" if from_engine else "route"
@@ -1268,6 +1277,17 @@ ANSWER_FILES = ("harness-agent", "harness-sidecar", "harness-extras.json", "harn
 
 
 UNDO = None  # the answers as they were before the questions; cleared once the user says Continue
+_config_runs = 0
+
+
+def _after_config():
+    global UNDO, _config_runs
+    _config_runs += 1
+    if UNDO is not None:
+        UNDO = snapshot_answers()
+
+
+common._after_config = _after_config
 
 
 def snapshot_answers():

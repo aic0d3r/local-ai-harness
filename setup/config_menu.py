@@ -1,5 +1,5 @@
 """Interactive ./harness config menu and saved-choice helpers split out of harness.py."""
-import os, subprocess, sys
+import os, subprocess, sys, threading, time
 import benchmarks, common, hw as _hw, tui, upkeep, versions
 
 _h = None  # bound by harness.py to itself (works under both __main__ and `import harness`)
@@ -104,15 +104,68 @@ def cmd_config(a):
 
 
 def _config_menu():
-    hints = os.path.join(common.AGENT, "harness-hints-shown")
+    agent_dir = common.AGENT
+    hints = os.path.join(agent_dir, "harness-hints-shown")
+    cache_path = os.path.join(agent_dir, "harness-config-cache.json")
     last = None  # (key, row) picked last round: its row changed = say so above the redrawn menu
-    newer = None  # the engine update line, checked once (network) and again after an upgrade
-    cache = {}  # slow probes reused across redraws: versions, rollback pins, reclaim size, running set
+    lock = threading.Lock()
+    disk = common.jget(cache_path, {})
+    if not isinstance(disk, dict):
+        disk = {}
+    cache = {}  # probes reused across redraws: versions, rollback pins, reclaim size, running set
+    if isinstance(disk.get("reclaim"), (int, float)):
+        cache[("reclaim",)] = int(disk["reclaim"])
+    if isinstance(disk.get("stale_tools"), list):
+        cache[("stale_tools",)] = [tuple(x) for x in disk["stale_tools"]]
+    gen, started = {}, {}  # kind -> invalidation generation; key -> generation already refreshed in background
+
+    def _save_disk():
+        if os.path.isdir(agent_dir):
+            try:
+                common.jput(cache_path, disk)
+            except OSError:
+                pass
 
     def forget(*kinds):
-        for key in list(cache):
-            if key[0] in kinds:
-                cache.pop(key)
+        with lock:
+            for key in list(cache):
+                if key[0] in kinds:
+                    cache.pop(key, None)
+            for key in list(started):
+                if key[0] in kinds:
+                    started.pop(key, None)
+            for kind in kinds:
+                gen[kind] = gen.get(kind, 0) + 1
+            dropped = False
+            for f in ("reclaim", "stale_tools"):
+                if f in kinds and f in disk:
+                    disk.pop(f, None)
+                    dropped = True
+            if dropped:
+                _save_disk()
+
+    def bg(key, fn, disk_field=None):
+        kind = key[0]
+        with lock:
+            g = gen.get(kind, 0)
+            if started.get(key) == g:
+                return None
+            started[key] = g
+        def run():
+            try:
+                val = fn()
+            except Exception:
+                return
+            with lock:
+                if gen.get(kind, 0) != g:
+                    return
+                cache[key] = val
+                if disk_field:
+                    disk[disk_field] = [list(x) for x in val] if disk_field == "stale_tools" else val
+                    _save_disk()
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        return t
 
     def version(e):
         key = ("ver", e, common.engine_model(e))
@@ -159,14 +212,28 @@ def _config_menu():
         if ("pins", eng) not in cache:
             cache[("pins", eng)] = upkeep.rollback_pins(eng)
         rb = next(iter(cache[("pins", eng)].values()), None)
-        if newer is None:
-            newer = upkeep.engine_update(eng) if eng and upd == "1" and upkeep.upgrader(eng) else ""
-        if ("reclaim",) not in cache:
-            cache[("reclaim",)] = upkeep.prune_plans(upkeep.ENGINE_REPOS)[1] + sum(x[3] for x in upkeep.weight_plan(upkeep.PRUNE_ENGINES))  # ~1 s: docker inspects, the launchers' --print-image and --print-model
-        old = cache[("reclaim",)]
-        if ("stale_tools",) not in cache:
-            cache[("stale_tools",)] = versions.stale(os.path.join(common.AGENT, "mcp.json"), cli_only=True)
-        stale_tools = cache[("stale_tools",)]
+        # Seed engine_update from harness-engine-update.json on first draw; refresh slow probes in background so open stays instant.
+        check_upd = bool(eng and upd == "1" and upkeep.upgrader(eng))
+        if check_upd and ("newer", eng) not in cache and gen.get("newer", 0) == 0:
+            eu = common.jget(common.ENGINE_UPDATE, {})
+            if isinstance(eu, dict) and eu.get("engine") == eng and isinstance(eu.get("line"), str):
+                cache[("newer", eng)] = eu["line"]
+        pending = [t for t in (
+            bg(("reclaim",), lambda: upkeep.prune_plans(upkeep.ENGINE_REPOS)[1] + sum(x[3] for x in upkeep.weight_plan(upkeep.PRUNE_ENGINES)), "reclaim"),
+            bg(("stale_tools",), lambda: versions.stale(os.path.join(agent_dir, "mcp.json"), cli_only=True), "stale_tools"),
+            bg(("newer", eng), lambda e=eng: upkeep.engine_update(e)) if check_upd else None,
+        ) if t]
+        if pending:
+            deadline = time.monotonic() + 0.025  # fast/stubbed probes finish immediately; real slow probes continue in background
+            for t in pending:
+                rem = deadline - time.monotonic()
+                if rem > 0:
+                    t.join(rem)
+        with lock:
+            newer_known = ("newer", eng) in cache
+            newer = cache.get(("newer", eng), "") if check_upd else ""
+            old = cache.get(("reclaim",), 0)
+            stale_tools = cache.get(("stale_tools",), [])
         # model label with installed CIRU package version (e.g. 'Qwen4-35B-A3B, Ciru MASTERCLASS v6.1')
         m_lbl = common.engine_model_label(eng, _hw.menu_model(eng)) if multi else ""
         c_ver = upkeep._local_ciru_ver(_hw.menu_model(eng)) if eng == "ciru" and _hw.menu_model(eng).startswith("qwen4") else ""
@@ -179,7 +246,8 @@ def _config_menu():
             ename = common.ename(re_eng)
             if rv and f"{ename} " in run_val and f"{ename} {rv}" not in run_val:
                 run_val = run_val.replace(f"{ename} ", f"{ename} {rv} ", 1)
-        upd_desc = ("update available · never installs" if newer else "up to date · never installs") if upd == "1" else "never installs"
+        upd_desc = (("update available · never installs" if newer else ("up to date · never installs" if newer_known or not check_upd else "checking… · never installs"))
+                    if upd == "1" else "never installs")
         q5k_1214 = eng == "osmos" and _hw.menu_model("osmos").startswith("deepseek-1214")
         q5k_on = osmos_q5k_dense_on(_hw.menu_model("osmos")) if q5k_1214 else False
         may_abl = eng == "maya" and common.maya_supports_ablation(_hw.menu_model("maya"))
@@ -251,14 +319,14 @@ def _config_menu():
                 continue  # Esc in a submenu: back to "Change which setting?", nothing changed
             _h.install_extensions(eng, verbose=False)
             _h.finish(eng, mod, bool(common.jget(os.path.join(common.AGENT, "harness-tuned.json"), {}).get(_hw.hw_key(eng, mod))))
-            newer = None  # the update line named the engine before: check the new one
+            forget("newer")  # the update line named the engine before: check the new one
         elif k == "model":
             changed = _hw.ask_model(eng, back=True)
             if changed is tui.BACK:
                 continue
             if changed:
                 switch_now(eng)
-                newer = None  # halogen's update check depends on the model
+                forget("newer")  # halogen's update check depends on the model
         elif k == "weights":
             eng = p.get("engine", "halogen")
             changed = _h.ask_weights(eng if eng in common.WEIGHTS_ASK else "halogen", back=True)
@@ -433,6 +501,8 @@ def _config_menu():
         elif k == "update":
             os.makedirs(common.AGENT, exist_ok=True)
             open(common.UPDATE_PREF, "w").write("0\n" if upd == "1" else "1\n")
+            if upd != "1":
+                forget("newer")
         elif k == "share":
             os.makedirs(common.AGENT, exist_ok=True)
             on = benchmarks.share_pref() == "0"  # read before open("w") empties the file
@@ -443,7 +513,7 @@ def _config_menu():
         elif k == "upgrade":
             if upkeep.offer_upgrade(eng, newer) and not upkeep.run_upgrade(eng):
                 print("! upgrade failed; still on the previous version")
-            newer = None
+            forget("newer")
         elif k == "upgrade-tools":
             subprocess.run(["bash", os.path.join(common.REPO, "scripts", "install-tools.sh")])
             mcp_json = os.path.join(common.AGENT, "mcp.json")
@@ -452,7 +522,7 @@ def _config_menu():
             forget("stale_tools")
         elif k == "rollback":
             _h.rollback_engine(eng)
-            newer = None
+            forget("newer")
         elif k == "prune":
             upkeep.prune(upkeep.PRUNE_ENGINES)
         elif k == "hints" and os.path.exists(hints):

@@ -27,7 +27,6 @@ WEIGHTS=${WEIGHTS:-stock}
 # the saved model answer (./harness config -> model, or STRATA_MODEL): a catalog id with its own Strata run script, else
 # Flash-Next on the Unsloth layout (OWN=0), the only one the stock/abliterated answer applies to
 MODEL="${STRATA_MODEL:-$(cat "$PI_DIR/harness-model" 2>/dev/null)}"; MODEL=${MODEL:-flash-next}
-RUN=$(python3 "$HERE/../setup/harness.py" model-info "$MODEL" run 2>/dev/null) && OWN=1 || { OWN=0; RUN=run-unsloth-ud-q4_k_xl.sh; }
 for d in "${STRATA_DIR:-}" "$HOME/coding/Strata" "$HOME/Strata" "$HOME/strata" "$HOME/src/Strata"; do
   [ -n "$d" ] && [ -f "$d/setup.py" ] && [ -f "$d/update.sh" ] && { DIR=$d; break; }
 done
@@ -77,10 +76,15 @@ missing_shards() {
 }
 
 case "${1:-}" in
-  # upgrade-strata.sh's preflight: the shards the Docker route reads (a source install runs its finished pack)
-  --check) [ -n "$IMAGE" ] && [ "$OWN" = 0 ] && missing_shards | grep . && exit 1; exit 0 ;;
   --print-dir) echo "${DIR:-${IMAGE:+$DATA}}"; exit 0 ;;
   --print-image) echo "$IMAGE"; exit 0 ;;
+esac
+
+RUN=$(python3 "$HERE/../setup/harness.py" model-info "$MODEL" run 2>/dev/null) && OWN=1 || { OWN=0; RUN=run-unsloth-ud-q4_k_xl.sh; }
+
+case "${1:-}" in
+  # upgrade-strata.sh's preflight: the shards the Docker route reads (a source install runs its finished pack)
+  --check) [ -n "$IMAGE" ] && [ "$OWN" = 0 ] && missing_shards | grep . && exit 1; exit 0 ;;
   --print-run)
     if [ -n "$IMAGE" ]; then docker image inspect "$IMAGE" >/dev/null 2>&1 && echo "docker: $IMAGE"; exit 0; fi
     [ -n "${DIR:-}" ] && [ -f "$DIR/$RUN" ] && { [ "$OWN" = 1 ] || [ "$(cat "$DIR/.harness-weights" 2>/dev/null || echo abliterated)" = "$WEIGHTS" ]; } && echo "$DIR/$RUN"

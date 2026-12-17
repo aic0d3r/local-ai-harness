@@ -38,6 +38,7 @@ ROCM_IMAGE=ghcr.io/halo-box/strix-llama.cpp@sha256:994fe520a58fa94ab46d895fba834
 . "$HERE/../scripts/lib-pins.sh"
 [ "${LLAMACPP_BACKEND:-vulkan}" = rocm ] && IMAGE=${QWEN36_IMAGE:-$(pin_value LLAMACPP_ROCM_IMAGE "$ROCM_IMAGE")} \
   || IMAGE=${QWEN36_IMAGE:-$(pin_value LLAMACPP_VULKAN_IMAGE "$VULKAN_IMAGE")}
+[ "${1:-}" = --print-image ] && { echo "$IMAGE"; exit 0; }
 
 find_gguf() {
   [ -n "${QWEN36_GGUF:-}" ] && { echo "$QWEN36_GGUF"; return; }

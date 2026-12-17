@@ -21,6 +21,11 @@ for d in "${MAYA_DIR:-}" "$HOME/coding/project-maya" "$HOME/project-maya" "$HOME
   [ -n "$d" ] && { [ -f "$d/maya.py" ] || [ -f "$d/maya.sh" ]; } && { DIR=$(cd "$d" && pwd); break; }
 done
 
+case "${1:-}" in
+  --print-dir) [ -n "$DIR" ] && echo "$DIR"; exit 0 ;;
+  --print-tag) echo "$DEFAULT_TAG"; exit 0 ;;
+esac
+
 MODEL="${MAYA_MODEL:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}"; MODEL=${MODEL:-glm-5.3-flash}
 ID=$(python3 "$HP" model-info "$MODEL" maya 2>/dev/null) || {
   MODEL=glm-5.3-flash
@@ -45,8 +50,6 @@ cfg_file() {
 }
 
 case "${1:-}" in
-  --print-dir) [ -n "$DIR" ] && echo "$DIR"; exit 0 ;;
-  --print-tag) echo "$DEFAULT_TAG"; exit 0 ;;
   --print-config) cfg_file; exit 0 ;;
   --print-run)
     CFG=$(cfg_file)

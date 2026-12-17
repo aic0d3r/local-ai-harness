@@ -1,4 +1,5 @@
 """Release checks, image pins, upgraders, rollbacks, and disk pruning."""
+from concurrent.futures import ThreadPoolExecutor
 import glob, json, os, re, shutil, subprocess, sys, time, urllib.request
 import common, hw as _hw, tui
 
@@ -460,9 +461,14 @@ def prune_plan(eng):
 
 def prune_plans(engs):
     """-> {engine: (images, {dir: bytes})} for the engines with something old (prune_plan), and the total bytes."""
+    engs = list(engs)
+    if len(engs) > 1:
+        with ThreadPoolExecutor(max_workers=min(8, len(engs))) as ex:
+            results = list(ex.map(prune_plan, engs))
+    else:
+        results = [prune_plan(e) for e in engs]
     plans = {}
-    for e in engs:
-        imgs, dirs = prune_plan(e)
+    for e, (imgs, dirs) in zip(engs, results):
         if imgs or dirs:
             plans[e] = (imgs, {d: int((common.tool("du", "-sb", d).stdout.split() or [0])[0]) for d in dirs})
     return plans, sum(s for imgs, dirs in plans.values() for s in [*(x[2] for x in imgs), *dirs.values()])
@@ -600,17 +606,33 @@ def maya_model_dirs():
     return top, used
 
 
-def weight_sets():
+def weight_sets(maya_top=None):
     """-> [(engine, label, path, readers)] of the weight sets the harness's scripts downloaded that are on disk, each found through its
     launcher with the answer spelled out (stock and abliterated, every quant); readers: the engines that load it, the one that downloaded
     it first. Never a checkpoint you placed yourself: halogen's folder counts only where download-halogen.sh puts it (the abliterated .hgn
     beside your own stock file does: our script wrote it)."""
     # no override from your shell (QWEN36_GGUF/QWEN36_DIR, GUFO_MODEL, GUFO_MODELS_DIR (gufo's own setting), GUFO_27B_DIR, KYOJIN_MODEL_DIR):
     # a file or folder you pointed at (~/Downloads/x.gguf, your gufo models) would become a "set" to delete
-    gufo = lambda **env: common.launcher_out("server/start-gufo-flashnext.sh", "--print-model", GUFO_MODEL="", GUFO_MODELS_DIR="", GUFO_27B_DIR="", **env)
-    ciru = lambda **env: common.launcher_out("server/start-ciru.sh", "--print-model", **env)
-    masterclass = _set_dir(ciru(CIRU_FAMILY="qwen4-q4"))  # its parent is the models folder start-ciru.sh resolves (CIRU_MODELS, ~/LLMBench/models, ~/models)
-    q36 = lambda fam, *a: common.launcher_out("server/start-qwen36.sh", *a, LLAMACPP_FAMILY=fam, QWEN36_GGUF="", QWEN36_DIR="")
+    g_env = dict(GUFO_MODEL="", GUFO_MODELS_DIR="", GUFO_27B_DIR="")
+    q_env = dict(QWEN36_GGUF="", QWEN36_DIR="")
+    probes = {
+        **{f"gs:{q}": ("server/start-gufo-flashnext.sh", "--print-model", {**g_env, "GUFO_WEIGHTS": "stock", "GUFO_QUANT": q}) for q in GUFO_QUANTS},
+        "ga": ("server/start-gufo-flashnext.sh", "--print-model", {**g_env, "GUFO_WEIGHTS": "abliterated"}),
+        "g27": ("server/start-gufo-flashnext.sh", "--print-model", {**g_env, "GUFO_FAMILY": "qwen38-27b"}),
+        "gi": ("server/start-gufo-flashnext.sh", "--print-model", {**g_env, "GUFO_FAMILY": "inkling2-mini"}),
+        "cis": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "inkling2-mini", "CIRU_WEIGHTS": "stock"}),
+        "cia": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "inkling2-mini", "CIRU_WEIGHTS": "abliterated"}),
+        "ct": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "tess-4.5"}),
+        "cm": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "qwen4-q4"}),
+        "cc": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "qwen4-crown"}),
+        "cu": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "qwen4-ultra"}),
+        "ky": ("server/start-kyojin.sh", "--print-model", {"KYOJIN_MODEL_DIR": ""}),
+        "ql": ("server/start-qwen36.sh", "--print-lora", {**q_env, "LLAMACPP_FAMILY": "flash-next"}),
+        **{f"q:{f}": ("server/start-qwen36.sh", "--print-model", {**q_env, "LLAMACPP_FAMILY": f}) for f in ("qwen36", "flint-q4", "ornith-q4", "qwen4-q4")},
+    }
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        out = dict(zip(probes, ex.map(lambda a: common.launcher_out(a[0], a[1], **a[2]), probes.values())))
+    masterclass = _set_dir(out["cm"])  # its parent is the models folder start-ciru.sh resolves (CIRU_MODELS, ~/LLMBench/models, ~/models)
     stock = common.halogen_ckpt()
     home = os.path.expanduser("~")
     hdirs = _halogen_dirs()
@@ -626,28 +648,28 @@ def weight_sets():
     fn_abl = [os.path.join(os.path.dirname(stock), "qwen38-flash-next-v2-abliterated.hgn")] if stock else []
     fn_abl += [os.path.join(d, "halogen-qwen3.8-flash-next", "qwen38-flash-next-v2-abliterated.hgn") for d in hdirs]
     sets += [("halogen", "Flash-Next abliterated .hgn", p, ("halogen",)) for p in dict.fromkeys(fn_abl)]
-    sets += [("gufo", f"Flash-Next stock {q}", _set_dir(gufo(GUFO_WEIGHTS="stock", GUFO_QUANT=q)), SHARED_Q4 if q == common.DEFAULT_QUANT else ("gufo",)) for q in GUFO_QUANTS]
-    fn_base = os.path.dirname(_set_dir(gufo(GUFO_WEIGHTS="stock", GUFO_QUANT=common.DEFAULT_QUANT)))
+    sets += [("gufo", f"Flash-Next stock {q}", _set_dir(out[f"gs:{q}"]), SHARED_Q4 if q == common.DEFAULT_QUANT else ("gufo",)) for q in GUFO_QUANTS]
+    fn_base = os.path.dirname(_set_dir(out[f"gs:{common.DEFAULT_QUANT}"]))
     if fn_base and fn_base not in roots:
         sets += [("gufo", lbl, os.path.join(fn_base, f), SHARED_Q4) for lbl, f in (
             ("Flash-Next MTP", "mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf"),
             ("Flash-Next mmproj", "mmproj-BF16.gguf"),
         )]
-    sets += [("gufo", "Flash-Next abliterated", _set_dir(gufo(GUFO_WEIGHTS="abliterated")), ("gufo", "strata")),  # Strata's abliterated pack = gufo's abliterated shards
-             ("gufo", "27B (Q4, Q8, abliterated, draft, projector)", _set_dir(gufo(GUFO_FAMILY="qwen38-27b")), ("gufo",)),
-             ("gufo", "Inkling 2 Mini", gufo(GUFO_FAMILY="inkling2-mini"), ("gufo",)),  # the launcher prints the folder here
-             ("ciru", "Inkling 2 Mini stock", _set_dir(ciru(CIRU_FAMILY="inkling2-mini", CIRU_WEIGHTS="stock")), ("ciru",)),
-             ("ciru", "Inkling 2 Mini abliterated", _set_dir(ciru(CIRU_FAMILY="inkling2-mini", CIRU_WEIGHTS="abliterated")), ("ciru",)),
-             ("ciru", "Tess 4.5 26B-A3B", _set_dir(ciru(CIRU_FAMILY="tess-4.5")), ("ciru",)),
+    sets += [("gufo", "Flash-Next abliterated", _set_dir(out["ga"]), ("gufo", "strata")),  # Strata's abliterated pack = gufo's abliterated shards
+             ("gufo", "27B (Q4, Q8, abliterated, draft, projector)", _set_dir(out["g27"]), ("gufo",)),
+             ("gufo", "Inkling 2 Mini", out["gi"], ("gufo",)),  # the launcher prints the folder here
+             ("ciru", "Inkling 2 Mini stock", _set_dir(out["cis"]), ("ciru",)),
+             ("ciru", "Inkling 2 Mini abliterated", _set_dir(out["cia"]), ("ciru",)),
+             ("ciru", "Tess 4.5 26B-A3B", _set_dir(out["ct"]), ("ciru",)),
              ("ciru", "Qwen4-35B-A3B Ciru MASTERCLASS", masterclass, ("ciru",)),
-             ("ciru", "Qwen4-35B-A3B Ciru CROWN", _set_dir(ciru(CIRU_FAMILY="qwen4-crown")), ("ciru",)),
-             ("ciru", "Qwen4-35B-A3B CiruHaloUltra", _set_dir(ciru(CIRU_FAMILY="qwen4-ultra")), ("ciru",)),
-             ("kyojin", "GLM-5.3-Flash EXL3", common.launcher_out("server/start-kyojin.sh", "--print-model", KYOJIN_MODEL_DIR=""), ("kyojin",)),
-             ("llamacpp", "Flash-Next abliterated LoRA", q36("flash-next", "--print-lora"), ("llamacpp",))]
+             ("ciru", "Qwen4-35B-A3B Ciru CROWN", _set_dir(out["cc"]), ("ciru",)),
+             ("ciru", "Qwen4-35B-A3B CiruHaloUltra", _set_dir(out["cu"]), ("ciru",)),
+             ("kyojin", "GLM-5.3-Flash EXL3", out["ky"], ("kyojin",)),
+             ("llamacpp", "Flash-Next abliterated LoRA", out["ql"], ("llamacpp",))]
     sets += [("llamacpp", f"{os.path.basename(d)} GGUF", d, ("llamacpp", "strata") if f in ("qwen36", "ornith-q4") else ("llamacpp",))
-             for f in ("qwen36", "flint-q4", "ornith-q4") for d in (_set_dir(q36(f, "--print-model")),)
+             for f in ("qwen36", "flint-q4", "ornith-q4") for d in (_set_dir(out[f"q:{f}"]),)
              if d and not d.startswith(common.strata_data_dir()) and d not in roots]  # a GGUF under Strata's data dir is Strata's; a QWEN36_GGUF placed in a models root is yours, not a set
-    q4d = _set_dir(q36("qwen4-q4", "--print-model"))
+    q4d = _set_dir(out["q:qwen4-q4"])
     q4d = os.path.dirname(q4d) if os.path.basename(q4d) == "UD-Q4_K_XL" else q4d  # keep MTP/ and mmproj-BF16.gguf in the same weight set
     if q4d and q4d not in roots:
         sets.append(("llamacpp", f"{os.path.basename(q4d)} GGUF", q4d, ("llamacpp", "gufo", "strata")))
@@ -660,7 +682,7 @@ def weight_sets():
     osmos_packs = [d for d in glob.glob(os.path.join(glob.escape(osmos_dir), "*")) if os.path.isfile(os.path.join(d, "osmos.json"))]
     sets += [("osmos", f"pack {os.path.basename(d)}", d, ("osmos",)) for d in osmos_packs]
     sets += [("osmos", f"orphaned {sn}/{os.path.basename(p)}", p, ("osmos",)) for sn, p in _osmos_orphans(osmos_dir, osmos_packs)]
-    sets += [("maya", f"model {os.path.basename(p)}", p, ("maya",)) for p in maya_model_dirs()[0]]
+    sets += [("maya", f"model {os.path.basename(p)}", p, ("maya",)) for p in (maya_model_dirs()[0] if maya_top is None else maya_top)]
     sets += [("sidecar", "Ling-3.0-tiny GGUF", f, ("sidecar",)) for f in sidecar_ggufs()]
     seen, unique = set(), []
     for s in sets:
@@ -691,6 +713,7 @@ def weight_plan(engs, live=None):
         if not p or common.engine_model("ciru").startswith("qwen4"):
             return [p] if p else []
         return [p, os.path.join(os.path.dirname(_set_dir(p)), "Inkling-2-Mini-DFlash2")]
+    maya_top, maya_used = maya_model_dirs()
     sroot = glob.escape(common.strata_data_dir())
     loads = {"halogen": lambda: [p for ck in (common.halogen_ckpt(), common.launcher_out("server/start-halogen.sh", "--print-ckpt"))
                                  for p in ((ck, os.path.join(os.path.dirname(ck), "npu")) if ck else ())],
@@ -702,14 +725,14 @@ def weight_plan(engs, live=None):
              "ciru": _ciru_loads,
              "kyojin": lambda: [common.launcher_out("server/start-kyojin.sh", "--print-model")],
              "llamacpp": lambda: [common.launcher_out("server/start-qwen36.sh", "--print-model"), common.launcher_out("server/start-qwen36.sh", "--print-lora")],
-             "maya": lambda: maya_model_dirs()[1],
+             "maya": lambda: maya_used,
              "osmos": lambda: [os.path.join(osmos_models_dir(), common.launcher_out("server/start-osmos.sh", "--print-pack"))]}
     used = [p for e in live for p in loads.get(e, lambda: [])()] + (sidecar_ggufs() if common.sidecar_on() or _hw.sidecar_up() else [])
-    used += maya_model_dirs()[1]  # configured Maya models stay, whichever engine is active
+    used += maya_used  # configured Maya models stay, whichever engine is active
     fn_base = os.path.dirname(_set_dir(common.launcher_out("server/start-gufo-flashnext.sh", "--print-model", GUFO_MODEL="", GUFO_MODELS_DIR="", GUFO_27B_DIR="", GUFO_WEIGHTS="stock", GUFO_QUANT=common.DEFAULT_QUANT)))
     if fn_base and any(u and (u.startswith(fn_base + "/") and not u.endswith("HUIHUI-V2-Qwen3.8-Flash-Next-LoRA-F32.gguf")) for u in used):
         used += [os.path.join(fn_base, f) for f in ("mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf", "mmproj-BF16.gguf")]
-    sets = weight_sets()
+    sets = weight_sets(maya_top=maya_top)
     out = [(e, l, p, r) for e, l, p, r in sets if e in engs and not any(u == p or u.startswith(p + "/") for u in used if u)]
     out = [x for x in out if x[1] == "Flash-Next NPU" or not any(x[2] != q and x[2].startswith(q + "/") for _, _, q, _ in out)]  # keep NPU separate; other files inside a folder count with it
     osmos_root = os.path.abspath(osmos_models_dir())
