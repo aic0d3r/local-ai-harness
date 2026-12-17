@@ -16,11 +16,13 @@ assert "maya" in CAT["glm-5.3-flash"]["engines"] and CAT["glm-5.3-flash"]["maya"
 assert [o["id"] for o in CAT["glm-5.3-flash"]["maya_opts"]] == ["glm-maya-xs", "glm-maya-s24", "glm-maya-s", "glm-maya-m", "glm-maya-l"]
 assert [o["id"] for o in CAT["hy4-flash"]["maya_opts"]] == ["hy4-flash-maya-xs", "hy4-flash-maya-s", "hy4-flash-maya-m", "hy4-flash-maya-l"]
 assert "maya" in CAT["deepseek-1214-maya-xs"]["engines"] and CAT["deepseek-1214-maya-xs"]["maya_cfg"] == "maya-deepseek-1214-maya-xs.json"
+assert [o["id"] for o in CAT["deepseek-1214-maya-xs"]["maya_opts"]] == ["deepseek-1214-maya-xs", "deepseek-1214-maya-s"]
 assert h.catalog_id("maya-maya-s-v2-iq2_xxs") == "glm-5.3-flash"
 assert h.catalog_id("maya-glm-maya-s") == "glm-5.3-flash"
 assert h.catalog_id("maya-maya-s24") == "glm-5.3-flash"
 assert h.catalog_id("maya-hy4-flash-maya-l") == "hy4-flash"
 assert h.catalog_id("maya-deepseek-1214-maya-xs") == "deepseek-1214-maya-xs"
+assert h.catalog_id("maya-deepseek-1214-maya-s") == "deepseek-1214-maya-xs"
 assert h.catalog_id("maya-minimax-maya-xs") == "minimax-m3.1-flash"
 assert h.catalog_id("maya-inkling-2-mini") == "inkling2-mini"
 assert h.catalog_id("maya-qwen4-ud-q4_k_xl") == "qwen4-q4"
@@ -44,6 +46,8 @@ assert mt("hy4-flash", 40, 16)["id"] == "hy4-flash-maya-xs"
 assert mt("hy4-flash", 48, 24)["id"] == "hy4-flash-maya-s"
 assert mt("hy4-flash", 64, 24)["id"] == "hy4-flash-maya-m"
 assert mt("hy4-flash", 96, 24)["id"] == "hy4-flash-maya-l"
+assert mt("deepseek-1214-maya-xs", 128, 32)["id"] == "deepseek-1214-maya-xs"
+assert mt("deepseek-1214-maya-xs", 160, 32)["id"] == "deepseek-1214-maya-s"
 
 # desktop recommendation picks Maya for big models (about 128 GB VRAM+RAM), Strata stays for small cards / 128 GB VRAM Flash-Next
 rec = h.recommend({"gpu": "nvidia", "ram_gb": 96, "npu": False},
@@ -74,7 +78,7 @@ assert launch("--print-dir").stdout.strip() == MDIR
 assert launch("--print-config").stdout.strip().endswith("maya-maya-s-v2-iq2_xxs.json")
 assert launch("--print-run").stdout.strip().endswith("run-maya-maya-s-v2-iq2_xxs.sh")
 assert launch("--print-model").stdout.strip() == "/x/m.gguf"
-assert launch("--print-tag").stdout.strip() == "1.2.19"
+assert launch("--print-tag").stdout.strip() == "1.2.22"
 assert launch("--check").returncode == 0
 assert h._hw.has_weights("maya", "glm-5.3-flash")
 assert launch("--print-run", MAYA_MODEL="minimax-m3.1-flash").stdout.strip() == ""
@@ -93,7 +97,7 @@ assert subprocess.run(["python3", os.path.join(ROOT, "setup/harness.py"), "model
 class Mock(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
-        o = {"status": "ok", "max_context": 131072, "version": "1.2.19"} if self.path == "/health" else \
+        o = {"status": "ok", "max_context": 131072, "version": "1.2.22"} if self.path == "/health" else \
             {"data": [{"id": "maya-maya-s-v2-iq2_xxs", "meta": {"n_ctx": 131072}, "context_length": 131072,
                        "architecture": {"input_modalities": ["text", "image"]}}]}
         b = json.dumps(o).encode(); self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
@@ -132,20 +136,21 @@ finally:
 
 # scripts/install-maya.sh builds the saved model and applies the ablation setting
 SETUP = os.path.join(MDIR, "setup.sh")
+DS_CFG = h._hw.maya_target("deepseek-1214-maya-xs")["cfg"]
 open(SETUP, "w").write('#!/bin/sh\nprintf "%s\\n" "$*" >> "$(dirname "$0")/args.log"\n'
-                       'case "$*" in *"--model deepseek-1214-maya-xs"*) '
-                       'printf \'{"ablate":{"file":"/x/d.gguf","default":false}}\\n\' > "$(dirname "$0")/maya-deepseek-1214-maya-xs.json" ;; esac\n')
-if os.path.exists(f"{MDIR}/maya-deepseek-1214-maya-xs.json"): os.remove(f"{MDIR}/maya-deepseek-1214-maya-xs.json")
+                       'case "$*" in *"--model deepseek-1214-maya-"*) '
+                       f'printf \'{{"ablate":{{"file":"/x/d.gguf","default":false}}}}\\n\' > "$(dirname "$0")/{DS_CFG}" ;; esac\n')
+if os.path.exists(f"{MDIR}/{DS_CFG}"): os.remove(f"{MDIR}/{DS_CFG}")
 env = {**os.environ, "MAYA_DIR": MDIR, "MAYA_MODEL": "deepseek-1214-maya-xs", "MAYA_ABLATION": "on"}
 r = subprocess.run(["bash", os.path.join(ROOT, "scripts", "install-maya.sh"), "--yes"], capture_output=True, text=True, env=env)
-assert r.returncode == 0 and os.path.isfile(f"{MDIR}/maya-deepseek-1214-maya-xs.json"), (r.returncode, r.stdout, r.stderr)
+assert r.returncode == 0 and os.path.isfile(f"{MDIR}/{DS_CFG}"), (r.returncode, r.stdout, r.stderr)
 assert "--ablation on" in open(f"{MDIR}/args.log").read()
-assert json.load(open(f"{MDIR}/maya-deepseek-1214-maya-xs.json"))["ablate"]["default"] is True
+assert json.load(open(f"{MDIR}/{DS_CFG}"))["ablate"]["default"] is True
 # off reruns setup with --ablation off and removes the direction record from the config
 r = subprocess.run(["bash", os.path.join(ROOT, "scripts", "install-maya.sh"), "--yes"], capture_output=True, text=True,
                    env={**env, "MAYA_REINSTALL": "1", "MAYA_ABLATION": "off"})
 assert r.returncode == 0 and "--ablation off" in open(f"{MDIR}/args.log").read(), (r.returncode, r.stdout, r.stderr)
-assert "ablate" not in json.load(open(f"{MDIR}/maya-deepseek-1214-maya-xs.json"))
+assert "ablate" not in json.load(open(f"{MDIR}/{DS_CFG}"))
 assert h.common.maya_supports_ablation("glm-5.3-flash") and h.common.maya_supports_ablation("qwen4-q4")
 assert not h.common.maya_supports_ablation("hy4-flash") and not h.common.maya_supports_ablation("flash-next")
 

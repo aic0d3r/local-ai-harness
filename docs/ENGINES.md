@@ -170,7 +170,7 @@ On desktop NVIDIA and AMD cards it is the engine for the big models the harness 
 | catalog | Maya setup id | files |
 |---|---|---|
 | `glm-5.3-flash` | `glm-maya-xs` / `s24` / `s` / `m` / `l` | 73 / 95 / 97 / 116 / 156 GB; picked from VRAM + RAM (XS under 128 GB, S24 for 24 GB cards, S/M/L at 128/160/192 GB) |
-| `deepseek-1214-maya-xs` | `deepseek-1214-maya-xs` | Maya-XS, ~121 GB memory |
+| `deepseek-1214-maya-xs` | `deepseek-1214-maya-xs` / `s` | Maya-XS (~121 GB memory, 283 GB) or Maya-S (~154 GB memory, 316 GB, from 192 GB VRAM + RAM) |
 | `deepseek` | `deepseek-maya-s` | Maya-S, 340 GB |
 | `minimax-m3.1-flash` | `minimax-maya-xs` / `maya-s` | 93 / 122 GB; S from 160 GB |
 | `hy4-flash` | `hy4-flash-maya-xs` / `s` / `m` / `l` | 108 / 116 / 132 / 153 GB; S/M/L from 68/80/104 GB VRAM + RAM |
@@ -180,14 +180,14 @@ On desktop NVIDIA and AMD cards it is the engine for the big models the harness 
 ```bash
 ./setup.sh                          # wizard: pick maya, then the model; scripts/install-maya.sh clones and builds it
 ./harness use maya                  # or wire the saved model directly
-scripts/install-maya.sh             # clone the tested release (1.2.19) into ~/coding/project-maya, run Maya's setup
+scripts/install-maya.sh             # clone the tested release (1.2.22) into ~/coding/project-maya, run Maya's setup
 server/start-maya.sh                # start it on :8080 (MAYA_DIR, MAYA_PORT, MAYA_MODEL, MAYA_CONFIG)
 scripts/upgrade-maya.sh             # check out the newest release, restart, check decode, roll back on failure
 ```
 
-`scripts/install-maya.sh` clones Project Maya at the launcher's tested tag (`server/start-maya.sh --print-tag`, 1.2.19)
+`scripts/install-maya.sh` clones Project Maya at the launcher's tested tag (`server/start-maya.sh --print-tag`, 1.2.22)
 and runs its `setup.sh --yes --no-start --model <id> --download-model`. The first build takes 20-40 minutes. The launcher
-reads `config/profiles.json` (`catalog.*.maya`, `maya_cfg`, `maya_opts`): GLM and Hy4 pick the size that fits this PC's
+reads `config/profiles.json` (`catalog.*.maya`, `maya_cfg`, `maya_opts`): GLM, Hy4 and DeepSeek-V4.1-Flash-1214 pick the size that fits this PC's
 VRAM + RAM (see the table above), so a 24 GB card gets Maya-XS or S24 instead of a model it cannot hold well; the chosen
 config (for example GLM-S's `maya-maya-s-v2-iq2_xxs.json`) serves its own `maya-*` id, mapped back to the catalog model
 by `common.catalog_id`. `server/start-maya.sh` also falls back to the catalog default config when only that exists.
