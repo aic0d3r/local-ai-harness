@@ -155,7 +155,7 @@
       "label": "DeepSeek-V4.1-1214 (DeepSeek-V4.1-Flash-1214, 768B, 1M context, streams from the SSD)",
       "model": "deepseek-1214-s",
       "engines": [
-        {"engine": "osmos", "min_ram_gb": 110, "reported": true, "why": "~47.6 t/s greedy / 38.8 sampled session decode (71.6 t/s at S=8, 95.1% HumanEval) with --q5k-dense on osmos-evo-1214-s (also ud-iq1_m-1214 at 97.0% HumanEval and zero-1-bit osmos-evo-1214), 1M context (libosmos v0.30.2+, Strix Halo 128 GB; reported, not measured here)"}
+        {"engine": "osmos", "min_ram_gb": 110, "reported": true, "why": "~48.1 t/s greedy / 38.8 sampled session decode (68.9-71.6 t/s at S=8, 95.1% HumanEval) with --q5k-dense on osmos-evo-1214-s (also ud-iq1_m-1214 at 97.0% HumanEval, zero-1-bit ud-q2_k_xl-1214 at 2.89 bpw, and osmos-evo-1214), 1M context (libosmos v0.30.2+/v0.31.2+, Strix Halo 128 GB; reported, not measured here)"}
       ]
     },
     "deepseek": {
@@ -223,6 +223,7 @@
     "flint-q4": { "label": "Flint 40B A2.5B, Q4_K_M (Recursive's coding-agent MoE, Apache-2.0: SWE-bench Verified 74.2, Terminal-Bench 2.1 54.9, vendor numbers; strix-llama.cpp: ggml-org's GGUF; halogen: its preview image with RecursiveSI's int4 weights, 23 GB)", "tags": {"llamacpp": "coding MoE", "halogen": "preview"}, "served": "halogen-flint", "engines": ["llamacpp", "halogen"], "halogen_label": "Flint 40B A2.5B, int4", "download_gb": 24, "halogen_gb": 23 },
     "deepseek-1214-s": { "label": "DeepSeek-V4.1-1214, evo-s (DeepSeek-V4.1-Flash-1214 osmos-evo-1214-s, Strix Halo 128 GB edition: 124.7 GB shards + shared 203 GB MXFP8 Engram + 4.7 GB DSpark, all 384 experts, ~47.6 t/s greedy / 38.8 sampled with --q5k-dense, 95.1% HumanEval, 1M ctx; osmos 0.30+)", "tags": {"osmos": "128 GB, 1M ctx"}, "engines": ["osmos"], "osmos": "osmos-evo-1214-s", "osmos_min": "0.30.0", "ctx": 1048576, "download_gb": 332, "min_ram_gb": 110 },
     "deepseek-1214-ud": { "label": "DeepSeek-V4.1-1214, UD-IQ1_M (Unsloth ud-iq1_m-1214: 139.8 GB shards + shared 203 GB MXFP8 Engram + 4.7 GB DSpark, 97.0% HumanEval #1, ~44.1 t/s greedy / 36.7 sampled with --q5k-dense, 1M ctx; osmos 0.30.2+)", "tags": {"osmos": "97% HumanEval, 1M ctx"}, "engines": ["osmos"], "osmos": "ud-iq1_m-1214", "osmos_min": "0.30.2", "ctx": 1048576, "download_gb": 347, "min_ram_gb": 110 },
+    "deepseek-1214-ud-q2": { "label": "DeepSeek-V4.1-1214, UD-Q2_K_XL (Unsloth ud-q2_k_xl-1214, zero 1-bit at 2.89 bpw: 199.6 GB shards + shared 203 GB MXFP8 Engram + 4.7 GB DSpark, ~34.3 t/s greedy / 32.1 sampled with --q5k-dense, 1M ctx; osmos 0.31.2+)", "tags": {"osmos": "2.89 bpw, 1M ctx"}, "engines": ["osmos"], "osmos": "ud-q2_k_xl-1214", "osmos_min": "0.31.2", "ctx": 1048576, "download_gb": 407, "min_ram_gb": 110 },
     "deepseek-1214": { "label": "DeepSeek-V4.1-1214, evo (DeepSeek-V4.1-Flash-1214 osmos-evo-1214, zero 1-bit quality flagship: 154.8 GB shards + shared 203 GB MXFP8 Engram + 4.7 GB DSpark, ~41.3 t/s greedy, 92.1% HumanEval, 1M ctx; osmos 0.30+)", "tags": {"osmos": "Q2 floor, 1M ctx"}, "engines": ["osmos"], "osmos": "osmos-evo-1214", "osmos_min": "0.30.0", "ctx": 1048576, "download_gb": 362, "min_ram_gb": 110 },
     "deepseek": { "label": "DeepSeek-V4.1-Flash (osmos's osmos-evo pack; Maya deepseek-maya-s quant)", "tags": {"osmos": "from SSD, 1M ctx", "maya": "Maya-S, 1M, vision"}, "served": ["maya-ds4", "maya-deepseek-maya-s"], "engines": ["osmos", "maya"], "maya": "deepseek-maya-s", "maya_cfg": "maya-ds4.json" },
     "hy4-flash": { "label": "Hy4-Flash (osmos pack, 1M context, streams from SSD; Maya hy4-flash-maya-s, 1M, vision)", "tags": {"osmos": "from SSD, 1M ctx", "maya": "1M, vision"}, "served": ["maya-hy4-flash-maya-xs", "maya-hy4-flash-maya-s", "maya-hy4-flash-maya-m", "maya-hy4-flash-maya-l"], "engines": ["osmos", "maya"], "osmos": "hy4-flash", "maya": "hy4-flash-maya-s", "maya_cfg": "maya-hy4-flash-maya-s.json", "maya_opts": [{"id": "hy4-flash-maya-xs", "cfg": "maya-hy4-flash-maya-xs.json", "label": "Maya-XS", "gb": 108, "min_gb": 0}, {"id": "hy4-flash-maya-s", "cfg": "maya-hy4-flash-maya-s.json", "label": "Maya-S", "gb": 116, "min_gb": 68}, {"id": "hy4-flash-maya-m", "cfg": "maya-hy4-flash-maya-m.json", "label": "Maya-M", "gb": 132, "min_gb": 80}, {"id": "hy4-flash-maya-l", "cfg": "maya-hy4-flash-maya-l.json", "label": "Maya-L", "gb": 153, "min_gb": 104}], "ctx": 1048576, "download_gb": 157 },
@@ -297,7 +298,7 @@
       "samplingParams": { "temperature": 1.0, "top_p": 0.95 }
     },
     "osmos-deepseek-1214": {
-      "match": "osmos-evo-1214|ud-iq1_m-1214",
+      "match": "osmos-evo-1214|ud-iq1_m-1214|ud-q2_k_xl-1214",
       "reasoning": true,
       "compat": { "thinkingFormat": "openai" },
       "thinkingLevelMap": { "off": "none", "minimal": null, "low": "low", "medium": null, "high": "high", "xhigh": null, "max": "max" },

@@ -71,7 +71,7 @@ q4 = entries.build_provider("http://x/v1", "gufo", "qwen4-q4", 262144, ["text", 
 assert q4["compat"] == {"thinkingFormat": "openai"} and q4["thinkingLevelMap"] == {"off": "off", "minimal": None, "low": "low", "medium": None, "high": "high", "xhigh": "xhigh", "max": None}, q4
 assert q4["samplingParams"] == {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0} and q4["input"] == ["text", "image"], q4
 # DeepSeek-V4.1-Flash-1214 packs on osmos: DeepSeek reasoning/sampling (top_p 1.0 per packs.json), distinct pack names (not legacy osmos-evo's)
-for pid in ("osmos-evo-1214-s", "ud-iq1_m-1214", "osmos-evo-1214"):
+for pid in ("osmos-evo-1214-s", "ud-iq1_m-1214", "ud-q2_k_xl-1214", "osmos-evo-1214"):
     d1214 = entries.build_provider("http://x/v1", "osmos", f"osmos-{pid}", 1048576, ["text"])["models"][0]
     assert d1214["name"] == f"{pid} (osmos)" and d1214["reasoning"] is True and d1214["maxTokens"] == 32768, d1214
     assert d1214["compat"] == {"thinkingFormat": "openai"} and d1214["samplingParams"] == {"temperature": 1.0, "top_p": 1.0}, d1214

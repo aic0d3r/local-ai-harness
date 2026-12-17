@@ -41,11 +41,11 @@ def osmos_fill_preset():
     return v if v in ("default", "tight") else "default"
 
 
-Q5K_DEFAULT_MODELS = ("deepseek-1214-s", "deepseek-1214-ud")  # evo-1214 regresses greedy/agent decode with --q5k-dense (libosmos v0.30.2)
+Q5K_DEFAULT_MODELS = ("deepseek-1214-s", "deepseek-1214-ud", "deepseek-1214-ud-q2")  # evo-1214 regresses greedy/agent decode with --q5k-dense (libosmos v0.30.2)
 
 
 def osmos_q5k_dense_on(model):
-    """DeepSeek-1214 --q5k-dense state: saved toggle if set, else the installed pack's osmos.json, else default (on for 1214-s/ud, off for evo)."""
+    """DeepSeek-1214 --q5k-dense state: saved toggle if set, else the installed pack's osmos.json, else default (on for 1214-s/ud/ud-q2, off for evo)."""
     v = common.jget(common.EXTRAS, {}).get("osmos_q5k_dense")
     if isinstance(v, bool):
         return v
