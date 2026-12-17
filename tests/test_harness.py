@@ -1106,6 +1106,17 @@ models = asked[0][1]
 assert len(models) == 6 and not any("UD-Q" in r for r in models), models  # Flash-Next, Qwen4, Qwen3.6, Ornith, Inkling, Hy4-Flash: one row each
 assert "~24-39 GB" in next(r for r in models if r.startswith("Qwen3.6")), models
 assert [q for q, _ in asked] == ["Which model for strata?", "Which Qwen3.6-35B-A3B for strata?"] * 2, asked
+# CIRU's Qwen4 quant menu names its own build (MASTERCLASS), not the shared catalog quant (UD-Q4_K_XL)
+asked.clear()
+def pick_ciru(q, o, y, esc=None, notes=(), start=None):
+    asked.append((q, o))
+    if q.startswith("Which model"):
+        return next(x for x in o if x.startswith("Qwen4"))
+    return next(x for x in o if x.startswith("Ciru MASTERCLASS"))
+h.choose = pick_ciru
+assert h.ask_model("ciru") is True and h.model_pref() == "qwen4-q4", asked
+q4_q, q4_rows = asked[-1]
+assert q4_q == "Which Qwen4-35B-A3B for CIRU?" and any(r.startswith("Ciru MASTERCLASS") for r in q4_rows) and not any(r.startswith("UD-Q4_K_XL") for r in q4_rows), q4_rows
 # a one-quant model (Ornith) skips the quant question
 asked.clear()
 h.choose = lambda q, o, y, esc=None, notes=(), start=None: asked.append(q) or next(x for x in o if x.startswith("Ornith"))

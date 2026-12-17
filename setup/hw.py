@@ -598,7 +598,7 @@ def ask_model(engine, back=False):
         if len(g) == 1:
             m = g[0]
             break
-        qpick, qnotes = model_rows(g, engine, cur, lambda m: common.model_name(m).partition(", ")[2] or common.model_name(m))
+        qpick, qnotes = model_rows(g, engine, cur, lambda m: common.engine_model_label(engine, m).partition(", ")[2] or common.engine_model_label(engine, m))
         q = tui.choose(f"Which {fam(g[0])} for {common.ename(engine)}?", list(qpick), False, tui.BACK, qnotes)
         if q is not tui.BACK:  # Esc: back to the model rows
             m = qpick[q]
