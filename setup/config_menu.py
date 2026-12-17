@@ -458,5 +458,5 @@ def _config_menu():
             forget("reclaim", "wf")
         elif k == "prune":
             forget("reclaim")
-        elif k in {t[0] for t in common.TOOLS}:
-            forget("ver", "title", "pins", "live", "reclaim", "wf")
+        # tools change none of the cached probes (versions, pins, running engines, reclaim): keep the cache so the
+        # menu redraws at once when monitor/tune/bench/status/doctor returns

@@ -1,8 +1,8 @@
 // harness-status: /usage runs scripts/usage-stats.py inside pi; a footer status shows halogen load.
 //   /usage [--all] [--top N]     (HARNESS_REPO overrides the repo path)
 // Footer: "halogen kv 14% · 1 run · 0 wait · 62 t/s" polled from :8731/metrics every 5s; hidden when unreachable.
-// Any other provider: "speed pf 1.2k/s · 41 t/s" timed client-side per reply (gufo, osmos, ollama... have no usable
-// /metrics), each reply appended to <agent dir>/harness-speed.jsonl for `./harness monitor`.
+// Any other provider: "speed pf 1.2k/s · 41 t/s" timed client-side per reply (the monitor dashboard reads /metrics
+// where the engine has one), each reply appended to <agent dir>/harness-speed.jsonl for `./harness monitor`.
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";

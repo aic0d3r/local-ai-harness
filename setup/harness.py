@@ -11,7 +11,7 @@
   ./harness update-check [engine]       one line if the active engine has a newer release (when the check is on)
   ./harness config                      change one saved answer (sidecar, voice, update check, engine, sudo hints)
   ./harness detect                      print what was found (json)
-  ./harness monitor [engine] [--url U]  live dashboard: Strata's own `strata monitor`, halogen-top.sh, else per-reply speeds pi logs
+  ./harness monitor [engine] [--url U]  live dashboard: halogen-top.sh (halogen, Maya, any /metrics engine), Strata's own `strata monitor`, else per-reply speeds pi logs
   ./harness recommend [--json]          best engine, weights quant and context for this hardware, and why
   ./harness bench --share [--url U]     ~45 s speed run: a Markdown row + hardware fingerprint, offered as an issue
   ./harness bench --streams [1,2,4,8]   parallel decode throughput (auto-ramps 1/2/4/8 when no list is given)

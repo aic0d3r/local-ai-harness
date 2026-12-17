@@ -56,4 +56,24 @@ finally:
         setattr(mod, k, v)
 assert "── tools" in seen["opts"] and any(o.startswith("monitor") and "./harness monitor" in o for o in seen["opts"]), seen["opts"]
 assert any(n.startswith("next  ./start.sh ~/your-project") for n in seen["notes"]), seen["notes"]
+# returning from a tool keeps the cached probes, so the menu redraws at once
+calls = {"live": 0}
+def live():
+    calls["live"] += 1
+    return [{"engine": "gufo", "port": 8080, "models": ["m"]}]
+stub(hw, running_engines=live, sidecar_up=lambda: False, measured=lambda e, m=None: (None, {}))
+stub(upkeep, rollback_pins=lambda e: {}, prune_plans=lambda repos: ({}, 0), weight_plan=lambda engs, live=None: [], installed_version=lambda e: "v1")
+stub(common, run_tool=lambda k: None)
+seq = iter(["monitor", "done"])
+def choose_tool(q, opts, *a, **kw):
+    pick = next(seq)
+    return next(o for o in opts if o.startswith("monitor")) if pick == "monitor" else "done"
+tui.choose = choose_tool
+try:
+    config_menu._config_menu()
+finally:
+    tui.choose = real_choose
+    for (mod, k), v in reals.items():
+        setattr(mod, k, v)
+assert calls["live"] == 1, calls
 print("ok: tools group and next hint")

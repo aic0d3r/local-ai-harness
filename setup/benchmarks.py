@@ -788,20 +788,27 @@ def monitor_cmd(eng, url=None, once=False):
     """argv of the live monitor for an engine, or None. Strata: its own `strata monitor` (Textual, optional: Strata's
     venv has it when its setup installed the monitor requirements; --once needs none), else our scripts/halogen-top.sh
     --strata. halogen: halogen-top.sh. Maya: halogen-top.sh --maya (its /metrics/prometheus uses llama-server names).
-    Any other engine whose /metrics is vLLM-style (CIRU, osmos, vLLM): halogen-top.sh --vllm (not for --once: that one's
-    tail below prints and returns). Else none."""
+    Any other engine: probe its /metrics; vLLM-style gets halogen-top.sh --vllm (CIRU Inkling/Tess, osmos, vLLM),
+    llama.cpp-style gets --llama (gufo, Kyojin, strix-llama.cpp, llama-server) and hrx-loom gets --loom (CIRU Qwen4).
+    Not for --once: the per-reply tail below prints the last 10 and returns. Else none."""
     top = os.path.join(common.REPO, "scripts", "halogen-top.sh")
     if eng == "halogen":
         return ["bash", top, *([url] if url else [])]
     if eng == "maya":
         return ["bash", top, "--maya", *([url] if url else [])]
     if eng != "strata":
-        url = url or f"http://127.0.0.1:{common.PROFILES['engines'].get(eng, {}).get('port', 8000)}"
+        url = (url or f"http://127.0.0.1:{common.PROFILES['engines'].get(eng, {}).get('port', 8000)}").rstrip("/")
         try:
-            vllm = not once and "vllm:" in urllib.request.urlopen(url.rstrip("/") + "/metrics", timeout=2).read().decode("utf-8", "ignore")
+            body = "" if once else urllib.request.urlopen(url + "/metrics", timeout=2).read().decode("utf-8", "ignore")
         except (OSError, ValueError):
-            vllm = False  # down, or no /metrics
-        return ["bash", top, "--vllm", url] if vllm else None
+            body = ""  # down, or no /metrics
+        if "vllm:" in body:
+            return ["bash", top, "--vllm", url]
+        if "llamacpp:" in body or "gufo_" in body or "kyojin:" in body:
+            return ["bash", top, "--llama", url]
+        if "loom_serve_" in body:
+            return ["bash", top, "--loom", url]
+        return None
     d = common.launcher_out("server/start-strata.sh", "--print-dir")
     py = os.path.join(d, ".venv", "bin", "python")
     if d and os.path.isfile(os.path.join(d, "strata.py")) and os.access(py, os.X_OK) and (

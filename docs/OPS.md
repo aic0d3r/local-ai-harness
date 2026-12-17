@@ -27,10 +27,12 @@ against the real window) and scales `compaction.reserveTokens` (60k at 262k, 16k
 | --- | --- | --- |
 | halogen | `./harness monitor` (halogen-top.sh) and the `halogen` footer in pi | `./harness tune` (1 min) / `./harness bench` (`bench-v1`) |
 | Strata | `./harness monitor` (`strata monitor`, else `halogen-top.sh --strata`) | same |
-| CIRU, osmos, vLLM | the `speed` footer in pi and `./harness monitor` (`halogen-top.sh --vllm` on their `/metrics`) | same |
-| gufo, Kyojin, llama.cpp, Ollama, LM Studio, custom | the `speed` footer in pi and `./harness monitor` (per-reply log) | same (`tune`/`bench` skip a custom endpoint) |
+| CIRU Inkling/Tess, osmos, vLLM | the `speed` footer in pi and `./harness monitor` (`halogen-top.sh --vllm` on their `/metrics`) | same |
+| CIRU Qwen4 (hrx-loom) | the `speed` footer in pi and `./harness monitor` (`halogen-top.sh --loom` on its `/metrics`) | same |
+| gufo, Kyojin, strix-llama.cpp, llama-server | the `speed` footer in pi and `./harness monitor` (`halogen-top.sh --llama` on their `/metrics`) | same |
+| Ollama, LM Studio, custom | the `speed` footer in pi and `./harness monitor` (per-reply log) | same (`tune`/`bench` skip a custom endpoint) |
 
-On engines without a usable `/metrics` (gufo has none), pi times each reply itself: prefill = prompt
+On engines without a usable `/metrics` (Ollama, LM Studio, most custom endpoints), pi times each reply itself: prefill = prompt
 tokens the server did not have cached / time to first streamed token, decode = output tokens / the rest. One line per
 reply goes to `~/.pi/agent/harness-speed.jsonl`, which `./harness monitor` follows for the active engine, showing each rated reply in the
 footer's format (`--once`: the last 10). The time to the
@@ -63,6 +65,8 @@ Two tools ship for it:
                                      # Strata: its own `strata monitor` (Textual) when its venv has Textual, else halogen-top.sh --strata
 ./scripts/halogen-top.sh              # live dashboard: busy state, KV, per-request t/s, cache; piped = log lines
 ./scripts/halogen-top.sh --strata     # same against Strata (:8080 or --strata <url>); no cache panel
+./scripts/halogen-top.sh --llama      # same against any llama.cpp-style /metrics: gufo, Kyojin, strix-llama.cpp, llama-server
+./scripts/halogen-top.sh --loom       # same against CIRU Qwen4 on hrx-loom (:18753)
 ./scripts/session-audit.sh --perf     # prefill/decode for one session's own time window
 ./scripts/session-audit.sh --harness  # sidecar/NPU calls, latency, tokens offloaded, fallbacks
 ```

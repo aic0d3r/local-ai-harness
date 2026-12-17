@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # halogen-top.sh — live dashboard for the halogen flash server.
-#   ./scripts/halogen-top.sh [interval_s]      (default 1s, Ctrl-C to quit)
+#   ./scripts/halogen-top.sh [interval_s]      (default 1s, Esc or Ctrl-C to quit)
 #   ./scripts/halogen-top.sh --strata [url] [interval_s]   Strata (llama.cpp server, default
 #       http://127.0.0.1:8080): same dashboard minus the halogen-only prompt-cache panel
 #       (Strata's vLLM-style /metrics is mapped onto the same counters).
 #   ./scripts/halogen-top.sh --vllm [url] [interval_s]   any vLLM-style /metrics (CIRU, osmos, vLLM; default
 #       http://127.0.0.1:8000): same dashboard minus the halogen-only prompt-cache panel. Prefill t/s counts only
 #       the tokens vLLM computed (prefix-cache hits excluded), timed per request, so it reads a little low.
+#   ./scripts/halogen-top.sh --llama [url] [interval_s]   any llama.cpp-style /metrics (gufo, strix-llama.cpp,
+#       llama-server, Kyojin; default http://127.0.0.1:8080): same dashboard minus the halogen-only prompt-cache
+#       panel. Reads llamacpp:* counters and each server's own request counter (gufo:*, kyojin:*).
+#   ./scripts/halogen-top.sh --loom [url] [interval_s]   CIRU Qwen4 on hrx-loom (default http://127.0.0.1:18753):
+#       reads loom-serve's /metrics; prefill time is time-to-first-output and decode time the rest of the request.
 #   ./scripts/halogen-top.sh --maya [url] [interval_s]   Project Maya (default http://127.0.0.1:8080): reads its
 #       /metrics/prometheus (llama-server metric names, plus maya:requests_total and draft counters).
 #       HALOGEN_URL overrides the url for any engine.
@@ -18,18 +23,27 @@
 # to a history CSV that session-audit.sh --perf later diffs (column order is fixed).
 # Not a TTY (piped/logged)? One line per finished request instead of the dashboard.
 exec python3 - "$@" <<'PY'
-import collections, datetime, json, os, shutil, signal, sys, time, urllib.request
+import collections, datetime, json, os, select, shutil, signal, sys, time, urllib.request
+try:
+    import termios, tty
+except ImportError:  # non-POSIX: no raw keys, Ctrl-C still exits
+    termios = tty = None
 
 _a = sys.argv[1:]
 STRATA = "--strata" in _a
 VLLM = "--vllm" in _a
 MAYA = "--maya" in _a
-_a = [x for x in _a if x not in ("--strata", "--vllm", "--maya")]
-STRATA = STRATA and not VLLM and not MAYA
-VLLM = VLLM and not MAYA
+LLAMA = "--llama" in _a
+LOOM = "--loom" in _a
+_a = [x for x in _a if x not in ("--strata", "--vllm", "--maya", "--llama", "--loom")]
+STRATA = STRATA and not (VLLM or MAYA or LLAMA or LOOM)
+VLLM = VLLM and not (MAYA or LLAMA or LOOM)
+MAYA = MAYA and not (LLAMA or LOOM)
+LLAMA = LLAMA and not LOOM
 _url = next((x for x in _a if x.startswith("http")), None)
 URL = (_url or os.environ.get("HALOGEN_URL") or
-       ("http://127.0.0.1:8080" if (STRATA or MAYA) else "http://127.0.0.1:8000" if VLLM else "http://127.0.0.1:8731")).rstrip("/")
+       ("http://127.0.0.1:8080" if (STRATA or MAYA or LLAMA) else "http://127.0.0.1:18753" if LOOM else
+        "http://127.0.0.1:8000" if VLLM else "http://127.0.0.1:8731")).rstrip("/")
 
 
 def _num(x):
@@ -41,7 +55,7 @@ def _num(x):
 
 _nums = [x for x in _a if not x.startswith("http")]
 if any(_num(x) is None for x in _nums):
-    print("usage: halogen-top.sh [--strata|--vllm|--maya] [http://host:port] [interval_s]", file=sys.stderr)
+    print("usage: halogen-top.sh [--strata|--vllm|--maya|--llama|--loom] [http://host:port] [interval_s]", file=sys.stderr)
     sys.exit(2)
 INTERVAL = max(0.2, float(_nums[0]) if _nums else 1.0)
 HIST = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
@@ -64,6 +78,13 @@ KEYS = {
 }
 TTY = sys.stdout.isatty()
 COLOR = TTY and not os.environ.get("NO_COLOR")
+TTY_FD = None
+if TTY and termios is not None:  # stdin carries the heredoc; keys come from the terminal itself
+    try:
+        TTY_FD = os.open("/dev/tty", os.O_RDONLY | os.O_NONBLOCK)
+    except OSError:
+        TTY_FD = None
+RAW_KEYS = TTY_FD is not None
 
 
 def c(code, s):
@@ -132,6 +153,16 @@ MAYA_MAP = {
     "halogen:kv_pool_waiting_for_room": "llamacpp:requests_deferred",
 }
 
+# llama.cpp-style /metrics (gufo, strix-llama.cpp, llama-server, Kyojin) -> our KEYS names. The token counters
+# already carry llamacpp:* names; only the draft/cache/queue/request aliases differ per server.
+LLAMA_MAP = {
+    "halogen:prompt_tokens_cached_total": "llamacpp:prompt_tokens_cached_total",
+    "halogen:draft_tokens_accepted_total": "llamacpp:spec_decode_num_accepted_tokens_total",
+    "halogen:draft_tokens_total": "llamacpp:spec_decode_num_draft_tokens_total",
+    "halogen:kv_pool_waiting_for_room": "llamacpp:requests_deferred",
+}
+LLAMA_REQUESTS = ("llamacpp:requests_total", "gufo_request_success_total", "kyojin:requests_total")
+
 
 def scrape():
     m = {}
@@ -141,6 +172,17 @@ def scrape():
             name, _, val = line.rpartition(" ")
             if MAYA and "{" in name:
                 continue  # labelled maya:decode_*_{answers=...} series are not the total counters we map
+            if LLAMA and "{" in name:
+                name = name.split("{")[0]  # ignore labels; our counters are unlabelled or one series
+            if LOOM and "{" in name:
+                base, _, labels = name.partition("{")
+                field = labels.split('field="', 1)[1].split('"', 1)[0] if 'field="' in labels else None
+                if field and base in ("loom_serve_model_observation", "loom_serve_model_observation_total"):
+                    name = ("loom_obs_total_" if base.endswith("_total") else "loom_obs_") + field
+                elif base == "loom_serve_model_request_duration_seconds_sum" and 'outcome="' in labels:
+                    name = "loom_dur_sum_" + labels.split('outcome="', 1)[1].split('"', 1)[0]
+                else:
+                    name = base
             if VLLM:
                 name = name.split("{")[0]  # sum the label variants (finished_reason, engine)
                 try:
@@ -164,10 +206,37 @@ def scrape():
         m.update({k: m[v] for k, v in VLLM_MAP.items() if v in m})
     if MAYA:
         m.update({k: m[v] for k, v in MAYA_MAP.items() if v in m})
+    if LLAMA:
+        m.update({k: m[v] for k, v in LLAMA_MAP.items() if v in m})
+        if "halogen:requests_total" not in m:
+            for req in LLAMA_REQUESTS:
+                if req in m:
+                    m["halogen:requests_total"] = m[req]
+                    break
+    if LOOM:
+        # hrx-loom has no split prefill/decode timers: time to first output is the prompt phase, the rest of the
+        # completed request duration is decode. Observation fields carry the token counts and draft stats.
+        m["llamacpp:prompt_tokens_total"] = m.get("loom_obs_total_prefill_tokens", m.get("loom_serve_model_input_tokens_total", 0.0))
+        m["llamacpp:tokens_predicted_total"] = m.get("loom_serve_model_output_tokens_total", 0.0)
+        m["halogen:requests_total"] = m.get("loom_serve_model_completed_total", 0.0)
+        first = m.get("loom_serve_model_first_output_seconds_sum", 0.0)
+        m["llamacpp:prompt_seconds_total"] = first
+        # keep the raw difference: first_output can include cancelled requests, so clamping the cumulative value at 0
+        # would hide decode forever; per-request deltas are non-negative on a completed window
+        m["llamacpp:tokens_predicted_seconds_total"] = m.get("loom_dur_sum_completed", 0.0) - first
+        m["halogen:draft_tokens_accepted_total"] = m.get("loom_obs_total_draft_accepted_inputs", 0.0)
+        m["halogen:draft_tokens_total"] = m.get("loom_obs_total_draft_proposed_tokens", 0.0)
+        m["llamacpp:requests_processing"] = m.get("loom_serve_model_active_requests", 0.0)
+        m["halogen:kv_pool_waiting_for_room"] = m.get("loom_serve_model_queued_requests", 0.0)
+        m["halogen:busy_for_seconds"] = m.get("loom_serve_model_oldest_active_age_seconds", 0.0)
+        cap = m.get("loom_obs_pool_capacity", 0.0)
+        if cap > 0:
+            m["llamacpp:kv_cache_usage_ratio"] = (m.get("loom_obs_pool_resident", 0.0) + m.get("loom_obs_pool_reserved", 0.0)) / cap
+            m["halogen:kv_pool_positions"] = cap
     h, cache = {}, {}
     try:
-        h = get("/v1/models" if VLLM else "/health")
-        if VLLM:
+        h = get("/v1/models" if (VLLM or LLAMA or LOOM) else "/health")
+        if VLLM or LLAMA or LOOM:
             h = {"model": h["data"][0]["id"]}
         elif MAYA:
             v = h.get("version") or ""
@@ -181,10 +250,22 @@ def scrape():
             h = mh
     except Exception:
         pass
-    try:
-        cache = get("/cache")
-    except Exception:
-        pass
+    if LLAMA or LOOM:
+        slots = m.get("loom_obs_session_capacity") if LOOM else (m.get("kyojin:sessions") or m.get("gufo_sessions"))
+        try:
+            if not slots and not LOOM:
+                slots = get("/props").get("total_slots")
+        except Exception:
+            pass
+        if slots:
+            h["slots"] = int(slots)
+        if LOOM:
+            h["longest_wait_s"] = m.get("loom_serve_model_oldest_queued_age_seconds", 0.0)
+    if not (LLAMA or LOOM):
+        try:
+            cache = get("/cache")
+        except Exception:
+            pass
     return m, h, cache
 
 
@@ -360,8 +441,8 @@ def render(m, h, cache, offline):
     W = shutil.get_terminal_size((100, 30)).columns
     L = []
     up = time.time() - t0
-    hal = not (STRATA or VLLM or MAYA)  # halogen-only: hit/miss cache panel
-    model = h.get("model", "strata" if STRATA else "maya" if MAYA else "vllm" if VLLM else "halogen")
+    hal = not (STRATA or VLLM or MAYA or LLAMA or LOOM)  # halogen-only: hit/miss cache panel
+    model = h.get("model", "strata" if STRATA else "maya" if MAYA else "vllm" if VLLM else "llamacpp" if LLAMA else "loom" if LOOM else "halogen")
     ver = (h.get("version") or {}).get("api", "")
     status = RED("● OFFLINE") if offline else GRN("● online")
     L.append(f" {B(model)} {DIM('v' + ver) if ver else ''}  {DIM(URL)}   {status}"
@@ -450,7 +531,7 @@ def render(m, h, cache, offline):
         L.append(row("TOTALS",
                      f"{g('halogen:requests_total'):,.0f} requests  ·  "
                      f"{human(g(KEYS['prompt_tokens']))} prompt tok  ·  {human(g(KEYS['pred_tokens']))} generated"))
-        if not (STRATA or VLLM or MAYA):
+        if not (STRATA or VLLM or MAYA or LLAMA or LOOM):
             nl = npu_line()
             if nl:
                 L.append(row("NPU", nl))
@@ -471,16 +552,39 @@ def render(m, h, cache, offline):
                      f"  {pad(format(r['gtok'], ',.0f'),9)}  {MAG(pad(rrate(dec),10))}"
                      f"  {pad(format(r['mtp'], '.0%'),5)}  {r['cache']}")
     L.append("")
-    L.append(DIM(f" every {INTERVAL:g}s  ·  history {HIST} ({rows} rows)  ·  Ctrl-C quits"))
+    L.append(DIM(f" every {INTERVAL:g}s  ·  history {HIST} ({rows} rows)  ·  {'Esc quits (Ctrl-C too)' if RAW_KEYS else 'Ctrl-C quits'}"))
     H = shutil.get_terminal_size((100, 30)).lines
     out = "\033[H" + "\n".join(line + "\033[K" for line in L[:H - 1]) + "\033[J"
     sys.stdout.write(out)
     sys.stdout.flush()
 
 
+def wait_key(seconds):
+    """Sleep one interval; True when Esc, q or Ctrl-C (as a byte) asks to quit now."""
+    if not RAW_KEYS:
+        time.sleep(seconds)
+        return False
+    end = time.time() + seconds
+    while True:
+        r, _, _ = select.select([TTY_FD], [], [], max(0.0, end - time.time()))
+        if r:
+            try:
+                data = os.read(TTY_FD, 16)
+            except BlockingIOError:
+                data = b""
+            except OSError:
+                return True
+            if not data or b"\x03" in data or b"q" in data.lower() or (
+                    b"\x1b" in data and not data.startswith((b"\x1b[", b"\x1bO"))):
+                return True
+        if time.time() >= end:
+            return False
+
+
 def main():
     global first, prev, last_ok, last_err, tick
     m = h = cache = {}
+    loom_base = None
     while True:
         offline = False
         try:
@@ -490,26 +594,53 @@ def main():
             offline, last_err = True, str(getattr(e, "reason", e))
         if not offline:
             if first is None:
-                first = m
+                first = loom_base = m
             if prev is not None:
-                # shortcut: a scrape can omit a counter; treat it as no change that window
-                d = {k: m.get(v, prev.get(v, 0.0)) - prev.get(v, 0.0) for k, v in KEYS.items()}
-                if any(d[k] < 0 for k in ("prompt_tokens", "pred_tokens")):
-                    first = m  # server restarted: counters reset
+                if LOOM:
+                    # loom counts tokens per epoch during a request while time land at completion: diff from the last
+                    # completed snapshot once completed_total moves (or use per-epoch deltas and show 0 s rates)
+                    # shortcut: canceled/failed work is not in completed_total and rolls into the next completed row;
+                    # upgrade when loom exposes a per-outcome terminal counter we can baseline on
+                    req_now, req_prev = m.get("halogen:requests_total", 0.0), prev.get("halogen:requests_total", 0.0)
+                    if req_now < req_prev:  # server restarted: counters reset
+                        first = loom_base = m
+                    elif req_now > req_prev:
+                        base = loom_base if loom_base is not None else prev
+                        d = {k: m.get(v, base.get(v, 0.0)) - base.get(v, 0.0) for k, v in KEYS.items()}
+                        if d["pred_seconds"] < 0:  # a cancelled request moved first_output without a completion
+                            d["pred_seconds"] = 0.0
+                        if any(d[k] < 0 for k in ("prompt_tokens", "pred_tokens")):
+                            first = m
+                        else:
+                            r = finished(d, time.time())
+                            if r:
+                                recent.append(r)
+                                if r["dec"]:
+                                    dec_hist.append(r["dec"])
+                                if r["pre"]:
+                                    pre_hist.append(r["pre"])
+                                if not TTY:
+                                    print(log_line(r, m), flush=True)
+                        loom_base = m
                 else:
-                    for k in CACHE_KEYS:
-                        pending[k] += d[k]
-                        d[k] = pending[k]
-                    r = finished(d, time.time())
-                    if r:
-                        pending.update(dict.fromkeys(CACHE_KEYS, 0.0))
-                        recent.append(r)
-                        if r["dec"]:
-                            dec_hist.append(r["dec"])
-                        if r["pre"]:
-                            pre_hist.append(r["pre"])
-                        if not TTY:
-                            print(log_line(r, m), flush=True)
+                    # shortcut: a scrape can omit a counter; treat it as no change that window
+                    d = {k: m.get(v, prev.get(v, 0.0)) - prev.get(v, 0.0) for k, v in KEYS.items()}
+                    if any(d[k] < 0 for k in ("prompt_tokens", "pred_tokens")):
+                        first = m  # server restarted: counters reset
+                    else:
+                        for k in CACHE_KEYS:
+                            pending[k] += d[k]
+                            d[k] = pending[k]
+                        r = finished(d, time.time())
+                        if r:
+                            pending.update(dict.fromkeys(CACHE_KEYS, 0.0))
+                            recent.append(r)
+                            if r["dec"]:
+                                dec_hist.append(r["dec"])
+                            if r["pre"]:
+                                pre_hist.append(r["pre"])
+                            if not TTY:
+                                print(log_line(r, m), flush=True)
             prev = m
             record(m)
         elif not TTY:
@@ -521,17 +652,32 @@ def main():
                 sys.stdout.write("\033[H\033[J unexpected reply from the server\n")
                 sys.stdout.flush()
         tick += 1
-        time.sleep(INTERVAL)
+        if wait_key(INTERVAL):
+            break
 
 
 if TTY:
     sys.stdout.write("\033[?1049h\033[?25l")  # alt screen, hide cursor
+old_term = None
+if RAW_KEYS:
+    old_term = termios.tcgetattr(TTY_FD)
+    tty.setcbreak(TTY_FD)  # keeps ISIG: Ctrl-C still raises KeyboardInterrupt
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # unwinds through the finally below
 try:
     main()
 except KeyboardInterrupt:
     pass
 finally:
+    if RAW_KEYS and old_term is not None:
+        try:
+            termios.tcsetattr(TTY_FD, termios.TCSADRAIN, old_term)
+        except Exception:
+            pass
+    if TTY_FD is not None:
+        try:
+            os.close(TTY_FD)
+        except OSError:
+            pass
     if TTY:
         sys.stdout.write("\033[?25h\033[?1049l")
     print(f"halogen-top: watched {dur(time.time() - t0)}, {len(recent)} finished requests shown — history in {HIST}")

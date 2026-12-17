@@ -1,5 +1,5 @@
 """python3 tests/test_harness.py - wizard core against a mock OpenAI server (no real engine needed)."""
-import json, os, re, shutil, subprocess, sys, tempfile, threading, time, types, http.server
+import json, os, pty, re, shutil, subprocess, sys, tempfile, threading, time, types, http.server
 
 AGENT = tempfile.mkdtemp()
 os.environ["PI_CODING_AGENT_DIR"] = AGENT
@@ -1585,8 +1585,9 @@ assert subprocess.run(["bash", ss, "--check"], capture_output=True, text=True, e
 assert h.G27_DRAFT in open(gl).read() and h.G27_DRAFT in open(os.path.join(os.path.dirname(gl), "..", "scripts", "download-qwen38-27b.sh")).read()
 # osmos's remembered budget and the fill_gib the harness injects (its own asserts)
 assert subprocess.run([sys.executable, os.path.join(os.path.dirname(gl), "osmos-budget.py"), "test"], capture_output=True, text=True).stdout.strip() == "ok"
-# live monitor: halogen and Strata have one; Strata uses its own when its venv can run it, else our dashboard; others none
-assert h.monitor_cmd("halogen")[1].endswith("halogen-top.sh") and h.monitor_cmd("gufo") is None and h.monitor_cmd("vllm") is None
+# live monitor: halogen and Strata have one; Strata uses its own when its venv can run it, else our dashboard;
+# every other engine is probed: vLLM-style or llama.cpp-style /metrics gets the dashboard, none gets the tail
+assert h.monitor_cmd("halogen")[1].endswith("halogen-top.sh") and h.monitor_cmd("gufo") is None and h.monitor_cmd("vllm") is None  # the mock /metrics is JSON
 os.environ["STRATA_DIR"] = md = tempfile.mkdtemp()
 for f in ("setup.py", "update.sh", "strata.py"): open(f"{md}/{f}", "w").close()
 assert h.monitor_cmd("strata")[2] == "--strata"  # no venv: our dashboard
@@ -1594,16 +1595,111 @@ os.makedirs(f"{md}/.venv/bin"); os.symlink(sys.executable, f"{md}/.venv/bin/pyth
 sp = h.PROFILES["engines"]["strata"]["port"]  # the mock above moved it
 assert h.monitor_cmd("strata", once=True)[1:] == [f"{md}/strata.py", "monitor", "--url", f"http://127.0.0.1:{sp}", "--once"]
 assert h.monitor_cmd("strata", "http://nas:8080", True)[4] == "http://nas:8080"
-# any engine with a vLLM-style /metrics gets the dashboard in --vllm mode; once, or no vllm: families, gets none
+# any engine with a vLLM-style /metrics gets --vllm; llama.cpp-style /metrics (gufo, Kyojin, strix-llama.cpp,
+# llama-server) gets --llama; once, or neither family, gets none
 class _M:
     def __init__(self, body): self.body = body
     def read(self): return self.body
 _uo = h.urllib.request.urlopen
 h.urllib.request.urlopen = lambda *a, **k: _M(b'vllm:num_requests_running{engine="0"} 0.0\n')
 assert h.monitor_cmd("ciru")[2:] == ["--vllm", f"http://127.0.0.1:{h.PROFILES['engines']['ciru']['port']}"] and h.monitor_cmd("ciru", once=True) is None
-h.urllib.request.urlopen = lambda *a, **k: _M(b"llamacpp:requests_processing 0\n")
+for _body, _eng in ((b"llamacpp:requests_processing 0\n", "gufo"), (b"gufo_request_success_total 0\n", "gufo"),
+                    (b"kyojin:requests_total 0\n", "kyojin"), (b"llamacpp:prompt_tokens_total 0\n", "llamacpp"),
+                    (b"llamacpp:prompt_tokens_total 0\n", "llama-server")):
+    h.urllib.request.urlopen = lambda *a, _b=_body, **k: _M(_b)
+    assert h.monitor_cmd(_eng)[2:] == ["--llama", f"http://127.0.0.1:{h.PROFILES['engines'][_eng]['port']}"], (_eng, h.monitor_cmd(_eng))
+h.urllib.request.urlopen = lambda *a, **k: _M(b'loom_serve_model_active_requests{model="m"} 0\n')
+assert h.monitor_cmd("ciru")[2:] == ["--loom", f"http://127.0.0.1:{h.PROFILES['engines']['ciru']['port']}"]
+h.urllib.request.urlopen = lambda *a, **k: _M(b"llama_server:requests_processing 0\n")
 assert h.monitor_cmd("ciru") is None
 h.urllib.request.urlopen = _uo
+# halogen-top.sh --llama maps llama.cpp counters plus gufo's request counter; piped output is one line per finished reply
+class _Metrics(http.server.BaseHTTPRequestHandler):
+    calls = 0
+    def log_message(self, *a): pass
+    def do_GET(self):
+        if self.path == "/v1/models":
+            b = json.dumps({"data": [{"id": "served-model"}]}).encode()
+        elif self.path == "/metrics":
+            n = _Metrics.calls; _Metrics.calls += 1
+            b = "\n".join([
+                f"llamacpp:prompt_tokens_total {1000 * n}", f"llamacpp:prompt_seconds_total {2 * n}",
+                f"llamacpp:tokens_predicted_total {100 * n}", f"llamacpp:tokens_predicted_seconds_total {4 * n}",
+                f"llamacpp:prompt_tokens_cached_total {500 * n}",
+                f"llamacpp:spec_decode_num_accepted_tokens_total {30 * n}",
+                f"llamacpp:spec_decode_num_draft_tokens_total {50 * n}", f"gufo_request_success_total {n}",
+                "llamacpp:requests_processing 0", "llamacpp:requests_deferred 0", "llamacpp:kv_cache_usage_ratio 0.0", ""]).encode()
+        else:
+            b = b"{}"
+        self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+_ms = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Metrics)
+threading.Thread(target=_ms.serve_forever, daemon=True).start()
+_p = subprocess.Popen(["bash", os.path.join(h.REPO, "scripts", "halogen-top.sh"), "--llama", f"http://127.0.0.1:{_ms.server_port}", "0.2"],
+                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+time.sleep(1.0)
+_p.terminate()
+try:
+    _out, _err = _p.communicate(timeout=5)
+except subprocess.TimeoutExpired:
+    _p.kill(); _out, _err = _p.communicate()
+_ms.shutdown()
+_built = next((x for x in _out.splitlines() if "prefill" in x), "")
+assert "x1" in _built and "1,000 tok" in _built and "500.0 t/s" in _built and "25.0 t/s" in _built and "60%" in _built and "saved 500" in _built, (_built, _out, _err)
+# halogen-top.sh --loom maps hrx-loom's observation fields; prefill is time to first output, decode the rest
+class _Loom(http.server.BaseHTTPRequestHandler):
+    calls = 0
+    def log_message(self, *a): pass
+    def do_GET(self):
+        if self.path == "/v1/models":
+            b = json.dumps({"data": [{"id": "loom-model"}]}).encode()
+        else:
+            n = _Loom.calls; _Loom.calls += 1
+            lab = 'model="m",kind="text",incarnation="1"'
+            b = "\n".join([
+                f'loom_serve_model_observation_total{{{lab},field="prefill_tokens"}} {1000 * n}',
+                f'loom_serve_model_observation_total{{{lab},field="draft_accepted_inputs"}} {30 * n}',
+                f'loom_serve_model_observation_total{{{lab},field="draft_proposed_tokens"}} {50 * n}',
+                f'loom_serve_model_observation{{{lab},field="session_capacity"}} 4',
+                f'loom_serve_model_observation{{{lab},field="pool_capacity"}} 1000',
+                f'loom_serve_model_observation{{{lab},field="pool_resident"}} 100',
+                f'loom_serve_model_observation{{{lab},field="pool_reserved"}} 0',
+                f'loom_serve_model_input_tokens_total{{{lab}}} {1400 * n}',
+                f'loom_serve_model_output_tokens_total{{{lab}}} {100 * n}',
+                f'loom_serve_model_completed_total{{{lab}}} {n}',
+                f'loom_serve_model_first_output_seconds_sum{{{lab}}} {2 * n}',
+                f'loom_serve_model_request_duration_seconds_sum{{{lab},outcome="completed"}} {6 * n}',
+                f'loom_serve_model_active_requests{{{lab}}} 0', f'loom_serve_model_queued_requests{{{lab}}} 0',
+                f'loom_serve_model_oldest_active_age_seconds{{{lab}}} 0', f'loom_serve_model_oldest_queued_age_seconds{{{lab}}} 0', ""]).encode()
+        self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+_ls = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Loom)
+threading.Thread(target=_ls.serve_forever, daemon=True).start()
+_p = subprocess.Popen(["bash", os.path.join(h.REPO, "scripts", "halogen-top.sh"), "--loom", f"http://127.0.0.1:{_ls.server_port}", "0.2"],
+                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+time.sleep(1.0)
+_p.terminate()
+try:
+    _out, _err = _p.communicate(timeout=5)
+except subprocess.TimeoutExpired:
+    _p.kill(); _out, _err = _p.communicate()
+# Esc quits the TTY dashboard at once and restores the terminal
+_pid, _fd = pty.fork()
+if _pid == 0:
+    os.execvp("bash", ["bash", os.path.join(h.REPO, "scripts", "halogen-top.sh"), "--loom", f"http://127.0.0.1:{_ls.server_port}", "1"])
+time.sleep(0.6)
+_t = time.time(); os.write(_fd, b"\x1b")
+_code = None
+while time.time() - _t < 1:
+    _w, _st = os.waitpid(_pid, os.WNOHANG)
+    if _w:
+        _code = os.waitstatus_to_exitcode(_st); break
+    time.sleep(0.02)
+if _code is None:
+    os.kill(_pid, 9); os.waitpid(_pid, 0); os.close(_fd); raise AssertionError("Esc did not quit promptly")
+assert _code == 0 and time.time() - _t < 0.8, (_code, time.time() - _t)
+os.close(_fd)
+_ls.shutdown()
+_built = next((x for x in _out.splitlines() if "prefill" in x), "")
+assert "x1" in _built and "1,000 tok" in _built and "500.0 t/s" in _built and "25.0 t/s" in _built and "60%" in _built and "saved 0" in _built, (_built, _out, _err)
 # engines without one tail the per-reply speeds harness-status logs, as pi's footer shows them; a reply too short to rate is skipped
 r = {"t": "2026-01-01T12:34:56.000Z", "model": "m", "prompt": 9000, "cached": 40000, "ttft": 7.5, "out": 300, "pf_tps": 1200, "tps": 41.2}
 assert h.speed_row(r) == "12:34:56  speed pf 1.2k/s (9.0k tok, 7.5s) · 41 t/s", h.speed_row(r)
