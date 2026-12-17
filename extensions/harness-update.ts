@@ -52,6 +52,19 @@ export const installer = (repo: string, platform: string = process.platform, age
 };
 
 const why = (e: any) => String(e?.stderr || e?.message || e).slice(0, 300);
+// surface CLI tools older than the newly pulled tested-versions.json right after /harness-update
+const staleToolsNote = async (repo: string): Promise<string> => {
+	const script = path.join(repo, "setup", "versions.py");
+	if (!fs.existsSync(script)) return "";
+	try {
+		const { stdout } = await run("python3", [script, "stale", path.join(AGENT_DIR, "mcp.json"), "--cli-only"], { timeout: 4000 });
+		const items = stdout.trim().split("\n").filter(Boolean).map((l) => {
+			const [tool, have, need] = l.split("\t");
+			return tool && have && need ? `${tool} ${have} → ${need}` : "";
+		}).filter(Boolean);
+		return items.length ? ` Outdated CLI tools: ${items.join(", ")} (run ./harness config or ./setup.sh --install-tools).` : "";
+	} catch { return ""; }
+};
 // ff-only to the release tag + installer; throws on a dirty tree. A failed refresh resets to the old commit and re-installs it.
 const apply = async (repo: string, { tag, n }: { tag: string; n: number }) => {
 	if (await git(repo, "status", "--porcelain")) throw new Error(`${repo} has uncommitted changes: commit or stash, then retry`);
@@ -65,7 +78,8 @@ const apply = async (repo: string, { tag, n }: { tag: string; n: number }) => {
 		await run(cmd, args, { timeout: 300000 }).catch(() => {});
 		throw new Error(`refresh failed on ${tag}, rolled back to ${old.slice(0, 7)}: ${why(e)}`);
 	}
-	return `updated to ${tag} (${n} commit${n > 1 ? "s" : ""}) and refreshed the install. Restart pi to load changed extensions.`;
+	const stale = await staleToolsNote(repo);
+	return `updated to ${tag} (${n} commit${n > 1 ? "s" : ""}) and refreshed the install. Restart pi to load changed extensions.${stale}`;
 };
 const fail = (e: any) => `harness-update failed: ${why(e)}`;
 

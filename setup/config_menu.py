@@ -1,6 +1,6 @@
 """Interactive ./harness config menu and saved-choice helpers split out of harness.py."""
 import os, subprocess, sys
-import benchmarks, common, hw as _hw, tui, upkeep
+import benchmarks, common, hw as _hw, tui, upkeep, versions
 
 _h = None  # bound by harness.py to itself (works under both __main__ and `import harness`)
 
@@ -164,6 +164,9 @@ def _config_menu():
         if ("reclaim",) not in cache:
             cache[("reclaim",)] = upkeep.prune_plans(upkeep.ENGINE_REPOS)[1] + sum(x[3] for x in upkeep.weight_plan(upkeep.PRUNE_ENGINES))  # ~1 s: docker inspects, the launchers' --print-image and --print-model
         old = cache[("reclaim",)]
+        if ("stale_tools",) not in cache:
+            cache[("stale_tools",)] = versions.stale(os.path.join(common.AGENT, "mcp.json"), cli_only=True)
+        stale_tools = cache[("stale_tools",)]
         # model label with installed CIRU package version (e.g. 'Qwen4-35B-A3B, Ciru MASTERCLASS v6.1')
         m_lbl = common.engine_model_label(eng, _hw.menu_model(eng)) if multi else ""
         c_ver = upkeep._local_ciru_ver(_hw.menu_model(eng)) if eng == "ciru" and _hw.menu_model(eng).startswith("qwen4") else ""
@@ -206,6 +209,7 @@ def _config_menu():
             *([("osmos-q5k-dense", "q5k-dense", "on" if q5k_on else "off", "Q5_K dense overlay (-0.8 GiB, +7-10% decode, 4.25 GB)")] if q5k_1214 else [])],
             "upkeep": [
             *([("upgrade", "upgrade", newer.split(" · ")[0], "restarts, rolls back on failure")] if newer else []),
+            *([("upgrade-tools", "upgrade tools", ", ".join(f"{t} {have} → {need}" for t, have, need, _ in stale_tools), "CLI older than tested")] if stale_tools else []),
             *([("rollback", "rollback", f"{common.ename(eng)} {upkeep.pin_label(rb[0])} → {upkeep.pin_label(rb[1])}", "undoes the last upgrade")] if rb else []),
             *([("prune", "reclaim", f"{old / 1e9:.1f} GB", "old versions, unused weights")] if old else []),
             *([("hints", "sudo hints", "shown", "one-time system tips")] if os.path.exists(hints) else [])],
@@ -440,6 +444,12 @@ def _config_menu():
             if upkeep.offer_upgrade(eng, newer) and not upkeep.run_upgrade(eng):
                 print("! upgrade failed; still on the previous version")
             newer = None
+        elif k == "upgrade-tools":
+            subprocess.run(["bash", os.path.join(common.REPO, "scripts", "install-tools.sh")])
+            mcp_json = os.path.join(common.AGENT, "mcp.json")
+            if os.path.isfile(mcp_json):
+                subprocess.run([sys.executable, os.path.join(common.REPO, "setup", "mcp.py"), "migrate", mcp_json])
+            forget("stale_tools")
         elif k == "rollback":
             _h.rollback_engine(eng)
             newer = None

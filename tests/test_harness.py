@@ -1001,6 +1001,7 @@ h.sys.stdin = prev_stdin
 for n, f in saved.items(): setattr(h, n, f)
 # ./harness config: a model row for every engine that loads several models (osmos: Inkling and DeepSeek), none for halogen
 saved2 = {n: getattr(h, n) for n in ("active", "running_engines", "sidecar_up", "rollback_pins", "prune_plans", "weight_plan", "choose", "osmos_budget_row", "installed_version")}
+saved_stale, h.config_menu.versions.stale = h.config_menu.versions.stale, (lambda *a, **k: [])
 h.running_engines, h.sidecar_up, h.rollback_pins, h.prune_plans, h.weight_plan = (lambda: []), (lambda: False), (lambda e: {}), (lambda r: ({}, 0)), (lambda engs, live=None: [])
 h.osmos_budget_row, h.installed_version = (lambda: ("x", "what x means")), (lambda e: "v1")
 rows, titles = {}, {}
@@ -1046,6 +1047,13 @@ with contextlib.redirect_stdout(io.StringIO()):
 assert in_menu_during and all(in_menu_during) and h.tui.IN_MENU is False, (in_menu_during, h.tui.IN_MENU)
 assert [s.split()[2] for s in seen] == ["ask", "off", "ask", "off"], seen
 assert list(h.jget(os.path.join(h.AGENT, "harness-share.json"))) == ["b"]  # back to ask forgot the no, kept the post
+# stale CLI tools surface an `upgrade tools` row under ── upkeep only when present
+h.config_menu.versions.stale = lambda *a, **k: [("serena-agent", "1.7.0", "2.1.0", "uv tool upgrade serena-agent")]
+stale_rows, stale_hdrs = [], []
+h.choose = lambda q, o, y, esc=None, notes=(), headers=(), start=None: stale_hdrs.extend(headers) or stale_rows.extend(o) or esc
+h.cmd_config(None)
+assert "── upkeep" in stale_hdrs and any("upgrade tools" in r and "serena-agent 1.7.0 → 2.1.0" in r for r in stale_rows), (stale_hdrs, stale_rows)
+h.config_menu.versions.stale = saved_stale
 for n, f in saved2.items(): setattr(h, n, f)
 h.sys.stdin = real_stdin
 for n, f in saved.items(): setattr(h, n, f)
@@ -2529,7 +2537,7 @@ assert sc_calls == ["stopped"], sc_calls
 cur = {"engine": "strata", "model": "m"}
 mocks = [(h.common, "active", lambda: dict(cur)), (h.common, "update_pref", lambda: "1"), (h.upkeep, "engine_update", lambda e: f"{e} v1 → v2"),
          (h.upkeep, "upgrader", lambda e: "/x"), (h.upkeep, "installed_version", lambda e: "v1"), (h.upkeep, "rollback_pins", lambda e: {}),
-         (h.upkeep, "prune_plans", lambda r: ({}, 0)), (h.upkeep, "weight_plan", lambda engs, live=None: []), (h._hw, "running_engines", lambda: []),
+         (h.upkeep, "prune_plans", lambda r: ({}, 0)), (h.upkeep, "weight_plan", lambda engs, live=None: []), (h.config_menu.versions, "stale", lambda *a, **k: []), (h._hw, "running_engines", lambda: []),
          (h._hw, "sidecar_up", lambda: False), (h._hw, "detect", lambda: {"engines": [{"engine": "halogen", "port": 8731, "models": []}]}),
          (h.tui, "ask_yn", lambda *a, **k: False), (h.sys, "stdin", types.SimpleNamespace(isatty=lambda: True))]
 real_m = [(mod, n, getattr(mod, n)) for mod, n, _ in mocks]

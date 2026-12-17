@@ -15,6 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jsonio
+import versions
 
 SERENA_COMMAND = "~/.local/bin/serena"
 # Serena 2.0+ sets agent_interface: REPL in serena_config.template.yml for new installs; the harness wraps
@@ -172,6 +173,16 @@ def names_project(args):
     return any(str(a).startswith("--project") for a in args)
 
 
+def has_agent_interface(args):
+    return any(str(a).startswith("--agent-interface") for a in args)
+
+
+def serena_is_v2():
+    """True only when installed Serena is 2.0+; Serena 1.x rejects --agent-interface."""
+    have = versions.installed("serena-agent")
+    return bool(have) and versions.key(have) >= (2, 0)
+
+
 def cmd_migrate(path):
     m = load(path)
     servers = m.setdefault("mcpServers", {})
@@ -184,6 +195,10 @@ def cmd_migrate(path):
             args.append("--project-from-cwd")
             changed = True
             print("  serena: added --project-from-cwd (auto-activates the cwd project)")
+        if serena_is_v2() and not has_agent_interface(args):
+            args.extend(["--agent-interface", "tools"])
+            changed = True
+            print("  serena: added --agent-interface tools (Serena 2.x defaults to REPL; harness expects discrete tools)")
         if s.get("description") == OLD_SERENA_DESC:
             s["description"] = SERENA_DESC
             changed = True
@@ -235,6 +250,8 @@ def cmd_refresh(path):
     args = s.setdefault("args", list(SERENA_ARGS))
     if not names_project(args):
         args.append("--project-from-cwd")
+    if serena_is_v2() and not has_agent_interface(args):
+        args.extend(["--agent-interface", "tools"])
     s["exposure"] = "codemode"
     s["toolExposure"] = serena_exposure()
     if s.get("description", OLD_SERENA_DESC) == OLD_SERENA_DESC:

@@ -170,3 +170,16 @@ test("star nudge fires once on the 3rd pi session and honors HARNESS_NO_STAR", a
 	if (ci === undefined) delete process.env.CI;
 	else process.env.CI = ci;
 });
+
+test("/harness-update appends outdated CLI tools hint when versions.py reports stale CLIs", async () => {
+	fs.rmSync(path.join(clone, "setup-ran"), { force: true });
+	fs.mkdirSync(path.join(work, "setup"), { recursive: true });
+	fs.writeFileSync(
+		path.join(work, "setup", "versions.py"),
+		'import sys\nif sys.argv[1:2] == ["stale"]:\n    print("serena-agent\\t1.7.0\\t2.1.0\\tuv tool upgrade serena-agent")\n',
+	);
+	release("four", "v1.4.0");
+	await cmds["harness-update"]("", ctx);
+	expect(notes.at(-1)).toContain("updated to v1.4.0");
+	expect(notes.at(-1)).toContain("Outdated CLI tools: serena-agent 1.7.0 → 2.1.0");
+});

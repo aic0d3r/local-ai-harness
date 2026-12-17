@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Offers the two isolated user-space tools the harness needs: pi (its own installer) and Serena (uv tool install).
+# Also offers to upgrade them when an installed version is older than config/tested-versions.json.
 # Docker and the inference engines are never installed here: those stay manual (docs/ENGINES.md).
-#   install-tools.sh          ask [y/N] for each missing tool (needs a terminal)
-#   install-tools.sh --yes    install the missing ones without asking (setup.sh --install-tools)
-# A failed install only warns: setup.sh's own checks then report the missing tool.
+#   install-tools.sh          ask [y/N] for each missing or stale tool (needs a terminal)
+#   install-tools.sh --yes    install/upgrade without asking (setup.sh --install-tools)
+# A failed install only warns: setup.sh's own checks then report the missing/older tool.
 YES=0; [ "${1:-}" = --yes ] && YES=1
-. "$(dirname "$(readlink -f "$0")")/lib-prompt.sh"
+REPO="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+. "$REPO/scripts/lib-prompt.sh"
 want(){ [ "$YES" = 1 ] || prompt_yn "$@"; }
 
 if ! command -v pi >/dev/null && want "Install pi (coding agent, user-space)?" n "runs the official installer: curl -fsSL https://pi.dev/install.sh | sh"; then
@@ -21,4 +23,33 @@ if [ ! -x "$HOME/.local/bin/serena" ]; then
     uv tool install -p 3.13 serena-agent && echo "  ✓ serena installed" || echo "  ! serena install failed: run uv tool install -p 3.13 serena-agent" >&2
   fi
 fi
+
+# Offer upgrades for already-installed CLIs that are strictly older than config/tested-versions.json.
+while IFS=$'\t' read -r tool have need hint; do
+  case "$tool" in
+    serena-agent)
+      if command -v uv >/dev/null && want "Upgrade Serena ($have → $need)?" n "runs: $hint"; then
+        uv tool upgrade serena-agent && echo "  ✓ serena upgraded" || echo "  ! serena upgrade failed: run $hint" >&2
+      fi
+      ;;
+    pi)
+      if [[ "$hint" == *"package manager"* ]]; then
+        echo "  ! pi $have is older than tested $need ($hint)"
+      elif want "Upgrade pi ($have → $need)?" n "runs: $hint"; then
+        if [[ "$hint" == npm* ]]; then
+          npm i -g @earendil-works/pi-coding-agent && echo "  ✓ pi upgraded" || echo "  ! pi upgrade failed: run $hint" >&2
+        else
+          f=$(mktemp) && curl -fsSL https://pi.dev/install.sh -o "$f" && sh "$f"
+          rc=$?; rm -f "$f"
+          [ "$rc" = 0 ] && echo "  ✓ pi upgraded" || echo "  ! pi upgrade failed (exit $rc): run $hint" >&2
+        fi
+      fi
+      ;;
+    uv)
+      if want "Upgrade uv ($have → $need)?" n "runs: $hint"; then
+        uv self update && echo "  ✓ uv upgraded" || echo "  ! uv upgrade failed: run $hint" >&2
+      fi
+      ;;
+  esac
+done < <(python3 "$REPO/setup/versions.py" stale --cli-only 2>/dev/null)
 exit 0

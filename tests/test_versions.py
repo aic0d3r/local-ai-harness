@@ -28,4 +28,19 @@ assert out[0][0] == "warn" and "pi: tested on 1.10.0, you have 1.11.0" in out[0]
 assert len(out) == 2, out
 bad = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False); bad.write("{not json"); bad.close()
 assert v.check(bad.name) == out  # an unreadable mcp.json is not this check's problem
+
+# upgrade hints: included on older tools, omitted on newer tools; pi_upgrade_hint respects distro vs npm vs user-space
+assert "update: uv tool upgrade serena-agent" in v.compare("serena-agent", "2.1.0", "1.7.0")[1]
+assert "update:" not in v.compare("serena-agent", "1.7.0", "2.1.0")[1]
+assert "package manager" in v.pi_upgrade_hint("/usr/bin/pi")
+assert "npm i -g" in v.pi_upgrade_hint("/home/u/.nvm/versions/node/v24/bin/pi")
+assert "pi.dev/install.sh" in v.pi_upgrade_hint("/home/u/.local/bin/pi")
+
+# stale(): returns only strictly older tools; cli_only omits MCP entries
+v.installed = lambda tool, m=None: {"pi": "1.11.0", "serena-agent": "1.7.0", "uv": "0.13.4", "semble": "0.6.2"}.get(tool, "")
+st_all = v.stale()
+assert [t for t, *_ in st_all] == ["serena-agent", "semble"], st_all
+assert st_all[0] == ("serena-agent", "1.7.0", "2.1.0", "uv tool upgrade serena-agent")
+st_cli = v.stale(cli_only=True)
+assert [t for t, *_ in st_cli] == ["serena-agent"], st_cli
 print("ok")

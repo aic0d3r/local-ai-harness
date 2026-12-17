@@ -3,6 +3,9 @@ import json, os, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "setup"))
 import mcp
 
+# Keep baseline migration tests independent of whatever Serena version is installed on the test host.
+mcp.serena_is_v2 = lambda: False
+
 d = tempfile.mkdtemp()
 p = os.path.join(d, "mcp.json")
 
@@ -67,4 +70,16 @@ assert get()["semble"]["args"] == mcp.SEMBLE_ARGS
 put({"serena": {"args": ["--project-from-cwd"]}, "ddg": {}, "semble": {"args": ["--from", "semble[mcp]==0.8.0", "semble"]}})
 mcp.cmd_migrate(p)
 assert get()["semble"]["args"] == ["--from", "semble[mcp]==0.8.0", "semble"]
+
+# Serena 2.x migration: adds --agent-interface tools only when Serena >= 2.0 is installed, and never duplicates it
+put({"serena": {"args": ["start-mcp-server", "--project-from-cwd"]}, "ddg": {}, "semble": {}})
+mcp.serena_is_v2 = lambda: False
+mcp.cmd_migrate(p)
+assert "--agent-interface" not in get()["serena"]["args"]
+mcp.serena_is_v2 = lambda: True
+mcp.cmd_migrate(p)
+assert get()["serena"]["args"] == ["start-mcp-server", "--project-from-cwd", "--agent-interface", "tools"]
+mcp.cmd_migrate(p)
+mcp.cmd_refresh(p)
+assert get()["serena"]["args"].count("--agent-interface") == 1
 print("ok")
