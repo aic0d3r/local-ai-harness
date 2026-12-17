@@ -390,7 +390,7 @@ def build_prompt(target: str, changes: list[dict]) -> str:
         "- If a change turns out to be a false alarm or needs human hardware verification first, explain why clearly without committing noise.",
         "",
         "## Required offline checks before finishing",
-        "1. `for t in tests/test_*.py; do python3 \"$t\" || exit 1; done`",
+        "1. `set -o pipefail; for t in tests/test_*.py; do python3 \"$t\" < /dev/null | cat || exit 1; done`",
         "2. `bun test tests/`",
         "3. `shellcheck -S error setup.sh start.sh harness scripts/*.sh server/*.sh tests/*.sh`",
         "4. " + " && ".join(f"`{t}`" for t in cfg["tests"]),
