@@ -13,7 +13,8 @@ The full walkthrough of `./setup.sh`, the `./harness` commands and `./start.sh`.
    CIRU, Kyojin, a plain llama.cpp llama-server, vLLM, Ollama, LM Studio.
 2. **Asks which model, then which engine, every run.** On Strix Halo the first menu is the model (each on its fastest
    engine here; Qwen4-35B-A3B leads with one row per engine that runs it, fastest first; "Pick an engine instead" opens the engine menu). Esc in any menu after the
-   first goes back one menu; Esc in the first one cancels, and Ctrl-C always does. The engine menu (current engine
+   first goes back one menu; Esc in the first one cancels, and Ctrl-C always does. An engine's model and weights
+   submenus return to `Which engine?` with the cursor on that engine. The engine menu (current engine
    first) shows the installed version, the measured decode and prefill speed of the model each would run, which one is current, running
    (and its model) or recommended, what you lose off halogen (the NPU tools) and which running engine a start would stop.
    llama.cpp, LM Studio, Ollama and vLLM get their own row only while they answer; otherwise one "Another server on this
@@ -25,8 +26,9 @@ The full walkthrough of `./setup.sh`, the `./harness` commands and `./start.sh`.
    `./harness config`.
 
    **All questions come first**, then a summary (your choices, then the numbered steps it is about to run) and one `Continue? [Y/n]`; after that the run needs
-   nothing from you. Before `Continue?` nothing has been installed or started, and **Esc** (or Ctrl-C) at any prompt
-   exits cleanly. Prompts use `gum` when it is installed. The first run prints the full install output; later runs print
+   nothing from you. Answering **No** to `Continue?` goes back to the first menu with the answers kept. Before
+   `Continue?` nothing has been installed or started, and **Esc** (or Ctrl-C) at any prompt exits cleanly.
+   Prompts use `gum` when it is installed. The first run prints the full install output; later runs print
    one line per step with only warnings and failures in full (everything goes to `~/.pi/agent/setup.log`; `./harness setup --verbose`
    shows it all). One-time sudo fixes (fabric clock, vm-compact) are shown once, then only by `--doctor` until fixed.
 3. **Writes the pi provider** with per-model defaults (reasoning, sampling, compaction reserve) from

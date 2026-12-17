@@ -9,6 +9,7 @@ Valid `models.json` when a server advertises input types pi does not accept.
 
 ### Fixed
 - `setup/entries.py` keeps only `text` and `image` in a model's `input` (falling back to `text`), so servers advertising `video` such as Maya's `/v1/models` no longer write an invalid `models.json` that made pi warn `Invalid models.json schema` at startup.
+- Esc in the setup menus now goes back one level: an engine's model and weights submenus return to `Which engine?` with the cursor on that engine (also in `./harness config`), and answering `No` to `Continue?` returns to the first menu with the answers kept instead of exiting with `nothing changed`.
 
 ## 2.13.0 - 2026-12-16
 

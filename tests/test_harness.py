@@ -906,7 +906,7 @@ h.ask_sidecar = lambda *a: None
 h.ask_agent = lambda r: calls.append("agent")
 h.ask_once = lambda *a: False
 # ask=False: setup asks no stop/download/start question one by one, its "about to" list and Continue? confirm them
-h.pick_engine = lambda d, yes, want=None, on_pick=None, ask=True: (on_pick("gufo"), calls.append(f"plan_start ask={ask}"), ("gufo", {"stop": ["halogen"], "download": False}))[2]
+h.pick_engine = lambda d, yes, want=None, on_pick=None, ask=True, **k: (on_pick("gufo"), calls.append(f"plan_start ask={ask}"), ("gufo", {"stop": ["halogen"], "download": False}))[2]
 h.update_offer = lambda e: calls.append("update_offer") or "gufo v1 → v2"
 h.upgrader = lambda e: "/bin/true"
 h.install_extensions = lambda e, x, v, launch=True: calls.append(f"install launch={launch}") or True
@@ -926,7 +926,7 @@ assert calls == ["restart_offer", "agent", "update_offer", "plan_start ask=False
                  "install launch=False", "prepare", "upgrade", "start plan=True", "probe=True"], calls
 # upgrade chosen: pick_engine must not ask "Start <engine>?" (declining it used to exit setup); without one it does
 asked, saved = [], {n: getattr(h, n) for n in ("engine_menu", "plan_start", "ask_weights", "ask_yn", "ask_route", "ask_model")}
-h.engine_menu = lambda r, esc=None: "halogen"
+h.engine_menu = lambda r, esc=None, start=None: "halogen"
 h.ask_model = lambda e, back=False: False  # halogen loads two models now (Flash-Next, Flint): the model menu is tested below
 h.ask_route = lambda esc=None: None  # the model-first menu is tested below
 h.ask_weights = lambda e, back=False: False
@@ -949,9 +949,9 @@ asked.pop()
 # Kyojin up with no model saved: its one model is not "a change", so setup leaves it running instead of reloading ~100 GB
 had_model = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
 os.path.exists(h.MODEL_FILE) and os.remove(h.MODEL_FILE)
-h.engine_menu = lambda r, esc=None: "kyojin"
+h.engine_menu = lambda r, esc=None, start=None: "kyojin"
 assert h.pick_engine({"engines": [{"engine": "kyojin", "port": 8092, "models": ["glm"]}]}, False, ask=False) == ("kyojin", None)
-h.engine_menu = lambda r, esc=None: "halogen"
+h.engine_menu = lambda r, esc=None, start=None: "halogen"
 had_model is None or open(h.MODEL_FILE, "w").write(had_model)
 h.sys.stdin = real_stdin
 for n, f in saved.items(): setattr(h, n, f)
@@ -960,20 +960,41 @@ assert asked == [False, True], asked
 saved = {n: getattr(h, n) for n in ("ask_route", "engine_menu", "choose_engine", "offer_recommendation", "ask_weights", "plan_start")}
 seq = iter([h.ENGINE_MENU, ("gufo", None)])
 h.ask_route = lambda esc=None: next(seq)
-h.engine_menu = lambda r, esc=None: h.BACK if esc is h.BACK else "halogen"
-assert h.choose_engine({}, None) == ("gufo", None)
+h.engine_menu = lambda r, esc=None, start=None: h.BACK if esc is h.BACK else "halogen"
+assert h.choose_engine({}, None) == ("gufo", None, False)
 h.ask_route = lambda esc=None: None
-assert h.choose_engine({}, None) == ("halogen", None) and h.choose_engine({}, h.BACK) is h.BACK  # ./harness config: back to its menu
+assert h.choose_engine({}, None) == ("halogen", None, True) and h.choose_engine({}, h.BACK) is h.BACK  # ./harness config: back to its menu
 # ./harness config's engine row: the engine menu, never the model menu first
 h.ask_route = lambda esc=None: (_ for _ in ()).throw(AssertionError("model menu opened"))
-assert h.choose_engine({}, None, engine_first=True) == ("halogen", None) and h.choose_engine({}, h.BACK, engine_first=True) is h.BACK
+assert h.choose_engine({}, None, engine_first=True) == ("halogen", None, True) and h.choose_engine({}, h.BACK, engine_first=True) is h.BACK
 # a start that did not happen (declined, or the box cannot run it) asks again instead of leaving the wizard
-picks, plans = iter([("gufo", None), ("halogen", None)]), iter([None, {"stop": None, "download": False}])
-h.choose_engine = lambda r, esc, engine_first=False: next(picks)
+picks, plans = iter([("gufo", None, False), ("halogen", None, False)]), iter([None, {"stop": None, "download": False}])
+h.choose_engine = lambda r, esc, engine_first=False, start_eng=None: next(picks)
 h.offer_recommendation, h.ask_weights = (lambda e: True), (lambda e, back=False: False)
 h.plan_start = lambda e, r, ask_start=True, **kw: next(plans)
 real_stdin, h.sys.stdin = h.sys.stdin, types.SimpleNamespace(isatty=lambda: True)
 assert h.pick_engine({"engines": []}, False) == ("halogen", {"stop": None, "download": False})
+# Esc from an engine's model submenu goes back to the engine menu (cursor on it), not the first model menu;
+# Esc from its weights submenu goes back to its model submenu
+for n, f in saved.items(): setattr(h, n, f)  # restore the real choose_engine before testing it
+saved = {n: getattr(h, n) for n in ("ask_route", "engine_menu", "offer_recommendation", "ask_model", "ask_weights", "plan_start", "has_abl")}
+prev_stdin, h.sys.stdin = h.sys.stdin, types.SimpleNamespace(isatty=lambda: True)
+menus, model_calls, weight_calls = [], [], []
+routes = iter([h.ENGINE_MENU])
+h.ask_route = lambda esc=None: next(routes, h.BACK)
+h.engine_menu = lambda r, esc=None, start=None: menus.append(start) or "halogen"
+h.offer_recommendation = lambda e: False
+mret = iter([h.BACK, True, True])
+h.ask_model = lambda e, back=False: model_calls.append(e) or next(mret)
+wret = iter([h.BACK, False])
+h.ask_weights = lambda e, back=False: weight_calls.append(e) or next(wret)
+h.has_abl = lambda e, m: True
+h.plan_start = lambda e, r, ask_start=True, **kw: {"stop": [], "download": False, "ask": ask_start}
+origin = []
+assert h.pick_engine({"engines": []}, False, trace=origin) == ("halogen", {"stop": [], "download": False, "ask": True})
+assert menus == [None, "halogen"] and len(model_calls) == 3 and len(weight_calls) == 2 and origin == ["engine_menu"], (menus, model_calls, weight_calls, origin)
+h.sys.stdin = prev_stdin
+for n, f in saved.items(): setattr(h, n, f)
 # ./harness config: a model row for every engine that loads several models (osmos: Inkling and DeepSeek), none for halogen
 saved2 = {n: getattr(h, n) for n in ("active", "running_engines", "sidecar_up", "rollback_pins", "prune_plans", "weight_plan", "choose", "osmos_budget_row", "installed_version")}
 h.running_engines, h.sidecar_up, h.rollback_pins, h.prune_plans, h.weight_plan = (lambda: []), (lambda: False), (lambda e: {}), (lambda r: ({}, 0)), (lambda engs, live=None: [])
@@ -2327,14 +2348,15 @@ h.capacity = lambda: {"fast_gb": 120, "vram_gb": 4, "gpu_name": "Strix Halo", "d
 h.harness_update_offer = lambda: None; h.ask_sidecar = lambda *a: None; h.ask_agent = lambda r=False: None; h.ask_once = lambda *a: False
 h.pick_engine = lambda *a, **k: ("osmos", {"stop": [], "download": False, "weights": None, "osmos_pack": "flash-next-ud-iq3_xxs"})
 h.sys.stdin = types.SimpleNamespace(isatty=lambda: True)
-h.ask_yn = lambda q, *a, **k: False
+answers = iter([False, True])  # Continue? = no goes back to the menus, then yes runs
+h.ask_yn = lambda q, *a, **k: next(answers, True)
 with contextlib.redirect_stdout(setup_buf):
     try: h.cmd_setup(types.SimpleNamespace(yes=False, no_tune=True, reconfigure=False, verbose=False))
     except SystemExit: pass
 h.subprocess.run, h.capacity, h.detect, h.harness_update_offer, h.ask_sidecar, h.ask_agent, h.ask_once, h.pick_engine, h.ask_yn, h.sys.stdin = (
     real_sr, real_cap, real_det, real_up, real_sc, real_ag, real_once, real_pick, real_yn, real_tty)
 os.remove(h.MODEL_FILE) if saved_pm is None else open(h.MODEL_FILE, "w").write(saved_pm)
-assert "87 GB" in setup_buf.getvalue() and "Inkling 2 Mini" not in setup_buf.getvalue(), setup_buf.getvalue()
+assert "87 GB" in setup_buf.getvalue() and "Inkling 2 Mini" not in setup_buf.getvalue() and "back to the menu" in setup_buf.getvalue(), setup_buf.getvalue()
 
 # 3b. cmd_setup with osmos upgrade + osmos_pack runs --build-only upgrade before prepare_start (pack download)
 order = []

@@ -217,8 +217,9 @@ STRIX_ONLY = ("halogen", "gufo", "ciru", "kyojin")  # built for gfx1151 only (do
 _MENU_VERS = {}  # pick_engine clears it: a redrawn engine menu reuses installed versions instead of rerunning every launcher
 
 
-def engine_menu(running, esc=None):
-    """One screen: state, model, last speed, what you lose, memory conflicts. -> engine name, or BACK."""
+def engine_menu(running, esc=None, start=None):
+    """One screen: state, model, last speed, what you lose, memory conflicts. -> engine name, or BACK.
+    start: the engine to put the cursor on (back from its model/weights submenu)."""
     cur = (common.active() or {}).get("engine")
     hw = _hw.hardware()  # fresh box: the recommended engine, halogen where it can run, then the NVIDIA engines on an NVIDIA box, then engines we can start for you
     cap = _hw.capacity()
@@ -255,6 +256,7 @@ def engine_menu(running, esc=None):
     cols = [{e: common.ename(e) for e in shown}, vers, mod, speed, pp, tag]
     w = [max(map(len, c.values())) for c in cols]
     labels = {"  ".join(f"{c[e]:{'>' if i in (3, 4) else '<'}{w[i]}}" for i, c in enumerate(cols) if w[i]).rstrip(): e for e in shown}
+    start_lbl = next((l for l, e in labels.items() if e == start), None)
     other = f"Another server on this box ({', '.join(map(common.ename, others))})"
     keep = [common.ename(e) for e in order if common.PROFILES["engines"][e].get("loses") == "nothing"]
     lost = sorted({common.PROFILES["engines"][e].get("loses") for e in order} - {"nothing", None})
@@ -264,7 +266,8 @@ def engine_menu(running, esc=None):
     if any(speed.values()):
         notes.append("model = what it runs; tg/pp = measured decode/prefill t/s, blank = not yet")
     while True:
-        choice = tui.choose("Which engine?", [*labels] + ([other] if others else []), False, esc, [n for n in notes if n])
+        choice = tui.choose("Which engine?", [*labels] + ([other] if others else []), False, esc, [n for n in notes if n],
+                             **({'start': start_lbl} if start_lbl else {}))
         if choice is tui.BACK or choice in labels:
             return tui.BACK if choice is tui.BACK else labels[choice]
         ports = {f"{common.ename(e)} on :{common.PROFILES['engines'][e]['port']}": e for e in others}
@@ -747,19 +750,19 @@ def gufo_memory(served):
     return f"{int(done['gpu_device_used_mib']) / 1024:.0f} of {int(done['gpu_device_total_mib']) / 1024:.0f} GiB GPU memory in use"
 
 
-def choose_engine(running, esc, engine_first=False):
-    """The model menu (Strix Halo) or the engine menu -> (engine, the route's model or None), or BACK.
-    Esc in the engine menu reached from the model menu goes back to the model menu. engine_first: the engine menu only
-    (./harness config's engine row; the model question follows for an engine that loads several)."""
+def choose_engine(running, esc, engine_first=False, start_eng=None):
+    """The model menu (Strix Halo) or the engine menu -> (engine, the route's model or None, came from the engine
+    menu), or BACK. Esc in the engine menu reached from the model menu goes back to the model menu. engine_first: the
+    engine menu only (./harness config's engine row; the model question follows for an engine that loads several)."""
     while True:
         route = None if engine_first else _hw.ask_route(esc)
         if route is tui.BACK:
             return tui.BACK
         if route and route is not _hw.ENGINE_MENU:
-            return route
-        eng = engine_menu(running, tui.BACK if route else esc)
+            return (*route, False)
+        eng = engine_menu(running, tui.BACK if route else esc, start_eng)
         if eng is not tui.BACK:
-            return eng, None
+            return eng, None, True
         if not route:  # the engine menu was the first menu
             return tui.BACK
 
@@ -801,11 +804,13 @@ def ask_osmos_q5k(upgrading=""):
     return bool(on)
 
 
-def pick_engine(d, yes, want=None, on_pick=None, esc=None, engine_first=False, ask=True):
+def pick_engine(d, yes, want=None, on_pick=None, esc=None, engine_first=False, ask=True, trace=None, start_engine=None):
     """Questions only: -> (engine, start plan or None if it is already up). Nothing starts here.
     on_pick(engine) runs right after the choice, before any start/stop/download question (the update check).
     ask=False (./setup.sh): no restart/stop/download/start question, its "about to" list confirms them all.
-    With esc=BACK every menu inside returns (BACK, None) instead of quitting, so ./harness config can go back."""
+    With esc=BACK every menu inside returns (BACK, None) instead of quitting, so ./harness config can go back.
+    trace: a list that gets 'engine_menu' or 'route' at the end (where the pick came from). start_engine: open on the
+    engine menu with the cursor on it (Continue? = no in setup)."""
     running = {x["engine"]: x for x in d["engines"]}
     _MENU_VERS.clear()
     if want:
@@ -838,44 +843,81 @@ def pick_engine(d, yes, want=None, on_pick=None, esc=None, engine_first=False, a
         print("\n".join(textwrap.wrap("No engine is running yet. The one you pick is downloaded, installed and started for you, "
                                       f"except {', '.join(yours)}: start those yourself.", tui.term_width())))
     before_pref = common.saved_model()
-    while True:  # Esc in any menu below, or a start that did not happen, comes back to the first menu
-        pick = choose_engine(running, esc, engine_first)
-        if pick is tui.BACK:
-            return tui.BACK, None
-        eng, route_model = pick
+    start_eng = start_engine
+    reopen_engine = bool(start_eng)  # Continue? = no: back to the engine menu the user came from
+    origin = "route"
+    while True:  # Esc one menu up, or a start that did not happen, comes back to the first menu
+        if reopen_engine:
+            pick = choose_engine(running, tui.BACK, True, start_eng)  # engine menu only: Esc goes back to the first menu
+            if pick is tui.BACK:
+                reopen_engine, start_eng = False, None
+                if engine_first:
+                    return tui.BACK, None
+                continue
+        else:
+            pick = choose_engine(running, esc, engine_first, start_eng)
+            if pick is tui.BACK:
+                return tui.BACK, None
+        eng, route_model, from_engine = pick
+        start_eng = None
+        origin = "engine_menu" if from_engine else "route"
         # the model answer before this run: ask_route has already saved the new one
         before = common.engine_model(eng, before_pref)  # the same fallback as now: Kyojin's only model is not "a change"
-        if not (route_model and route_model != common.DEFAULT_MODEL) and not _hw.offer_recommendation(eng):  # a model picked by name is already answered
-            if _hw.ask_model(eng, back=True) is tui.BACK:
+        need_model = not (route_model and route_model != common.DEFAULT_MODEL)  # a model picked by name is already answered
+        offer_done, model_menu, mode = False, False, "model" if need_model else "weights"
+        plan, restart, escaped = None, False, False
+        while True:  # each submenu's Esc goes one level up: weights -> model -> engine menu (or the model menu)
+            if mode == "model":
+                if not offer_done and _hw.offer_recommendation(eng):
+                    offer_done, mode = True, "weights"
+                    continue
+                offer_done = True
+                if _hw.ask_model(eng, back=True) is tui.BACK:
+                    escaped = True
+                    break
+                model_menu, mode = True, "weights"
                 continue
-        # weights stock/abliterated only mean something for a model with an abliterated build
-        weights_changed = ask_weights(eng, back=True) if common.has_abl(eng, common.engine_model(eng)) else False
-        if weights_changed is tui.BACK:
-            continue
-        if eng == "ciru" and common.engine_model("ciru") == "qwen4-q4" and 56 <= _hw.mem_gb(d.get("hardware") or _hw.hardware()) < 96:
-            st = common.jget(common.EXTRAS, {})
-            if st.get("ciru_preset") != "64gb":
-                st["ciru_preset"] = "64gb"
-                common.jput(common.EXTRAS, st)
-                print("  64 GB box detected: using CIRU preset 64gb (vision-dflash-64gb)")
-        upgrading = on_pick(eng) if on_pick else False
-        q5k_added = ask_osmos_q5k(upgrading or "") if eng == "osmos" else False
-        # the server keeps what it loaded at start: a new default needs a restart (an upgrade restarts it anyway, unless q5k-dense also needs a build-first install)
-        what = "weights" if weights_changed else "q5k-dense" if q5k_added else "model"
-        restart = (weights_changed or q5k_added or common.engine_model(eng) != before or _hw.serves_other(eng, running)) and eng in running and not (upgrading and not q5k_added) and (
-            not ask or tui.ask_yn(f"Restart {common.ename(eng)}? it runs other {what} than your new default", True))
-        if eng in running and not restart:
-            return eng, None
-        plan = plan_start(eng, {k: v for k, v in running.items() if k != eng}, ask_start=not (upgrading or restart), ask=ask,
-                          upgrade=upgrading or "")
+            # weights stock/abliterated only mean something for a model with an abliterated build
+            weights_changed = ask_weights(eng, back=True) if common.has_abl(eng, common.engine_model(eng)) else False
+            if weights_changed is tui.BACK:
+                if model_menu:
+                    mode = "model"
+                    continue
+                escaped = True
+                break
+            if eng == "ciru" and common.engine_model("ciru") == "qwen4-q4" and 56 <= _hw.mem_gb(d.get("hardware") or _hw.hardware()) < 96:
+                st = common.jget(common.EXTRAS, {})
+                if st.get("ciru_preset") != "64gb":
+                    st["ciru_preset"] = "64gb"
+                    common.jput(common.EXTRAS, st)
+                    print("  64 GB box detected: using CIRU preset 64gb (vision-dflash-64gb)")
+            upgrading = on_pick(eng) if on_pick else False
+            q5k_added = ask_osmos_q5k(upgrading or "") if eng == "osmos" else False
+            # the server keeps what it loaded at start: a new default needs a restart (an upgrade restarts it anyway, unless q5k-dense also needs a build-first install)
+            what = "weights" if weights_changed else "q5k-dense" if q5k_added else "model"
+            restart = (weights_changed or q5k_added or common.engine_model(eng) != before or _hw.serves_other(eng, running)) and eng in running and not (upgrading and not q5k_added) and (
+                not ask or tui.ask_yn(f"Restart {common.ename(eng)}? it runs other {what} than your new default", True))
+            if eng in running and not restart:
+                if trace is not None:
+                    trace.append(origin)
+                return eng, None
+            plan = plan_start(eng, {k: v for k, v in running.items() if k != eng}, ask_start=not (upgrading or restart), ask=ask,
+                              upgrade=upgrading or "")
+            if plan:
+                if q5k_added:
+                    plan["osmos_q5k"] = True
+                break
+            print(f"  {common.ename(eng)} not started; pick again, or Esc at the first menu to {'go back' if esc is tui.BACK else 'quit'}")
+            break  # a start that did not happen goes back to the first menu
         if plan:
-            if q5k_added:
-                plan["osmos_q5k"] = True
-            break
-        print(f"  {common.ename(eng)} not started; pick again, or Esc at the first menu to {'go back' if esc is tui.BACK else 'quit'}")
-    if restart:
-        plan["stop"].append(eng)  # prepare_start stops it, start_engine brings it back on the new weights
-    return eng, plan
+            if restart:
+                plan["stop"].append(eng)  # prepare_start stops it, start_engine brings it back on the new weights
+            if trace is not None:
+                trace.append(origin)
+            return eng, plan
+        # back one level: from an engine's model/weights submenu -> engine menu when it came from there, else first menu
+        reopen_engine = escaped and from_engine
+        start_eng = eng if reopen_engine else None
 
 
 def bring_up(d, eng, plan, yes, mod="", esc=None):
@@ -1309,43 +1351,53 @@ def cmd_setup(a):
         if not a.yes and sys.stdin.isatty():  # offers pi and Serena as [y/N]; Docker and engines stay manual
             subprocess.run(["bash", os.path.join(common.REPO, "scripts", "install-tools.sh")])
             d = _hw.detect()
-    up = []  # the update check runs as soon as the engine is chosen, before "Start <engine>?"
-    # ask=False: no stop/download/start question one by one, the "about to" list below names them all and Continue? confirms
-    eng, plan = pick_engine(d, a.yes, on_pick=None if a.yes else lambda e: up.clear() or up.append(upkeep.update_offer(e)) or up[0], ask=False)  # the last engine picked: Esc back to another one replaces the answer
-    upgrade = up[0] if up else ""  # 'Strata v0.2.22 → v0.2.23' when chosen
-    if not a.yes:
-        ask_sidecar(a.reconfigure, eng)
-    if not common.sidecar_pref() and not sidecar_default(eng):  # not asked (--yes, no terminal) on halogen or a small card: do not reserve 8 GiB unasked
-        set_sidecar(False)
-    voice = not a.yes and ask_once("voice", "Set up voice? local STT/TTS via Lemonade", a.reconfigure)
-    pins, loose = [], []  # pi packages off the reviewed version: pinned in the first step if you say yes, else not warned about again
-    if not a.yes and sys.stdin.isatty() and not common.no_pi() and adopt.pi_cmd():
-        loose = [(l, s) for l, s in adopt.loose_packages() if s not in adopt.pin_declined()]
-        if loose and tui.ask_yn(f"Pin {', '.join(l for l, _ in loose)} to the reviewed versions? they run in every pi session; "
-                                "`pi update` would move them unreviewed"):
-            pins = [s for _, s in loose]
     global _step_tracker
-    steps = []  # (plan key, text) in the order they run: the "about to" list, then a numbered header as each one starts
-    tracker = _step_tracker = tui.StepTracker(steps)
-    say = tracker.say
-    # osmos pack/overlay installs read the local libosmos checkout's packs.json: build the upgrade first when fetching a pack or --q5k-dense
-    osmos_upgrade_first = bool(upgrade and eng == "osmos" and plan and (plan.get("osmos_pack") or plan.get("osmos_q5k")))
-    # source Strata with a pending upgrade updates inside install-strata.sh (STRATA_UPDATE=1) before setup.sh --family runs
-    strata_upgrade_in_install = bool(upgrade and eng == "strata" and plan and plan.get("strata_update"))
-    if not a.yes and sys.stdin.isatty():
-        steps += plan_steps(eng, plan, a.no_tune, upgrade, loose, pins, osmos_upgrade_first, strata_upgrade_in_install)
-        items = config_menu.choices_items(eng)
-        mine = [i for i in items if i.startswith(("model ", "weights ", "ablation ", "preset ", "q5k-dense "))]
-        extras = [i for i in items if i not in mine]
-        width = tui.term_width() + 2
-        extras_units = ([f"{it} ·" for it in extras[:-1]] + [extras[-1]] if extras else []) + ["(change: ./harness config)"]
-        print("\n" + tui.paint("1", "your choices") + "\n" + tui.summary_row("engine", [f"{it} ·" for it in [common.ename(eng), *mine][:-1]] + [mine[-1]], width)
-              + "\n" + tui.summary_row("extras", extras_units, width))
-        print("\n" + tui.paint("1", "about to") + "\n" + "\n".join(textwrap.fill(s, tui.term_width(), initial_indent=f"  {n}. ", subsequent_indent="     ") for n, (_, s) in enumerate(steps, 1)))
-        if plan and plan.get("tip"):
-            print("\n" + plan["tip"])
-        if not tui.ask_yn("Continue?", True):
-            sys.exit("nothing changed")  # main() puts the answers back
+    pins, loose, loose_checked = [], [], False
+    first, start_engine = True, None
+    while True:  # Continue? = no goes back to the first menu with every answer kept; Esc there still cancels
+        up = []  # the update check runs as soon as the engine is chosen, before "Start <engine>?"
+        origin = []
+        # ask=False: no stop/download/start question one by one, the "about to" list below names them all and Continue? confirms
+        eng, plan = pick_engine(d, a.yes, on_pick=None if a.yes else lambda e: up.clear() or up.append(upkeep.update_offer(e)) or up[0], ask=False,
+                                trace=origin, start_engine=start_engine)  # the last engine picked: Esc back to another one replaces the answer
+        upgrade = up[0] if up else ""  # 'Strata v0.2.22 → v0.2.23' when chosen
+        if not a.yes:
+            ask_sidecar(a.reconfigure and first, eng)
+        if not common.sidecar_pref() and not sidecar_default(eng):  # not asked (--yes, no terminal) on halogen or a small card: do not reserve 8 GiB unasked
+            set_sidecar(False)
+        voice = not a.yes and ask_once("voice", "Set up voice? local STT/TTS via Lemonade", a.reconfigure and first)
+        if not loose_checked:  # pi packages off the reviewed version: pinned in the first step if you say yes, else not warned about again
+            loose_checked = True
+            if not a.yes and sys.stdin.isatty() and not common.no_pi() and adopt.pi_cmd():
+                loose = [(l, s) for l, s in adopt.loose_packages() if s not in adopt.pin_declined()]
+                if loose and tui.ask_yn(f"Pin {', '.join(l for l, _ in loose)} to the reviewed versions? they run in every pi session; "
+                                        "`pi update` would move them unreviewed"):
+                    pins = [s for _, s in loose]
+        steps = []  # (plan key, text) in the order they run: the "about to" list, then a numbered header as each one starts
+        tracker = _step_tracker = tui.StepTracker(steps)
+        say = tracker.say
+        # osmos pack/overlay installs read the local libosmos checkout's packs.json: build the upgrade first when fetching a pack or --q5k-dense
+        osmos_upgrade_first = bool(upgrade and eng == "osmos" and plan and (plan.get("osmos_pack") or plan.get("osmos_q5k")))
+        # source Strata with a pending upgrade updates inside install-strata.sh (STRATA_UPDATE=1) before setup.sh --family runs
+        strata_upgrade_in_install = bool(upgrade and eng == "strata" and plan and plan.get("strata_update"))
+        if not a.yes and sys.stdin.isatty():
+            steps += plan_steps(eng, plan, a.no_tune, upgrade, loose, pins, osmos_upgrade_first, strata_upgrade_in_install)
+            items = config_menu.choices_items(eng)
+            mine = [i for i in items if i.startswith(("model ", "weights ", "ablation ", "preset ", "q5k-dense "))]
+            extras = [i for i in items if i not in mine]
+            width = tui.term_width() + 2
+            extras_units = ([f"{it} ·" for it in extras[:-1]] + [extras[-1]] if extras else []) + ["(change: ./harness config)"]
+            print("\n" + tui.paint("1", "your choices") + "\n" + tui.summary_row("engine", [f"{it} ·" for it in [common.ename(eng), *mine][:-1]] + [mine[-1]], width)
+                  + "\n" + tui.summary_row("extras", extras_units, width))
+            print("\n" + tui.paint("1", "about to") + "\n" + "\n".join(textwrap.fill(s, tui.term_width(), initial_indent=f"  {n}. ", subsequent_indent="     ") for n, (_, s) in enumerate(steps, 1)))
+            if plan and plan.get("tip"):
+                print("\n" + plan["tip"])
+            if not tui.ask_yn("Continue?", True):
+                print(tui.paint("2", "  back to the menu; Esc at the first menu exits without changes"))
+                start_engine = eng if origin and origin[-1] == "engine_menu" else None
+                first = False
+                continue
+        break
     UNDO = None
     if loose and not pins:  # declined: setup.sh's warning stays quiet until the reviewed versions change
         with open(adopt.PIN_DECLINED, "a") as f:
