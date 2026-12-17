@@ -3,6 +3,23 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## 2.15.0 - 2026-12-17
+
+Hardened core pi tools (`tool-hardening`), instant cached config menu and GPU detection, automated upstream engine watching, and engine/toolchain bumps across the stack.
+
+### Added
+- `extensions/tool-hardening/` wraps pi's `bash`, `read`, `edit`, and `write` tools: accepts cross-harness argument aliases (`file_path`, `cmd`, `old_string`, `timeoutSeconds`) with loud missing-argument errors, returns a compact line-numbered diff after `edit`, labels `read` images with their file path, and runs POSIX `bash` with a 300s default timeout (`HARNESS_BASH_TIMEOUT`) and file-backed stdio so `&` background jobs survive completion and foreground timeouts (`TOOL_HARDENING_DISABLED=1` disables it). `extensions/taint-gate.ts` shares its Linux `bwrap` sandbox through `harness-profile`'s `setBashWrap`/`wrapBash` hook instead of registering a second `bash` tool.
+- `watch-engines.py` polls upstream engine releases and dispatches automated update workers via Paseo.
+- Day-1 support for Strata v0.2.33 (`STRATA_DRAFTING`/`STRATA_LOOP`, Qwen4 main engine docs), osmos v0.31.2 (`ud-q2_k_xl-1214` pack), and DeepSeek-V4.1-Flash-1214 Maya-S on Maya v1.2.22.
+
+### Changed
+- `./harness config` opens immediately using a disk cache with background engine/tool probes, and GPU detection plus the harness update check are cached or deferred to the background.
+- Improved stale CLI tool update UX across `--doctor`, setup, `./harness config`, and `/harness-update`.
+- Bumped default engine and toolchain pins: pi 1.10.0, serena-agent 2.1.0, semble 0.9.2, Maya v1.2.22, CIRU Qwen4 MASTERCLASS/CROWN/Ultra HF pins, halogen Qwen4 0.23.5, gufo 0.43.0, and llama.cpp Vulkan/ROCm b13753.
+
+### Fixed
+- `install-tools` reads the stale CLI list on fd 3 so `prompt_yn` keeps TTY stdin during interactive updates.
+
 ## 2.14.0 - 2026-12-17
 
 Llama.cpp and hrx-loom monitor support, one tune and share layout across the harness, and a tools group in the setup and config menus.
