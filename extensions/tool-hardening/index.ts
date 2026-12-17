@@ -43,6 +43,7 @@ export default function toolHardening(pi: ExtensionAPI) {
 	const originalRead = createReadToolDefinition(initCwd);
 	pi.registerTool({
 		...originalRead,
+		description: "Read a text file (up to 2000 lines or 50KB; use offset/limit for more) or an image, returned with its path.",
 		prepareArguments(args: unknown) {
 			const prepared = prepareReadArgs(args);
 			return originalRead.prepareArguments ? originalRead.prepareArguments(prepared) : prepared;
@@ -56,6 +57,22 @@ export default function toolHardening(pi: ExtensionAPI) {
 	const originalEdit = createEditToolDefinition(initCwd);
 	pi.registerTool({
 		...originalEdit,
+		description: "Edit one file by exact replacement. Each edits[].oldText must match once and not overlap; batch edits to one file in one call. Returns changed lines.",
+		parameters: {
+			type: "object",
+			properties: {
+				path: { type: "string" },
+				edits: {
+					type: "array",
+					items: {
+						type: "object",
+						properties: { oldText: { type: "string" }, newText: { type: "string" } },
+						required: ["oldText", "newText"],
+					},
+				},
+			},
+			required: ["path", "edits"],
+		} as any,
 		prepareArguments(args: unknown) {
 			return prepareEditArgs(args, originalEdit.prepareArguments?.bind(originalEdit));
 		},
@@ -87,7 +104,7 @@ export default function toolHardening(pi: ExtensionAPI) {
 	const originalBash = createBashToolDefinition(initCwd);
 	pi.registerTool({
 		...originalBash,
-		description: `${originalBash.description} Default timeout is ${DEFAULT_TIMEOUT_S}s unless timeout is passed; on POSIX, background jobs (cmd > log 2>&1 &) survive completion and foreground timeouts.`,
+		description: `Run a bash command in the working directory and return combined stdout/stderr. Default timeout ${DEFAULT_TIMEOUT_S}s unless timeout is passed; background jobs (cmd > log 2>&1 &) survive completion and timeouts.`,
 		prepareArguments(args: unknown) {
 			const prepared = prepareBashArgs(args);
 			return originalBash.prepareArguments ? originalBash.prepareArguments(prepared) : prepared;

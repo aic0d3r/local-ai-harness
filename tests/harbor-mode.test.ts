@@ -1,18 +1,31 @@
 // run: bun test tests/harbor-mode.test.ts
 import { expect, test } from "bun:test";
-import { BudgetTracker, buildHarborPrompt, LoopTracker } from "../harness_harbor/harbor-mode/core.ts";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { BudgetTracker, buildHarborPrompt, hasEnoughSourceFiles, LoopTracker, prepareSearchCodeArgs } from "../harness_harbor/harbor-mode/core.ts";
 
-test("buildHarborPrompt stays compact, static, and gates semble mention on availability", () => {
+test("buildHarborPrompt stays compact, static, and gates search_code on semble availability", () => {
 	const without = buildHarborPrompt("/app", { timeoutS: 300, maxOutputChars: 12_000, hasSemble: false });
 	expect(without).toContain("Tools: bash, read, edit, write.");
 	expect(without).toContain("Working directory: /app");
-	expect(without).not.toContain("semble");
+	expect(without).not.toContain("search_code");
 	expect(without).not.toContain("serena");
-	expect(without.length).toBeLessThan(1_100);
+	expect(without.length).toBeLessThan(1_250);
 
 	const withSemble = buildHarborPrompt("/app", { timeoutS: 300, maxOutputChars: 12_000, hasSemble: true });
-	expect(withSemble).toContain('semble search "<query>" .');
+	expect(withSemble).toContain("Tools: bash, read, edit, write, search_code.");
+	expect(withSemble).toContain("search_code: semantic code search");
 	expect(withSemble).not.toContain("serena");
+});
+
+test("prepareSearchCodeArgs normalizes aliases and fails loud on missing query", () => {
+	expect(prepareSearchCodeArgs({ q: "webhook retry", dir: "src", limit: "7" })).toEqual({
+		query: "webhook retry",
+		path: "src",
+		top_k: 7,
+	});
+	expect(() => prepareSearchCodeArgs({ path: "." })).toThrow(/missing required argument "query"/);
 });
 
 test("BudgetTracker fires once at 75% and once at 90% and stays silent when disabled", () => {
@@ -39,4 +52,21 @@ test("LoopTracker nudges softly at 3 consecutive identical failures and resets o
 	expect(nudge).toContain("failed 3 times in a row");
 	expect(loop.observe("bash", { command: "make" }, false, "ok")).toBeNull();
 	expect(loop.observe("bash", { command: "make" }, true, "err: missing foo")).toBeNull();
+});
+
+test("hasEnoughSourceFiles gates search_code on real repos and skips vendored dirs", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hm-walk-"));
+	try {
+		expect(hasEnoughSourceFiles(dir, 5)).toBe(false);
+		fs.mkdirSync(path.join(dir, "node_modules", "pkg"), { recursive: true });
+		for (let i = 0; i < 10; i++) fs.writeFileSync(path.join(dir, "node_modules", "pkg", `m${i}.js`), "");
+		expect(hasEnoughSourceFiles(dir, 5)).toBe(false); // vendored files ignored
+		fs.mkdirSync(path.join(dir, "src"), { recursive: true });
+		for (let i = 0; i < 4; i++) fs.writeFileSync(path.join(dir, "src", `a${i}.py`), "");
+		expect(hasEnoughSourceFiles(dir, 5)).toBe(false);
+		fs.writeFileSync(path.join(dir, "src", "a4.go"), "");
+		expect(hasEnoughSourceFiles(dir, 5)).toBe(true);
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
 });
