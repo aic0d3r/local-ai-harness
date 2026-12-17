@@ -3,16 +3,28 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
-## 2.13.1 - 2026-12-16
+## 2.14.0 - 2026-12-17
 
-Valid `models.json` when a server advertises input types pi does not accept.
+Llama.cpp and hrx-loom monitor support, one tune and share layout across the harness, and a tools group in the setup and config menus.
+
+### Added
+- `./harness monitor` and `scripts/halogen-top.sh` support llama.cpp-style `/metrics` (`--llama`: gufo, Kyojin, strix-llama.cpp, llama-server) and CIRU Qwen4 on hrx-loom (`--loom`, `:18753`); monitor probes any engine's `/metrics` and picks the matching view.
+- The setup wizard's first menu and `./harness config` have a `── tools` group (`monitor`, `tune`, `bench`, `status`, `doctor`): picking a row runs it and returns to the menu. Both menus also show a `next` line in their notes (`./start.sh ~/your-project` when the saved engine is up, `./setup.sh --doctor` when it is down, `./setup.sh` when nothing is configured).
 
 ### Changed
-- The setup wizard's first menu and `./harness config` now have a `── tools` group (`monitor`, `tune`, `bench`, `status`, `doctor`): picking a row runs it and returns to the menu. Both menus also show a `next` line in their notes (`./start.sh ~/your-project` when the saved engine is up, `./setup.sh --doctor` when it is down, `./setup.sh` when nothing is configured).
+- Tune screens across `./harness tune`, the setup tune step, `./harness bench --share` and `./harness config` re-tune now use one layout: a tuning header with an estimated duration, one-line progress with elapsed time, labeled summary rows (`tune`, `system`, `decode`, `prefill`, `streams`, `parallel`) matching the ready screen, and warnings with the rollback command on its own line. The community offer is a menu (tune only or tune plus a row) and the post prompt is a menu (post, view the exact post first, or don't post) instead of raw `y/N` input.
+- Setup polish: the quant menu uses engine-specific model labels, the model table falls back to single-space columns on narrow terminals, `scripts/install-maya.sh` asks once before running Maya's setup on an existing checkout, and an empty answer at the endpoint context prompt keeps 32768.
 
 ### Fixed
 - `setup/entries.py` keeps only `text` and `image` in a model's `input` (falling back to `text`), so servers advertising `video` such as Maya's `/v1/models` no longer write an invalid `models.json` that made pi warn `Invalid models.json schema` at startup.
 - Esc in the setup menus now goes back one level: an engine's model and weights submenus return to `Which engine?` with the cursor on that engine (also in `./harness config`), and answering `No` to `Continue?` returns to the first menu with the answers kept instead of exiting with `nothing changed`.
+
+## 2.13.1 - 2026-12-16
+
+Valid `models.json` when a server advertises input types pi does not accept.
+
+### Fixed
+- `setup/entries.py` keeps only `text` and `image` in a model's `input` (falling back to `text`), so servers advertising `video` such as Maya's `/v1/models` no longer write an invalid `models.json` that made pi warn `Invalid models.json schema` at startup.
 
 ## 2.13.0 - 2026-12-16
 
@@ -30,7 +42,7 @@ Project Maya support, DeepSeek-V4.1-Flash-1214 q5k-dense overlay and osmos memor
 
 ### Changed
 - Community-benchmark prompts in setup and `./harness tune` say the first yes only measures a row (posting is confirmed after the numbers), name the target repo for the public issue, and accept `yes`/`no`; a typo at the first prompt no longer counts as a final decline.
-- Tune screens across `./harness tune`, the setup tune step, `./harness bench --share` and `./harness config` re-tune now use one layout: a tuning header with an estimated duration, one-line progress with elapsed time, labeled summary rows (`tune`, `system`, `decode`, `prefill`, `streams`, `parallel`) matching the ready screen, and warnings with the rollback command on its own line. The community offer is a menu (tune only or tune plus a row) and the post prompt is a menu (post, view the exact post first, or don't post) instead of raw `y/N` input.
+- `./harness tune` now opens with a `== tuning <engine> · <model> (prefill + decode, <2 min) ==` header instead of starting at the community-matrix question, and `./harness tune`/`./harness bench` show per-request progress in place on a terminal (the same one-line style as the community run).
 - osmos memory headroom preset: `./harness config` -> `osmos memory` switches between the default 8 GiB RAM kept free (14 with the sidecar) and tight 4 GiB (10 with it, about +6% decode); `OSMOS_FILL_GIB` and explicit `fill_gib` in `osmos.json` still win.
 - Maya install preview and confirmation: `scripts/install-maya.sh` prints `--plan` for qwen4 models and asks before running Maya's setup unless `--yes` is passed; the ablation choice is shown in setup's config summary.
 - Taint gate: local-only commands (localhost curl/wget, `/dev/tcp/localhost`, local rsync) no longer trip after outside content, quoted text such as `rm` in a commit message is ignored, and `>/dev/null` or `2>&1` does not count as writing `.env`.
