@@ -1513,21 +1513,24 @@ assert subprocess.run(["bash", gl, "--print-model"], capture_output=True, text=T
 assert h.catalog_id("qwen3.8-27b-q8") == "qwen38-27b-q8" and h.catalog_id("qwen3.8-27b") == "qwen38-27b"  # tune results stay apart
 r = subprocess.run(["bash", gl], capture_output=True, text=True, env=ge)
 assert r.returncode == 1 and "download-qwen38-27b.sh" in r.stderr, r
-# Inkling 2 Mini on gufo: the pinned 0.32.0 is too old (a clear refusal, not a failed load); --check asks gufo's own model list;
-# a newer image (upgrade-gufo.sh sets GUFO_IMAGE) serves it by its installed id from GUFO_MODELS_DIR
+# Inkling 2 Mini on gufo: a too-old pin is refused clearly (not a failed load); --check asks gufo's own model list;
+# default 0.43.0 (or a newer GUFO_IMAGE) serves it by its installed id from GUFO_MODELS_DIR
 gb = os.path.join(gd, "bin"); os.makedirs(gb)
 open(f"{gb}/docker", "w").write('#!/bin/sh\ncase "$*" in *"model list --json"*) echo \'{"models": [{"id": "inkling-2-mini", "components": '
-                                 '[{"install": "required", "installed": true}, {"install": "default", "installed": \'"$GUFO_TEST_DSPARK"\'}]}]}\' ;; *) echo "$@" ;; esac\n')
+                                 '[{"install": "required", "installed": true}, {"install": "default", "installed": \'"$GUFO_TEST_DFLASH"\'}]}]}\' ;; *) echo "$@" ;; esac\n')
 os.chmod(f"{gb}/docker", 0o755)
-ie = dict(ge, GUFO_FAMILY="inkling2-mini", GUFO_MODELS_DIR=f"{gd}/gm", PATH=f"{gb}:{os.environ['PATH']}", GUFO_TEST_DSPARK="false")
+gufo_def = re.search(r"^DEFAULT_VERSION=(\S+)", open(gl).read(), re.M).group(1)
+ie = dict(ge, GUFO_FAMILY="inkling2-mini", GUFO_MODELS_DIR=f"{gd}/gm", PATH=f"{gb}:{os.environ['PATH']}", GUFO_TEST_DFLASH="false")
+open(f"{gd}/harness-pins", "w").write(f"BASE_GUFO_VERSION={gufo_def}\nGUFO_VERSION=0.32.0\n")
 r = subprocess.run(["bash", gl], capture_output=True, text=True, env=ie)
 assert r.returncode == 1 and "needs gufo 0.37.0" in r.stderr and "upgrade-gufo.sh" in r.stderr, r
+os.remove(f"{gd}/harness-pins")
 os.makedirs(f"{gd}/gm")
-assert subprocess.run(["bash", gl, "--check"], capture_output=True, text=True, env=ie).returncode == 1  # the DSpark file is missing
-assert subprocess.run(["bash", gl, "--check"], capture_output=True, text=True, env=dict(ie, GUFO_TEST_DSPARK="true")).returncode == 0
-args = subprocess.run(["bash", gl], capture_output=True, text=True, env=dict(ie, GUFO_IMAGE="gufo:new", GUFO_CTX="65536")).stdout
+assert subprocess.run(["bash", gl, "--check"], capture_output=True, text=True, env=ie).returncode == 1  # the drafter file is missing
+assert subprocess.run(["bash", gl, "--check"], capture_output=True, text=True, env=dict(ie, GUFO_TEST_DFLASH="true")).returncode == 0
+args = subprocess.run(["bash", gl], capture_output=True, text=True, env=dict(ie, GUFO_CTX="65536")).stdout
 assert f"-v {gd}/gm:/models:ro -e GUFO_MODELS_DIR=/models" in args and "-m inkling-2-mini --served-model-name inkling-2-mini" in args, args
-assert "--speculative" not in args, args  # DSpark comes with the installed model
+assert "--speculative" not in args, args  # drafter comes with the installed model
 # Qwen4-35B-A3B on gufo (0.40.0+): shared folder, built-in blk.40 MTP (or sidecar via GUFO_QWEN4_MTP_SIDECAR=1) + mmproj
 gq4_dir = f"{gd}/qwen4"
 gq4_env = dict(ge, GUFO_FAMILY="qwen4-q4", GUFO_QWEN4_DIR=gq4_dir, PATH=f"{gb}:{os.environ['PATH']}")
@@ -1540,9 +1543,11 @@ assert subprocess.run(["bash", gl, "--check"], capture_output=True, text=True, e
 open(f"{gq4_dir}/mmproj-BF16.gguf", "w").close()
 open(f"{gq4_dir}/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf", "w").close()
 assert subprocess.run(["bash", gl, "--check"], capture_output=True, text=True, env=gq4_env).returncode == 0
+open(f"{gd}/harness-pins", "w").write(f"BASE_GUFO_VERSION={gufo_def}\nGUFO_VERSION=0.38.1\n")
 r = subprocess.run(["bash", gl], capture_output=True, text=True, env=gq4_env)
 assert r.returncode == 1 and "needs gufo 0.40.0" in r.stderr and "upgrade-gufo.sh" in r.stderr, r
-gq4_args = subprocess.run(["bash", gl], capture_output=True, text=True, env=dict(gq4_env, GUFO_IMAGE="gufo:0.40", GUFO_CTX="65536")).stdout
+os.remove(f"{gd}/harness-pins")
+gq4_args = subprocess.run(["bash", gl], capture_output=True, text=True, env=dict(gq4_env, GUFO_CTX="65536")).stdout
 assert "-m /models/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf --served-model-name qwen4-q4 --speculative mtp --mmproj /models/mmproj-BF16.gguf" in gq4_args, gq4_args
 # --install names every file (a list after one --include became file names and dropped the shards); the sidecar only when gufo uses it
 open(f"{gb}/hf", "w").write(f'#!/bin/sh\necho "$@" >> {gd}/hf-args\n'); os.chmod(f"{gb}/hf", 0o755)

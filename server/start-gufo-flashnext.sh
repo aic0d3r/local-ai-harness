@@ -53,7 +53,7 @@ elif [ "$FAMILY" = qwen4-q4 ] || [ "$FAMILY" = qwen4 ]; then
   [ "${1:-}" = --print-model ] && { echo "$MDIR/$MODEL_REL"; exit 0; }
   NAME=qwen4-q4; QWEN4=1; SPEC=()
 elif [ "$FAMILY" = inkling2-mini ]; then
-  # Inkling 2 Mini (gufo 0.37.0+): `gufo model install inkling-2-mini` fetches Unsloth's UD-Q4_K_XL, its DSpark drafter and
+  # Inkling 2 Mini (gufo 0.37.0+): `gufo model install inkling-2-mini` fetches Unsloth's UD-Q4_K_XL, its DFlash2 drafter (0.40.0+ replaced DSpark) and
   # the vision projector into MDIR, pinned and SHA-256 checked by gufo, and the server finds them by that id. Not measured here.
   MDIR="${GUFO_MODELS_DIR:-$(dirname "$ENGINE_DIR")/gufo-models}"; MODEL_REL=inkling-2-mini; NAME=inkling-2-mini; SPEC=()
   INKLING=1
@@ -99,8 +99,8 @@ fi
 MDIR=$ENGINE_DIR; MODEL_REL=$GUFO_MODEL; NAME=qwen3.8-flash-next; SPEC=(--speculative mtp --mtp-model "/models/$MTP")
 fi
 # pinned like halogen (0.12.0 measured in docs/ENGINES.md); scripts/upgrade-gufo.sh stores a newer validated pin in harness-pins, not here
-DEFAULT_VERSION=0.32.0  # the tag the digest below was pulled as; ./harness update-check compares against it
-DEFAULT_DIGEST=sha256:9e47025c4dab6b24867e50e9374009a68133a4864b96a85542bff6c1cdbf2b55
+DEFAULT_VERSION=0.43.0  # the tag the digest below was pulled as; ./harness update-check compares against it
+DEFAULT_DIGEST=sha256:c4595aabf4e4222b0daa2966e851ef05612c3bc3704e12569fb838c4ae34cf6d
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../scripts/lib-pins.sh"
 GUFO_IMAGE_SET=${GUFO_IMAGE:+1}
 GUFO_IMAGE=${GUFO_IMAGE:-ghcr.io/gufo-org/toolboxes/gufo-runtime@$(pin_value GUFO_DIGEST "$DEFAULT_DIGEST")}
