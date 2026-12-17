@@ -23,9 +23,10 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import * as piAgent from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { isOutsideContent, subagentSawOutside, ev, isLocalOnlyFetch } from "./harness-profile/index.ts";
+import { isOutsideContent, subagentSawOutside, ev, isLocalOnlyFetch, setBashWrap } from "./harness-profile/index.ts";
 
 
 // shortcut: regex heuristics on the command string. A determined agent can obfuscate around them
@@ -284,20 +285,33 @@ export default function taintGate(pi: ExtensionAPI) {
 		process.env.TAINT_GATE_DISABLED || !hasBwrap()
 			? "off"
 			: sandboxOverride ?? (process.env.TAINT_GATE_SANDBOX ? parseSandboxMode(process.env.TAINT_GATE_SANDBOX) : savedSandbox());
+	const wrapForSandbox = (command: string, cwd: string, bypass = false): string => {
+		const mode = sandboxMode();
+		const activeTaint = !!tainted && !bypass;
+		if (mode === "off" || ((mode === "tainted" || mode === "relaxed") && !activeTaint)) return command;
+		return wrapBwrap(command, cwd, { tainted: activeTaint, relaxed: mode === "relaxed" });
+	};
+	if (hasBwrap()) {
+		setBashWrap((command, cwd, callId) => wrapForSandbox(command, cwd, approvedCalls.delete(String(callId ?? ""))));
+	}
+	// When tool-hardening is present it owns the `bash` tool registration and invokes wrapBash() above;
+	// fall back to registering `bash` directly when taint-gate runs standalone or TOOL_HARDENING_DISABLED=1.
+	const hasToolHardening =
+		!process.env.TOOL_HARDENING_DISABLED &&
+		fs.existsSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "tool-hardening", "index.ts"));
 	const createBashTool = (piAgent as any).createBashTool;
-	if (typeof createBashTool === "function" && typeof (pi as any).registerTool === "function" && hasBwrap()) {
+	if (!hasToolHardening && typeof createBashTool === "function" && typeof (pi as any).registerTool === "function" && hasBwrap()) {
 		const toolsByCwd = new Map<string, any>();
 		const getBash = (dir: string, bypass = false) => {
 			const key = `${dir}\0${bypass ? 1 : 0}`;
 			let t = toolsByCwd.get(key);
 			if (!t) {
 				t = createBashTool(dir, {
-					spawnHook: ({ command, cwd, env }: { command: string; cwd: string; env: Record<string, string | undefined> }) => {
-						const mode = sandboxMode();
-						const activeTaint = !!tainted && !bypass;
-						if (mode === "off" || ((mode === "tainted" || mode === "relaxed") && !activeTaint)) return { command, cwd, env };
-						return { command: wrapBwrap(command, cwd, { tainted: activeTaint, relaxed: mode === "relaxed" }), cwd, env };
-					},
+					spawnHook: ({ command, cwd, env }: { command: string; cwd: string; env: Record<string, string | undefined> }) => ({
+						command: wrapForSandbox(command, cwd, bypass),
+						cwd,
+						env,
+					}),
 				});
 				toolsByCwd.set(key, t);
 			}

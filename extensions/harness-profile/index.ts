@@ -101,6 +101,15 @@ export function subagentSawOutside(details: any): boolean {
 /** true when the session's model is the local engine this harness was set up for (false on cloud hybrid turns) */
 export const isMain = (ctx: any): boolean => ctx?.model?.provider === profile().provider;
 
+export type BashWrapFn = (command: string, cwd: string, callId?: string) => string;
+/** Shared bash command wrapper (e.g. taint-gate bwrap) stored on globalThis so separate extension bundles see it. */
+export const setBashWrap = (fn: BashWrapFn | null) => { (globalThis as any).__harnessBashWrap = fn; };
+export const getBashWrap = (): BashWrapFn | null => (globalThis as any).__harnessBashWrap ?? null;
+export const wrapBash = (command: string, cwd: string, callId?: string): string => {
+	const fn = getBashWrap();
+	return fn ? fn(command, cwd, callId) : command;
+};
+
 // pi loads every extensions/<dir>/index.ts; this one only tags events with the session id, on globalThis since each
 // extension may get its own copy of this module. scripts/harness-events.py splits two sessions in one dir by it.
 export default function (pi: any) {

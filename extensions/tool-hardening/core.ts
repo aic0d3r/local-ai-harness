@@ -1,0 +1,312 @@
+// Pure helpers for tool-hardening: argument normalization, loud missing-arg errors, edit/image
+// formatting, and background-safe POSIX shell execution (adapted from huggingface/oppi findings).
+import { spawn, spawnSync } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
+
+export const DEFAULT_TIMEOUT_S = positiveNum("HARNESS_BASH_TIMEOUT", positiveNum("PI_BASH_TIMEOUT", 300));
+export const MAX_TIMEOUT_S = 24 * 3600;
+export const EDIT_SNIPPET_CHARS = 3_000;
+export const KILL_GRACE_MS = 2_000;
+const MAX_READ_BYTES = 2 * 1024 * 1024; // cap in-memory read so a runaway command cannot OOM the session
+const HEAD_BYTES = 512 * 1024;
+const TAIL_BYTES = 1536 * 1024;
+const SIGINT_BIT = 1n << 1n; // signal 2 -> bit 1 of Linux /proc/<pid>/status SigIgn mask
+
+function positiveNum(envName: string, fallback: number): number {
+	const v = Number(process.env[envName]);
+	return Number.isFinite(v) && v > 0 ? v : fallback;
+}
+
+export const PATH_ALIASES: Record<string, string> = {
+	file_path: "path",
+	filePath: "path",
+	filename: "path",
+	file: "path",
+	absolute_path: "path",
+};
+
+export const EDIT_FIELD_ALIASES: Record<string, string> = {
+	old_string: "oldText",
+	new_string: "newText",
+	old_str: "oldText",
+	new_str: "newText",
+	old: "oldText",
+	new: "newText",
+};
+
+export function aliasArgs(args: unknown, map: Record<string, string>): unknown {
+	if (!args || typeof args !== "object" || Array.isArray(args)) return args;
+	const out: Record<string, unknown> = { ...(args as Record<string, unknown>) };
+	for (const [from, to] of Object.entries(map)) {
+		if (from in out && !(to in out)) out[to] = out[from];
+		if (from in out) delete out[from];
+	}
+	return out;
+}
+
+export function coerceNumericFields(args: unknown, fields: string[]): unknown {
+	if (!args || typeof args !== "object" || Array.isArray(args)) return args;
+	const out = args as Record<string, unknown>;
+	for (const field of fields) {
+		const v = out[field];
+		if (typeof v === "string" && /^\d+(\.\d+)?$/.test(v.trim())) out[field] = Number(v.trim());
+	}
+	return out;
+}
+
+/** Fail loud before schema validation when a required parameter is missing, listing every accepted param. */
+export function requireArgs(tool: string, args: unknown, params: Record<string, string>, required: string[]): unknown {
+	if (!args || typeof args !== "object" || Array.isArray(args)) return args;
+	const given = args as Record<string, unknown>;
+	const missing = required.filter((name) => given[name] === undefined);
+	if (missing.length === 0) return args;
+	const unknown = Object.keys(given).filter((k) => !(k in params));
+	const expected = Object.entries(params)
+		.map(([name, type]) => `${name} (${type}${required.includes(name) ? ", required" : ", optional"})`)
+		.join(", ");
+	throw new Error(
+		`${tool}: missing required argument ${missing.map((m) => `"${m}"`).join(", ")}.` +
+			(unknown.length ? ` Unknown argument ${unknown.map((u) => `"${u}"`).join(", ")}.` : "") +
+			` ${tool} takes: ${expected}.`,
+	);
+}
+
+export function prepareReadArgs(args: unknown): unknown {
+	const aliased = coerceNumericFields(
+		aliasArgs(args, { ...PATH_ALIASES, start_line: "offset", line: "offset", lines: "limit", max_lines: "limit" }),
+		["offset", "limit"],
+	);
+	return requireArgs("read", aliased, { path: "string", offset: "first line, 1-based", limit: "number of lines" }, ["path"]);
+}
+
+export function prepareWriteArgs(args: unknown): unknown {
+	const aliased = aliasArgs(args, { ...PATH_ALIASES, contents: "content", text: "content", data: "content" });
+	return requireArgs("write", aliased, { path: "string", content: "string" }, ["path", "content"]);
+}
+
+export function prepareEditArgs(args: unknown, basePrepare?: (a: unknown) => unknown): unknown {
+	let out = aliasArgs(args, PATH_ALIASES) as Record<string, unknown>;
+	out = aliasArgs(out, EDIT_FIELD_ALIASES) as Record<string, unknown>;
+	if (out && Array.isArray(out.edits)) {
+		out = { ...out, edits: out.edits.map((e) => aliasArgs(e, EDIT_FIELD_ALIASES)) };
+	}
+	if (out && !Array.isArray(out.edits) && typeof out.oldText === "string" && typeof out.newText === "string") {
+		const { oldText, newText, ...rest } = out;
+		out = { ...rest, edits: [{ oldText, newText }] };
+	}
+	const prepared = basePrepare ? basePrepare(out) : out;
+	return requireArgs("edit", prepared, { path: "string", edits: "list of {oldText, newText}" }, ["path", "edits"]);
+}
+
+export function prepareBashArgs(args: unknown): unknown {
+	const aliased = coerceNumericFields(
+		aliasArgs(args, { cmd: "command", script: "command", timeout_seconds: "timeout", timeoutSeconds: "timeout", timeout_sec: "timeout" }),
+		["timeout"],
+	);
+	return requireArgs("bash", aliased, { command: "string", timeout: "seconds" }, ["command"]);
+}
+
+export function labelImageBlocks<T extends { type?: string; text?: string }>(blocks: T[], filePath: string): T[] {
+	return blocks.map((b) =>
+		b.type === "text" && typeof b.text === "string" && b.text.startsWith("Read image file [")
+			? { ...b, text: b.text.replace(/^Read image file \[/, `Image ${filePath} [`) }
+			: b,
+	);
+}
+
+export function formatEditResult(filePath: string, editCount: number, diff?: string): string | undefined {
+	if (!diff) return undefined;
+	const snippet =
+		diff.length > EDIT_SNIPPET_CHARS
+			? `${diff.slice(0, EDIT_SNIPPET_CHARS)}\n[... diff cut; read the file to see the rest]`
+			: diff;
+	return `Edited ${filePath} (${editCount} replacement${editCount === 1 ? "" : "s"}). Changed lines (- old, + new):\n${snippet}`;
+}
+
+export function countLines(text: string): number {
+	return text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+}
+
+export function formatSeconds(s: number): string {
+	return s < 60 ? `${s.toFixed(1)}s` : `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, "0")}s`;
+}
+
+// ---- POSIX background-safe shell execution ----
+
+function groupMembers(pgid: number): number[] {
+	if (existsSync("/proc/self/stat")) {
+		const pids: number[] = [];
+		for (const entry of readdirSync("/proc")) {
+			if (!/^\d+$/.test(entry)) continue;
+			try {
+				const stat = readFileSync(`/proc/${entry}/stat`, "utf8");
+				const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+				if (Number(fields[2]) === pgid) pids.push(Number(entry));
+			} catch {}
+		}
+		return pids;
+	}
+	const ps = spawnSync("ps", ["-A", "-o", "pid=,pgid="], { encoding: "utf8" });
+	return (ps.stdout || "")
+		.split("\n")
+		.map((line) => line.trim().split(/\s+/).map(Number))
+		.filter(([pid, group]) => group === pgid && pid > 0)
+		.map(([pid]) => pid);
+}
+
+/** Non-interactive shells run `&` jobs with SIGINT ignored, and SIG_IGN survives exec (Linux; elsewhere false). */
+function isBackgroundJob(pid: number): boolean {
+	try {
+		const status = readFileSync(`/proc/${pid}/status`, "utf8");
+		const mask = /SigIgn:\s*([0-9a-f]+)/.exec(status)?.[1];
+		return mask !== undefined && (BigInt(`0x${mask}`) & SIGINT_BIT) !== 0n;
+	} catch {
+		return false;
+	}
+}
+
+const sendSignal = (pid: number, sig: NodeJS.Signals) => {
+	try {
+		process.kill(pid, sig);
+	} catch {}
+};
+
+async function stopForeground(pgid: number, exited: () => boolean, graceMs = KILL_GRACE_MS): Promise<void> {
+	sendSignal(-pgid, "SIGINT");
+	const deadline = Date.now() + graceMs;
+	while (!exited() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+	// shortcut: macOS lacks /proc/<pid>/status SigIgn, so only the SIGINT grace protects `&` jobs there
+	for (const pid of groupMembers(pgid)) if (!isBackgroundJob(pid)) sendSignal(pid, "SIGKILL");
+	sendSignal(pgid, "SIGKILL");
+}
+
+function readRange(fd: number, offset: number, length: number): string {
+	const buf = Buffer.alloc(length);
+	let done = 0;
+	while (done < length) {
+		const n = readSync(fd, buf, done, length - done, offset + done);
+		if (n <= 0) break;
+		done += n;
+	}
+	return buf.subarray(0, done).toString("utf8");
+}
+
+export interface ShellRun {
+	exitCode: number | null;
+	signal: NodeJS.Signals | null;
+	timedOut: boolean;
+	aborted: boolean;
+	seconds: number;
+	output: string;
+}
+
+let runSeq = 0;
+
+/**
+ * Run a bash command with file-backed stdout/stderr so background jobs (`&`, nohup, setsid)
+ * neither block completion nor die of SIGPIPE, and survive foreground timeouts.
+ */
+export async function runPosixShell(
+	command: string,
+	cwd: string,
+	timeoutS: number,
+	outDir: string,
+	opts?: { signal?: AbortSignal; onProgress?: (tail: string) => void; killGraceMs?: number },
+): Promise<ShellRun> {
+	mkdirSync(outDir, { recursive: true, mode: 0o700 });
+	const outputFile = join(outDir, `bash-${process.pid}-${Date.now()}-${++runSeq}.log`);
+	const fd = openSync(outputFile, "w", 0o600);
+	const started = Date.now();
+	const child = spawn("bash", ["-c", command], { cwd, detached: true, stdio: ["ignore", fd, fd], env: process.env });
+	closeSync(fd);
+
+	let exited = false;
+	let timedOut = false;
+	let aborted = false;
+	const done = new Promise<{ code: number | null; sig: NodeJS.Signals | null }>((resolve, reject) => {
+		child.once("error", reject);
+		child.once("exit", (code, sig) => {
+			exited = true;
+			resolve({ code, sig });
+		});
+	});
+
+	const pgid = child.pid as number;
+	const timer = setTimeout(() => {
+		timedOut = true;
+		void stopForeground(pgid, () => exited, opts?.killGraceMs ?? KILL_GRACE_MS);
+	}, timeoutS * 1000);
+
+	// Bounded TUI progress preview (at most once per second, last 4 KB) avoids 64 MiB log blowups.
+	let lastSize = 0;
+	const poll = opts?.onProgress
+		? setInterval(() => {
+				try {
+					const sz = statSync(outputFile).size;
+					if (sz <= lastSize) return;
+					lastSize = sz;
+					const readFd = openSync(outputFile, "r");
+					try {
+						const start = Math.max(0, sz - 4096);
+						opts.onProgress?.(readRange(readFd, start, sz - start));
+					} finally {
+						closeSync(readFd);
+					}
+				} catch {}
+			}, 1000)
+		: undefined;
+
+	const onAbort = () => {
+		aborted = true;
+		sendSignal(-pgid, "SIGKILL");
+	};
+	opts?.signal?.addEventListener("abort", onAbort, { once: true });
+
+	try {
+		const { code, sig } = await done;
+		const size = statSync(outputFile).size;
+		const readFd = openSync(outputFile, "r");
+		let output: string;
+		try {
+			if (size <= MAX_READ_BYTES) {
+				output = readRange(readFd, 0, size);
+			} else {
+				const omitted = size - HEAD_BYTES - TAIL_BYTES;
+				output =
+					readRange(readFd, 0, HEAD_BYTES) +
+					`\n[tool-hardening: ${omitted} bytes omitted from huge ${(size / (1024 * 1024)).toFixed(1)} MiB output]\n` +
+					readRange(readFd, size - TAIL_BYTES, TAIL_BYTES);
+			}
+		} finally {
+			closeSync(readFd);
+		}
+		return { exitCode: code, signal: sig, timedOut, aborted, seconds: (Date.now() - started) / 1000, output };
+	} finally {
+		clearTimeout(timer);
+		if (poll) clearInterval(poll);
+		opts?.signal?.removeEventListener("abort", onAbort);
+		// Unlinking while a background job holds the fd keeps the inode alive until it exits, leaking zero files.
+		try {
+			unlinkSync(outputFile);
+		} catch {}
+	}
+}
+
+export function formatBashResult(run: ShellRun, timeoutS: number): { text: string; isError: boolean } {
+	const notes: string[] = [];
+	if (run.aborted) notes.push("[command aborted]");
+	else if (run.timedOut) {
+		notes.push(
+			`[timed out after ${formatSeconds(timeoutS)}: foreground command stopped; background jobs it started are still running. Pass a larger timeout (seconds) or run in the background (nohup CMD > /tmp/NAME.log 2>&1 &).]`,
+		);
+	} else if (run.exitCode !== 0) {
+		notes.push(run.exitCode === null ? `[killed by ${run.signal}]` : `[exit code ${run.exitCode}]`);
+	}
+	if (!run.timedOut && run.seconds >= 30) notes.push(`[took ${formatSeconds(run.seconds)}]`);
+	const body = run.output.trim() === "" ? "(no output)" : run.output.replace(/\n+$/, "");
+	return {
+		text: notes.length ? `${body}\n${notes.join(" ")}` : body,
+		isError: run.aborted || run.timedOut || run.exitCode !== 0,
+	};
+}

@@ -1,0 +1,134 @@
+// run: bun test tests/tool-hardening.test.ts
+import { expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import {
+	EDIT_SNIPPET_CHARS,
+	formatBashResult,
+	formatEditResult,
+	labelImageBlocks,
+	prepareBashArgs,
+	prepareEditArgs,
+	prepareReadArgs,
+	prepareWriteArgs,
+	runPosixShell,
+} from "../extensions/tool-hardening/core.ts";
+
+const isAlive = (pid: number) => {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+test("arg aliases normalize cross-harness names and coerce numeric strings", () => {
+	expect(prepareReadArgs({ file_path: "a.ts", start_line: "10", max_lines: "50" })).toEqual({
+		path: "a.ts",
+		offset: 10,
+		limit: 50,
+	});
+	expect(prepareWriteArgs({ filename: "b.txt", contents: "hello" })).toEqual({
+		path: "b.txt",
+		content: "hello",
+	});
+	expect(prepareEditArgs({ filePath: "c.ts", old_string: "foo", new_string: "bar" })).toEqual({
+		path: "c.ts",
+		edits: [{ oldText: "foo", newText: "bar" }],
+	});
+	expect(prepareEditArgs({ path: "c.ts", edits: [{ old_str: "a", new_str: "b" }] })).toEqual({
+		path: "c.ts",
+		edits: [{ oldText: "a", newText: "b" }],
+	});
+	expect(prepareBashArgs({ cmd: "echo ok", timeoutSeconds: "45" })).toEqual({
+		command: "echo ok",
+		timeout: 45,
+	});
+});
+
+test("missing required args fail loud with unknown and expected params", () => {
+	expect(() => prepareReadArgs({ wrong: 1 })).toThrow(
+		/read: missing required argument "path"\. Unknown argument "wrong"\. read takes: path \(string, required\), offset/,
+	);
+	expect(() => prepareBashArgs({ bogus: "ls" })).toThrow(
+		/bash: missing required argument "command"\. Unknown argument "bogus"\. bash takes: command \(string, required\), timeout/,
+	);
+	expect(() => prepareEditArgs({ path: "a.ts" })).toThrow(/edit: missing required argument "edits"/);
+	expect(() => prepareWriteArgs({ path: "a.ts" })).toThrow(/write: missing required argument "content"/);
+});
+
+test("edit result formats compact diff and caps huge diffs", () => {
+	const short = formatEditResult("a.ts", 2, " 1 -old\n 1 +new");
+	expect(short).toContain("Edited a.ts (2 replacements)");
+	expect(short).toContain("1 +new");
+	expect(formatEditResult("a.ts", 1, "")).toBeUndefined();
+
+	const huge = formatEditResult("a.ts", 1, "x".repeat(EDIT_SNIPPET_CHARS + 500))!;
+	expect(huge).toContain("diff cut; read the file to see the rest");
+	expect(huge.length).toBeLessThan(EDIT_SNIPPET_CHARS + 200);
+});
+
+test("read image blocks are labeled with their file path", () => {
+	const blocks = [
+		{ type: "text", text: "Read image file [image/png]" },
+		{ type: "image", data: "abc" },
+	];
+	expect(labelImageBlocks(blocks, "docs/shot.png")[0].text).toBe("Image docs/shot.png [image/png]");
+	expect(labelImageBlocks([{ type: "text", text: "plain file body" }], "a.txt")[0].text).toBe("plain file body");
+});
+
+test("runPosixShell captures output, exit code, and keeps background jobs alive without SIGPIPE", async () => {
+	if (process.platform === "win32") return;
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "th-"));
+	let bgPid = 0;
+	try {
+		const ok = await runPosixShell("echo hello && echo err >&2", dir, 10, dir);
+		expect(ok.exitCode).toBe(0);
+		expect(ok.timedOut).toBe(false);
+		expect(ok.output).toContain("hello");
+		expect(ok.output).toContain("err");
+		expect(formatBashResult(ok, 10).isError).toBe(false);
+
+		const fail = await runPosixShell("echo bad; exit 7", dir, 10, dir);
+		expect(fail.exitCode).toBe(7);
+		const fmt = formatBashResult(fail, 10);
+		expect(fmt.isError).toBe(true);
+		expect(fmt.text).toContain("[exit code 7]");
+
+		// Background process with no stdout redirect: must neither block return nor die of SIGPIPE
+		const bg = await runPosixShell("sleep 15 & echo $!", dir, 10, dir);
+		expect(bg.exitCode).toBe(0);
+		bgPid = Number(bg.output.trim().split("\n").pop());
+		expect(bgPid).toBeGreaterThan(0);
+		expect(isAlive(bgPid)).toBe(true);
+	} finally {
+		if (bgPid > 0) try { process.kill(bgPid, "SIGKILL"); } catch {}
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("runPosixShell timeout stops foreground command while background job survives", async () => {
+	if (process.platform === "win32") return;
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "th-to-"));
+	let bgPid = 0;
+	try {
+		const pidFile = path.join(dir, "bg.pid");
+		const res = await runPosixShell(`sleep 20 & echo $! > "${pidFile}"; sleep 20`, dir, 0.4, dir, { killGraceMs: 250 });
+		expect(res.timedOut).toBe(true);
+		const fmt = formatBashResult(res, 0.4);
+		expect(fmt.isError).toBe(true);
+		expect(fmt.text).toContain("timed out after");
+		expect(fmt.text).toContain("background jobs it started are still running");
+
+		bgPid = Number(fs.readFileSync(pidFile, "utf8").trim());
+		expect(bgPid).toBeGreaterThan(0);
+		// Give any stray signal a moment to land before verifying survival
+		await new Promise((r) => setTimeout(r, 100));
+		expect(isAlive(bgPid)).toBe(true);
+	} finally {
+		if (bgPid > 0) try { process.kill(bgPid, "SIGKILL"); } catch {}
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
