@@ -3,6 +3,19 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## 2.16.0 - 2026-12-17
+
+Harbor container adapter (`harness_harbor`), repo-gated semantic code search (`search_code`), Go and Node syntax checks, and tighter core tool schemas.
+
+### Added
+- `harness_harbor/` provides a Harbor adapter (`--agent-import-path harness_harbor:LocalAiHarness`) that uploads only container-safe extensions (`tool-hardening`, `tool-trim`, `syntax-guard`, `image-prune`, and `harbor-mode`), applies `HLB_*` model limits, and best-effort installs `semble==0.9.2` when a workspace has 20 or more source files.
+- `harness_harbor/harbor-mode/` adds a compact static headless prompt, append-only 75% and 90% trial time-budget warnings (`HARNESS_TRIAL_TIMEOUT_S`), a soft 3x identical-failure loop notice, and a `search_code` tool (`semble --format text`) registered only on repos with 20 or more source files.
+- `extensions/syntax-guard.ts` adds `gofmt -e` for `.go` files and uses `node --check` for `.js`/`.mjs`/`.cjs` so JS syntax checks work in Node containers without `bun`.
+- `extensions/tool-trim/` supports `TOOL_TRIM_MAX_CHARS` and `TOOL_TRIM_NO_SERENA_NUDGE=1` for container environments without Serena MCP.
+
+### Changed
+- `extensions/tool-hardening/index.ts` trims verbose `read`, `edit`, and `bash` tool descriptions and schema metadata (~194 fewer fixed tokens per call).
+
 ## 2.15.0 - 2026-12-17
 
 Hardened core pi tools (`tool-hardening`), instant cached config menu and GPU detection, automated upstream engine watching, and engine/toolchain bumps across the stack.
