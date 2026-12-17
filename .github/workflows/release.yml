@@ -1,0 +1,85 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*.[0-9]*.[0-9]*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing version tag to publish (e.g. v2.15.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Create GitHub Release from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid version tag: $TAG" >&2
+            exit 1
+          fi
+
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; nothing to do."
+            exit 0
+          fi
+
+          TITLE=$(python3 - "$TAG" <<'PY'
+          import pathlib, re, sys
+
+          tag = sys.argv[1]
+          ver = tag.lstrip("v")
+          path = pathlib.Path("CHANGELOG.md")
+          text = path.read_text(encoding="utf-8") if path.is_file() else ""
+          m = re.search(rf"^## (?:\[{re.escape(ver)}\]|{re.escape(ver)}(?![0-9A-Za-z.-])).*$", text, re.M)
+          if not m:
+              print(tag)
+              sys.exit(0)
+
+          rest = text[m.end():]
+          nxt = re.search(r"^## ", rest, re.M)
+          body = (rest[:nxt.start()] if nxt else rest).strip()
+          if not body:
+              print(tag)
+              sys.exit(0)
+
+          pathlib.Path("release-notes.md").write_text(body + "\n", encoding="utf-8")
+          first = body.splitlines()[0].strip()
+          if first and not first.startswith(("#", "-", "*")):
+              summary = first.replace("`", "").rstrip(".")
+              print(f"{tag} - {summary}")
+          else:
+              print(tag)
+          PY
+          )
+
+          ARGS=(--verify-tag --title "$TITLE")
+          if [[ "$TAG" == *-* ]]; then
+            ARGS+=(--prerelease)
+          fi
+          if [[ -s release-notes.md ]]; then
+            ARGS+=(--notes-file release-notes.md)
+          else
+            ARGS+=(--generate-notes)
+          fi
+
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" "${ARGS[@]}"

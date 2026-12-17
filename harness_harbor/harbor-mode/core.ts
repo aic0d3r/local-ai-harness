@@ -1,0 +1,117 @@
+// Pure helpers for harbor-mode: minimal static benchmark prompt (~230 tokens),
+// append-only wall-clock budget warnings (75% / 90%), and soft doom-loop nudges.
+
+export interface HarborPromptOptions {
+	timeoutS: number;
+	maxOutputChars: number;
+	hasSemble: boolean;
+	contextFiles?: { path: string; content: string }[];
+}
+
+export function buildHarborPrompt(cwd: string, opts: HarborPromptOptions): string {
+	const normCwd = cwd.replace(/\\/g, "/");
+	const lines = [
+		"You are an autonomous coding agent working in a terminal. No one will answer questions: work until the task is completely done, verify the result, then reply with a short summary.",
+		"",
+		"Tools: bash, read, edit, write.",
+		`- bash: each call runs in a fresh shell in ${normCwd} (cd does not carry over). Commands stop after ${opts.timeoutS}s unless you pass timeout (seconds). Output over ${opts.maxOutputChars} chars keeps its head and tail and saves the full log to a file.`,
+		"- Start servers and long jobs in the background: nohup CMD > /tmp/NAME.log 2>&1 & . They keep running after the call returns and after you finish.",
+		"- read: view a file (use offset/limit for long files) or an image.",
+		"- edit: exact-text replacements in one file; batch multiple edits to the same file in one call. Results include the changed lines and immediate syntax checks.",
+		"- write: create or overwrite a file.",
+	];
+	if (opts.hasSemble) {
+		lines.push('- For large repos, use `semble search "<query>" .` via bash to locate relevant code before grepping.');
+	}
+	lines.push("", "Use the facts the task and its files give you (dates, versions, paths, data) over your own assumptions.");
+
+	const parts = [lines.join("\n")];
+	for (const file of opts.contextFiles ?? []) {
+		parts.push(`Instructions from ${file.path}:\n${file.content}`);
+	}
+	parts.push(`Working directory: ${normCwd}`);
+	return parts.join("\n\n");
+}
+
+function fmtDuration(seconds: number): string {
+	const s = Math.max(0, Math.round(seconds));
+	if (s < 60) return `${s}s`;
+	const m = Math.floor(s / 60);
+	const rem = s % 60;
+	return rem === 0 ? `${m}m` : `${m}m${String(rem).padStart(2, "0")}s`;
+}
+
+/**
+ * Append-only wall-clock budget warnings at 75% and 90% of a trial timeout.
+ * Never mutates the system prompt or prior turns, preserving KV prefix cache.
+ */
+export class BudgetTracker {
+	private readonly timeoutMs: number;
+	private readonly startedMs: number;
+	private warned75 = false;
+	private warned90 = false;
+
+	constructor(timeoutS: number, startedMs = Date.now()) {
+		this.timeoutMs = Number.isFinite(timeoutS) && timeoutS > 0 ? timeoutS * 1000 : 0;
+		this.startedMs = startedMs;
+	}
+
+	check(nowMs = Date.now()): string | null {
+		if (this.timeoutMs <= 0) return null;
+		const elapsed = nowMs - this.startedMs;
+		const ratio = elapsed / this.timeoutMs;
+		const leftS = Math.max(0, (this.timeoutMs - elapsed) / 1000);
+		const totalS = this.timeoutMs / 1000;
+		if (ratio >= 0.9 && !this.warned90) {
+			this.warned90 = true;
+			this.warned75 = true;
+			return `[time budget: ~${fmtDuration(leftS)} left of ${fmtDuration(totalS)} — stop exploring and leave your verified solution in a clean state immediately]`;
+		}
+		if (ratio >= 0.75 && !this.warned75) {
+			this.warned75 = true;
+			return `[time budget: ~${fmtDuration(leftS)} left of ${fmtDuration(totalS)} — wrap up exploration, apply final fixes, and verify your solution now]`;
+		}
+		return null;
+	}
+}
+
+function stableStringify(v: unknown): string {
+	if (v === null || typeof v !== "object") return JSON.stringify(v);
+	if (Array.isArray(v)) return `[${v.map(stableStringify).join(",")}]`;
+	const obj = v as Record<string, unknown>;
+	return `{${Object.keys(obj)
+		.sort()
+		.map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`)
+		.join(",")}}`;
+}
+
+/**
+ * Tracks consecutive identical failing tool calls and returns a soft nudge at `threshold` (default 3).
+ * Never aborts the turn (unlike hard-stop guards that prematurely kill recoverable attempts).
+ */
+export class LoopTracker {
+	private lastKey = "";
+	private streak = 0;
+
+	constructor(private readonly threshold = 3) {}
+
+	observe(toolName: string, input: unknown, isError: boolean, errorText = ""): string | null {
+		if (!isError) {
+			this.lastKey = "";
+			this.streak = 0;
+			return null;
+		}
+		const head = errorText.trim().slice(0, 160);
+		const key = `${toolName}\0${stableStringify(input)}\0${head}`;
+		if (key === this.lastKey) {
+			this.streak++;
+		} else {
+			this.lastKey = key;
+			this.streak = 1;
+		}
+		if (this.streak >= this.threshold) {
+			return `[loop notice: this identical ${toolName} call failed ${this.streak} times in a row — stop repeating it, inspect the error closely, and try a different approach]`;
+		}
+		return null;
+	}
+}

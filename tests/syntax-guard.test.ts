@@ -7,6 +7,8 @@ const { checkCommand, jsonError } = await import("../extensions/syntax-guard.ts"
 test("picks a checker by extension and skips vendored paths", () => {
 	expect(checkCommand("/p/a.py")?.[0]).toBe("python3");
 	expect(checkCommand("/p/a.sh")).toEqual(["bash", "-n", "/p/a.sh"]);
+	expect(checkCommand("/p/a.go")).toEqual(["gofmt", "-e", "/p/a.go"]);
+	expect(checkCommand("/p/a.js")).toEqual(["node", "--check", "/p/a.js"]);
 	expect(checkCommand("/p/a.tsx")?.[0]).toBe("bun");
 	expect(checkCommand("/p/a.md")).toBeUndefined();
 	expect(checkCommand("/p/node_modules/x/a.js")).toBeUndefined();
@@ -18,7 +20,7 @@ test("picks a checker by extension and skips vendored paths", () => {
 test("vendored dirs are skipped with Windows backslash paths too", () => {
 	expect(checkCommand("C:\\p\\node_modules\\x\\a.js")).toBeUndefined();
 	expect(checkCommand("C:\\work\\proj\\build\\a.py", "C:\\work\\proj")).toBeUndefined();
-	expect(checkCommand("C:\\p\\redist\\a.js")?.[0]).toBe("bun");
+	expect(checkCommand("C:\\p\\redist\\a.js")?.[0]).toBe("node");
 });
 
 test("json errors are reported, valid json is clean", () => {
@@ -29,7 +31,13 @@ test("json errors are reported, valid json is clean", () => {
 test("checkers really flag broken files", async () => {
 	const dir = (await import("node:fs")).mkdtempSync("/tmp/sg-");
 	const fs = await import("node:fs");
-	const bad: Record<string, string> = { "b.py": "def (:\n", "b.sh": "if then\n", "b.ts": "const x: number = ;\n" };
+	const bad: Record<string, string> = {
+		"b.py": "def (:\n",
+		"b.sh": "if then\n",
+		"b.ts": "const x: number = ;\n",
+		"b.js": "function ( {}\n",
+		"b.go": "package main\nfunc main( {\n",
+	};
 	for (const [name, body] of Object.entries(bad)) {
 		fs.writeFileSync(`${dir}/${name}`, body);
 		const cmd = checkCommand(`${dir}/${name}`)!;

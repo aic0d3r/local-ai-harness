@@ -10,13 +10,16 @@ import { ev } from "./harness-profile/index.ts";
 // same event log as the other extensions; scripts/usage-stats.py counts it
 
 const PY = "import ast,sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])";
-// shortcut: bun's transpiler is the TS/JS parser (node --check fails on ESM .ts); no bun = no TS check.
+// shortcut: bun's transpiler is the TS/JS parser; node --check handles plain JS everywhere (including containers without bun).
 const BUN = ["bun", "build", "--no-bundle"];
+const NODE = ["node", "--check"];
 const CHECKS: Record<string, string[]> = {
 	py: [process.platform === "win32" ? "python" : "python3", "-c", PY], // python3 is only the Store stub on Windows
 	sh: ["bash", "-n"],
 	bash: ["bash", "-n"],
-	ts: BUN, tsx: BUN, mts: BUN, js: BUN, jsx: BUN, mjs: BUN, cjs: BUN,
+	go: ["gofmt", "-e"],
+	ts: BUN, tsx: BUN, mts: BUN, jsx: BUN,
+	js: NODE, mjs: NODE, cjs: NODE,
 };
 const SKIP_PATH = /(^|[\\/])(node_modules|dist|build|vendor)[\\/]/; // whole directory names, matched below the session cwd
 

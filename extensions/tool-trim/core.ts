@@ -2,7 +2,11 @@
 // (errors and final results live there), and the full text is always recoverable from a file.
 
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
-export const LIMITS = { chars: 16_000, lines: 400, head: 60, tail: 140, lineChars: 2_000 };
+const maxChars = (() => {
+	const v = Number(process.env.TOOL_TRIM_MAX_CHARS);
+	return Number.isFinite(v) && v >= 2_000 ? v : 16_000;
+})();
+export const LIMITS = { chars: maxChars, lines: 400, head: 60, tail: 140, lineChars: 2_000 };
 
 export function clean(text: string): string {
 	// carriage-return progress bars: keep only the last frame of each line

@@ -1,0 +1,84 @@
+"""Pure bundle manifest and flag/env builders for the Harbor adapter (importable without `harbor`)."""
+
+from __future__ import annotations
+
+import shlex
+from pathlib import Path, PurePosixPath
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+REMOTE_ROOT = PurePosixPath("/tmp/local-ai-harness")
+
+# Exact repo files uploaded into each Harbor task container.
+# Relative layout mirrors extensions/ so every `../harness-profile/index.ts` import works verbatim.
+BUNDLE_FILES: tuple[tuple[Path, str], ...] = (
+    (REPO_ROOT / "extensions" / "harness-profile" / "index.ts", "harness-profile/index.ts"),
+    (REPO_ROOT / "extensions" / "tool-hardening" / "core.ts", "tool-hardening/core.ts"),
+    (REPO_ROOT / "extensions" / "tool-hardening" / "index.ts", "tool-hardening/index.ts"),
+    (REPO_ROOT / "extensions" / "tool-trim" / "core.ts", "tool-trim/core.ts"),
+    (REPO_ROOT / "extensions" / "tool-trim" / "index.ts", "tool-trim/index.ts"),
+    (REPO_ROOT / "extensions" / "syntax-guard.ts", "syntax-guard.ts"),
+    (REPO_ROOT / "extensions" / "image-prune.ts", "image-prune.ts"),
+    (REPO_ROOT / "harness_harbor" / "harbor-mode" / "core.ts", "harbor-mode/core.ts"),
+    (REPO_ROOT / "harness_harbor" / "harbor-mode" / "index.ts", "harbor-mode/index.ts"),
+)
+
+EXTENSION_ENTRYPOINTS: tuple[str, ...] = (
+    "harbor-mode/index.ts",
+    "tool-hardening/index.ts",
+    "tool-trim/index.ts",
+    "syntax-guard.ts",
+    "image-prune.ts",
+)
+
+DEFAULT_ENV: dict[str, str] = {
+    "HARNESS_BASH_TIMEOUT": "300",
+    "TOOL_TRIM_MAX_CHARS": "12000",
+    "TOOL_TRIM_NO_SERENA_NUDGE": "1",
+    "PI_MAX_HISTORY_IMAGES": "4",
+}
+
+PASSTHROUGH_ENV: tuple[str, ...] = (
+    "HARNESS_BASH_TIMEOUT",
+    "HARNESS_TRIAL_TIMEOUT_S",
+    "HARNESS_HARBOR_NO_SEMBLE",
+    "TOOL_TRIM_MAX_CHARS",
+    "TOOL_TRIM_NO_SERENA_NUDGE",
+    "PI_MAX_HISTORY_IMAGES",
+)
+
+
+def build_extension_flags(remote_root: PurePosixPath = REMOTE_ROOT) -> str:
+    return " ".join(f"--extension {shlex.quote((remote_root / ep).as_posix())}" for ep in EXTENSION_ENTRYPOINTS)
+
+
+def merge_agent_env(overrides: dict[str, str | None], trial_timeout_s: float | int | None = None) -> dict[str, str]:
+    env = dict(DEFAULT_ENV)
+    if trial_timeout_s and trial_timeout_s > 0:
+        env["HARNESS_TRIAL_TIMEOUT_S"] = str(int(trial_timeout_s))
+    for key in PASSTHROUGH_ENV:
+        val = overrides.get(key)
+        if val is not None and val != "":
+            env[key] = str(val)
+    return env
+
+
+def semble_install_command() -> str:
+    """Best-effort install + offline model pre-warm for `semble` during Harbor container setup.
+    Never fails the install if a container lacks Python 3.10+ or wheel build tools."""
+    return (
+        "set +e; "
+        "if ! command -v semble >/dev/null 2>&1; then "
+        "  if command -v uv >/dev/null 2>&1; then uv tool install --quiet semble==0.9.2 || true; "
+        "  elif command -v python3 >/dev/null 2>&1; then "
+        "    python3 -m pip install --quiet --break-system-packages semble==0.9.2 2>/dev/null "
+        "    || python3 -m pip install --quiet --user semble==0.9.2 2>/dev/null || true; "
+        "  fi; "
+        "fi; "
+        'export PATH="$HOME/.local/bin:$PATH"; '
+        "if command -v semble >/dev/null 2>&1; then "
+        "  mkdir -p /tmp/semble-warm && printf 'def warm(): return 1\\n' > /tmp/semble-warm/a.py "
+        "  && semble search warm /tmp/semble-warm >/dev/null 2>&1 || true; "
+        "  rm -rf /tmp/semble-warm; "
+        "fi; "
+        "exit 0"
+    )

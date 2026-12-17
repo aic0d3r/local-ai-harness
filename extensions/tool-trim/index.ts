@@ -53,7 +53,10 @@ export default function toolTrim(pi: ExtensionAPI) {
 				if (before.length > NUDGE_CHARS && event.input?.offset == null && event.input?.limit == null && SOURCE.test(p) && !nudged.has(p)) {
 					nudged.add(p);
 					ev({ c: "tool-trim", k: "nudge", chars: before.length });
-					return { content: [{ type: "text" as const, text: `${before}\n\n[tool-trim: whole-file read of ${before.length} chars. For one function or class next time use mcp__serena__find_symbol / get_symbols_overview, or read with offset/limit.]` }] };
+					const hint = process.env.TOOL_TRIM_NO_SERENA_NUDGE
+						? "For specific sections next time, read with offset/limit."
+						: "For one function or class next time use mcp__serena__find_symbol / get_symbols_overview, or read with offset/limit.";
+					return { content: [{ type: "text" as const, text: `${before}\n\n[tool-trim: whole-file read of ${before.length} chars. ${hint}]` }] };
 				}
 				return;
 			}
