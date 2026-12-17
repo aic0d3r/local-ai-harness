@@ -3,7 +3,7 @@
 
   ./harness setup [--yes] [--no-tune]   wizard: detect -> ask only if ambiguous -> apply -> tune -> verify
   ./harness use <engine>[/<model>]      switch the active engine/model (no restart of servers you started)
-  ./harness tune                        re-run the 1-2 min probe for the active profile
+  ./harness tune                        re-measure speed and limits for the active profile (about 25 s)
   ./harness status                      what is active, is it answering, last tuning
   ./harness up                          start.sh's first step: saved engine up, install refreshed, update notice
   ./harness verify [engine] [model]     ask the engine for a live reply over HTTP; exit 0 only if it answered
@@ -1178,11 +1178,10 @@ def finish(eng, mod, no_tune, launch=False, share=False):
     tuned = saved if no_tune else {}
     if not no_tune:
         solo = _step_tracker is None  # ./harness tune or a config restart: no step header announces the probe
+        use_share = benchmarks.want_share(eng, mod, share)  # yes: one share-v1 run feeds the probe and the post
         if solo:
-            print(f"== tuning {upkeep.versioned_title(eng, mod)} (prefill + decode, <2 min) ==")
-        m = benchmarks.share_measure(eng, mod) if benchmarks.want_share(eng, mod, share) else None  # yes: one share-v1 run feeds the probe and the post
-        if not m and not solo:
-            print(f"== probing {upkeep.versioned_title(eng, mod)} (prefill + decode, <2 min) ==")
+            print(f"== tuning {upkeep.versioned_title(eng, mod)} ({'about 45 s' if use_share else 'about 25 s'}) ==")
+        m = benchmarks.share_measure(eng, mod) if use_share else None
         tuned = benchmarks.tune(eng, mod, m[0]) if m else benchmarks.tune(eng, mod)
         if "error" in tuned:
             print(f"  probe failed ({tuned['error']}) - keeping shipped defaults")
@@ -1190,24 +1189,28 @@ def finish(eng, mod, no_tune, launch=False, share=False):
         else:
             # same engine, model, hardware and method: after an upgrade, the version before it
             was = saved.get("decode_tps") if saved.get("protocol", common.BENCH_ID) == tuned.get("protocol", common.BENCH_ID) else None
-            notes = [line] if (line := benchmarks.parallel_line(eng, tuned)) else []
-            rb_hint = ": ./harness config → rollback restores the version before the upgrade" if upkeep.rollback_pins(eng) else ""
+            notes = []
+            rb_fix = "\nundo: ./harness config -> rollback" if upkeep.rollback_pins(eng) else ""
             best = tuned.get("best_decode_tps") or 0
             if was and tuned["decode_tps"] < 0.95 * was:
-                notes.append(f"  ! decode is {round(100 - 100 * tuned['decode_tps'] / was)}% slower than the last probe ({was} t/s){rb_hint}")
+                notes.append(f"decode is {round(100 - 100 * tuned['decode_tps'] / was)}% slower than the last probe ({was} t/s){rb_fix}")
             elif best and tuned["decode_tps"] < 0.95 * best:
-                notes.append(f"  ! decode is {round(100 - 100 * tuned['decode_tps'] / best)}% slower than best recorded ({best} t/s){rb_hint}")
+                notes.append(f"decode is {round(100 - 100 * tuned['decode_tps'] / best)}% slower than best recorded ({best} t/s){rb_fix}")
             sp = tuned["spread"].get("decode_code", 0)
             if tuned.get("shared"):
-                notes.append(f"  ! another client used {common.ename(eng)} during the probe (an agent session?): these speeds are low. Stop it and re-run ./harness tune")
+                notes.append(f"another client used {common.ename(eng)} during the probe (an agent session?): these speeds are low. Stop it and re-run ./harness tune")
             if tuned["decode_tps"] and sp > 0.25 * tuned["decode_tps"]:  # drafters vary ~18% by text alone: above that, something else
-                notes.append(f"  ! decode varied by {sp} t/s between runs (more than the text alone moves it): if other apps were busy, close them and re-run ./harness tune")
+                notes.append(f"decode varied by {sp} t/s between runs (more than the text alone moves it): if other apps were busy, close them and re-run ./harness tune")
+            rows = benchmarks.parallel_rows(eng, tuned)
             if m:
-                benchmarks.share_post(eng, mod, m, notes)
+                benchmarks.share_post(eng, mod, m, notes, rows)
             else:
-                print(f"  {tuned['prefill_tps']} t/s prefill ({tuned.get('prefill_depth', 8192) // 1024}K prompt), {f'{was} → ' if was else ''}{tuned['decode_tps']} t/s decode (short code{', ' + _hw.mtp_label(tuned['mtp']) if tuned.get('mtp') else ''}), median of {tuned['samples']}")
-                for line in notes:
-                    print(line)
+                print(benchmarks.probe_summary(tuned, was))
+                for row in rows:
+                    print(row)
+                if notes:
+                    print()
+                    benchmarks.print_notes(notes)
         if _step_tracker:
             _step_tracker.done()
     if common.no_pi():
@@ -1326,7 +1329,7 @@ def plan_steps(eng, plan, no_tune=False, upgrade="", loose=(), pins=(), osmos_up
         ("start", None if (plan and upgrade and not (osmos_upgrade_first or strata_upgrade_in_install)) else
          (f"restart {common.ename(eng)} on {common.engine_model_label(eng, common.engine_model(eng))}" if eng in plan["stop"] else f"start {common.ename(eng)}")
          if plan else (f"use the running {common.ename(eng)}" if show_running else None)),
-        ("tune", not (no_tune or tuned) and "measure speed (<2 min)")) if s]
+        ("tune", not (no_tune or tuned) and "measure speed (about 25 s; 45 s with a community row)")) if s]
 
 
 def cmd_setup(a):

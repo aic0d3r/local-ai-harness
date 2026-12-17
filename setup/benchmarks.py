@@ -2,6 +2,9 @@
 import json, os, re, shutil, subprocess, sys, time, urllib.parse, urllib.request, uuid
 import common, entries, hw as _hw, tui, upkeep
 
+def _term_width():
+    return shutil.get_terminal_size().columns if sys.stdout.isatty() else None
+
 def stream_once(port, model_id, prompt, max_tokens, timeout=None, base=None, key=None, timings=None):
     """-> (prompt_tokens, ttft_s, decode_tps) for one streamed chat completion. Decode counts tokens, not chunks: an
     engine that drafts (osmos, halogen/gufo with a drafter) verifies several tokens per chunk, and counting chunks
@@ -50,9 +53,10 @@ def tune(engine, model_id, measured=None):
         res["prefill_tps"] = round(next((v for k, v in cells.items() if k.startswith("prefill_")), 0))
         res["decode_tps"] = cells["decode_code"]
         res["samples"], res["spread"], res["shared"] = b["runs"], b["spread"], b["shared"]
-    tty = sys.stdout.isatty()
+    tty, t0 = sys.stdout.isatty(), time.monotonic()
     def _stream_prog(b):
-        print(f"\r\033[K  probing parallel streams ({b} at once)…", end="", flush=True)
+        s = f"{b} stream{'s' if b != 1 else ''}"
+        print(f"\r\033[K  parallel: testing {s} · {int(time.monotonic() - t0)}s elapsed…", end="", flush=True)
     try:
         res["streams"], res["streams_tps"] = pick_streams(lambda b: aggregate_tps(engine, model_id, b), progress=_stream_prog if tty else None)
     except Exception:
@@ -113,20 +117,27 @@ def auto_parallel(eng, streams):
     return min(4, n) if eng == "osmos" else n
 
 
-def parallel_line(eng, tuned):
-    """One-line parallel summary shown under single-stream results, or '' when only 1 stream scaled."""
+def parallel_rows(eng, tuned):
+    """Labeled parallel summary rows shown under single-stream results, empty when only 1 stream scaled."""
     n, tps = tuned.get("streams", 1), tuned.get("streams_tps")
     if n <= 1 or not tps:
-        return ""
+        return []
     par = common.jget(common.EXTRAS, {}).get("parallel", "auto")
     sub = f"auto={auto_parallel(eng, n)}" if par == "auto" else str(par)
-    return f"  parallel: {n} streams -> {tps} t/s total ({tps / n:.1f}/stream) · subagents {sub} (./harness config -> parallel)"
+    w = _term_width()
+    return [tui.summary_row("streams", f"{n} streams -> {tps} t/s total ({tps / n:.1f}/stream)", w),
+            tui.summary_row("parallel", f"subagents {sub}  (./harness config -> parallel)", w)]
+
+
+def parallel_line(eng, tuned):
+    """The parallel rows as one string (empty when only 1 stream scaled)."""
+    return "\n".join(parallel_rows(eng, tuned))
 
 
 def bench_streams(engine, model_id, runs=3, counts=None, gain=1.15):
     """Parallel decode sweep: counts=None auto-ramps 1/2/4/8 (stopping when doubling adds <15%); explicit counts runs all."""
     import statistics
-    tty, auto = sys.stdout.isatty(), counts is None
+    tty, auto, t0 = sys.stdout.isatty(), counts is None, time.monotonic()
     levels = (1, 2, 4, 8) if auto else tuple(counts)
     aggregate_tps(engine, model_id, 1, tokens=64)  # warm-up
     rows, best_b, best_tps, prev = {}, None, 0.0, None
@@ -134,7 +145,7 @@ def bench_streams(engine, model_id, runs=3, counts=None, gain=1.15):
         for b in levels:
             vals = []
             for i in range(runs):
-                msg = f"  {b} stream{'s' if b != 1 else ''} ({i + 1}/{runs})"
+                msg = f"  {b} stream{'s' if b != 1 else ''} ({i + 1}/{runs}) · {int(time.monotonic() - t0)}s elapsed"
                 print(f"\r\033[K{msg}…" if tty else msg, end="" if tty else "\n", flush=True)
                 vals.append(aggregate_tps(engine, model_id, b))
             med = round(statistics.median(vals), 1)
@@ -225,12 +236,12 @@ def bench(engine, model_id, runs=3, depths=(2048, 8192, 32768), quick=False):
     port, ctx = common.PROFILES["engines"][engine]["port"], _hw.engine_ctx(engine)
     depths = [d for d in ((8192, 2048) if quick else depths) if not ctx or d * 2 <= ctx][:1 if quick else None]
     busy = []  # another client's requests between ours: an agent on the same engine halves decode
-    tty, step = sys.stdout.isatty(), [0]
+    tty, step, t0 = sys.stdout.isatty(), [0], time.monotonic()
     total = 2 + (runs + (1 if depths else 0) if quick else runs * (2 + 2 * len(depths)))
     def s(p, n, label):
         if tty:  # one line redrawn in place, like --share
             step[0] += 1
-            print(f"\r\033[K  {step[0]}/{total} {label}…", end="", flush=True)
+            print(f"\r\033[K  {step[0]}/{total} {label} · {int(time.monotonic() - t0)}s elapsed…", end="", flush=True)
         busy.append(server_busy(f"http://127.0.0.1:{port}", None))
         return stream_once(port, model_id, p, n, 300 if quick else 900)
     try:
@@ -411,11 +422,12 @@ def share_bench(base, key, model_id, ctx):
     (another machine's server)."""
     import statistics
     used, busy = [], []  # per measured call: did the server time it itself; did another client have requests running
-    tty, step = sys.stdout.isatty(), [0]
+    tty, step, t0 = sys.stdout.isatty(), [0], time.monotonic()
 
     def s(p, mt, label, kind="predicted"):
         step[0] += 1  # one line redrawn in place on a terminal, plain lines when piped
-        msg = f"  {step[0]}/{max(9, step[0])} {label}"  # 9: warm-up, 3 code, 3 prose, prefill, decode at depth (a 4k fallback adds one)
+        # 9: warm-up, 3 code, 3 prose, prefill, decode at depth (a 4k fallback adds one)
+        msg = f"  {step[0]}/{max(9, step[0])} {label} · {int(time.monotonic() - t0)}s elapsed"
         print(f"\r\033[K{msg}…" if tty else msg, end="" if tty else "\n", flush=True)
         busy.append(server_busy(base, key))
         t = {}
@@ -478,28 +490,59 @@ def share_payload(r, fp, engine, model_id, ctx):
 
 
 def share_summary(p):
-    """Two lines a person reads before posting; v at the prompt shows the exact post."""
-    return (f"  {p['gpu']}, {p['memory']} · {p['engine']} · {p['model']}{' (abliterated)' if p['weights'] == 'abliterated' else ''} · {p['status']}\n"
-            f"  decode {p['decode']} t/s code, {p['decode_prose']} prose, {p['decode_at_depth']} after {p['depth'] // 1024}K · prefill {p['prefill']} t/s")
+    """Labeled summary rows a person reads before posting; 'View exact post' shows the table and JSON."""
+    w, d = _term_width(), f"{p['depth'] // 1024}K"
+    abl = " (abliterated)" if p["weights"] == "abliterated" else ""
+    return "\n".join((
+        tui.summary_row("tune", f"{p['status']} · measured {p['when']}", w),
+        tui.summary_row("system", f"{p['gpu']}, {p['memory']} · {p['engine']} · {p['model']}{abl}", w),
+        tui.summary_row("decode", f"{p['decode']} t/s code · {p['decode_prose']} prose · {p['decode_at_depth']} after {d}", w),
+        tui.summary_row("prefill", f"{p['prefill']} t/s at {d}", w),
+    ))
+
+
+def probe_summary(tuned, was=None):
+    """Labeled summary rows for a quick probe result; was: the decode before it, when there is one."""
+    w = _term_width()
+    parts = ["short code"] + ([_hw.mtp_label(tuned["mtp"])] if tuned.get("mtp") else []) + ([f"median of {tuned['samples']}"] if tuned.get("samples") else [])
+    dec = f"{tuned['decode_tps']} t/s ({', '.join(parts)})"
+    if was:
+        dec = f"{was} → {dec}"
+    return "\n".join((
+        tui.summary_row("tune", f"{'partial' if tuned.get('shared') else 'complete'} · measured {tuned.get('when', 'now')}", w),
+        tui.summary_row("decode", dec, w),
+        tui.summary_row("prefill", f"{tuned['prefill_tps']} t/s at {tuned.get('prefill_depth', 8192) // 1024}K", w),
+    ))
+
+
+def print_notes(notes):
+    """Warnings under a tune or share summary; a note's second line is the fix."""
+    for n in notes:
+        msg, _, fix = n.partition("\n")
+        print(f"  {tui.paint('33', '!')} {msg}")
+        if fix:
+            print(tui.paint("2", f"    {fix}"))
+
+
+POST_NO, POST_VIEW, POST_YES = "Don't post", "View the exact post first", "Post as a public GitHub issue"
 
 
 def ask_post(payload, table):
-    """Post only on an explicit yes, which also attests it was measured here; v shows the exact post first. True when sent."""
+    """Post only on an explicit choice, which also attests it was measured here; viewing shows the exact post first. True when sent."""
     if not sys.stdin.isatty():
         return False
-    q = (f"Post this row to {SHARE_REPO} as a public GitHub issue? It states the run was measured on this machine;\n"
-         "  the row holds no identifying data, but like any issue it shows the GitHub account that opens it. [y/N, v = view the exact post] ")
+    q = f"Post this row to {SHARE_REPO} as a public GitHub issue?"
+    notes = ("It states the run was measured on this machine; the row holds no identifying data.",
+             "Like any issue, it shows the GitHub account that opens it.")
     while True:
-        a = input(q).strip().lower()
-        if a == "v":
+        a = tui.choose(q, [POST_NO, POST_VIEW, POST_YES], False, esc=POST_NO, notes=notes)
+        if a == POST_VIEW:
             print("\n" + table + "\n\n" + json.dumps(payload) + "\n")
-        elif a in ("y", "yes"):
+        elif a == POST_YES:
             print("  " + publish_share(payload, table))
             return True
-        elif a in ("", "n", "no"):
-            return False
         else:
-            print("  y, n or v")
+            return False
 
 
 def publish_share(payload, table):
@@ -577,6 +620,9 @@ def share_pref():
         return ""
 
 
+TUNE_ONLY, TUNE_SHARE = "Tune only (about 25 s)", "Tune + community row (about 45 s)"
+
+
 def want_share(eng, mod, always=False):
     """Before a probe: offer the community run instead (one ~45 s share-v1 run feeds the probe and the post). Asks once per
     engine+model (the answer is kept); always (./harness tune, asked for by hand) asks every time. Never without a terminal or
@@ -591,11 +637,11 @@ def want_share(eng, mod, always=False):
     seen[k] = {"a": "asked", "ver": ver}
     common.jput(f, seen)
     again = f"Engine updated ({st['ver']} -> {ver}). " if st.get("a") == "posted" and st.get("ver") != ver else ""
-    q = (f"\n{again}Also measure a row for the community benchmark matrix? ~45 s instead of ~25 s;\n"
-         "  you see the numbers before anything is posted, and the row holds no identifying data. [y/N] ")
-    while (a := input(q).strip().lower()) not in ("", "n", "no", "y", "yes"):
-        print("  y or n, Enter for no")
-    if a not in ("y", "yes"):
+    q = "Also measure a row for the community benchmark matrix?"
+    notes = ([again.strip()] if again else []) + [
+        "About 45 s instead of about 25 s; one run feeds both your tune result and the row.",
+        "You see the numbers before anything is posted. The row holds no identifying data."]
+    if tui.choose(q, [TUNE_ONLY, TUNE_SHARE], False, notes=notes) != TUNE_SHARE:
         seen[k] = {"a": "declined", "ver": ver}
         common.jput(f, seen)
         return False
@@ -603,14 +649,13 @@ def want_share(eng, mod, always=False):
 
 
 def share_measure(eng, mod):
-    """The share-v1 run on one of our engines, with a header: (result, engine label, model id, window), None if it failed."""
+    """The share-v1 run on one of our engines: (result, engine label, model id, window), None if it failed."""
     port = common.PROFILES["engines"][eng]["port"]
     ids = _hw.served_models(port, eng)
     if not ids:
         return print("  the engine is not answering; probing without the community run")
     mid = mod if mod in ids else ids[0]
     ctx, label = budget(eng, mid)[0], f"{common.ename(eng)} {upkeep.installed_version(eng)}".strip()
-    print(f"== probing {upkeep.versioned_title(eng, mod)} for the speed line and the community matrix (~45 s) ==")
     try:
         r = share_bench(f"http://127.0.0.1:{port}", common.engine_key(eng), mid, ctx)
         return {**r, "quant": engine_weights(eng, r["quant"]), "weights": weights_of(eng, mid), **({"mtp": m} if (m := _hw.mtp_head(eng, mid)) else {})}, label, mid, ctx
@@ -618,14 +663,17 @@ def share_measure(eng, mod):
         return print(f"  the run stopped ({e}); probing without it")
 
 
-def share_post(eng, mod, m, notes=()):
-    """Print the community summary, any local probe notes, then the post prompt; a post is remembered per engine version."""
+def share_post(eng, mod, m, notes=(), rows=()):
+    """Print the community summary, parallel rows, any local probe notes, then the post prompt; a post is remembered per engine version."""
     r, label, mid, ctx = m
     fp = fingerprint()
     payload = share_payload(r, fp, label, mid, ctx)
     print(share_summary(payload))
-    for line in notes:
-        print(line)
+    for row in rows:
+        print(row)
+    if notes:
+        print()
+        print_notes(notes)
     if ask_post(payload, share_row(r, fp, label, mid, ctx)):
         f, k = os.path.join(common.AGENT, "harness-share.json"), _hw.hw_key(eng, mod)
         common.jput(f, {**common.jget(f, {}), k: {"a": "posted", "ver": upkeep.installed_version(eng)}})
@@ -666,10 +714,11 @@ def cmd_share(a):
         r["quant"], r["weights"] = engine_weights(eng, r["quant"]), weights_of(eng, mid)
         if m := _hw.mtp_head(eng, mid):
             r["mtp"] = m
+    notes = []
     if r["shared"]:
-        print("  ! another client had requests running on the server during the run (an agent session?): the speeds are low and the row is marked partial. Stop it and re-run.")
+        notes.append("another client had requests running on the server during the run (an agent session?): the speeds are low and the row is marked partial. Stop it and re-run.")
     if r["prompt_tokens"] and r["prompt_tokens"] < r["depth"] // 2:
-        print(f"  ! the server read only {r['prompt_tokens']} of ~{r['depth']} tokens: it cuts long prompts (Ollama: OLLAMA_CONTEXT_LENGTH=32768). Fix that and re-run before posting.")
+        notes.append(f"the server read only {r['prompt_tokens']} of ~{r['depth']} tokens: it cuts long prompts (Ollama: OLLAMA_CONTEXT_LENGTH=32768). Fix that and re-run before posting.")
     f = os.path.join(common.AGENT, "harness-bench.json")
     c = common.jget(f, {})
     c[f"{SHARE_ID}|{mid}|{r['when']} {time.strftime('%H:%M')}"] = r
@@ -677,6 +726,9 @@ def cmd_share(a):
     fp = fingerprint()
     payload, table = share_payload(r, fp, label, mid, ctx), share_row(r, fp, label, mid, ctx)
     print(share_summary(payload))
+    if notes:
+        print()
+        print_notes(notes)
     if not sys.stdin.isatty():  # piped: the exact row and JSON, to paste by hand
         print("\n" + table + "\n" + json.dumps(payload))
     if not ask_post(payload, table):

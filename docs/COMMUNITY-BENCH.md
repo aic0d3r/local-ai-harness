@@ -17,10 +17,11 @@ run on real Windows yet; a report either way helps.
 
 A server that wants a key: `--key`, or `HARNESS_ENDPOINT_KEY` in the environment. Close other GPU work first.
 
-You may not need to run it by hand. Before `./harness setup` or `./harness tune` probes a model, it asks whether to measure
-a community-matrix row as well. A yes runs this benchmark in place of the probe (about 45 s instead of 25), so one run
-sets the speed line and supplies the row; you still see the result and confirm before it is posted. Setup asks once per engine and model, and again after an engine upgrade if you
-posted before; `./harness tune` asks every time. Turn the question off in `./harness config` (bench sharing) or with
+You may not need to run it by hand. Before `./harness setup` or `./harness tune` probes a model, a menu offers tune only
+(about 25 s) or tune plus a community row (about 45 s). The second choice runs this benchmark in place of the probe, so
+one run sets the speed line and supplies the row. After the numbers appear, a second menu lets you post the row, view
+the exact post first, or decline. Setup asks once per engine and model, and again after an engine upgrade if you posted
+before; `./harness tune` asks every time. Turn the offer off in `./harness config` (bench sharing) or with
 `HARNESS_NO_SHARE=1`.
 
 ## What it measures (`share-v1`)
@@ -66,9 +67,10 @@ Each row also carries a status:
 
 ## Post it
 
-The run prints a two-line summary, then asks; `v` at that prompt shows the exact table and JSON that would be posted. Only a yes posts, and that yes also states
-you measured it on this machine. The post is a GitHub issue titled `[bench] ...` under your GitHub name, opened with
-`gh` when you are logged in, else from a prefilled browser page that you submit yourself.
+The run prints labeled summary rows, then opens a menu: post the row, view the exact table and JSON first, or don't
+post. Only the post choice publishes it, and that choice also states you measured it on this machine. The post is a
+GitHub issue titled `[bench] ...` under your GitHub name, opened with `gh` when you are logged in, else from a
+prefilled browser page that you submit yourself.
 
 An Action checks the JSON and appends the row to `data/community-bench.jsonl`. It then regenerates
 [COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md) and the README's hardware lines, and closes the issue. It rejects rows with

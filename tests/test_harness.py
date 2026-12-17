@@ -827,7 +827,7 @@ h.jput(os.path.join(AGENT, "harness-tuned.json"), {h.hw_key("osmos", "osmos-inkl
 out = io.StringIO()
 with contextlib.redirect_stdout(out), contextlib.suppress(SystemExit):
     h.finish("osmos", "osmos-inkling-2-mini", False)
-assert "31.8 → 25.0 t/s decode" in out.getvalue() and "21% slower" in out.getvalue() and "rollback" in out.getvalue(), out.getvalue()
+assert "31.8 → 25.0 t/s" in out.getvalue() and "21% slower" in out.getvalue() and "rollback" in out.getvalue(), out.getvalue()
 for n, f in saved.items():
     setattr(h, n, f)
 h.engine_log = real_log
@@ -2166,55 +2166,59 @@ assert notes == ["harness v1.10.0 is out: run ./setup.sh to update"], notes
 h.REPO, h.AGENT, h.ask_yn, h.sys.stdin, h.notice = real
 print("ok: detect, model-info, recommend, update-check, refresh, status, monitor, up, use, tune, config, report")
 
-# want_share: asks once; declined is final; posted asks again only for a new engine version; the config toggle silences it
-import builtins
-real = h.AGENT, h.sys.stdin, h.sys.stdout, h.installed_version, builtins.input, h.served_models
+# want_share: asks with a menu once; declined is final; posted asks again only for a new engine version; the config toggle silences it
+real = h.AGENT, h.sys.stdin, h.sys.stdout, h.installed_version, h.tui.choose, h.served_models
 h.AGENT = tempfile.mkdtemp()
 h.sys.stdin = h.sys.stdout = types.SimpleNamespace(isatty=lambda: True, write=lambda s: len(s), flush=lambda: None)
-asked = []
-builtins.input = lambda p="": asked.append(p) or "n"
+asked, choice = [], h.benchmarks.TUNE_ONLY
+def fake_choose(q, options, yes=False, **kw):
+    asked.append((q, options, kw))
+    return choice
+h.tui.choose = fake_choose
 h.installed_version = lambda e: "v1"
 assert h.want_share("halogen", "m") is False and h.want_share("halogen", "m") is False
 assert len(asked) == 1, asked  # declined: never again on its own
-assert "no identifying data" in asked[0], asked[0]
+assert asked[0][1] == [h.benchmarks.TUNE_ONLY, h.benchmarks.TUNE_SHARE] and "no identifying data" in " ".join(asked[0][2].get("notes", ())), asked[0]
 h.want_share("halogen", "m", always=True); assert len(asked) == 2  # ./harness tune asks anyway
 asked.pop()
 k = h.hw_key("halogen", "m")
 h.jput(f"{h.AGENT}/harness-share.json", {k: {"a": "posted", "ver": "v1"}})
 h.want_share("halogen", "m"); assert len(asked) == 1  # posted, same version
 h.installed_version = lambda e: "v2"
-h.want_share("halogen", "m"); assert len(asked) == 2 and "v1 -> v2" in asked[1], asked  # new version
+h.want_share("halogen", "m"); assert len(asked) == 2 and "v1 -> v2" in asked[1][2].get("notes", [""])[0], asked  # new version
 h.jput(f"{h.AGENT}/harness-share.json", {k: {"a": "asked", "ver": "v2"}})
 h.want_share("halogen", "m"); assert len(asked) == 3  # never answered: ask again
 open(f"{h.AGENT}/harness-share-pref", "w").write("0\n")
 h.jput(f"{h.AGENT}/harness-share.json", {})
 h.want_share("halogen", "m"); assert len(asked) == 3  # config says off
 os.remove(f"{h.AGENT}/harness-share-pref")
-# a typo asks again instead of counting as a final decline; "yes" also works
 h.jput(f"{h.AGENT}/harness-share.json", {})
-answers = iter(["maybe", "yes"])
-builtins.input = lambda p="": next(answers)
+choice = h.benchmarks.TUNE_SHARE
 assert h.want_share("halogen", "m", always=True) is True
-# ask_post: v shows the exact post and asks again; the prompt names the repo; typo re-asks
-prompts = []
-seq = iter(["v", "yes"])
-builtins.input = lambda p="": prompts.append(p) or next(seq)
+# ask_post: viewing shows the exact post and asks again; the menu names the repo and the attestation
+post_calls = []
+seq = iter([h.benchmarks.POST_VIEW, h.benchmarks.POST_YES])
+def fake_post_choose(q, options, yes=False, **kw):
+    post_calls.append((q, options, kw))
+    return next(seq)
+h.tui.choose = fake_post_choose
 saved_publish = h.publish_share
 h.publish_share = lambda payload, table: "sent"
 with contextlib.redirect_stdout(io.StringIO()) as post_out:
     assert h.ask_post({"x": 1}, "| table |") is True
-assert "| table |" in post_out.getvalue() and "aic0d3r/local-ai-harness" in prompts[0] and len(prompts) == 2
-prompts.clear()
-answers = iter(["what", "n"])
-builtins.input = lambda p="": prompts.append(p) or next(answers)
-assert h.ask_post({"x": 1}, "| table |") is False and len(prompts) == 2
-builtins.input, h.publish_share = (lambda p="": "y" if "matrix" in p else "n"), saved_publish
+assert "| table |" in post_out.getvalue() and "aic0d3r/local-ai-harness" in post_calls[0][0] and any(
+    "measured on this machine" in n for n in post_calls[0][2].get("notes", ())) and len(post_calls) == 2
+post_calls.clear()
+h.tui.choose = lambda q, options, yes=False, **kw: post_calls.append((q, options, kw)) or h.benchmarks.POST_NO
+assert h.ask_post({"x": 1}, "| table |") is False and len(post_calls) == 1
+h.publish_share = saved_publish
 # a yes: one share-v1 run feeds the probe (tune) and the post; no second probe
-builtins.input = lambda p="": "y" if "matrix" in p else "n"
 m = ({"decode": 80.0, "decode_prose": 55.0, "prefill": 2000.0, "depth": 16384, "shared": False, "runs": {"decode": [78.0, 80.0, 95.0]}}, "CIRU", "m", 0)
 steps = []
 saved_fns = {n: getattr(h, n) for n in ("share_measure", "share_post", "bench", "no_pi", "verified", "engine_ctx")}
-h.share_measure, h.share_post = (lambda e, mo: steps.append("measure") or m), (lambda e, mo, x, notes=(): steps.append("post"))
+saved_ws = h.benchmarks.want_share
+h.benchmarks.want_share = lambda e, mo, always=False: True
+h.share_measure, h.share_post = (lambda e, mo: steps.append("measure") or m), (lambda e, mo, x, notes=(), rows=(): steps.append("post"))
 h.bench = lambda *a, **k: steps.append("bench")
 h.engine_ctx, h.no_pi, h.verified = (lambda e: 0), (lambda: True), (lambda e: True)
 class Tty(io.StringIO):
@@ -2228,7 +2232,8 @@ assert "varied" not in out.getvalue()  # 78-95 across 3 different texts is by de
 assert "t/s prefill (" not in out.getvalue(), out.getvalue()  # the community summary replaces the probe line
 assert "prefill at 16K" in h.speed_line("halogen", "m", t)
 for n, fn in saved_fns.items(): setattr(h, n, fn)
-h.AGENT, h.sys.stdin, h.sys.stdout, h.installed_version, builtins.input, h.served_models = real
+h.benchmarks.want_share = saved_ws
+h.AGENT, h.sys.stdin, h.sys.stdout, h.installed_version, h.tui.choose, h.served_models = real
 print("ok: share offer asks once, again on a new engine version, off by config")
 
 # share payload: quant from the model id; ingest: validate, reporter, duplicates, outlier flag, medians, README block, /remove
@@ -2717,14 +2722,15 @@ assert h.benchmarks.pick_streams(rate({1: 95, 2: 150, 4: 190, 8: 240})) == (8, 2
 assert h.benchmarks.auto_parallel("llamacpp", 8) == 7 and h.benchmarks.auto_parallel("llamacpp", 4) == 3 and h.benchmarks.auto_parallel("llamacpp", 1) == 1
 assert h.benchmarks.auto_parallel("osmos", 8) == 4 and h.benchmarks.auto_parallel("osmos", 4) == 3 and h.benchmarks.auto_parallel("osmos", 1) == 1
 assert h.benchmarks.parallel_line("llamacpp", {"streams": 1, "streams_tps": 100.0}) == ""
-assert "parallel: 8 streams -> 366.5 t/s total (45.8/stream) · subagents auto=7" in h.benchmarks.parallel_line("llamacpp", {"streams": 8, "streams_tps": 366.5})
+assert "8 streams -> 366.5 t/s total (45.8/stream)" in h.benchmarks.parallel_line("llamacpp", {"streams": 8, "streams_tps": 366.5})
+assert "subagents auto=7" in h.benchmarks.parallel_line("llamacpp", {"streams": 8, "streams_tps": 366.5})
 h.jput(os.path.join(h.AGENT, "harness-profile.json"), {})
 h.apply("llamacpp", "Qwen3-8B", {"streams": 4})
 assert h.jget(os.path.join(h.AGENT, "harness-profile.json"))["streams"] == 4
 h.apply("llamacpp", "Qwen3-8B", {})
 assert "streams" not in h.jget(os.path.join(h.AGENT, "harness-profile.json"))
 
-# finish(..., share=True) prints share_summary BEFORE parallel_line BEFORE ask_post
+# finish(..., share=True) prints share summary BEFORE parallel rows BEFORE ask_post
 saved_ord = (h.benchmarks.share_measure, h.benchmarks.want_share, h.benchmarks.aggregate_tps,
              h.benchmarks.fingerprint, h.benchmarks.ask_post, h.common.no_pi, h.verified, h._hw.engine_ctx)
 try:
@@ -2745,7 +2751,7 @@ try:
     with contextlib.redirect_stdout(io.StringIO()) as out_ord:
         h.finish("llamacpp", "Qwen3-8B", False, share=True)
     txt_ord = out_ord.getvalue()
-    i_sum, i_par = txt_ord.index("decode 155.1 t/s code"), txt_ord.index("parallel: 8 streams -> 366.5 t/s total (45.8/stream)")
+    i_sum, i_par = txt_ord.index("155.1 t/s code"), txt_ord.index("8 streams -> 366.5 t/s total (45.8/stream)")
     assert i_sum < i_par and events == ["ask_post"], (i_sum, i_par, events, txt_ord)
 finally:
     (h.benchmarks.share_measure, h.benchmarks.want_share, h.benchmarks.aggregate_tps,
