@@ -7,7 +7,7 @@
 #   gufo                       cannot load qwen35moe at all
 # The drafter is the model's own MTP layer (blk.40.nextn.* in the GGUF), so no second model and no extra download:
 # --spec-type draft-mtp is llama.cpp's MTP path (upstream PR #22673) and --spec-draft-n-max 2 was the best of 2 / 3 here.
-# Image: ghcr.io/halo-box/strix-llama.cpp:server-vulkan-b13672 (Halobox v1.2.0), the Vulkan build of github.com/halo-box/strix-llama.cpp (the Strix Halo fork that absorbed the older
+# Image: ghcr.io/halo-box/strix-llama.cpp:server-vulkan-b13753 (Halobox v1.2.0 + 81 commits), the Vulkan build of github.com/halo-box/strix-llama.cpp (the Strix Halo fork that absorbed the older
 # strix-halo-llamacpp work); it bundles Mesa RADV, so the host needs only the amdgpu driver. LLAMACPP_BACKEND=rocm runs
 # the same build's ROCm image instead (v1.1.0 notes: faster prefill, slower decode than Vulkan on Strix Halo).
 # The GGUF: $QWEN36_GGUF, else a known models folder, else the copy Strata's Docker volume already downloaded (no move).
@@ -32,8 +32,8 @@ PORT=${QWEN36_PORT:-8080}  # not plain PORT: an exported PORT=3000 would move it
 CTX=${QWEN36_CTX:-131072}
 SPEC=${QWEN36_SPEC:-2}
 BATCH=${QWEN36_BATCH:-2048}
-VULKAN_IMAGE=ghcr.io/halo-box/strix-llama.cpp@sha256:c6f9d90471e8df2839b4ea73c9d6a933a73578112e2d2a4891a30699752b695c  # server-vulkan-b13672 (Halobox v1.2.0)
-ROCM_IMAGE=ghcr.io/halo-box/strix-llama.cpp@sha256:e5a9396b14e2662a393e77be038af6367fe8f54e8d285d423bb09b04feb77e5f    # server-rocm-b13672 (Halobox v1.2.0)
+VULKAN_IMAGE=ghcr.io/halo-box/strix-llama.cpp@sha256:f36850a61abec46660d88895cb4eb95c6dfc988534125c9741637bc825a448e2  # server-vulkan-b13753 (Halobox v1.2.0 + 81 commits)
+ROCM_IMAGE=ghcr.io/halo-box/strix-llama.cpp@sha256:994fe520a58fa94ab46d895fba8348c1808769c1691dac3b20fe4ce718369cd6    # server-rocm-b13753 (Halobox v1.2.0 + 81 commits)
 # scripts/upgrade-llamacpp.sh stores a validated newer digest per user (harness-pins); a harness update with a newer default wins
 . "$HERE/../scripts/lib-pins.sh"
 [ "${LLAMACPP_BACKEND:-vulkan}" = rocm ] && IMAGE=${QWEN36_IMAGE:-$(pin_value LLAMACPP_ROCM_IMAGE "$ROCM_IMAGE")} \

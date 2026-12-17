@@ -410,7 +410,7 @@ open(f"{fn_dir}/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf", "w").close()
 args = subprocess.run(["bash", lc], capture_output=True, text=True, env=fd_env).stdout
 assert "-md /models/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf --spec-type draft-mtp --spec-draft-n-max 3 -lzm on-direct" in args, args
 assert "draft-mtp" not in subprocess.run(["bash", lc], capture_output=True, text=True, env=dict(fd_env, FLASHNEXT_MTP="0")).stdout
-assert "sha256:e5a9396b" in subprocess.run(["bash", lc], capture_output=True, text=True, env=dict(fd_env, LLAMACPP_BACKEND="rocm")).stdout
+assert "sha256:994fe520" in subprocess.run(["bash", lc], capture_output=True, text=True, env=dict(fd_env, LLAMACPP_BACKEND="rocm")).stdout
 # Qwen4-35B-A3B on strix-llama.cpp: nested Unsloth UD-Q4_K_XL shards + MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf + mmproj-BF16.gguf
 q4_env = dict(orn_env, LLAMACPP_FAMILY="qwen4-q4")
 # Qwen3.6 has no pinned revision: its hint still prints (set -u stopped it at the unset HF_REV)
