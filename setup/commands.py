@@ -106,7 +106,7 @@ def cmd_endpoint(a):
         or (_hw.server_ctx(0, url, key) if models else 0)
     if not ctx and sys.stdin.isatty():
         ans = input("  the server does not report its context window. Tokens? [32768]: ").strip()
-        ctx = int(ans) if ans.isdigit() else 0
+        ctx = int(ans) if ans.isdigit() else 32768 if not ans else 0
     if not ctx:
         print(f"  ! the context window is unknown; assuming 32768. Set it with --ctx N (or contextWindow for {mid} in models.json)")
         ctx = 32768

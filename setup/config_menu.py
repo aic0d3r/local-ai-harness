@@ -395,7 +395,7 @@ def _config_menu():
         elif k == "osmos-budget":
             remember = osmos_budget_mode() == "remember"
             tight = osmos_fill_preset() == "tight"
-            got = tui.choose("osmos memory (takes effect on next start):", [
+            got = tui.choose("osmos memory? takes effect on next start", [
                 f"sizing    {'reuse last sizing' if remember else 'size every start'}  -> {'size every start (~3 min)' if remember else 'reuse last sizing'}",
                 f"headroom  {'tight (4 GiB free)' if tight else 'default (8 GiB free)'}  -> {'default (8 GiB, desktop headroom)' if tight else 'tight (4 GiB, ~+6% decode; +6 GiB w/ sidecar)'}",
             ], False, esc=tui.BACK)

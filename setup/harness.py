@@ -1034,7 +1034,7 @@ def rollback_engine(eng):
     now, prev, _ = next(iter(pins.values()))
     ln, lp = upkeep.pin_label(now), upkeep.pin_label(prev)
     opt_back, opt_keep = (f"Roll back to {lp}  (rebuilds and checks it, a few minutes)", f"Keep {ln}  (nothing to delete: osmos builds in place)") if eng == "osmos" else \
-        (f"Roll back to {lp}  (checks it out and restarts, checks it)", f"Keep {ln}  (nothing to delete: checked out in place)") if eng == "maya" else \
+        (f"Roll back to {lp}  (checks it out, restarts it and checks it)", f"Keep {ln}  (nothing to delete: checked out in place)") if eng == "maya" else \
         (f"Roll back to {lp}  (restarts {common.ename(eng)} if running)", f"Keep {ln}, delete older versions  (frees their disk)")
     pick = tui.choose(f"{common.ename(eng)} {ln}: roll back, or keep it?", [opt_back, opt_keep], False, esc=tui.BACK)
     if pick is tui.BACK:

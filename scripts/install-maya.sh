@@ -54,9 +54,6 @@ if [ "$FRESH" = 1 ] && [ -n "$TAG" ]; then
   fi
 fi
 [ -f "$DIR/setup.sh" ] || { echo "  $DIR is not a Project Maya checkout (no setup.sh)" >&2; exit 1; }
-if [ "${1:-}" != --yes ] && [ "$FRESH" = 0 ]; then
-  prompt_yn "run Maya's setup for $MODEL_ID${GB:+ (~$GB GB download)}?" n || { echo "  aborted" >&2; exit 1; }
-fi
 
 EXTRA=()
 [ -n "${MAYA_MODELS_DIR:-}" ] && EXTRA+=(--models-dir "$MAYA_MODELS_DIR")
@@ -73,8 +70,8 @@ case "$ID" in
         < /dev/null 2>&1 | sed 's/^/    /' || true
     fi ;;
 esac
-if [ "${1:-}" != --yes ]; then
-  prompt_yn "run Maya's setup now?" y || { echo "  aborted" >&2; exit 1; }
+if [ "${1:-}" != --yes ] && [ "$FRESH" = 0 ]; then
+  prompt_yn "run Maya's setup for $MODEL_ID${GB:+ (~$GB GB download)}?" n || { echo "  aborted" >&2; exit 1; }
 fi
 BROWSER=true MAYA_NO_OPEN=1 bash "$DIR/setup.sh" --yes --no-start --model "$ID" --download-model "${EXTRA[@]}" < /dev/null \
   || { echo "  Maya setup failed - re-run to resume, or run ./setup.sh in $DIR to see its questions" >&2; exit 1; }

@@ -437,13 +437,14 @@ def model_rows(ids, engine, cur, name=None, groups=None):
                     pass
             return "on disk"
         return span(dl, m, " GB")
-    rows = [[name(m), dl_cell(m), span(ram, m, "GB RAM"), cat[m].get("tags", {}).get(engine, ""), model_speed(engine, m),
+    rows = [[name(m), dl_cell(m), span(ram, m, " GB RAM"), cat[m].get("tags", {}).get(engine, ""), model_speed(engine, m),
              "current" * (cur in groups.get(m, [m]))] for m in ids]
     w = [max(len(r[i]) for r in rows) for i in range(6)]
     pub = any(r[4].startswith("~") for r in rows)
     meas = any(r[4] and not r[4].startswith("~") for r in rows)
     has_w = engine in common.WEIGHTS_ASK and any(common.has_abl(engine, x) for m in ids for x in groups.get(m, [m]))
-    build = lambda n: {"  ".join(f"{c:<{w[i]}}" for i, c in enumerate(r[:n]) if w[i]).rstrip(): m for r, m in zip(rows, ids)}  # noqa: E731
+    sep = "  "
+    build = lambda n: {sep.join(f"{c:<{w[i]}}" for i, c in enumerate(r[:n]) if w[i]).rstrip(): m for r, m in zip(rows, ids)}  # noqa: E731
     first = ""
     if not tui.fits(list(build(6))):  # an 80-column window: the tag moves to a note, as in the model menu
         w[5], first = 0, "first = current; " * (cur in ids)
@@ -452,10 +453,12 @@ def model_rows(ids, engine, cur, name=None, groups=None):
             if r[1].startswith("on disk ("):
                 r[1] = "on disk"
         w[1] = max(len(r[1]) for r in rows)
+    if not tui.fits(list(build(6))):  # still wide: one space between columns instead of two
+        sep = " "
     has_dl = any(" GB" in r[1] for r in rows)
     rows = build(6)
     note_parts = [p for p in ("GB = download" if has_dl else "", "RAM = Strata's figure (Flash-Next: RAM+VRAM)" if engine == "strata" and w[2] else "") if p]
-    note = first + "; ".join(note_parts) if (first or note_parts) else ""
+    note = "; ".join(p for p in ([first.rstrip("; ")] if first else []) + note_parts if p)
     speed = (f"t/s = decode measured here" + (f" ({common.weights_pref()} weights)" if has_w else "") + (", ~ = published" if pub else "")
              if meas else ("t/s = decode, ~ = published" if pub else "")) if w[4] else ""
     if not first and note and speed and len(f"{note}; {speed}") <= 76:
