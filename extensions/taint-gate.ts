@@ -11,7 +11,7 @@
  *     sending data out (curl -d/-F/-T/POST, nc, scp, rsync, ssh, git push to a URL, force-push), piping into a shell,
  *     downloading then running it, piping into an interpreter, a shell reading <(curl …), adding a git remote,
  *     reading or writing credentials (.env, ~/.ssh, ~/.aws, .netrc, auth.json), writing shell startup
- *     files / git hooks / cron / user systemd units, recursive rm outside the project. (Other file edits outside the project
+ *     files / git hooks / .git/config / cron / user systemd units, git options that run a command later, recursive rm outside the project. (Other file edits outside the project
  *     are allowed; `npm install` and plain GET requests are not gated, to keep prompts rare.)
  *   no UI to ask (print mode, subagents) -> the call is blocked with the reason.
  *
@@ -38,7 +38,8 @@ import { isOutsideContent, subagentSawOutside, ev, isLocalOnlyFetch, setBashWrap
 // Quoted text is data for the "what it does" rules below (a grep pattern, a commit message: `grep -rn "nc" src/` is not nc)
 // unless the command runs a string (sh -c, eval, xargs, python -c), where the quotes are the program. The "what it touches"
 // rules keep the raw command: a quoted path is still a path (`rm -rf "~"`).
-const runsString = /\b(ba|z|da)?sh\s+-\w*c\b|\beval\b|\bxargs\b|\b(python3?|node|perl|ruby|php)\s+-[cer]\b/;
+// $( ) and backticks run inside double quotes too: echo "$(curl … | sh)" is a pipe into a shell, not data
+const runsString = /\b(ba|z|da)?sh\s+-\w*c\b|\beval\b|\bxargs\b|\b(python3?|node|perl|ruby|php)\s+-[cer]\b|\$\(|`/;
 const emptyQuotes = (s: string) => s.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, '""');
 const SEND: [RegExp, string][] = [
 	[/\bcurl\b[^|;&\n]*(\s-[a-zA-Z]*[dFT]\b|\s-X\s*(POST|PUT|PATCH|DELETE)\b|--data|--form|--upload-file|--json|--request\s*(POST|PUT|PATCH|DELETE)\b)/, "uploads data with curl"],
@@ -53,10 +54,14 @@ const SEND: [RegExp, string][] = [
 	[/\|\s*(sudo\s+)?(python3?|node|perl|ruby|php)(\s+-)?\s*($|[;&|)])/i, "pipes into an interpreter"],
 	// download, then run or make executable what was downloaded (a localhost fetch is the test-my-own-server case);
 	// \b after the names: `&& shellcheck x.sh` and `&& node_modules/.bin/vitest` are not a shell or node; `source x` and `. x` are
-	[/\b(curl|wget)\b[^\n]*(&&|;)\s*(sudo\s+)?(((ba|z|da|k)?sh|python3?|node|perl|ruby)\b|source\s|chmod\s+\+x|\.\s+\S|\.\/\S)/i, "downloads something and runs it"],
+	// a newline separates commands like ; does: the run may sit on the next line
+	[/\b(curl|wget)\b[\s\S]*?(&&|;|\n)\s*(sudo\s+)?(((ba|z|da|k)?sh|python3?|node|perl|ruby)\b|source\s|chmod\s+\+x|\.\s+\S|\.\/\S)/i, "downloads something and runs it"],
 	[/\bgit\s+remote\s+(add|set-url)\b/, "points git at another remote"],
+	// git options whose value git runs later (the next status, commit or fetch), outside any jail once the taint ends
+	[/\bgit\s+(-C\s+\S+\s+)?config\b[^|;&\n]*\s(core\.(hookspath|fsmonitor|sshcommand|pager|editor|askpass)|alias\.|include(if)?\.|filter\.)/i, "sets a git option that runs a command"],
 	[/\bgit\s+push\b[^|;&\n]*(https?:\/\/|git@|ssh:)/, "pushes to another remote"],
-	[/(?<![\w.-])(?<![\w.-]+\/)(nc|ncat|netcat|telnet|scp|sftp|ssh)(?![\w-])|\/dev\/(tcp|udp)\/(?!(?:localhost|127\.0\.0\.1|\[::1\])(?:\/|$))/, "opens a connection / copies to another machine"],
+	// bare names (not src/nc/), or the same tools by absolute path (/usr/bin/nc)
+	[/(?<![\w.-])(?<![\w.-]+\/)(nc|ncat|netcat|telnet|scp|sftp|ssh|socat)(?![\w-])|(?:^|[\s;&|(])\/(?:usr\/)?(?:local\/)?s?bin\/(nc|ncat|netcat|telnet|scp|sftp|ssh|socat)(?![\w-])|\/dev\/(tcp|udp)\/(?!(?:localhost|127\.0\.0\.1|\[::1\])(?:\/|$))/, "opens a connection / copies to another machine"],
 	[/\bgit\s+push\b[^|;&\n]*(\s-f\b|--force|--delete|\s-d\b|\s\+\S|--mirror)/, "force-pushes or deletes remote refs"],
 ];
 // credential locations. `.env` must start a path component so process.env.X and .env.example don't trip it; `>` with no
@@ -65,7 +70,7 @@ const DOTENV = /(^|[\s/"'=~>])\.env(?![\w-]*\.?(example|sample|template)\b)(\b|$
 const WRITEISH = /[^<]>(?!>?\s*\/dev\/null\b|&)|\btee\b|\bsed\s+-i|\b(mv|cp|rm|truncate|shred|ln)\b|\binstall\s+-m\b/; // reading .env is fine, changing it is not
 const SECRET = /\.ssh\/|\bid_(rsa|ed25519|ecdsa)\b|\.aws\/|\.netrc\b|\.npmrc\b|\.pypirc\b|\.gnupg\b|\.pi\/agent\/auth|auth\.json\b|\.pi\/agent\/models\.json|harness-key\b|jina\.key\b|\.config\/gh\/hosts/;
 // files that run later with the user's rights: shell startup files, git hooks, cron, autostart, systemd units (user ones too)
-const STARTUP = /(^|[\s/"'=~])\.(bashrc|zshrc|bash_profile|zprofile|zshenv|profile)\b|\.git\/hooks\/|\bcrontab\b|\.config\/(autostart|systemd\/user\/)|\/etc\/(profile|cron|systemd)/;
+const STARTUP = /(^|[\s/"'=~])\.(bashrc|zshrc|bash_profile|zprofile|zshenv|profile)\b|\.git\/hooks\/|\.git\/config\b|\bcrontab\b|\.config\/(autostart|systemd\/user\/)|\/etc\/(profile|cron|systemd)/;
 // env run as a command (also `sudo env`, `command env`, /usr/bin/env, `env 2>&1 | …`), not `venv env` or `process.env`
 const ENV_DUMP = /(^|[;&|(\n]\s*|\bsudo\s+|\bcommand\s+|\S*\/bin\/)(printenv|env)\s*($|[|;&)]|\d*[<>])/
 const RM_RECURSIVE = /\brm\s+(?:-\S+\s+)*(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b[^;&|\n]*/g;
@@ -127,7 +132,8 @@ export function riskyAfterOutside(toolName: string, input: any, cwd: string): st
 		const probe = runs ? cmd : emptyQuotes(cmd);
 		for (const [re, why] of SEND) {
 			if (!re.test(probe)) continue;
-			if ((why === "uploads data with curl" || why === "downloads something and runs it") && isLocalOnlyFetch(probe)) continue;
+			// the raw command: emptied quotes would hide a quoted remote URL beside a localhost one
+			if ((why === "uploads data with curl" || why === "downloads something and runs it") && isLocalOnlyFetch(cmd)) continue;
 			return why;
 		}
 		if (hasRemoteRsync(cmd)) return "opens a connection / copies to another machine";
@@ -135,8 +141,9 @@ export function riskyAfterOutside(toolName: string, input: any, cwd: string): st
 		if (STARTUP.test(cmd) && (WRITEISH.test(cmd) || /\bchmod\b|\bcrontab\b(?!\s+-l\b)/.test(cmd))) return "changes a shell startup file, git hook or cron job";
 		if (WIPE.test(cmd)) return "formats or overwrites a disk";
 		// `cd DIR && rm -rf X` runs the rm inside DIR (the last cd before it in the same command), so X resolves from there;
-		// bare `cd` (no path, e.g. `cd && rm -rf .` or `cd; rm -rf .`) moves to $HOME
-		const cds = [...cmd.matchAll(/(?:^|[;&|]{1,2}\s*)cd(?:\s+-[LP]+)*(?:\s+--)?(?:\s+("[^"]+"|'[^']+'|[^;&|\s]+))?(?=\s*(?:$|[;&|\n]))/g)];
+		// bare `cd` (no path, e.g. `cd && rm -rf .` or `cd; rm -rf .`) moves to $HOME. A cd starts a command after ; & | or a
+		// newline, inside ( ) or { }, after then/do/else; pushd moves the same way
+		const cds = [...cmd.matchAll(/(?:^|[;&|\n({]{1,2}\s*|\b(?:then|do|else)\s+)(?:cd|pushd)(?:\s+-[LP]+)*(?:\s+--)?(?:\s+("[^"]+"|'[^']+'|[^;&|\s)]+))?(?=\s*(?:$|[;&|\n)]))/g)];
 		for (const rm of cmd.matchAll(RM_RECURSIVE)) {
 			if (!runs && quotedAt(cmd, rm.index!)) continue;
 			const hit = cds.filter((c) => c.index! < rm.index!).pop();
@@ -149,7 +156,9 @@ export function riskyAfterOutside(toolName: string, input: any, cwd: string): st
 	// a child pi starts untainted, so delegating is the way around this gate
 	if (toolName === "subagent") return "hands the task to a subagent that starts without this gate";
 	if (toolName === "read" || toolName === "edit" || toolName === "write") {
-		const p = typeof input?.path === "string" ? input.path : "";
+		// the path as pi opens it: pi strips a leading @ and decodes a file:// URL (%2Essh is .ssh) before the checks would see it
+		let p = typeof input?.path === "string" ? input.path.replace(/^@/, "") : "";
+		if (p.startsWith("file://")) try { p = fileURLToPath(p); } catch {}
 		if (!p) return null;
 		if (SECRET.test(p) || (toolName !== "read" && DOTENV.test(p))) return "touches credentials";
 		if (toolName !== "read" && STARTUP.test(p)) return "changes a shell startup file, git hook or cron job";
@@ -163,6 +172,16 @@ const SECRET_DIRS = [".ssh", ".aws", ".gnupg", ".config/gh"];
 const SECRET_FILES = [".netrc", ".npmrc", ".pypirc", ".pi/agent/auth.json", ".pi/agent/models.json", ".config/opencode/jina.key"];
 // all a strict call keeps of the environment: API keys and tokens live in env vars
 const KEEP_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "LC_ALL", "TMPDIR"];
+
+/** The folder under /run that /etc/resolv.conf links into (systemd-resolved, NetworkManager), or "" when it lives elsewhere. */
+const dnsDir = () => {
+	try {
+		const d = path.dirname(fs.realpathSync("/etc/resolv.conf"));
+		return d.startsWith("/run/") ? d : "";
+	} catch {
+		return "";
+	}
+};
 
 /** Wrap a bash command in bubblewrap: RO root, RW cwd + tmp; when tainted, hide credential paths (and drop net unless relaxed).
  *  strict: the project read-only too, a private /tmp, no network, cleared env. Exported for tests. */
@@ -189,7 +208,14 @@ export function wrapBwrap(
 		args.push("--unshare-net", "--clearenv");
 		for (const k of KEEP_ENV) if (process.env[k] !== undefined) args.push("--setenv", k, process.env[k]!);
 	} else {
-		for (const d of dirs) args.push("--bind", d, d);
+		if (opts.tainted) {
+			// /run's sockets reach outside any jail: docker.sock (a container mounts /), the user's systemd and D-Bus
+			// (systemd-run --user), and they ignore --unshare-net. Only the DNS folder resolv.conf points into comes back
+			args.push("--tmpfs", "/run", "--unsetenv", "DBUS_SESSION_BUS_ADDRESS");
+			const dns = dnsDir();
+			if (dns) args.push("--ro-bind", dns, dns);
+		}
+		for (const d of dirs) args.push("--bind", d, d); // after the tmpfs: a project under /run/media stays reachable
 		args.push("--bind", "/tmp", "/tmp");
 		if (tmp && tmp !== "/tmp" && exists(tmp)) args.push("--bind", tmp, tmp);
 	}

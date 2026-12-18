@@ -183,3 +183,14 @@ test("/harness-update appends outdated CLI tools hint when versions.py reports s
 	expect(notes.at(-1)).toContain("updated to v1.4.0");
 	expect(notes.at(-1)).toContain("Outdated CLI tools: serena-agent 1.7.0 → 2.1.0");
 });
+
+test("a subagent child registers nothing: no parallel fetch/merge/refresh, no unseen star nudge", () => {
+	const seen: string[] = [];
+	process.env.PI_SUBAGENT = "1";
+	try {
+		ext({ on: (n: string) => seen.push(n), registerCommand: (n: string) => seen.push(n) } as any);
+	} finally {
+		delete process.env.PI_SUBAGENT;
+	}
+	expect(seen).toEqual([]);
+});

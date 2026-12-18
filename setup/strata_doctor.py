@@ -90,7 +90,7 @@ def check(url):
                     out.append(("warn", line))
             except OSError:
                 pass
-    for pid in provider_ids():
+    for pid in provider_ids()[:1]:  # the one pi uses: setup puts it first and keeps older ids after it on purpose (adopt.provider)
         if ids and pid not in ids:
             out.append(("warn", f"pi's strata provider uses model id '{pid}' but Strata serves {ids}: pi gets a 404 until they match (rerun ./setup.sh --strata, or edit models.json)"))
     f = feed_status()

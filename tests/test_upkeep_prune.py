@@ -86,6 +86,8 @@ try:
     # Stubs
     cur_model = {"ciru": "qwen4-q4", "gufo": "qwen4-q4", "halogen": "qwen4-q4"}
     cur_pack = {"osmos": "osmos-evo-1017"}
+    cur_weights = {"ciru": "stock"}
+    maya_dir = os.path.join(W, "maya")
 
     def fake_launcher(script, *args, **env):
         if "start-halogen.sh" in script:
@@ -96,6 +98,9 @@ try:
                 return os.path.join(oroot, "Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151/model.safetensors")
             if fam == "qwen4-q4":
                 return os.path.join(oroot, "Qwen4-35B-A3B-Ciru-MASTERCLASS/model.json")
+            if fam == "inkling2-mini":  # start-ciru.sh: abliterated serves the -abliterated copy, and still checks the stock folder
+                abl = (env.get("CIRU_WEIGHTS") or cur_weights["ciru"]) == "abliterated"
+                return os.path.join(oroot, f"Inkling-2-Mini-CIRU-Halo-Agent-gfx1151{'-abliterated' * abl}/model-00001-of-00001.safetensors")
             return ""
         if "start-gufo-flashnext.sh" in script:
             fam = env.get("GUFO_FAMILY", "flash-next")
@@ -104,6 +109,8 @@ try:
             return ""
         if "start-osmos.sh" in script:
             return cur_pack["osmos"]
+        if "start-maya.sh" in script and os.path.isdir(maya_dir):
+            return maya_dir
         return ""
 
     common.launcher_out = fake_launcher
@@ -142,7 +149,25 @@ try:
     cur_model["ciru"] = "tess-4.5"
     ciru_tess = {l for _, l, *_ in upkeep.weight_plan(["ciru"], live={"ciru"})}
     assert ciru_tess == {"Qwen4-35B-A3B Ciru MASTERCLASS"}, ciru_tess
-    cur_model["ciru"] = "qwen4-q4"
+    # abliterated Inkling: the stock folder it was patched from stays (start-ciru.sh checks it), with the draft
+    ink = [os.path.join(oroot, f"Inkling-2-Mini-CIRU-Halo-Agent-gfx1151{s}") for s in ("", "-abliterated")]
+    for d in ink:
+        os.makedirs(d)
+        open(os.path.join(d, "model-00001-of-00001.safetensors"), "wb").write(b"x" * 300)
+    cur_model["ciru"], cur_weights["ciru"] = "inkling2-mini", "abliterated"
+    ciru_abl = {l for _, l, *_ in upkeep.weight_plan(["ciru"], live={"ciru"})}
+    assert ciru_abl == {"Tess 4.5 26B-A3B", "Qwen4-35B-A3B Ciru MASTERCLASS"}, ciru_abl
+    for d in ink:
+        shutil.rmtree(d)
+    cur_model["ciru"], cur_weights["ciru"] = "qwen4-q4", "stock"
+
+    # a Maya models dir that is a shared models folder (MAYA_MODELS_DIR=~/models): none of its folders become Maya's to delete
+    os.makedirs(maya_dir)
+    open(os.path.join(maya_dir, "maya.py"), "w").write("")
+    import json
+    json.dump({"installer": {"models_dir": oroot}, "args": []}, open(os.path.join(maya_dir, "maya-x.json"), "w"))
+    assert upkeep.maya_model_dirs() == ([], []), upkeep.maya_model_dirs()
+    shutil.rmtree(maya_dir)
 
     # Case D: halogen (weights + NPU separate), gufo sidecars, strata models/, osmos packs + targets all appear when CIRU is live
     full_plan = {(e, l): b for e, l, _, b, _ in upkeep.weight_plan(upkeep.PRUNE_ENGINES, live={"ciru"})}

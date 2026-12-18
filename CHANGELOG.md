@@ -18,6 +18,22 @@ Oppi v2's tool and prompt fixes, a check-before-finish nudge for headless runs, 
 - `make_config.py` passes the context window and reply limit to every arm, plain pi included, so A/B runs compare like with like.
 - `taint-gate` no longer stops the run with a prompt. After outside content, a risky bash call runs in a strict bwrap jail for that call only: files read-only (the project too), a private `/tmp`, an empty `/run` (its sockets reach docker, DNS and dbus past the network cut), no network, an environment cut down to `PATH`/`HOME`/locale, secrets hidden. The model gets a note saying why the call may have failed. A subagent started while tainted inherits the taint (`PI_TAINTED=1`) instead of asking. A `read`/`edit`/`write` on credentials or startup files is denied with a reason. Without bwrap (or with `sandbox=off`) the gate asks as before. `taint_gate=ask` in `./harness config`, `/taint-gate ask` or `TAINT_GATE_MODE=ask` brings back a prompt for every risky call.
 
+### Fixed
+- `taint-gate`: while a session is tainted, the jail around every bash call hides `/run` too, so a command inside it can no longer reach Docker (`docker run -v /:/host`) or your systemd (`systemd-run --user`). The folder `/etc/resolv.conf` points into stays, so DNS keeps working.
+- `taint-gate` flags more plain spellings of a risky command: a download run on the next line, `$(curl … | sh)` inside double quotes, `nc`/`scp`/`ssh` by absolute path, `socat`, `git config` keys that run a command later (`core.fsmonitor`, `core.hooksPath`, `alias.*`) and edits to `.git/config`, a `cd` or `pushd` inside `( )`, `{ }` or after a newline, and `@` or `file://` paths to credentials. A curl or wget counts as local only when every host it fetches is loopback, quoted or bare.
+- `./harness prune` keeps the stock Inkling 2 Mini folder while CIRU runs the abliterated build (CIRU needs it to start), and never lists the folders of a shared models folder (`MAYA_MODELS_DIR=~/models`) as Maya models.
+- Subagents skip the daily update check, auto-update and the star nudge. Each child used to run them, all at once.
+- Engine upgrades refuse to start while another harness engine holds the GPU, through one check in all eight upgraders (each had its own, and none looked for osmos or CIRU). The Maya upgrader no longer takes a Docker engine on :8080 for Maya, and the osmos upgrader stops only osmos.
+- `eval "$(./harness serve --export-env)"` survives a script that prints during the engine check: its output goes to stderr.
+- `./harness endpoint` saves the compaction reserve it sets, so the next engine switch moves it again.
+- `scripts/uninstall.sh` leaves your own pi packages (it removes only the exact versions setup installed or pins) and your own models inside a provider named like an engine, and turns pi's built-in llama.cpp discovery back on.
+- `syntax-guard` checks the file pi wrote for `~/`, `@` and `file://` paths. It used to report a syntax error for `<cwd>/~/x.py`.
+- The `./harness serve` bridge refuses requests from web pages: an `Origin` header, or a `Host` other than `127.0.0.1` or `localhost`.
+- The Strata doctor stops warning about a 404 for the older model ids setup keeps on purpose.
+- Generated commit subjects no longer end in a comma or semicolon.
+- tool-trim names its saved outputs with the process id, so two parallel subagents cannot overwrite each other's file.
+- `tests/test_tools_menu.py` passes under any HOME: each background probe in `./harness config` writes only its own field of the cache file.
+
 ## 2.17.1 - 2026-12-18
 
 Maya v1.2.27 with a smaller Mistral 5 Nano build and its ablation file.

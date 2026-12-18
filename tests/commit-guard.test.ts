@@ -36,6 +36,13 @@ test("tidyMessage splits long subject", () => {
 	expect(m.split("\n")[0].length).toBeLessThanOrEqual(72);
 });
 
+test("tidyMessage never leaves the clause's comma or semicolon at the end of the subject", () => {
+	for (const sep of [", and", "; "]) {
+		const subject = tidyMessage(`Add retry to the fetcher for transient errors in sync worker${sep} log each attempt with delay`).split("\n")[0];
+		expect(subject).toBe("Add retry to the fetcher for transient errors in sync worker");
+	}
+});
+
 test("tidyMessage falls back to a word break when there is no sentence or clause boundary", () => {
 	const m = tidyMessage("Add retry logic to the HTTP client so transient network failures on upload requests recover quickly");
 	const [subject, , body] = m.split("\n");

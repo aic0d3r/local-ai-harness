@@ -107,6 +107,8 @@ const maybeStarNudge = async (ctx: { ui: { notify: (m: string, level: "info" | "
 };
 
 export default function (pi: ExtensionAPI) {
+	// a subagent child is a full pi too: N children would fetch, merge and refresh at once, and spend the star nudge unseen
+	if (process.env.PI_SUBAGENT === "1") return;
 	pi.on("session_start", async (_e, ctx) => {
 		let notified = false;
 		const repo = repoPath();

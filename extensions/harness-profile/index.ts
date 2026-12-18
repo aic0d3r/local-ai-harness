@@ -55,13 +55,32 @@ const NET_BASH = /\b(curl|wget|lynx|httpie|ssh|scp|rsync|git\s+(clone|fetch|pull
 const CODE_NET = /tools\s*(?:\.\s*['"]?|\[\s*['"])((?:mcp__(?:ddg|jina|firecrawl|exa|brave|tavily|perplexity|context7|playwright|browserless|http)[_t])|webfetch|websearch|fetch|fetch_url|read_url|browser|list_mcp_resources|read_mcp_resource|list_mcp_resource_templates)/i;
 const CODE_BASH = /tools\s*\.\s*['"]?bash['"]?\s*\(/i;
 
-/** True only when every curl/wget segment in probe targets localhost/loopback by host (not ?localhost in a remote URL). */
+// options that take the next word as their value; every other word on a curl/wget line is a URL to it, a bare host too.
+// An option missing here makes its value count as a URL: the line is then not local, the safe side.
+const FETCH_VALUE = {
+	curl: /^-[a-zA-Z]*[odHXuAebcFTwxmrKDECYyzPtUQ]$|^--(output|data(-raw|-binary|-urlencode|-ascii)?|header|request|user(-agent)?|referer|cookie(-jar)?|form|upload-file|write-out|proxy|max-time|connect-timeout|retry|range|config|json|output-dir|dump-header|cert|key|cacert)$/,
+	wget: /^-[a-zA-Z]*[OoaiPTtwUeY]$|^--(output-document|output-file|header|user-agent|post-data|post-file|method|body-data|user|password|tries|timeout)$/,
+};
+const LOOPBACK = /^(?:https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#)`]|$)/i;
+
+/** True only when every curl/wget segment in probe fetches from localhost/loopback alone (not ?localhost in a remote URL, not a
+ *  remote host beside a local one, quoted or bare). */
 export const isLocalOnlyFetch = (probe: string) => {
 	const segs = probe.split(/[|;&\n]+/).filter((s) => /\b(curl|wget)\b/i.test(s));
 	if (segs.length === 0) return false;
 	return segs.every((s) => {
-		const urls = s.match(/https?:\/\/[^\s'"]+/gi) ?? [];
-		return urls.length > 0 && urls.every((u) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(u));
+		const words = (s.match(/(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"'])+/g) ?? []).map((w) => w.replace(/^(["'])([\s\S]*)\1$/, "$2"));
+		const at = words.findIndex((w) => /(?:^|[/=(`])(curl|wget)$/i.test(w));
+		if (at < 0) return false; // the fetch sits inside a quoted $( ): not proven local
+		const takesValue = FETCH_VALUE[/wget$/i.test(words[at]) ? "wget" : "curl"];
+		const urls: string[] = [];
+		for (let i = at + 1; i < words.length; i++) {
+			const w = words[i];
+			if (/^\d*[<>]/.test(w)) { if (/^\d*[<>]+$/.test(w)) i++; } // a redirection and its file
+			else if (w.startsWith("-")) { if (takesValue.test(w)) i++; }
+			else urls.push(w);
+		}
+		return urls.length > 0 && urls.every((u) => LOOPBACK.test(u));
 	});
 };
 

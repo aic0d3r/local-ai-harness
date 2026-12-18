@@ -87,6 +87,18 @@ touch "$OUTSIDE/harness-bench.json" "$OUTSIDE/harness-share-pref" "$OUTSIDE/prom
   "$OUTSIDE/progress/proj.md" "$OUTSIDE/harness-vision"
 # a provider the wizard wrote for another engine used earlier (osmos), local
 python3 -c 'import json,sys; p=sys.argv[1]; m=json.load(open(p)); m["providers"]["osmos"]={"baseUrl":"http://127.0.0.1:8091/v1","models":[]}; json.dump(m,open(p,"w"))' "$OUTSIDE/models.json"
+# the user's own: a model in a local provider named like an engine, ponytail on another version; setup's pin and builtin switch-off
+python3 - "$OUTSIDE" "$REPO" <<'PY'
+import json, sys
+a, repo = sys.argv[1:]
+sys.path.insert(0, repo + "/setup"); import adopt
+m = json.load(open(a + "/models.json")); m["providers"]["gufo"] = {"baseUrl": "http://127.0.0.1:8080/v1", "models": [{"id": "my-own"}]}
+json.dump(m, open(a + "/models.json", "w"))
+s = json.load(open(a + "/settings.json"))
+s["packages"] = s.get("packages", []) + ["git:github.com/DietrichGebert/ponytail@v5.0.0", adopt.PACKAGES[1][1]]
+s.setdefault("extensions", []).append("-builtin:llama.cpp")
+json.dump(s, open(a + "/settings.json", "w"))
+PY
 env -i HOME="$H" PI_HOME="$H/sandbox" PI_CODING_AGENT_DIR="$OUTSIDE" PATH="$H/bin:/usr/bin:/bin:/usr/local/bin" \
   bash "$REPO/scripts/uninstall.sh" --yes < /dev/null >/dev/null 2>&1; RC5=$?
 BK=$(ls "$H"/pi-harness-uninstall-backup-*.tar.gz 2>/dev/null | head -1)
@@ -94,6 +106,8 @@ check "uninstall exits 0 and writes a backup" '[ "$RC5" = 0 ] && [ -s "$BK" ]'
 check "the backup holds the custom agent dir's models.json, newer state files and progress checkpoints" 'tar tzf "$BK" | grep -q "^agent/models.json$" && tar tzf "$BK" | grep -q "^agent/prompt-lint-ignore.json$" && tar tzf "$BK" | grep -q "^agent/harness-vision$" && tar tzf "$BK" | grep -q "^agent/progress/proj.md$"'
 check "the harness's extensions and state files are gone from the custom dir" '[ ! -e "$OUTSIDE/extensions/taint-gate.ts" ] && [ ! -e "$OUTSIDE/harness-bench.json" ] && [ ! -e "$OUTSIDE/prompt-lint-ignore.json" ] && [ ! -d "$OUTSIDE/session-locks" ] && [ ! -d "$OUTSIDE/pi-out" ]'
 check "the providers it wrote are removed from models.json" '! grep -q strata "$OUTSIDE/models.json" && ! grep -q osmos "$OUTSIDE/models.json" && [ ! -e "$OUTSIDE/harness-vision" ]'
+check "the user's own model, and their ponytail on another version, stay; setup's pin and builtin switch-off go" \
+  'python3 -c "import json,sys; a=sys.argv[1]; m=json.load(open(a+\"/models.json\")); s=json.load(open(a+\"/settings.json\")); sys.exit(not (m[\"providers\"][\"gufo\"][\"models\"]==[{\"id\":\"my-own\"}] and s[\"packages\"]==[\"git:github.com/DietrichGebert/ponytail@v5.0.0\"] and \"-builtin:llama.cpp\" not in s.get(\"extensions\",[])))" "$OUTSIDE"'
 rm -rf "$H/sandbox" "$H/elsewhere" "$H"/pi-harness-uninstall-backup-*.tar.gz
 
 echo "== setup.sh --endpoint: a custom server (reached as localhost, so uninstall's local-only rule does not apply), doctor, uninstall"

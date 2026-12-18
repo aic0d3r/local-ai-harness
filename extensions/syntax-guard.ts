@@ -4,7 +4,9 @@
 // A missing checker or a checker crash is silent. Off switch: SYNTAX_GUARD_DISABLED=1.
 import { resolve } from "node:path";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { ev } from "./harness-profile/index.ts";
 // same event log as the other extensions; scripts/usage-stats.py counts it
@@ -42,7 +44,12 @@ export default function syntaxGuard(pi: ExtensionAPI) {
 		if (event.isError) return;
 		const target = event.input.path;
 		if (typeof target !== "string") return;
-		const file = resolve(ctx.cwd, target);
+		// the file pi wrote: it strips a leading @, expands ~/ and decodes file:// first (<cwd>/~/x.py does not exist, and python
+		// failing to open it read as a syntax error)
+		const p = target.replace(/^@/, "").replace(/^~(?=\/|$)/, os.homedir());
+		let file: string;
+		try { file = resolve(ctx.cwd, p.startsWith("file://") ? fileURLToPath(p) : p); } catch { return; }
+		if (!fs.existsSync(file)) return;
 
 		let err = "";
 		try {

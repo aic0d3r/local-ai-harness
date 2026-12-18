@@ -13,7 +13,8 @@ if (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null; then echo "port $PORT is alre
 
 T=$(mktemp -d); S=$T/state
 trap '[ -f "$S/pid" ] && kill "$(cat "$S/pid")" 2>/dev/null; pkill -f "$T/" 2>/dev/null; rm -rf "$T"' EXIT
-export HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" MAYA_DIR="$T/maya" MAYA_PORT=$PORT MAYA_POLL_S=1 MAYA_WAIT_S=8
+# HARNESS_SKIP_ENGINE_CHECK: engines running on this box for real are not part of the test
+export HARNESS_SKIP_ENGINE_CHECK=1 HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" MAYA_DIR="$T/maya" MAYA_PORT=$PORT MAYA_POLL_S=1 MAYA_WAIT_S=8
 export GIT_CONFIG_GLOBAL="$T/gitconfig"
 mkdir -p "$HOME" "$PI_CODING_AGENT_DIR" "$S" "$MAYA_DIR"
 cat > "$GIT_CONFIG_GLOBAL" <<'EOF'
@@ -142,5 +143,11 @@ sleep 0.5
 OUT=$(run v1.0.0); RC=$?
 check "exit 1 naming the other server" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "something else serves"'
 check "other server still alive and checkout unchanged" 'kill -0 "$(cat "$S/pid")" 2>/dev/null && [ "$(git -C "$MAYA_DIR" describe --tags)" = v1.1.0 ]'
+
+echo "== a container on the port (root's docker-proxy: ss shows no pid) is not taken for Maya either"
+kill "$(cat "$S/pid")" 2>/dev/null; sleep 0.3
+mkdir -p "$T/bin"; printf '#!/bin/sh\n[ "$1 $2" = "ps -q" ] && echo c0ffee\n' > "$T/bin/docker"; chmod +x "$T/bin/docker"
+OUT=$(PATH="$T/bin:$PATH" run v1.0.0); RC=$?
+check "exit 1 naming the other server, checkout unchanged" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "something else serves" && [ "$(git -C "$MAYA_DIR" describe --tags)" = v1.1.0 ]'
 
 echo; [ "$fails" = 0 ] && echo "all checks passed" || { echo "$fails check(s) failed"; exit 1; }

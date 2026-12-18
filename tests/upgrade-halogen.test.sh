@@ -12,7 +12,8 @@ if (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null; then echo "port $PORT is alre
 
 T=$(mktemp -d); S=$T/state
 trap '[ -f "$S/pid" ] && kill "$(cat "$S/pid")" 2>/dev/null; rm -rf "$T"' EXIT
-export HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" HALOGEN_PORT=$PORT HALOGEN_POLL_S=1 FAKE_STATE=$S
+# HARNESS_SKIP_ENGINE_CHECK: engines running on this box for real are not part of the test
+export HARNESS_SKIP_ENGINE_CHECK=1 HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" HALOGEN_PORT=$PORT HALOGEN_POLL_S=1 FAKE_STATE=$S
 export HALOGEN_XRT_LIB="$T/xrt" VISION=0 HALOGEN_CTX=65536
 mkdir -p "$HOME/.models/halogen-qwen3.8-flash-next/npu" "$PI_CODING_AGENT_DIR" "$S" "$T/bin" "$T/xrt"
 touch "$HOME/.models/halogen-qwen3.8-flash-next/qwen38-flash-next-v2.hgn" \

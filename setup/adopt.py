@@ -322,6 +322,10 @@ def packages():
             continue
         elif subprocess.run([pi, "install", spec], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
             ok(f"{label} installed (pi package)")
+            rec = os.path.join(AGENT, "harness-packages")  # uninstall removes what we installed, also after a pin bump
+            if spec not in (open(rec).read().split() if os.path.exists(rec) else []):
+                with open(rec, "a") as f:
+                    f.write(spec + "\n")
         else:
             warn(f"{label} install failed - run: pi install {spec}")
     os.makedirs(os.path.join(EXT_DIR, "pi-rtk-optimizer"), exist_ok=True)

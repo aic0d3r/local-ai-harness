@@ -9,6 +9,8 @@ URL=http://127.0.0.1:$PORT
 POLL=${STRATA_POLL_S:-3} WAIT=${STRATA_WAIT_S:-1200}
 mkdir -p "$HOME/.cache"; LOG="$HOME/.cache/strata-upgrade.log"  # per-user dir: a fixed /tmp name can be a planted symlink
 DLOG="${LOG/#$HOME/\~}"; P="${HARNESS_INDENT:-}"
+. "$REPO/scripts/lib-docker.sh"  # container_ids: by port AND image name, gufo shares :8080 and is not ours to stop
+refuse_if_other_engine strata
 
 # Strata in Docker: pull the newest tag of the same image, restart it the same way, roll back to the old digest on failure
 # the moving tag, not a rollback pin on top of it (that pin is what the upgrade moves off)
@@ -18,7 +20,6 @@ if [ -n "$IMAGE" ]; then
   KEY=$(cat "${STRATA_DATA:-${XDG_CACHE_HOME:-$HOME/.cache}/local-ai-harness/strata-data}/harness-key" 2>/dev/null)
   AUTH=(-H "Authorization: Bearer $KEY")
   up(){ curl -sf -m 3 "${AUTH[@]}" "$URL/v1/models" >/dev/null 2>&1; }
-  . "$REPO/scripts/lib-docker.sh"  # by port AND image name: gufo shares :8080 and is not ours to stop
   stop_it(){ local ids; ids=$(container_ids "$PORT" strata); [ -z "$ids" ] || docker stop -t 30 $ids >/dev/null 2>&1; }
   start_it(){ STRATA_IMAGE="$IMAGE" setsid nohup bash "$REPO/server/start-strata.sh" > "$1" 2>&1 < /dev/null & SPID=$!; }
   wait_strata(){

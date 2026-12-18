@@ -48,8 +48,7 @@ if [ "$TAG" = "$CUR" ]; then
 fi
 echo "      upgrading $CUR -> $TAG"
 # one big engine at a time: the new halogen would load next to it (device-lost)
-OTHER=$(container_ids 8080 'gufo\|strata\|strix-llama'; container_ids 8092 kyojin)
-[ -n "$OTHER" ] && { echo "FAIL: another engine holds the GPU (container $(echo $OTHER)) - stop it first (./harness config)"; exit 1; }
+refuse_if_other_engine halogen
 WAS_UP=$([ -n "$(container_ids "$HALOGEN_PORT" halogen)" ] && echo 1 || echo 0)
 REFRESHED=0 STOPPED=0
 # any failed check: stop the new server, restore the NPU files it was given, start the old pin if halogen was up before.

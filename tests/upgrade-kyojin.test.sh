@@ -13,7 +13,8 @@ if (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null; then echo "port $PORT is alre
 
 T=$(mktemp -d); S=$T/state
 trap '[ -f "$S/pid" ] && kill "$(cat "$S/pid")" 2>/dev/null; rm -rf "$T"' EXIT
-export HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" PORT KYOJIN_PORT KYOJIN_POLL_S=1 FAKE_STATE=$S
+# HARNESS_SKIP_ENGINE_CHECK: engines running on this box for real are not part of the test
+export HARNESS_SKIP_ENGINE_CHECK=1 HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" PORT KYOJIN_PORT KYOJIN_POLL_S=1 FAKE_STATE=$S
 export KYOJIN_MODEL_DIR="$T/models/glm-5.3-flash" KYOJIN_CACHE_DIR="$T/cache"
 unset KYOJIN_IMAGE KYOJIN_VERSION KYOJIN_FLOAT
 mkdir -p "$HOME" "$PI_CODING_AGENT_DIR" "$KYOJIN_MODEL_DIR" "$S" "$T/bin"

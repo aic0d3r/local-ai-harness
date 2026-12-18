@@ -13,7 +13,8 @@ check() { if eval "$2"; then echo "  ok   $1"; else echo "  FAIL $1"; fails=$((f
 if (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null; then echo "port $PORT is already in use" >&2; exit 2; fi
 
 T=$(mktemp -d); trap 'pkill -f "$T/" 2>/dev/null; rm -rf "$T"' EXIT
-export HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent"; mkdir -p "$HOME" "$PI_CODING_AGENT_DIR"
+# HARNESS_SKIP_ENGINE_CHECK: engines running on this box for real are not part of the test
+export HARNESS_SKIP_ENGINE_CHECK=1 HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent"; mkdir -p "$HOME" "$PI_CODING_AGENT_DIR"
 git config --global user.email t@t; git config --global user.name t; git config --global init.defaultBranch main
 git config --global protocol.file.allow always
 
@@ -41,7 +42,7 @@ serve:
 	@mkdir -p bin && printf '#!/bin/sh\n' > bin/osmos-serve && chmod +x bin/osmos-serve
 api:
 	@mkdir -p bin && { echo '#!/bin/sh'; echo '[ "$$1" = --version ] && { echo "osmos $(shell cat VERSION)"; exit 0; }'; \
-	  echo '[ "$(shell cat BROKEN 2>/dev/null)" = 1 ] && exit 1'; echo 'exec python3 $(FAKE) "$$@"'; } > bin/osmos-api && chmod +x bin/osmos-api
+	  echo '[ "$(shell cat BROKEN 2>/dev/null)" = 1 ] && exit 1'; echo 'exec python3 $(FAKE) "$$0" "$$@"'; } > bin/osmos-api && chmod +x bin/osmos-api
 MK
 printf 'top\nmid\nedit-me\n' > host.txt
 rel() { echo "$1" > VERSION; [ -n "${2:-}" ] && echo "$2" > BROKEN; [ -n "${3:-}" ] && echo "$3" > host.txt; git add -A; git commit -qm "$1"; git tag "v$1"; }
@@ -114,6 +115,14 @@ echo "{\"model\": \"$P/m-00001-of-00003.gguf\", \"drafter\": \"inline\", \"visio
 check "missing vision.mmproj fails --check" '[ "$(bash "$REPO/server/start-osmos.sh" --check)" = "$P/mmproj.gguf" ]'
 touch "$P/mmproj.gguf"
 check "present vision.mmproj passes --check" 'bash "$REPO/server/start-osmos.sh" --check'
+
+echo "== another server on the port is neither stopped nor taken for osmos"
+pkill -f "$OSMOS_DIR/bin/osmos-api"; for _ in $(seq 1 20); do curl -sf -m1 "localhost:$PORT/health" >/dev/null || break; sleep 0.25; done
+python3 -m http.server --bind 127.0.0.1 "$PORT" >/dev/null 2>&1 & OTHER=$!
+for _ in $(seq 1 20); do (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null && break; sleep 0.25; done
+OUT=$(run v0.1.0); RC=$?
+check "exit 1 naming the other server, which still runs, checkout not moved" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "something else serves" && kill -0 "$OTHER" && [ "$(git -C "$OSMOS_DIR" describe --tags)" = v0.2.0 ]'
+kill "$OTHER"; wait "$OTHER" 2>/dev/null
 
 echo "== --build-only builds a new tag without the pack on disk and does not start osmos"
 rm -f "$P/osmos.json"

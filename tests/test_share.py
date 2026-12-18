@@ -94,6 +94,21 @@ with contextlib.redirect_stderr(err):
 lines = dict(l[len("export "):].split("=", 1) for l in env.splitlines())
 assert lines["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:8788" and lines["ANTHROPIC_AUTH_TOKEN"] == "s3cret" and lines["OPENAI_BASE_URL"] == f"{URL}/v1" and lines["OPENAI_API_KEY"] == "s3cret" and lines["HARNESS_CTX"] == "40000" and lines["HARNESS_MAX_OUTPUT"] == "5000" and lines["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] == "40000", env
 assert "answered" in err.getvalue(), err.getvalue()
+# a script started meanwhile writes to fd 1 (the MTP update check's "verifying" line, a download): it lands on stderr, not in the eval
+import subprocess
+real_lr = sys.modules["benchmarks"].live_reply
+sys.modules["benchmarks"].live_reply = lambda *a, **k: (subprocess.run(["echo", "  verifying shard (23.0 GiB) ..."]), real_lr(*a, **k))[1]
+fd1, fd2 = tempfile.TemporaryFile(), tempfile.TemporaryFile()
+saved = os.dup(1), os.dup(2)
+os.dup2(fd1.fileno(), 1); os.dup2(fd2.fileno(), 2)
+try:
+    with contextlib.redirect_stderr(io.StringIO()):
+        env = run(h.cmd_serve, export_env=True, port=8788)
+finally:
+    os.dup2(saved[0], 1); os.dup2(saved[1], 2); os.close(saved[0]); os.close(saved[1])
+    sys.modules["benchmarks"].live_reply = real_lr
+fd1.seek(0); fd2.seek(0)
+assert fd1.read() == b"" and b"verifying" in fd2.read() and all(l.startswith("export ") for l in env.splitlines()), env
 BOUND = []
 h.apiproxy.server = lambda *a: BOUND.append(a) or types.SimpleNamespace(serve_forever=lambda: None)  # the bridge runs until Ctrl-C
 human = run(h.cmd_serve, export_env=False, port=8788)

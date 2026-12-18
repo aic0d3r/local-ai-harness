@@ -11,7 +11,8 @@ if (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null; then echo "port $PORT is alre
 
 T=$(mktemp -d); S=$T/state
 trap '[ -f "$S/pid" ] && kill "$(cat "$S/pid")" 2>/dev/null; rm -rf "$T"' EXIT
-export HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" CIRU_PORT=$PORT CIRU_POLL_S=1 CIRU_WAIT_S=10 FAKE_STATE=$S
+# HARNESS_SKIP_ENGINE_CHECK: engines running on this box for real are not part of the test
+export HARNESS_SKIP_ENGINE_CHECK=1 HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" CIRU_PORT=$PORT CIRU_POLL_S=1 CIRU_WAIT_S=10 FAKE_STATE=$S
 export CIRU_LOOM_VENV="$T/venv" CIRU_MODELS="$T/models"
 MDIR="$CIRU_MODELS/Qwen4-35B-A3B-Ciru-MASTERCLASS"
 mkdir -p "$PI_CODING_AGENT_DIR" "$S" "$T/bin" "$CIRU_LOOM_VENV/bin" "$CIRU_LOOM_VENV/lib/python3.12/site-packages/hrx_loom-0.3.0.dist-info" "$MDIR/parameter"

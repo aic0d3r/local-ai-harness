@@ -54,7 +54,7 @@ case "$TAG" in b[0-9]*) ;; *) echo "FAIL: '$TAG' is not a build tag like b13605"
 [ "$TAG" = "$CUR" ] && { echo "already on $CUR ($BACKEND)${REL:+; no newer image build than this has release $REL yet} - nothing to do"; exit 0; }
 
 # one big engine at a time: halogen, gufo or Strata on the GPU heap (or on :$PORT) would make the new image fail, the rollback too
-[ -n "$(container_ids 8731 halogen)" ] && { echo "FAIL: halogen is running - stop it first (they share the GPU memory)"; exit 1; }
+refuse_if_other_engine llamacpp
 if [ "$WAS_UP" = 0 ] && { [ -n "$(docker ps -q --filter "publish=$PORT" 2>/dev/null)" ] || curl -s -m 3 -o /dev/null "$URL/"; }; then
   echo "FAIL: something else serves :$PORT - stop it first (./harness config, running)"; exit 1
 fi

@@ -14,7 +14,8 @@ if (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null; then echo "port $PORT is alre
 
 T=$(mktemp -d); S=$T/state
 trap '[ -f "$S/pid" ] && kill "$(cat "$S/pid")" 2>/dev/null; rm -rf "$T"' EXIT
-export HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" PORT QWEN36_PORT FAKE_STATE=$S LLAMACPP_POLL_S=1 LLAMACPP_WAIT_S=8
+# HARNESS_SKIP_ENGINE_CHECK: engines running on this box for real are not part of the test
+export HARNESS_SKIP_ENGINE_CHECK=1 HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" PORT QWEN36_PORT FAKE_STATE=$S LLAMACPP_POLL_S=1 LLAMACPP_WAIT_S=8
 export LLAMACPP_FAMILY=qwen36 QWEN36_GGUF="$T/model.gguf"
 mkdir -p "$HOME" "$PI_CODING_AGENT_DIR" "$S" "$T/bin"; touch "$QWEN36_GGUF"
 PINS="$PI_CODING_AGENT_DIR/harness-pins"

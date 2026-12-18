@@ -45,7 +45,7 @@ export const tidyMessage = (msg: string): string => {
 			subject = subject.slice(0, cut).trim();
 		}
 	}
-	subject = subject.replace(/\.$/, "");
+	subject = subject.replace(/[.,;:]$/, ""); // a cut at ", and" or "; " leaves the comma or semicolon behind
 	return body ? `${subject}\n\n${body}` : subject;
 };
 

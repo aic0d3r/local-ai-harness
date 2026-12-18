@@ -276,6 +276,12 @@ class Bridge(BaseHTTPRequestHandler):
         tok = self.headers.get("x-api-key") or (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
         return not self.key or hmac.compare_digest(tok, self.key)
 
+    def _from_browser(self):
+        """A web page's request: browsers send Origin, and a DNS-rebinding page names its own host in Host. CLI clients do neither.
+        The forward drops Origin, so a page could make a keyless engine (Ollama) pull models or burn the GPU unseen by its own check."""
+        port = self.server.server_address[1]
+        return bool(self.headers.get("Origin")) or self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}")
+
     def _pass(self, method, body=None):
         try:
             r = self._up(method, self.path, body)
@@ -295,6 +301,8 @@ class Bridge(BaseHTTPRequestHandler):
                 pass  # client hung up mid-response: with-block closes upstream socket right away
 
     def do_GET(self):
+        if self._from_browser():
+            return self._err(False, 403, "requests from a web page are refused")
         if not self._authorized():
             return self._err(False, 401, "wrong or missing API key")
         self._pass("GET")
@@ -302,6 +310,8 @@ class Bridge(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?")[0]  # Claude Code calls /v1/messages?beta=true
         anth = path.startswith("/v1/messages")
+        if self._from_browser():
+            return self._err(anth, 403, "requests from a web page are refused")
         if not self._authorized():
             return self._err(anth, 401, "wrong or missing API key")
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))

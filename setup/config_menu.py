@@ -1,8 +1,9 @@
 """Interactive ./harness config menu and saved-choice helpers split out of harness.py."""
-import os, subprocess, sys, threading, time
+import json, os, subprocess, sys, threading, time
 import benchmarks, common, hw as _hw, tui, upkeep, versions
 
 _h = None  # bound by harness.py to itself (works under both __main__ and `import harness`)
+_DISK_LOCK = threading.Lock()  # every menu's background probes write the one cache file
 
 
 def choices_items(eng=None):
@@ -134,10 +135,24 @@ def _config_menu():
         cache[("stale_tools",)] = [tuple(x) for x in disk["stale_tools"]]
     gen, started = {}, {}  # kind -> invalidation generation; key -> generation already refreshed in background
 
-    def _save_disk():
-        if os.path.isdir(agent_dir):
+    def _save_disk(*fields):
+        """Write only these fields into the file as it is now: a slow probe from an earlier menu must not put back its stale copy
+        of the others."""
+        if not os.path.isdir(agent_dir):
+            return
+        with _DISK_LOCK:
             try:
-                common.jput(cache_path, disk)
+                cur = json.load(open(cache_path))
+            except (OSError, ValueError):
+                cur = {}
+            cur = cur if isinstance(cur, dict) else {}
+            for f in fields:
+                if f in disk:
+                    cur[f] = disk[f]
+                else:
+                    cur.pop(f, None)
+            try:
+                common.jput(cache_path, cur)
             except OSError:
                 pass
 
@@ -151,13 +166,9 @@ def _config_menu():
                     started.pop(key, None)
             for kind in kinds:
                 gen[kind] = gen.get(kind, 0) + 1
-            dropped = False
-            for f in ("reclaim", "stale_tools"):
-                if f in kinds and f in disk:
-                    disk.pop(f, None)
-                    dropped = True
+            dropped = [f for f in ("reclaim", "stale_tools") if f in kinds and disk.pop(f, None) is not None]
             if dropped:
-                _save_disk()
+                _save_disk(*dropped)
 
     def bg(key, fn, disk_field=None):
         kind = key[0]
@@ -177,7 +188,7 @@ def _config_menu():
                 cache[key] = val
                 if disk_field:
                     disk[disk_field] = [list(x) for x in val] if disk_field == "stale_tools" else val
-                    _save_disk()
+                    _save_disk(disk_field)
         t = threading.Thread(target=run, daemon=True)
         t.start()
         return t

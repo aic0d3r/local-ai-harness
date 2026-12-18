@@ -56,7 +56,7 @@ move(){  # check out $1 carrying local edits over (plain checkout refuses any fi
 PIDS(){ pgrep -f "$DIR/bin/osmos-(api|serve)" 2>/dev/null; }
 stop(){
   local p; p=$(ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)
-  [ -n "$p" ] && kill "$p" 2>/dev/null
+  [ -n "$p" ] && PIDS | grep -qx "$p" && kill "$p" 2>/dev/null  # only osmos: another server on :$PORT is not ours to stop
   for _ in $(seq 1 30); do [ -z "$(PIDS)" ] && ! ss -ltnH "sport = :$PORT" | grep -q . && return 0; sleep 2; done
   # shellcheck disable=SC2046
   kill -9 $(PIDS) 2>/dev/null; sleep 2  # osmos-serve holds ~91 GiB: it must be gone before the next load
@@ -94,6 +94,14 @@ rollback(){
 
 TOTAL=5; [ "$BUILD_ONLY" = 1 ] && TOTAL=2
 LIVE=$(PIDS)
+if [ "$BUILD_ONLY" = 0 ]; then
+  . "$REPO/scripts/lib-docker.sh"
+  refuse_if_other_engine osmos
+  # something on :$PORT that is not osmos would make the new build fail to bind, and its answer pass the checks
+  if [ -z "$LIVE" ] && ss -ltnH "sport = :$PORT" 2>/dev/null | grep -q .; then
+    echo "FAIL: something else serves :$PORT - stop it first (./harness config, running)"; exit 1
+  fi
+fi
 echo "[1/$TOTAL] checking out $TAG in $DDIR ($([ -n "$LIVE" ] && echo "running: $CUR" || echo "current: $CUR"))"
 [ -n "$DIRTY" ] && echo "      keeping your local edits: $(echo "$DIRTY" | awk '{print $2}' | tr '\n' ' ')"
 # before anything is stopped: a conflict with your local edits ends the upgrade with the old server still up

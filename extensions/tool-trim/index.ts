@@ -23,7 +23,7 @@ export default function toolTrim(pi: ExtensionAPI) {
 	let seq = 0;
 	let reads = new Map<string, string>(); // path|offset|limit -> content hash
 	let nudged = new Set<string>(); // source files already given the narrow-read hint this session
-	for (const e of ["session_start", "session_compact", "session_tree", "session_switch", "session_fork"]) pi.on(e as any, async () => { reads = new Map(); nudged = new Set(); });
+	for (const e of ["session_start", "session_compact", "session_tree"]) pi.on(e as any, async () => { reads = new Map(); nudged = new Set(); });
 
 	pi.on("tool_result", async (event: any) => {
 		// a call from a codemode script: its result goes to the script, not into the model's context
@@ -34,7 +34,7 @@ export default function toolTrim(pi: ExtensionAPI) {
 
 		if (event.toolName === "bash") {
 			if (BOUNDED.test(String(event.input?.command ?? ""))) return;
-			const file = path.join(OUT_DIR, `${Date.now()}-${++seq}.txt`);
+			const file = path.join(OUT_DIR, `${Date.now()}-${process.pid}-${++seq}.txt`); // the pid: parallel subagents share OUT_DIR
 			const r = trim(before, file);
 			if (r.cut) { try { fs.mkdirSync(OUT_DIR, { recursive: true, mode: 0o700 }); fs.writeFileSync(file, before, { mode: 0o600 }); } catch { return; } } // can't save the original: leave output alone
 			if (r.text === before) return;

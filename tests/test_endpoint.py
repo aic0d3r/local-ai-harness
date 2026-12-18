@@ -132,6 +132,12 @@ buf = io.StringIO()
 with contextlib.redirect_stdout(buf):
     h.cmd_endpoint(ns(url=URL, name="gw", key=KEY))
 assert rj("models.json")["providers"]["gw"]["models"][0]["contextWindow"] == 32768 and "assuming 32768" in buf.getvalue()
+# the reserve the harness wrote last (its marker in the profile) follows the window and keeps its marker; it used to stay stuck:
+# 60000 from a 262k engine carried onto 131072, or this command's 8192 carried back onto the 262k engine
+h.jput(os.path.join(AGENT, "settings.json"), {**rj("settings.json"), "compaction": {"enabled": True, "reserveTokens": 60000}})
+h.jput(os.path.join(AGENT, "harness-profile.json"), {**rj("harness-profile.json"), "reserveTokens": 60000})
+h.cmd_endpoint(ns(url=URL, name="gw", key=KEY, ctx=131072, model="other"))
+assert rj("settings.json")["compaction"]["reserveTokens"] == rj("harness-profile.json")["reserveTokens"] == h.reserve_for(131072), rj("harness-profile.json")
 
 # an unreachable server is refused unless the model and window are both given (then it is configured and the live check fails)
 dead = "http://127.0.0.1:9"

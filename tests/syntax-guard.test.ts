@@ -2,7 +2,7 @@
 import { expect, mock, test } from "bun:test";
 
 mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => "/tmp" }));
-const { checkCommand, jsonError } = await import("../extensions/syntax-guard.ts");
+const { default: syntaxGuard, checkCommand, jsonError } = await import("../extensions/syntax-guard.ts");
 
 test("picks a checker by extension and skips vendored paths", () => {
 	expect(checkCommand("/p/a.py")?.[0]).toBe("python3");
@@ -45,4 +45,25 @@ test("checkers really flag broken files", async () => {
 	}
 	fs.writeFileSync(`${dir}/ok.py`, "x = 1\n");
 	expect(Bun.spawnSync(checkCommand(`${dir}/ok.py`)!).exitCode).toBe(0);
+});
+
+test("paths as pi resolves them: ~/, @ and file:// reach the real file, never <cwd>/~/x.py", async () => {
+	const fs = await import("node:fs");
+	const os = await import("node:os");
+	const path = await import("node:path");
+	const dir = fs.mkdtempSync("/tmp/sg-home-"), cwd = fs.mkdtempSync("/tmp/sg-cwd-");
+	fs.writeFileSync(`${dir}/bad.py`, "def (:\n");
+	fs.writeFileSync(`${cwd}/good.py`, "x = 1\n");
+	const viaHome = `~/${path.relative(os.homedir(), dir)}`; // ~/../../tmp/sg-home-x: a ~/ path without writing into the real home
+	let onResult: any;
+	const exec = async (cmd: string, args: string[]) => {
+		const r = Bun.spawnSync([cmd, ...args]);
+		return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
+	};
+	syntaxGuard({ on: (_: string, h: any) => (onResult = h), exec } as any);
+	const run = (p: string) => onResult({ toolName: "edit", isError: false, input: { path: p }, content: [] }, { cwd });
+	expect((await run(`${viaHome}/bad.py`))?.content?.[0]?.text).toContain(`syntax check failed in ${dir}/bad.py`);
+	expect(await run("@good.py")).toBeUndefined();
+	expect(await run(`file://${cwd}/good.py`)).toBeUndefined();
+	expect(await run(`${viaHome}/missing.py`)).toBeUndefined(); // no file, no complaint (python failing to open it is not a syntax error)
 });

@@ -112,6 +112,13 @@ try:
     post("/v1/messages", {"messages": []}, ("x-api-key", "wrong")); raise AssertionError("a wrong key must be refused")
 except urllib.error.HTTPError as e:
     assert e.code == 401 and json.load(e)["type"] == "error"
+# a web page is refused even with no key upstream: browsers send Origin, a DNS-rebinding page sends its own Host
+for hdr in ({"Origin": "https://evil.example"}, {"Host": f"evil.example:{br.server_port}"}):
+    try:
+        urllib.request.urlopen(urllib.request.Request(B + "/api/pull", b'{"model": "x"}', {"Authorization": "Bearer k", **hdr})); raise AssertionError(hdr)
+    except urllib.error.HTTPError as e:
+        assert e.code == 403, (hdr, e.code)
+assert json.loads(urllib.request.urlopen(urllib.request.Request(f"http://localhost:{br.server_port}/v1/models", headers={"Authorization": "Bearer k"})).read())["data"]
 # events(): a torn or empty data: line from the engine is skipped, the rest of the stream and the end event still come through
 assert list(p.events(iter([b'data: {"choices":[{"delta":{"content":"hi"}}]}\n', b'data: {"choices": [{"delta":{"con\n',
                                 b"data: \n", b'data: {"choices":[{"delta":{"content":"!"},"finish_reason":"stop"}]}\n', b"data: [DONE]\n"]))) \

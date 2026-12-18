@@ -83,9 +83,9 @@ Optional / situational:
   between turns and the summary keeps the page's instructions): sending data out (not to localhost), a `git push` to a URL or a
   force-push, `curl | sh` or into `python3`/`node`, `bash|python3|node <(curl …)`, `bash -c "$(curl …)"`, `python3 -c "$(curl …)"`, a bare `$(curl …)`, `source <(curl …)`, `. <(curl …)`,
   download-then-run (also with `source` or `.`),
-  `git remote add`, `env`/`printenv` run as a command, credentials (writing `.env`; reading it is fine), shell startup files, git
-  hooks, cron and systemd user units, recursive `rm` outside the project (a `cd` earlier in the same command counts). A best-effort check on the command text (base64 or variables get around
-  it; quoted text is data unless the command runs a string, `sh -c`/`eval`/`xargs`/`python -c`), not a guarantee. Not gated, to
+  `git remote add`, `git config` keys that run a command later (`core.fsmonitor`, `core.hooksPath`, `alias.*`), `env`/`printenv`
+  run as a command, credentials (writing `.env`; reading it is fine), shell startup files, git hooks and `.git/config`, cron and systemd user units, recursive `rm` outside the project (a `cd` earlier in the same command counts). A best-effort check on the command text (base64 or variables get around
+  it; quoted text is data unless the command runs a string, `sh -c`/`eval`/`xargs`/`python -c`/`$( )`), not a guarantee. Not gated, to
   keep prompts rare: `npm install`, plain GET requests. By default (`taint_gate=contain`) nobody is asked: a risky bash call
   runs in a strict bwrap jail for that call (files read-only, project included; private `/tmp`; no network; env cut to
   `PATH`/`HOME`/locale; secrets hidden) and the model gets a note why. A subagent inherits the taint (`PI_TAINTED=1`), and a

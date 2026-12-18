@@ -16,7 +16,8 @@ if (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null; then echo "port $PORT is alre
 
 T=$(mktemp -d); S=$T/state
 trap 'for p in "$S"/pid.*; do [ -f "$p" ] && kill "$(cat "$p")" 2>/dev/null; done; rm -rf "$T"' EXIT
-export HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" STRATA_DATA="$T/data" STRATA_PORT=$PORT FAKE_STATE=$S
+# HARNESS_SKIP_ENGINE_CHECK: engines running on this box for real are not part of the test
+export HARNESS_SKIP_ENGINE_CHECK=1 HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" STRATA_DATA="$T/data" STRATA_PORT=$PORT FAKE_STATE=$S
 export STRATA_POLL_S=1 STRATA_WAIT_S=8 STRATA_MODEL=qwen36-q4 STRATA_IMAGE=ghcr.io/niko1221/strata:latest-test
 mkdir -p "$HOME" "$PI_CODING_AGENT_DIR" "$STRATA_DATA" "$S" "$T/bin"
 

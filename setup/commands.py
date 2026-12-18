@@ -15,17 +15,28 @@ def cmd_serve(a):
     if not eng or not p.get("model"):
         sys.exit("not set up yet: run ./harness setup and pick no agent (or ./setup.sh --no-pi) to choose the engine and model. Nothing was started.")
     mid, ep = p["model"], common.custom_endpoint()
-    with contextlib.redirect_stdout(sys.stderr if a.export_env else sys.stdout):  # --export-env: stdout is for eval, progress goes to stderr
-        if not ep:
-            running = {x["engine"]: x for x in _hw.detect()["engines"]}
-            if eng not in running:
-                plan = _h.plan_start(eng, running, ask_start=False)
-                if plan is None or not _h.start_engine(eng, running, plan):
-                    sys.exit(_h.not_answering(eng))
-        ok, msg = benchmarks.live_reply(eng, mid)
-        print(msg)
-        if not ok:
-            sys.exit(1)
+    # --export-env: stdout is for eval, progress goes to stderr. The scripts started below (update check, downloads) write to fd 1,
+    # which redirect_stdout does not reach: fd 1 points at stderr too until the exports
+    keep = os.dup(1) if a.export_env else None
+    if keep is not None:
+        sys.stdout.flush()
+        os.dup2(2, 1)
+    try:
+        with contextlib.redirect_stdout(sys.stderr if a.export_env else sys.stdout):
+            if not ep:
+                running = {x["engine"]: x for x in _hw.detect()["engines"]}
+                if eng not in running:
+                    plan = _h.plan_start(eng, running, ask_start=False)
+                    if plan is None or not _h.start_engine(eng, running, plan):
+                        sys.exit(_h.not_answering(eng))
+            ok, msg = benchmarks.live_reply(eng, mid)
+            print(msg)
+            if not ok:
+                sys.exit(1)
+    finally:
+        if keep is not None:
+            os.dup2(keep, 1)
+            os.close(keep)
     base, key = (ep["url"], ep["key"]) if ep else (f"http://127.0.0.1:{common.PROFILES['engines'][eng]['port']}", common.engine_key(eng))
     ctx, out, reserve = benchmarks.budget(eng, mid)
     bridge = f"http://127.0.0.1:{a.port}"
@@ -129,11 +140,13 @@ def cmd_endpoint(a):
     s["defaultProvider"], s["defaultModel"] = name, mid
     comp = s.setdefault("compaction", {})
     comp.setdefault("enabled", True)  # the rule apply() and sync_ctx follow: off stays off, a /tune reserve that fits stays
-    if _hw.reserve_is_ours(comp.get("reserveTokens"), ctx):
-        comp["reserveTokens"] = _hw.reserve_for(ctx)
+    prof = {"engine": common.CUSTOM, "provider": name, "model": mid, "url": url, "npu": False,
+            "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090"}
+    # the reserve we wrote last is ours to move; the profile remembers it, so the next switch moves it again (apply() does the same)
+    if _hw.reserve_is_ours(comp.get("reserveTokens"), ctx, (common.active() or {}).get("reserveTokens")):
+        comp["reserveTokens"] = prof["reserveTokens"] = _hw.reserve_for(ctx)
     common.jput(sj, s)
-    common.jput(os.path.join(common.AGENT, "harness-profile.json"), {"engine": common.CUSTOM, "provider": name, "model": mid, "url": url, "npu": False,
-                                                     "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090"})
+    common.jput(os.path.join(common.AGENT, "harness-profile.json"), prof)
     print(f"  endpoint {url}/v1 -> pi provider '{name}', model {mid}, context {ctx}{', key saved in models.json' if key else ''}")
     if not _h.install_extensions(common.CUSTOM, verbose=False, show_ok=False, launch=False):
         print(f"! setup.sh reported problems (details: {common.SETUP_LOG})")

@@ -30,8 +30,7 @@ TAG=${TAG#v}  # GitHub release tags are v1.9.3; the ghcr image tags are 1.9.3
 case "$TAG" in [0-9]*) ;; *) echo "FAIL: '$TAG' is not an image tag like 1.9.3"; exit 1 ;; esac
 [ "$TAG" = "$CUR" ] && { echo "already on $CUR - nothing to do"; exit 0; }
 # one big engine at a time: halogen and the :8080 engines share the GPU heap (device-lost if both run)
-OTHER=$(container_ids 8080 'gufo\|strata\|strix-llama'; container_ids 8731 halogen)
-[ -n "$OTHER" ] && { echo "FAIL: another engine holds the GPU (container $(echo $OTHER)) - stop it first (./harness config)"; exit 1; }
+refuse_if_other_engine kyojin
 
 echo "[1/4] pulling $IMG:$TAG (pinned: $CUR)"
 docker pull "$IMG:$TAG" >/dev/null 2>&1 || { echo "FAIL: pull $IMG:$TAG"; exit 1; }

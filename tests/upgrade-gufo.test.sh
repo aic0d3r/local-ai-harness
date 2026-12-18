@@ -12,7 +12,8 @@ if (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null; then echo "port $PORT is alre
 
 T=$(mktemp -d); S=$T/state
 trap '[ -f "$S/pid" ] && kill "$(cat "$S/pid")" 2>/dev/null; rm -rf "$T"' EXIT
-export HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" PORT GUFO_PORT GUFO_POLL_S=1 FAKE_STATE=$S
+# HARNESS_SKIP_ENGINE_CHECK: engines running on this box for real are not part of the test
+export HARNESS_SKIP_ENGINE_CHECK=1 HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" PORT GUFO_PORT GUFO_POLL_S=1 FAKE_STATE=$S
 export ENGINE_DIR="$T/models"
 mkdir -p "$HOME" "$PI_CODING_AGENT_DIR" "$ENGINE_DIR/UD-Q4_K_XL" "$S" "$T/bin"
 for i in 1 2 3 4; do touch "$ENGINE_DIR/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-0000${i}-of-00004.gguf"; done

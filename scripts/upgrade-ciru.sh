@@ -92,8 +92,7 @@ else
   LABEL="$TAG"; OLD_LABEL="$CUR"
 fi
 
-OTHER=$(container_ids 8731 halogen; container_ids 8080 'gufo\|strata\|strix-llama'; container_ids 8092 kyojin)
-[ -n "$OTHER" ] && { echo "FAIL: another engine holds the GPU (container $(echo $OTHER)) - stop it first (./harness config)"; exit 1; }
+refuse_if_other_engine ciru
 
 WAS_UP=$([ -n "$(ciru_pids)" ] || up && echo 1 || echo 0)
 INSTALLED_LOOM=0 INSTALLED_REV=0 INSTALLED_TAG=0

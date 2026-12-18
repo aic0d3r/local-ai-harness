@@ -580,9 +580,17 @@ def _maya_paths(v):
             yield from _maya_paths(x)
 
 
+def shared_model_roots():
+    """Folders other models live in too (yours, other engines'): never one weight set, and never a Maya models dir to list folder by folder."""
+    home = os.path.expanduser("~")
+    return {os.path.abspath(os.path.expanduser(p)) for p in (home, os.path.join(home, "models"), os.path.join(home, "LLMBench/models"), *_halogen_dirs(),
+                                                              osmos_models_dir(), *common.MODEL_DIRS)}
+
+
 def maya_model_dirs():
     """-> (all top-level model folders under Maya's models roots, folders referenced by an installed config).
-    Never includes the checkout, dot dirs or the shared refusal-directions folder."""
+    Never includes the checkout, dot dirs, the shared refusal-directions folder, or anything in a shared models folder (MAYA_MODELS_DIR=~/models
+    would make every model there a Maya one)."""
     d = common.launcher_out("server/start-maya.sh", "--print-dir")
     if not d or not os.path.isdir(d):
         return [], []
@@ -607,8 +615,9 @@ def maya_model_dirs():
             if rel not in (".", "..") and not rel.startswith(".." + os.sep):
                 used_real.add(os.path.realpath(os.path.join(root, rel.split(os.sep)[0])))
     top = []
+    shared = shared_model_roots()
     for root in sorted(roots):
-        if not os.path.isdir(root):
+        if not os.path.isdir(root) or root in shared:
             continue
         for name in sorted(os.listdir(root)):
             p = os.path.join(root, name)
@@ -650,10 +659,9 @@ def weight_sets(maya_top=None):
         out = dict(zip(probes, ex.map(lambda a: common.launcher_out(a[0], a[1], **a[2]), probes.values())))
     masterclass = _set_dir(out["cm"])  # its parent is the models folder start-ciru.sh resolves (CIRU_MODELS, ~/LLMBench/models, ~/models)
     stock = common.halogen_ckpt()
-    home = os.path.expanduser("~")
     hdirs = _halogen_dirs()
     osmos_dir = osmos_models_dir()
-    roots = {os.path.join(home, "models"), os.path.join(home, "LLMBench/models"), *hdirs, osmos_dir}  # never a set: other models live there
+    roots = shared_model_roots()  # never a set: other models live there
     sets = []
     for d in hdirs:
         fn = os.path.join(d, "halogen-qwen3.8-flash-next")
@@ -728,7 +736,9 @@ def weight_plan(engs, live=None):
         p = common.launcher_out("server/start-ciru.sh", "--print-model")
         if not p or common.engine_model("ciru").startswith("qwen4"):
             return [p] if p else []
-        return [p, os.path.join(os.path.dirname(_set_dir(p)), "Inkling-2-Mini-DFlash2")]
+        # abliterated is patched from the stock folder, and start-ciru.sh refuses to start without the stock one
+        stock = common.launcher_out("server/start-ciru.sh", "--print-model", CIRU_WEIGHTS="stock")
+        return [p, *([stock] if stock else []), os.path.join(os.path.dirname(_set_dir(p)), "Inkling-2-Mini-DFlash2")]
     maya_top, maya_used = maya_model_dirs()
     sroot = glob.escape(common.strata_data_dir())
     loads = {"halogen": lambda: [p for ck in (common.halogen_ckpt(), common.launcher_out("server/start-halogen.sh", "--print-ckpt"))

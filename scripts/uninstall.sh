@@ -42,12 +42,14 @@ STATE=(harness-profile.json harness-tuned.json harness-extras.json harness-sidec
        harness-hints-shown harness-repo harness-ubatch harness-events.jsonl harness-speed.jsonl setup.log
        harness-weights harness-model harness-quant harness-pick.json harness-pins harness-models-dir
        harness-bench.json harness-engine-update.json harness-update-offered harness-osmos-budget harness-share-pref harness-share.json
-       harness-vision harness-pin-declined harness-star harness-star-sessions harness-maya-ablation prompt-lint-seen.json prompt-lint-ignore.json)
+       harness-vision harness-pin-declined harness-star harness-star-sessions harness-maya-ablation prompt-lint-seen.json prompt-lint-ignore.json
+       harness-packages harness-config-cache.json)
 for f in "${STATE[@]}"; do [ -f "$AG/$f" ] && TAR_ARGS+=(-C "$AGPARENT" "$AGREL/$f"); done
 [ -f "$AG/rag-index.py" ] && TAR_ARGS+=(-C "$AGPARENT" "$AGREL/rag-index.py") # own -C: tar applies earlier -C to later members
 [ -f "$AGPARENT/speak.json" ] && TAR_ARGS+=(-C "$AGPARENT" speak.json)  # setup leaves an existing one alone, so it may be yours; step 2 removes it
 tar czf "$BACKUP" "${TAR_ARGS[@]}" || { echo "backup failed - nothing was removed"; rm -f "$BACKUP"; exit 1; }
 PROFILE_JSON=$(cat "$AG/harness-profile.json" 2>/dev/null); export PROFILE_JSON
+HARNESS_PKGS=$(cat "$AG/harness-packages" 2>/dev/null); export HARNESS_PKGS  # the pi packages setup installed (adopt.py), read before step 3
 echo "      $(du -h "$BACKUP" | cut -f1)"
 
 echo "[2/8] systemd units"
@@ -118,21 +120,35 @@ if os.path.exists(sp):
     # defaults: remove only if they still match what setup set
     for k, ours in (("defaultProvider", prof.get("provider") or "halogen"), ("defaultModel", prof.get("model") or "halogen-qwen3.8-flash-next"), ("defaultThinkingLevel", "medium")):
         if s.get(k) == ours: s.pop(k, None)
-    ours_pkgs = ("ponytail", "rpiv-ask-user-question", "pi-rtk-optimizer")  # adopt.py PACKAGES
-    s["packages"] = [p for p in s.get("packages", []) if not any(o in str(p) for o in ours_pkgs)]
+    # the exact specs setup installs or pins (adopt.PACKAGES) and the ones it recorded installing: your own copy on another version stays
+    import adopt
+    ours_pkgs = {spec for _, spec, _ in adopt.PACKAGES} | set(os.environ.get("HARNESS_PKGS", "").split())
+    s["packages"] = [p for p in s.get("packages", []) if (p if isinstance(p, str) else p.get("source", "")) not in ours_pkgs]
+    if "-builtin:llama.cpp" in s.get("extensions", []):  # adopt.py switched pi's own llama.cpp discovery off: back on
+        s["extensions"].remove("-builtin:llama.cpp")
+        if not s["extensions"]:
+            del s["extensions"]
     jsonio.put(sp, s, 2)
-removed = []  # what step 5 really took out; the message must not name a provider it kept
+removed, kept = [], []  # what step 5 really took out; the message must not name a provider it kept
 mp = os.path.join(home, "models.json")
 if os.path.exists(mp):
     m = json.load(open(mp))
     for prov in ours_prov:  # a provider pointing somewhere else than this box is the user's own
         p = m.get("providers", {}).get(prov) or {}
         # a custom endpoint (./harness endpoint) is remote by design, but we wrote it (and the key stored with it): it goes too
-        if prov in ("halogen", "llamacpp-tiny") or "127.0.0.1" in p.get("baseUrl", "") or (prof.get("engine") == "custom" and prov == prof.get("provider")):
-            if m.get("providers", {}).pop(prov, None) is not None:
-                removed.append(prov)
+        if not (prov in ("halogen", "llamacpp-tiny") or "127.0.0.1" in p.get("baseUrl", "") or (prof.get("engine") == "custom" and prov == prof.get("provider"))):
+            continue
+        # in an engine's provider, entries without samplingParams are the user's (setup/entries.py build_provider writes it on every
+        # entry, and the wizard merges your models into its provider): they stay, with the provider
+        mine = [x for x in p.get("models", []) if "samplingParams" not in x] if prov not in ("halogen", "llamacpp-tiny") else []
+        if mine:
+            p["models"] = mine
+            kept.append(prov)
+        elif m.get("providers", {}).pop(prov, None) is not None:
+            removed.append(prov)
     jsonio.put(mp, m, 2)
-print("      defaults removed where they matched ours; providers removed: " + (", ".join(sorted(removed)) or "none"))
+print("      defaults removed where they matched ours; providers removed: " + (", ".join(sorted(removed)) or "none")
+      + (f"; kept with only your own models: {', '.join(sorted(kept))}" if kept else ""))
 PY
 
 echo "[6/8] mcp.json"

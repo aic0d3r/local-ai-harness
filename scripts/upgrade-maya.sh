@@ -78,8 +78,9 @@ wait_up(){
   cols=${COLUMNS:-$(tput cols 2>/dev/null || echo 100)}
   for ((t = 0; t < WAIT; t += POLL)); do
     sleep "$POLL"
-    maya_health && { [ -t 1 ] && printf '\r\033[K'; return 0; }
+    # the launcher first: one that died (port taken) must not pass on another server's answer
     [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && break
+    maya_health && { [ -t 1 ] && printf '\r\033[K'; return 0; }
     if [ -t 1 ]; then
       last=$(tr '\r' '\n' < "$2" 2>/dev/null | awk 'NF{s=$0} END{gsub(/^[ \t]+|[ \t]+$/, "", s); print s}')
       line="      waiting for Maya ... $((t + POLL))s${last:+ | $last}"
@@ -90,9 +91,12 @@ wait_up(){
   return 1
 }
 
-# another server on the port (Strata/gufo share :8080) must not be stopped or pass for Maya
+# another server on the port (Strata/gufo share :8080) must not be stopped or pass for Maya. A container's listener is root's
+# docker-proxy, which ss shows without a pid: ask docker for the port too
+. "$REPO/scripts/lib-docker.sh"
+refuse_if_other_engine maya
 P=$(port_pid)
-if [ -n "$P" ] && ! is_maya_pid "$P"; then
+if { [ -n "$P" ] && ! is_maya_pid "$P"; } || [ -n "$(docker ps -q --filter "publish=$PORT" 2>/dev/null)" ]; then
   echo "FAIL: something else serves :$PORT - stop it first (./harness config, running)"; exit 1
 fi
 
