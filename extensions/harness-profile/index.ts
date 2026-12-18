@@ -105,6 +105,9 @@ export type BashWrapFn = (command: string, cwd: string, callId?: string) => stri
 /** Shared bash command wrapper (e.g. taint-gate bwrap) stored on globalThis so separate extension bundles see it. */
 export const setBashWrap = (fn: BashWrapFn | null) => { (globalThis as any).__harnessBashWrap = fn; };
 export const getBashWrap = (): BashWrapFn | null => (globalThis as any).__harnessBashWrap ?? null;
+/** taint-gate's taint, for the subagent extension: a child started while tainted gets PI_TAINTED=1. globalThis for the same reason. */
+export const markTainted = (on: boolean) => { (globalThis as any).__harnessTainted = on; };
+export const isTainted = (): boolean => !!(globalThis as any).__harnessTainted;
 export const wrapBash = (command: string, cwd: string, callId?: string): string => {
 	const fn = getBashWrap();
 	return fn ? fn(command, cwd, callId) : command;

@@ -28,6 +28,7 @@ import {
 import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { type AgentConfig, type AgentScope, discoverAgents } from "./agents.ts";
+import { isTainted } from "../harness-profile/index.ts";
 import { capThinking, exitCodeOf, formatParallelLive, formatParallelPerf, isEmptyOrFailed, killedNote, withPrevious, workersFor } from "./result.ts";
 
 const MAX_PARALLEL_TASKS = 8;
@@ -410,7 +411,8 @@ async function runSingleAgent(
 					cwd: cwd ?? defaultCwd,
 					shell: false,
 					stdio: ["ignore", "pipe", "pipe"],
-					env: { ...process.env, PI_SUBAGENT: "1" },
+					// a child started after outside content inherits the taint (taint-gate), so delegating is not a way around it
+					env: { ...process.env, PI_SUBAGENT: "1", ...(isTainted() ? { PI_TAINTED: "1" } : {}) },
 					detached: process.platform !== "win32", // its own process group: a kill reaches the bash commands it started too
 				});
 			} catch (err: any) {

@@ -270,6 +270,8 @@ def _config_menu():
                 "subagents at once"),
             ("sandbox", "sandbox", common.jget(common.EXTRAS, {}).get("sandbox", "relaxed"),
                 "bash bwrap when tainted"),
+            ("taint-gate", "taint-gate", common.jget(common.EXTRAS, {}).get("taint_gate", "contain"),
+                "risky calls after web reads"),
             *([("vision", "vision", "on" if common.vision_on() else "off", "image input; off frees ~1 GB, next start")] if eng and common.vision_switch(eng) else []),
             ("update", "update check", "on" if upd == "1" else "off", upd_desc),
             ("share", "bench sharing", "off" if benchmarks.share_pref() == "0" else "ask", "offer to post probe speeds"),
@@ -466,6 +468,16 @@ def _config_menu():
                 continue
             st = common.jget(common.EXTRAS, {})
             st["sandbox"] = got.split()[0]
+            common.jput(common.EXTRAS, st)
+        elif k == "taint-gate":
+            got = tui.choose("Risky calls after outside content (takes effect immediately)?", [
+                "contain  (default) no prompts: run them in a strict jail (read-only, no net, clean env); asks if bwrap is missing",
+                "ask      prompt for every risky call",
+            ], False, esc=tui.BACK)
+            if got is tui.BACK:
+                continue
+            st = common.jget(common.EXTRAS, {})
+            st["taint_gate"] = got.split()[0]
             common.jput(common.EXTRAS, st)
         elif k == "osmos-budget":
             remember = osmos_budget_mode() == "remember"

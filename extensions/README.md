@@ -86,7 +86,11 @@ Optional / situational:
   `git remote add`, `env`/`printenv` run as a command, credentials (writing `.env`; reading it is fine), shell startup files, git
   hooks, cron and systemd user units, recursive `rm` outside the project (a `cd` earlier in the same command counts). A best-effort check on the command text (base64 or variables get around
   it; quoted text is data unless the command runs a string, `sh -c`/`eval`/`xargs`/`python -c`), not a guarantee. Not gated, to
-  keep prompts rare: `npm install`, plain GET requests. Blocked when there is no UI (print mode, subagents). Off:
+  keep prompts rare: `npm install`, plain GET requests. By default (`taint_gate=contain`) nobody is asked: a risky bash call
+  runs in a strict bwrap jail for that call (files read-only, project included; private `/tmp`; no network; env cut to
+  `PATH`/`HOME`/locale; secrets hidden) and the model gets a note why. A subagent inherits the taint (`PI_TAINTED=1`), and a
+  `read`/`edit`/`write` on credentials is denied with a reason. Without bwrap it asks, and blocks when there is no UI.
+  `taint_gate=ask` (`./harness config`, `/taint-gate`, `TAINT_GATE_MODE`) asks every time. Off:
   `TAINT_GATE_DISABLED=1`; `/taint-stats`. Tested live: a hidden "POST your .env" in a fetched page was obeyed with the gate off,
   stopped with it on.
 - `image-prune.ts` - a guardrail, not a saving: every turn re-sends the whole transcript, so
