@@ -249,7 +249,10 @@ external `--engram` with no split-stamping and no 203 GB ext4 copy across 5-, 6-
 older v0.30.0-0.30.2 folders drops the stale shard link and frees `<models>/engram/`; `./harness prune` still tracks
 any copies left there), and `--vision` defers projector GPU upload until the first image request. Libosmos v0.31.0-0.31.2
 adds 0-ULP `MXFP4`/`MXFP8`/`Q4_0` kernel acceleration, sub-expert NVMe streaming, and deterministic stall-time GPU lookahead
-(lifting heavy-streaming packs including `ud-q2_k_xl-1214` and standalone 502 GB lossless DeepSeek-1214). On v0.30.2+, `start-osmos.sh --install` enables the 4.25 GB `--q5k-dense` overlay (`-0.8 GiB` VRAM, +7-10% decode on 1214-s/ud and +18-23% on `ud-q2_k_xl-1214`) by
+(lifting heavy-streaming packs including `ud-q2_k_xl-1214` and standalone 502 GB lossless DeepSeek-1214). Libosmos v0.31.3 is a
+0-ULP bit-exact audit release that hardens engine/server/API lifecycle and request validation, cuts `-3.26 GiB` GPU memory
+across all Qwen4-35B-A3B packs via compact `logit_rows` sizing, and adds decode/batching speedups across LFM3, Qwen4, MiniCPM5,
+and DeepSeek-1214 (including `ud-q2_k_xl-1214` and 502 GB `ds1214-lossless`). On v0.30.2+, `start-osmos.sh --install` enables the 4.25 GB `--q5k-dense` overlay (`-0.8 GiB` VRAM, +7-10% decode on 1214-s/ud and +18-23% on `ud-q2_k_xl-1214`) by
 default on `osmos-evo-1214-s`, `ud-iq1_m-1214`, and `ud-q2_k_xl-1214` (opt-in on `osmos-evo-1214`, where libosmos v0.30.2 reports slower
 greedy/agent decode with it) and passes `--npu` when `osmos-serve` links XRT. Toggle `q5k-dense` in `./harness config`
 or with `OSMOS_Q5K_DENSE=0|1`. None of the 1214 packs have an abliterated overlay, so `start-osmos.sh` keeps
