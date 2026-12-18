@@ -24,6 +24,7 @@ test("footer label: only the engine's primary model uses model_label + weights; 
 	expect(footerLabel({ id: "osmos-ud-iq1_m-1214", name: "ud-iq1_m-1214 (osmos)" }, osmos, "stock")).toBe("ud-iq1_m-1214 (osmos)");
 	expect(footerLabel({ id: "osmos-ud-q2_k_xl-1214", name: "ud-q2_k_xl-1214 (osmos)" }, osmos, "stock")).toBe("ud-q2_k_xl-1214 (osmos)");
 	expect(footerLabel({ id: "osmos-osmos-evo-1214", name: "osmos-evo-1214 (osmos)" }, osmos, "stock")).toBe("osmos-evo-1214 (osmos)");
+	expect(footerLabel({ id: "osmos-nemochonk-nano", name: "nemochonk-nano (osmos)" }, osmos, "stock")).toBe("nemochonk-nano (osmos)");
 	expect(footerLabel({ id: "osmos-inkling-2-mini", name: "inkling-2-mini (osmos)" }, osmos, "stock")).toBe("inkling-2-mini (osmos)");
 	expect(footerLabel({ id: "osmos-qwen38-ud-iq3_xxs", name: "qwen38-ud-iq3_xxs (osmos)" }, osmos, "stock")).toBe("qwen38-ud-iq3_xxs (osmos)");
 	expect(footerLabel({ id: "halogen-qwen3.8-flash-next", name: "halogen Qwen3.8-Flash-Next" }, halogen, "abliterated")).toBe("Qwen3.8-Flash-Next (halogen .hgn) · abliterated");

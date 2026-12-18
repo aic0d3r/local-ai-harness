@@ -27,6 +27,7 @@ llama.cpp).
 (`routes` in `config/profiles.json`, each with the numbers behind the order and whether they were measured here or only reported):
 Flash-Next: halogen (NPU + 110 GB RAM) > gufo > Strata > osmos (110 GB RAM, its 512K pack; reported, so after the measured ones); Qwen4-35B-A3B: halogen (NPU) > CIRU (110 GB RAM) > gufo > osmos > Strata > strix-llama.cpp (all reported; once `./harness tune` has measured them, the fastest goes first); Qwen3.6-35B-A3B: strix-llama.cpp > Strata; Qwen3.8-27B: gufo (DFlash2 draft); DeepSeek-V4.1-Flash: osmos;
 Hy4-Flash: osmos (110 GB RAM, measured) > Strata (`SQ-64`/`SQ-96`/`SQ-128`, reported); GLM-5.3-Flash: Kyojin (110 GB RAM, reported);
+Mistral 5 Nano: osmos (64 GB+ RAM, `nemochonk-nano`, 1M ctx, reported);
 Inkling 2 Mini: CIRU > osmos > Strata > gufo (gufo reported, the rest measured here); Flint: strix-llama.cpp > halogen's preview (both reported; halogen's wiring untested); Ornith: strix-llama.cpp > Strata; Tess 4.5: CIRU; Inkling 2 Small: osmos (all reported).
 The 27B order is measured here (2026-11-18, `bench-v1`, UD-Q4_K_XL + DFlash2, 262k ctx, back to back): gufo 0.32.0 decodes
 40.2 t/s code / 30.2 prose / 28.0 at 8K / 21.6 at 32K and prefills 453-464 (401 at 32K); halo-box llama.cpp with
@@ -257,6 +258,17 @@ default on `osmos-evo-1214-s`, `ud-iq1_m-1214`, and `ud-q2_k_xl-1214` (opt-in on
 greedy/agent decode with it) and passes `--npu` when `osmos-serve` links XRT. Toggle `q5k-dense` in `./harness config`
 or with `OSMOS_Q5K_DENSE=0|1`. None of the 1214 packs have an abliterated overlay, so `start-osmos.sh` keeps
 stock weights and sends `temperature 1.0`, `top_p 1.0` (matching `packs.json`).
+
+For **Mistral 5 Nano / NemoChonk-Nano-95B-A7B-Preview** (libosmos v0.32.0+, `mistral5` architecture, `nemochonk-nano`
+pack, 95B total / 7B active, inline MoE MTP drafter, Tekken v15 tokenizer, deterministic `min_p: 0.005`, native Pixtral
+30L `--vision` projector), the 4 lossless `MXFP4`+`MXFP8`+`BF16` shards (54.5 GiB / 58.5 GB) fit 100% all-resident at
+1M context on a 128 GB Strix Halo in 63.98 GiB lossless or 60.27 GiB (`-3.71 GiB`) with the 3.10 GB `--q8-dense` (`Q8_0`)
+overlay (`gpu_gib: 22` streamed floor). Libosmos v0.32.0 reports 53.5 t/s single-stream session decode (124.7 t/s at 8
+streams, 1,361 / 1,277 / 650 t/s prefill at 4K / 32K / 1M, 97.6% HumanEval-164, 97.0% GSM8K-100) with `--q8-dense` vs
+44.8-45.1 t/s session (106.1 t/s S=8, 96.3% HumanEval-164) lossless; v0.32.0 also fixes a v0.31.3 Hy4 whole-resident
+prompt-read regression and drains stream 0 on pinned weight uploads. `start-osmos.sh --install` enables `--q8-dense` by
+default on `nemochonk-nano`; toggle `q8-dense` in `./harness config` or via `OSMOS_Q8_DENSE=0|1`. Stock weights only;
+`config/profiles.json` (`models.nemochonk`) sends `temperature 1.0`, `top_p 1.0`, `min_p 0.005`.
 
 **Measuring.** `./harness tune` is the quick subset of `bench` (same prompts and code path): 3 short-code decodes and one 8K cold prefill,
 medians, `protocol: bench-v1`. It is still short-code decode at near-zero context, so compare it only with `bench` cells, not with the battery or other projects'. `./harness bench` is the fixed protocol (`bench-v1`: warm-up, 3 runs, median and spread; cold prefill

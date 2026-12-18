@@ -109,6 +109,11 @@ check "an inline drafter and an Engram table in the last shard's place are a com
 rm "$P/engram.gguf_file"
 check "without its Engram table it is not" '[ "$(bash "$REPO/server/start-osmos.sh" --check)" = "$P/engram.gguf_file" ]'
 touch "$P/m-00003-of-00003.gguf"
+# Vision projector (e.g. Mistral 5 Pixtral 30L --vision): missing mmproj fails --check, present passes
+echo "{\"model\": \"$P/m-00001-of-00003.gguf\", \"drafter\": \"inline\", \"vision\": {\"mmproj\": \"$P/mmproj.gguf\"}}" > "$P/osmos.json"
+check "missing vision.mmproj fails --check" '[ "$(bash "$REPO/server/start-osmos.sh" --check)" = "$P/mmproj.gguf" ]'
+touch "$P/mmproj.gguf"
+check "present vision.mmproj passes --check" 'bash "$REPO/server/start-osmos.sh" --check'
 
 echo "== --build-only builds a new tag without the pack on disk and does not start osmos"
 rm -f "$P/osmos.json"
