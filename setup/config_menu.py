@@ -19,8 +19,9 @@ def choices_items(eng=None):
     weights = [] if ink and not common.has_abl(eng, cm) or eng in ("halogen", "gufo", "strata", "llamacpp", "maya") and not common.has_abl(eng, common.engine_model(eng)) else [f"weights {common.weights_pref()}"]
     preset = [f"preset {common.ciru_preset()}"] if eng and common.ciru_preset_switch(eng) else []
     q5k = [f"q5k-dense {'on' if osmos_q5k_dense_on(cm) else 'off'}"] if eng == "osmos" and cm.startswith("deepseek-1214") else []
+    q8 = [f"q8-dense {'on' if osmos_q8_dense_on(cm) else 'off'}"] if eng == "osmos" and cm == "mistral-5-nano" else []
     abl = [f"ablation {'on' if common.maya_ablation_on(_hw.menu_model(eng)) else 'off'}"] if eng == "maya" and common.maya_supports_ablation(_hw.menu_model(eng)) else []
-    return [f"model {model}", *weights, *abl, *preset, *q5k, f"sidecar {'on' if common.sidecar_on(eng) else 'off'}",
+    return [f"model {model}", *weights, *abl, *preset, *q5k, *q8, f"sidecar {'on' if common.sidecar_on(eng) else 'off'}",
             f"voice {'on' if common.jget(common.EXTRAS, {}).get('voice') else 'off'}", f"update check {'on' if common.update_pref() == '1' else 'off'}", f"bench sharing {'off' if benchmarks.share_pref() == '0' else 'ask'}"]
 
 
@@ -42,6 +43,7 @@ def osmos_fill_preset():
 
 
 Q5K_DEFAULT_MODELS = ("deepseek-1214-s", "deepseek-1214-ud", "deepseek-1214-ud-q2")  # evo-1214 regresses greedy/agent decode with --q5k-dense (libosmos v0.30.2)
+Q8_DEFAULT_MODELS = ("mistral-5-nano",)
 
 
 def osmos_q5k_dense_on(model):
@@ -55,6 +57,19 @@ def osmos_q5k_dense_on(model):
         if isinstance(cfg, dict):
             return bool(cfg.get("overlay"))
     return model in Q5K_DEFAULT_MODELS
+
+
+def osmos_q8_dense_on(model):
+    """Mistral 5 nemochonk-nano --q8-dense state: saved toggle if set, else the installed pack's osmos.json, else default (on)."""
+    v = common.jget(common.EXTRAS, {}).get("osmos_q8_dense")
+    if isinstance(v, bool):
+        return v
+    pack = common.catalog().get(model, {}).get("osmos")
+    if pack:
+        cfg = common.jget(os.path.join(upkeep.osmos_models_dir(), pack, "osmos.json"))
+        if isinstance(cfg, dict):
+            return bool(cfg.get("overlay"))
+    return model in Q8_DEFAULT_MODELS
 
 
 def osmos_budget_row():
@@ -250,6 +265,8 @@ def _config_menu():
                     if upd == "1" else "never installs")
         q5k_1214 = eng == "osmos" and _hw.menu_model("osmos").startswith("deepseek-1214")
         q5k_on = osmos_q5k_dense_on(_hw.menu_model("osmos")) if q5k_1214 else False
+        q8_m5 = eng == "osmos" and _hw.menu_model("osmos") == "mistral-5-nano"
+        q8_on = osmos_q8_dense_on(_hw.menu_model("osmos")) if q8_m5 else False
         may_abl = eng == "maya" and common.maya_supports_ablation(_hw.menu_model("maya"))
         may_abl_on = common.maya_ablation_on(_hw.menu_model("maya")) if may_abl else False
         # (key, name, value, what it means), grouped under a title row each; Esc or q closes, so there is no done row
@@ -276,7 +293,8 @@ def _config_menu():
             ("update", "update check", "on" if upd == "1" else "off", upd_desc),
             ("share", "bench sharing", "off" if benchmarks.share_pref() == "0" else "ask", "offer to post probe speeds"),
             *([("osmos-budget", "osmos memory", *osmos_budget_row())] if eng == "osmos" else []),
-            *([("osmos-q5k-dense", "q5k-dense", "on" if q5k_on else "off", "Q5_K dense overlay (-0.8 GiB, +7-10% decode, 4.25 GB)")] if q5k_1214 else [])],
+            *([("osmos-q5k-dense", "q5k-dense", "on" if q5k_on else "off", "Q5_K dense overlay (-0.8 GiB, +7-10% decode, 4.25 GB)")] if q5k_1214 else []),
+            *([("osmos-q8-dense", "q8-dense", "on" if q8_on else "off", "Q8_0 dense overlay (-3.7 GiB, +19% decode, 3.10 GB)")] if q8_m5 else [])],
             "upkeep": [
             *([("upgrade", "upgrade", newer.split(" · ")[0], "restarts, rolls back on failure")] if newer else []),
             *([("upgrade-tools", "upgrade tools", ", ".join(f"{t} {have} → {need}" for t, have, need, _ in stale_tools), "CLI older than tested")] if stale_tools else []),
@@ -510,6 +528,17 @@ def _config_menu():
                 print(f"  q5k-dense on: takes effect on next start (fetches 4.25 GB patch once){need_note}")
             else:
                 print("  q5k-dense off: stock Q8/Q6 dense weights on next start")
+        elif k == "osmos-q8-dense":
+            st = common.jget(common.EXTRAS, {})
+            new_on = not q8_on
+            st["osmos_q8_dense"] = new_on
+            common.jput(common.EXTRAS, st)
+            if new_on:
+                have = upkeep.engine_have("osmos")
+                need_note = f" (needs osmos 0.32.0+, you have {have or '?'})" if (upkeep._ver(have) or ("v", ())) < upkeep._ver("0.32.0") else ""
+                print(f"  q8-dense on: takes effect on next start (fetches 3.10 GB patch once){need_note}")
+            else:
+                print("  q8-dense off: lossless BF16 dense weights on next start")
         elif k == "update":
             os.makedirs(common.AGENT, exist_ok=True)
             open(common.UPDATE_PREF, "w").write("0\n" if upd == "1" else "1\n")
