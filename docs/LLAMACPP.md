@@ -67,7 +67,7 @@ container measured faster than the local `qwen4exp` build did here).
   [unsloth UD-IQ4_XS](https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF) (3 shards) +
   `mmproj-F16.gguf`
 - **Aux sidecar**: [inclusionAI/Ling-3.0-tiny](https://huggingface.co/inclusionAI/Ling-3.0-tiny)
-  Q4_K_M (runs happily on any halo-box release zip or the container image). This is the server every ling-tiny
+  Q4_K_M (runs on any halo-box release zip or the container image). This is the server every ling-tiny
   extension talks to on `:8090`; it is a GPU model, not an NPU one.
 - **Template (27B)**: vendored in `config/template/` (`sharp-v22.3.2.jinja`). Upstream:
   [peculiar-ragdoll/Qwen-Sharp-Chat-Templates](https://huggingface.co/peculiar-ragdoll/Qwen-Sharp-Chat-Templates)
@@ -106,4 +106,5 @@ send one. On this path the NPU extensions are inert: there is no halogen to serv
 ## 5. Verify you are actually local
 
 `curl localhost:8080/metrics` while pi runs; if `prompt_tokens_total` is not climbing, pi fell
-back to a cloud provider.
+back to a cloud provider. Only the native launchers (`start-flashnext.sh`, `start-qwen38.sh`) pass `--metrics`; on the
+`./harness use llamacpp` image, watch `docker logs -f llamacpp-8080` for requests instead.

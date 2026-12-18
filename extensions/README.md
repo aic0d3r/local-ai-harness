@@ -1,6 +1,6 @@
 # pi extension suite
 
-Extensions that make pi genuinely better for daily agentic coding on Strix Halo.
+Extensions that make pi better for daily agentic coding on Strix Halo.
 
 ## Install (fresh machine, halogen setup)
 
@@ -8,7 +8,7 @@ You need: a Strix Halo (or any gfx1151/UMA box) running pi, a halogen 0.16.2+
 server with the NPU models (`decider-0.8b` for `triage`, `qwen3-embedding-0.6b`
 for `dedup_scan`, `qwen3guard-gen-0.6b` for `auto-guard`; the reranker is no
 longer launched by default), and a Ling-3.0-tiny sidecar on :8090.
-~70 GB free RAM for Flash-Next, ~4 GB for the sidecar.
+~70 GB free RAM for Flash-Next, ~8 GiB for the sidecar.
 
 1. Automated setup (does steps 2-4, starts the sidecar if it can, checks the
    rest and prints exact fixes):
@@ -37,18 +37,20 @@ longer launched by default), and a Ling-3.0-tiny sidecar on :8090.
        "halogen":      { "baseUrl": "http://127.0.0.1:8731/v1", "api": "openai-completions", "apiKey": "dummy", "models": [ { "id": "halogen-qwen3.8-flash-next", "contextWindow": 262144, "maxTokens": 8192, ... } ] },
        "llamacpp-tiny":{ "baseUrl": "http://127.0.0.1:8090/v1", "api": "openai-completions", "apiKey": "dummy", "models": [ { "id": "ling3.0-tiny", "contextWindow": 131072, "maxTokens": 8192, ... } ] }
 
-   maxTokens 8192, not 32768: the server hard-rejects requests once
-   context + max_tokens crosses the 65,536 window (~32.7k context trips it).
+   maxTokens 8192, not 32768: on the old 65,536 window the server hard-rejected
+   requests once context + max_tokens crossed it (~32.7k context tripped it).
+   setup still writes 8192 at 262k until that limit is re-measured.
 
 5. Nothing to do for search: semantic search is the semble MCP server (wired by
    setup.sh into mcp.json; indexes on first query, ~1s for this repo).
 
-Smoke test (expect the tool list to include commit + mcp__semble__search;
-a checkpoint file under ~/.pi/agent/progress/ after ~10 responses):
+Smoke test (expect the tool list to include commit; semble, triage and
+dedup_scan are codemode-only, so they are not declared; a checkpoint file
+under ~/.pi/agent/progress/ after ~10 responses):
 
     cd <indexed repo> && pi -p --no-skills --no-context-files \
       --provider halogen --model halogen-qwen3.8-flash-next --thinking medium \
-      --tools commit,mcp__semble__search,triage,bash,read,write \
+      --tools commit,bash,read,write \
       "List the 5 largest source files and write them to SMOKE.md"
 
 Resume test: kill the session mid-task (Ctrl-C / timeout), then run again with
@@ -123,7 +125,7 @@ and a pi `models.json` entry with provider `llamacpp-tiny`, model id `ling3.0-ti
 | `ling-tiny-compaction.ts` | routes /compact (manual + auto) summarization to tiny |
 | `ling-tiny-commit.ts` | `commit` tool + /commit: message from the diff via sidecar |
 | `ling-tiny-branch-summary.ts` | /tree branch navigation summarizes abandoned entries with tiny |
-| `ling-tiny-repomap.ts` | /repomap: compact repo map inserted before the first turn |
+| `ling-tiny-repomap.ts` | injects a `repo_map` system-prompt section on a fresh session with the local model (cached until the tracked files change; resumed sessions reuse it, never build it); /repomap builds one on demand |
 
 ## npu-retrieval.ts (halogen NPU)
 
@@ -236,7 +238,7 @@ subprocess per edit. Off switch: `SYNTAX_GUARD_DISABLED=1`.
   every file:line claim in a report against the tree), the `guard-canary.py` / `compaction-retention.py` canaries,
   `check-sidecar.sh` + `check-fixes.sh` (offline regression checks), plus `models.json.example` and the compaction
   snippet. Two numbers there must be understood, not copied: `reserveTokens` is per-model, and on halogen `maxTokens`
-  must stay <= 8192 or the server 400s past ~32.7k ctx.
+  stays at 8192 (on the old 65k window anything larger got a 400 past ~32.7k ctx; not re-measured at 262k).
 - **Also shipped.** `harness-tune` (`/tune` live knobs), `harness-update` (daily new-release notice +
   `/harness-update`; `HARNESS_AUTOUPDATE=1` applies it at startup), `turn-timer`, `subagent/`
   (worker/scout/reviewer/planner, session-model inheritance), `/gauntlet` and `/speedtest` prompt templates, and opt-in voice
@@ -250,7 +252,7 @@ subprocess per edit. Off switch: `SYNTAX_GUARD_DISABLED=1`.
 
 - `harness-profile/` - shared helper, not a feature: loads the active engine profile from `<agent dir>/harness-profile.json` (legacy halogen defaults if absent) and registers no tools or commands; imported by almost every other extension here.
 - `harness-status/` - `/usage` runs `scripts/usage-stats.py` inside pi; a footer status shows halogen load from `:8731/metrics` (hidden when unreachable); on any other engine a `speed` footer times each reply client-side (logged to `harness-speed.jsonl` for `./harness monitor`); and a session already open in another live pi process (Paseo's background agent, a second terminal) gets a warning at start, from a pid lock in `<agent dir>/session-locks/`. While the engine update check is on, the footer also shows a newer engine release (`↑ strata v0.2.22 → v0.2.23`), re-checked in the background when the last check is over an hour old. The footer is compact by default: token/cache counters and the `prompt-lint`/`sidecar` statuses are hidden (`+N hidden`), quota and speed come first, and statuses wrap by whole item instead of truncating; `/footer` toggles the full view.
-- `harness-update.ts` - once-a-day notice when a newer harness release (`vX.Y.Z` tag) is out; `/harness-update` applies it (fast-forward to the tag only, refuses on a dirty tree, then `./harness refresh` re-installs for the engine you saved, and a failed refresh resets to the previous commit and re-installs that; `HARNESS_NO_UPDATE_CHECK=1` turns the daily `git fetch` off).
+- `harness-update.ts` - once-a-day notice when a newer harness release (`vX.Y.Z` tag) is out; `/harness-update` applies it (fast-forward to the tag only, refuses on a dirty tree, then `./harness refresh` re-installs for the engine you saved, and a failed refresh resets to the previous commit and re-installs that; `HARNESS_NO_UPDATE_CHECK=1` turns the daily `git fetch` off). On the 3rd session it asks once for a GitHub star, skipped if `gh api user/starred/...` shows you already starred it; off with `HARNESS_NO_STAR=1` or when `CI` is set.
 - `tool-hardening/` - wraps Pi's four built-in tools (`bash`, `read`, `edit`, `write`): accepts cross-harness arg aliases (`file_path`, `cmd`, `old_string`, `timeoutSeconds`) with loud missing-arg errors, returns a compact diff after `edit`, labels `read` images with their file path, and runs POSIX `bash` with a default 300s timeout (`HARNESS_BASH_TIMEOUT`) and file-backed stdio so `&` background jobs survive completion and foreground timeouts. Off switch: `TOOL_HARDENING_DISABLED=1`.
 - `tool-trim/` - keeps big tool output out of context: cleans and caps long bash output (full text saved to a file) and turns identical re-reads of unchanged files into a pointer. Off switch: `TOOL_TRIM_DISABLED=1`.
 - `turn-timer.ts` - per-turn elapsed wall time in the footer.

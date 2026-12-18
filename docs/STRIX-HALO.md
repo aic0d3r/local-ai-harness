@@ -83,8 +83,8 @@ the same `:8731` server.
 > model is too slow or too expensive for: per-prompt screening, one-shot routing decisions, and embedding sweeps over
 > thousands of files.
 
-Everything on it is optional and every extension degrades quietly: with no halogen server, `auto-guard` fails open,
-`triage` and `dedup_scan` return an error string, and the agent keeps working. Search, commit messages and compaction
+Everything on it is optional and no extension needs it to run: with no halogen server, `auto-guard` fails open,
+`triage` returns an error string, `dedup_scan` returns a tool error, and the agent keeps working. Search, commit messages and compaction
 never needed the NPU.
 
 ```sh

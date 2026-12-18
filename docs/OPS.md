@@ -27,6 +27,7 @@ against the real window) and scales `compaction.reserveTokens` (60k at 262k, 16k
 | --- | --- | --- |
 | halogen | `./harness monitor` (halogen-top.sh) and the `halogen` footer in pi | `./harness tune` (1 min) / `./harness bench` (`bench-v1`) |
 | Strata | `./harness monitor` (`strata monitor`, else `halogen-top.sh --strata`) | same |
+| Maya | `./harness monitor` (`halogen-top.sh --maya` on its `/metrics/prometheus`) | same |
 | CIRU Inkling/Tess, osmos, vLLM | the `speed` footer in pi and `./harness monitor` (`halogen-top.sh --vllm` on their `/metrics`) | same |
 | CIRU Qwen4 (hrx-loom) | the `speed` footer in pi and `./harness monitor` (`halogen-top.sh --loom` on its `/metrics`) | same |
 | gufo, Kyojin, strix-llama.cpp, llama-server | the `speed` footer in pi and `./harness monitor` (`halogen-top.sh --llama` on their `/metrics`) | same |
@@ -95,4 +96,4 @@ the dashboards are yours to build. These two scripts exist because they cost no 
 
 ## Stopping the servers
 
-`scripts/stop-all.sh` stops halogen, gufo, Strata (Docker or source install), osmos, CIRU, Kyojin, strix-llama.cpp and the ling-tiny sidecar, then pops a desktop notification (it warns if GPU memory stays held, which needs a reboot). `scripts/stop-all.sh --install` adds "Stop LLM servers" and "Start LLM servers" entries to the app menu and ~/Desktop. The start one (`scripts/start-servers.sh`) runs `./harness up` headless (the first step of `start.sh`: starts the engine you picked in setup, refreshes the install), with no terminal and no pi, and notifies when the engine answers; then run `pi`. Without a terminal it asks nothing, so an engine holding the GPU memory is left running and the notification says so. pi and engines the harness does not start (Ollama, vLLM, ...) are untouched.
+`scripts/stop-all.sh` stops halogen, gufo, Strata (Docker or source install), Maya, osmos, CIRU, Kyojin, strix-llama.cpp and the ling-tiny sidecar, then pops a desktop notification (it warns if GPU memory stays held, which needs a reboot). `scripts/stop-all.sh --install` adds "Stop LLM servers" and "Start LLM servers" entries to the app menu and ~/Desktop. The start one (`scripts/start-servers.sh`) runs `./harness up` headless (the first step of `start.sh`: starts the engine you picked in setup, refreshes the install), with no terminal and no pi, and notifies when the engine answers; then run `pi`. Without a terminal it asks nothing, so an engine holding the GPU memory is left running and the notification says so. pi and engines the harness does not start (Ollama, vLLM, ...) are untouched.

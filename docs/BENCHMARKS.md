@@ -69,7 +69,7 @@ CIRU is the route's first engine. Its decode varies more between runs (DFlash 2'
 and quant notes: [ENGINES.md](ENGINES.md#ciru-inkling-2-mini-and-qwen4-35b-a3b).
 
 **Qwen4-35B-A3B: which engine (2026-12-04 to 12-10).** `./harness bench --share` (`share-v1`: decode is the mean of three fixed prompts,
-prefill one cold 16K prompt; 262K ctx except where noted, stock weights) on this box, one engine at a time. The rows are in [COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md).
+prefill one cold 16K prompt; 262K ctx except where noted, stock weights) on this box, one engine at a time. The posted rows are in [`data/community-bench.jsonl`](../data/community-bench.jsonl) (the MASTERCLASS v5.2 row is issue #20, since replaced in [COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md) by a later run); the v6.0 row is not in the data file.
 
 | engine | decode, code | decode, prose | prefill at 16K | decode at 16K | power |
 |---|---|---|---|---|---|

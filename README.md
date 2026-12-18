@@ -29,6 +29,8 @@ OpenCode, and Aider.
 
 > [!TIP]
 > ⭐ If you run local models, **[star this repo](https://github.com/aic0d3r/local-ai-harness)** to bookmark it for later and help other local-LLM users find it.
+>
+> On your 3rd pi session the harness asks once for a star. Before it asks, it runs `gh api user/starred/aic0d3r/local-ai-harness` with your own `gh` login to check whether you've already starred it, and it skips the nudge if you have. Nothing is sent anywhere else. To turn it off, set `HARNESS_NO_STAR=1`; it's also off when `CI` is set.
 
 ## Why this harness
 
@@ -69,7 +71,7 @@ Every layer keeps unnecessary tokens off your main model ([measured A/B gains](#
 
 - `tool-trim`, static prompts, cache warming, and `/trim` cut cold prompt size by 43% and cold turns by 44%.
 - `semble` semantic search finds the right code in 17/18 top-3 hits, and `serena` reads a single function with 94% fewer tokens (~205 vs ~3,500).
-- An optional `ling-tiny` sidecar (~8 GiB VRAM, off by default on halogen and below 24 GB) summarizes compaction in the background (54% less wait) and writes commit messages (62% fewer main-model tokens) without evicting the main prompt cache.
+- An optional `ling-tiny` sidecar (~8 GiB VRAM, off by default on halogen and below 24 GB) summarizes compaction in the background (54% less wait) and writes commit messages (62% fewer main-model tokens) without evicting the main prompt cache. On a fresh local-model session it also injects a repo map into the system prompt so the agent skips exploratory reads.
 - `rtk` output compression, `image-prune`, and screenshot resolution capping keep long sessions from choking prefill.
 
 ### Safe switching, upgrades, and rollback
@@ -125,7 +127,7 @@ git clone https://github.com/aic0d3r/local-ai-harness; cd local-ai-harness
 powershell -ExecutionPolicy Bypass -File .\setup.ps1   # 3. offers Git, Python (winget), uv, and Serena
 ```
 
-`setup.ps1` connects pi to your running Strata or Maya server; it leaves engine installation and startup to you
+`setup.ps1` connects pi to your running Strata, Maya, or gufo server; it leaves engine installation and startup to you
 ([docs/WINDOWS.md](docs/WINDOWS.md)). On macOS, run Strata natively and connect with `./setup.sh --strata <url>`.
 
 ## Hardware and OS support
