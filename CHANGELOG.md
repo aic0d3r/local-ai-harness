@@ -3,6 +3,13 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## 2.17.1 - 2026-12-18
+
+Maya v1.2.27 with a smaller Mistral 5 Nano build and its ablation file.
+
+### Changed
+- Bumped Maya to v1.2.27. `mistral-5-nano` adds Maya-S (42 GB, fits under 56 GB VRAM + RAM) next to Maya-M and Maya-L, and Maya's refusal-direction ablation now covers Mistral 5 Nano.
+
 ## 2.17.0 - 2026-12-18
 
 Mistral 5 Nano on Maya, halogen's dflash2-mixed drafter for Qwen4, Strata's unified AMD engine, and engine and toolchain bumps.
