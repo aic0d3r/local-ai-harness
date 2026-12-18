@@ -217,6 +217,8 @@ def scrape():
             m["llamacpp:prompt_tokens_total"] -= m.get("vllm:prefix_cache_hits_total", 0.0)
     if VLLM:
         m.update({k: m[v] for k, v in VLLM_MAP.items() if v in m})
+        if "vllm:prompt_tokens_cached_total" in m:  # vLLM v1 and osmos; osmos has no prefix_cache_hits
+            m["halogen:prompt_tokens_cached_total"] = m["vllm:prompt_tokens_cached_total"]
     if MAYA:
         m.update({k: m[v] for k, v in MAYA_MAP.items() if v in m})
     if LLAMA:
@@ -279,7 +281,8 @@ def scrape():
         live = (m.get("loom_obs_total_decode_tokens"), m.get("loom_obs_total_prefill_tokens"), m.get("loom_obs_decode_rows"))
     elif VLLM:
         pt = m.get("vllm:prompt_tokens_total")
-        live = (m.get("vllm:generation_tokens_total"), None if pt is None else pt - m.get("vllm:prefix_cache_hits_total", 0.0),
+        # vLLM v1 counts the whole prompt in the same step as prompt_tokens_cached: subtract it to get computed tokens
+        live = (m.get("vllm:generation_tokens_total"), None if pt is None else pt - m.get("vllm:prompt_tokens_cached_total", 0.0),
                 m.get("vllm:num_requests_running"))
     else:
         live = (m.get(KEYS["pred_tokens"]), m.get(KEYS["prompt_tokens"]), m.get("llamacpp:requests_processing"))
@@ -399,7 +402,7 @@ def rcell(v, w, col, unit="", shared=False):
 
 def secs(sec, v, w):
     """seconds behind a rate; meaningless when the rate itself is"""
-    return pad(format(sec, ".2f"), w) + "s" if v is not None else DIM(pad("—", w + 1))
+    return pad(format(sec, ".2f"), w) + "s" if v is not None and sec > 0 else DIM(pad("—", w + 1))
 
 
 def prefmt(r, w, unit=False):
@@ -445,7 +448,9 @@ dec_hist = collections.deque(maxlen=40)  # decode t/s per finished request, for 
 pre_hist = collections.deque(maxlen=40)  # prefill t/s per finished request, for the sparkline
 last_ok, last_err, tick = None, "", 0
 CACHE_KEYS = ("cache_hits", "cache_misses", "tokens_saved")
-pending = dict.fromkeys(CACHE_KEYS, 0.0)  # cache counters move at request start, not finish
+# cache counters move at request start, and strix llama.cpp books prompt tokens per batch: carry them to the finish
+PENDING_KEYS = CACHE_KEYS + ("prompt_tokens", "prompt_seconds")
+pending = dict.fromkeys(PENDING_KEYS, 0.0)
 live_n = 0  # windows where tokens moved but no request finished: proof the counters are live
 live_win = collections.deque(maxlen=max(2, round(5 / INTERVAL) + 1))  # (t, gen, prompt) over ~5 s
 # below MIN_SEC or above a cap, tokens and seconds were sampled out of step (e.g. 249 tok / 0.00001 s)
@@ -460,14 +465,18 @@ def honest(tok, sec, cap):
     return v if v <= cap else None
 
 
-def is_live():
+def is_live(m):
     # shortcut: other engines qualify after 3 tokens-without-a-finish windows, which assumes their request counter
     # counts finishes; upgrade to a per-engine list if one counts starts and shows a bogus LIVE line
-    return LOOM or VLLM or live_n >= 3
+    # (osmos speaks vLLM but has no per-step generation counter, hence the key check)
+    return "strata:live_tok_s" in m or "live:gen" in m and (LOOM or VLLM or live_n >= 3)
 
 
-def live_rates():
-    """(decode, prefill, seconds) over the last few scrapes, wall clock; None until two clean samples"""
+def live_rates(m):
+    """(decode, prefill, seconds) over the last few scrapes, wall clock; None until two clean samples.
+    Strata's counters only move at finish, but it measures its own live rate (seconds = None)."""
+    if "strata:live_tok_s" in m:
+        return m["strata:live_tok_s"], m.get("strata:live_prefill_tok_s_mean", 0.0), None
     if len(live_win) < 2:
         return None
     (ta, ga, pa), (tb, gb, pb) = live_win[0], live_win[-1]
@@ -533,7 +542,9 @@ def render(m, h, cache, offline):
         queued = int(h.get("queued", 0)) + int(m.get("halogen:kv_pool_waiting_for_room", 0))
         busy_s = float(h.get("busy_for_s", m.get("halogen:busy_for_seconds", 0)))
         slots = h.get("slots", "?")  # vLLM has no fixed slot count
-        if inflight:
+        if "in_flight" not in h and "llamacpp:requests_processing" not in m:
+            now = DIM("this engine does not report running requests")  # gufo
+        elif inflight:
             spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[tick % 10]
             now = YEL(f"{spin} working") + (f"  {B(inflight)} running" if VLLM else f"  {B(inflight)}/{slots} slots busy  ·  busy {B(dur(busy_s))}")
         else:
@@ -546,8 +557,10 @@ def render(m, h, cache, offline):
         pool = cache.get("pool", {})
         pos = pool.get("positions") or m.get("halogen:kv_pool_positions", 0)
         used = pool.get("used") or kv * pos
-        L.append(row("KV pool", f"{bar(kv)} {kv*100:5.1f}%  {DIM(f'{human(used)} / {human(pos)} positions') if pos else ''}"))
-        lv = live_rates() if is_live() else None
+        # gufo exports no requests_processing and a kv ratio hard-coded to 0: hide a bar that never moves
+        if "llamacpp:kv_cache_usage_ratio" in m and ("llamacpp:requests_processing" in m or not LLAMA):
+            L.append(row("KV pool", f"{bar(kv)} {kv*100:5.1f}%  {DIM(f'{human(used)} / {human(pos)} positions') if pos else ''}"))
+        lv = live_rates(m) if is_live(m) else None
         if lv:
             gen_r, pro_r, win = lv
             streams = int(m.get("live:streams", 0))
@@ -556,7 +569,7 @@ def render(m, h, cache, offline):
                 txt += f"  ·  {streams} streams ≈ {MAG(rrate(gen_r / streams))} each"
             if pro_r > 0:
                 txt += f"  ·  prefill {CYN(rrate(pro_r))} t/s"
-            L.append(row("LIVE", txt + DIM(f"   wall clock, last {dur(win)}")))
+            L.append(row("LIVE", txt + DIM("   engine's own rate" if win is None else f"   wall clock, last {dur(win)}")))
         elif inflight:
             L.append(f"{IND}{DIM('t/s only updates when a request finishes; LAST FINISHED is the newest one')}")
         L.append("")
@@ -615,7 +628,7 @@ def render(m, h, cache, offline):
             L.append(row("MTP DRAFT", f"accept {GRN(f'{acc:.1%}')}  "
                          f"{DIM(human(g('halogen:draft_tokens_accepted_total')) + ' / ' + human(g('halogen:draft_tokens_total')) + ' drafted')}"))
         L.append(row("TOTALS",
-                     f"{g('halogen:requests_total'):,.0f} requests  ·  "
+                     (f"{g('halogen:requests_total'):,.0f} requests  ·  " if "halogen:requests_total" in m else "") +
                      f"{human(g(KEYS['prompt_tokens']))} prompt tok  ·  {human(g(KEYS['pred_tokens']))} generated"))
         if not (STRATA or VLLM or MAYA or LLAMA or LOOM):
             nl = npu_line()
@@ -716,13 +729,19 @@ def step(m, now):
             d = {k: m.get(v, prev.get(v, 0.0)) - prev.get(v, 0.0) for k, v in KEYS.items()}
             if any(d[k] < 0 for k in ("prompt_tokens", "pred_tokens")):
                 first = m  # server restarted: counters reset
+                pending.update(dict.fromkeys(PENDING_KEYS, 0.0))
             else:
-                for k in CACHE_KEYS:
+                for k in PENDING_KEYS:
                     pending[k] += d[k]
                     d[k] = pending[k]
-                r = finished(d, now, busy)
-                if r:
-                    pending.update(dict.fromkeys(CACHE_KEYS, 0.0))
+                # a finish = the request count or decode tokens moved; prompt alone is a request still prefilling
+                if d["requests"] > 0 or d["pred_tokens"] > 0:
+                    r = finished(d, now, busy)
+                    pending.update(dict.fromkeys(PENDING_KEYS, 0.0))
+                    if r and KEYS["prompt_seconds"] not in m and KEYS["pred_seconds"] not in m:
+                        # gufo exports no time counters, only the last request's own t/s gauges
+                        r["pre"] = (m.get("llamacpp:prompt_tokens_seconds") or None) if r["ptok"] > 0 else None
+                        r["dec"] = (m.get("llamacpp:predicted_tokens_seconds") or None) if r["gtok"] > 0 else None
     prev = m
     live_win.append((now, m.get("live:gen", 0.0), m.get("live:prompt", 0.0)))
     if r:

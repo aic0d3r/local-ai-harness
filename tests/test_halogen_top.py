@@ -34,9 +34,16 @@ CSV = """epoch,prompt_tokens,prompt_seconds,pred_tokens,pred_seconds,requests,ca
 """
 
 
-def run(*flags):
+# strix llama.cpp: prompt tokens are booked per batch while decode lands at finish, and there is no request counter.
+# Three prefill batches then one finish must print one row, not one per batch.
+HDR = CSV.splitlines()[0]
+STRIX = HDR + "\n" + "\n".join(f"{t},{p},{p/1000},{g},{g/100},0,0,0,0,0,0,0,1,0" for t, p, g in (
+    (100, 0, 0), (101, 300, 0), (102, 600, 0), (103, 900, 200))) + "\n"
+
+
+def run(*flags, csv=CSV):
     with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as f:
-        f.write(CSV)
+        f.write(csv)
     try:
         out = subprocess.run(["bash", os.path.join(ROOT, "scripts/halogen-top.sh"), *flags, "--replay", f.name],
                              capture_output=True, text=True, timeout=30)
@@ -68,6 +75,10 @@ assert any("~" in ln for ln in generic), "concurrent rows should carry the ~ mar
 loom = run("--loom")
 for ln in loom:
     assert rates(ln, "prefill") is None and rates(ln, "decode") is None, ln
+
+strix = run("--llama", csv=STRIX)
+assert len(strix) == 1 and "900 tok" in strix[0] and rates(strix[0], "prefill") == 1000.0 \
+    and rates(strix[0], "decode") == 100.0, strix
 
 print(f"ok: {len(generic)} generic rows, {len(loom)} loom rows, no impossible rates")
 sys.exit(0)
