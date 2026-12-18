@@ -473,16 +473,18 @@ def is_live(m):
 
 
 def live_rates(m):
-    """(decode, prefill, seconds) over the last few scrapes, wall clock; None until two clean samples.
-    Strata's counters only move at finish, but it measures its own live rate (seconds = None)."""
+    """(decode, prefill all streams, prefill per stream, seconds) over the last few scrapes, wall clock; None until
+    two clean samples. Strata's counters only move at finish, but it measures its own live rates (seconds = None):
+    decode for the engine, prefill for the request being read."""
     if "strata:live_tok_s" in m:
-        return m["strata:live_tok_s"], m.get("strata:live_prefill_tok_s_mean", 0.0), None
+        return m["strata:live_tok_s"], None, m.get("strata:live_prefill_tok_s_mean") or None, None
     if len(live_win) < 2:
         return None
     (ta, ga, pa), (tb, gb, pb) = live_win[0], live_win[-1]
     if tb <= ta or gb < ga or pb < pa:  # restart inside the window
         return None
-    return (gb - ga) / (tb - ta), (pb - pa) / (tb - ta), tb - ta
+    # prefill per stream is not derivable here: prefill comes in bursts, so tokens over the window / rows reads low
+    return (gb - ga) / (tb - ta), (pb - pa) / (tb - ta), None, tb - ta
 
 
 def finished(d, now, busy=0.0):
@@ -562,14 +564,14 @@ def render(m, h, cache, offline):
             L.append(row("KV pool", f"{bar(kv)} {kv*100:5.1f}%  {DIM(f'{human(used)} / {human(pos)} positions') if pos else ''}"))
         lv = live_rates(m) if is_live(m) else None
         if lv:
-            gen_r, pro_r, win = lv
+            # same columns as PER REQUEST below: total throughput sits right above the per-request averages
+            gen_r, pre_all, pre_each, win = lv
             streams = int(m.get("live:streams", 0))
-            txt = f"decode {MAG(rrate(gen_r))} t/s"
-            if streams > 1 and gen_r > 0:
-                txt += f"  ·  {streams} streams ≈ {MAG(rrate(gen_r / streams))} each"
-            if pro_r > 0:
-                txt += f"  ·  prefill {CYN(rrate(pro_r))} t/s"
-            L.append(row("LIVE", txt + DIM("   engine's own rate" if win is None else f"   wall clock, last {dur(win)}")))
+            note = "engine's own rate" if win is None else f"wall clock, last {dur(win)}"
+            L.append(row("LIVE", f"{DIM(pad('t/s', 8))} {pad('all streams', 12)} {pad('per stream', 11)}   {DIM(note)}"))
+            L.append(f"{IND}{CYN(pad('prefill', 8))} {rcell(pre_all, 12, CYN)} {rcell(pre_each, 11, CYN)}")
+            L.append(f"{IND}{MAG(pad('decode', 8))} {rcell(gen_r, 12, MAG)} {rcell(gen_r / streams if streams else None, 11, MAG)}"
+                     f"   {DIM(f'{streams} ' + ('decoding' if LOOM else 'running'))}")
         elif inflight:
             L.append(f"{IND}{DIM('t/s only updates when a request finishes; LAST FINISHED is the newest one')}")
         L.append("")
@@ -600,7 +602,7 @@ def render(m, h, cache, offline):
                     g(KEYS["prompt_seconds"]) - g(KEYS["prompt_seconds"], first), PRE_CAP)
         sd = honest(g(KEYS["pred_tokens"]) - g(KEYS["pred_tokens"], first),
                     g(KEYS["pred_seconds"]) - g(KEYS["pred_seconds"], first), DEC_CAP)
-        L.append(row("THROUGHPUT", f"{DIM(pad('t/s', 8))} {pad('since start', 12)} {pad('this watch', 11)}   {DIM('per request, newest right')}"))
+        L.append(row("PER REQUEST", f"{DIM(pad('t/s', 8))} {pad('since start', 12)} {pad('this watch', 11)}   {DIM('each finished, newest right')}"))
         # a watch with only cache hits reads 0 new prompt tokens: "0.0" would read as a stall
         wt = g(KEYS["prompt_tokens"]) - g(KEYS["prompt_tokens"], first)
         swatch = DIM(pad("cached" if wt <= 0 and g(KEYS["tokens_saved"]) - g(KEYS["tokens_saved"], first) > 0 else "—", 11))
@@ -662,11 +664,11 @@ def render(m, h, cache, offline):
         if any(r["shared"] and (r["pre"] or r["dec"]) for r in recent):
             L.append(f"{IND}{DIM('~ ran alongside other requests: a per-stream average, not one request at full speed')}")
         if LOOM and recent:
-            L.append(f"{IND}{DIM('— loom only adds request time when a request completes, so per-request t/s cannot be measured; see LIVE')}")
+            L.append(f"{IND}{DIM('— loom times a request only as a whole, so no per-request t/s; see LIVE')}")
         elif any(r["dec"] is None and r["gtok"] > 0 or r["pre"] is None and r["ptok"] > 0 for r in recent):
             L.append(f"{IND}{DIM('— tokens moved without a usable timer that window (counters sampled out of step)')}")
     L.append("")
-    L.append(DIM(f" every {INTERVAL:g}s  ·  history {HIST} ({rows} rows)  ·  {'Esc quits (Ctrl-C too)' if RAW_KEYS else 'Ctrl-C quits'}"))
+    L.append(DIM(f" every {INTERVAL:g}s  ·  history {HIST.replace(os.path.expanduser('~'), '~', 1)} ({rows} rows)  ·  {'Esc quits (Ctrl-C too)' if RAW_KEYS else 'Ctrl-C quits'}"))
     H = shutil.get_terminal_size((100, 30)).lines
     out = "\033[H" + "\n".join(line + "\033[K" for line in L[:H - 1]) + "\033[J"
     sys.stdout.write(out)
