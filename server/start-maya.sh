@@ -12,7 +12,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 AGENT_DIR=${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}
-DEFAULT_TAG=1.2.22  # tested here; update scripts/upgrade-maya.sh moves it, MAYA_TAG overrides
+DEFAULT_TAG=1.2.24  # tested here; update scripts/upgrade-maya.sh moves it, MAYA_TAG overrides
 PORT=${MAYA_PORT:-8080}
 HP="$HERE/../setup/harness.py"
 
@@ -40,7 +40,7 @@ cfg_file() {
   [ -n "$DIR" ] || return 0
   local base f
   for base in "${CFG_NAME%.json}" "${STATIC_CFG%.json}" "maya-$ID" "maya-$STATIC_ID"; do
-    for f in "$DIR/$base.json" "$DIR/$base-hip.json" "$DIR/$base-metal.json" "$DIR/$base-intel.json"; do
+    for f in "$DIR/$base.json" "$DIR/$base-hip.json" "$DIR/$base-metal.json" "$DIR/$base-intel.json" "$DIR/$base-cpu.json"; do
       [ -f "$f" ] && { echo "$f"; return 0; }
     done
   done

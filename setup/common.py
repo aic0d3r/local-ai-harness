@@ -205,7 +205,7 @@ def catalog_id(served):
         fam = next((k for key, k in (("glm", "glm-5.3-flash"), ("maya-maya", "glm-5.3-flash"), ("minimax", "minimax-m3.1-flash"), ("hy4", "hy4-flash"),
                                       ("deepseek-1214", "deepseek-1214-maya-xs"), ("deepseek", "deepseek"),
                                       ("inkling-2-small", "inkling2-small"), ("inkling", "inkling2-mini"),
-                                      ("qwen4", "qwen4-q4"), ("ling-3.2", "ling-3.2-air-maya-s"), ("cyber-frost", "flash-next"))
+                                      ("qwen4", "qwen4-q4"), ("ling-3.2", "ling-3.2-air-maya-s"), ("nemochonk", "mistral-5-nano"), ("cyber-frost", "flash-next"))
                      if key in served.lower()), None)
         if fam and "maya" in catalog().get(fam, {}).get("engines", ()):
             hit = fam
