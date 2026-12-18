@@ -3,6 +3,22 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## 2.17.0 - 2026-12-18
+
+Mistral 5 Nano on Maya, halogen's dflash2-mixed drafter for Qwen4, Strata's unified AMD engine, and engine and toolchain bumps.
+
+### Added
+- `mistral-5-nano` model on Maya (Mistral 5 Nano / NemoChonk-Nano-95B-A7B-Preview: Maya-M 49 GB or lossless Maya-L 63 GB, vision, MTP, 1M context), and the Maya-M build of `deepseek-1214-maya-xs`.
+- Day-1 support for Strata v0.2.34: `strata-q4-lite` is retired and every AMD card runs Qwen4 on the main `strata` engine.
+
+### Changed
+- Bumped defaults: Maya v1.2.25, halogen Qwen4 0.23.6 with the `dflash2-mixed` block drafter, and uv 0.14 in `config/tested-versions.json`.
+- `docs/ENGINES.md` covers osmos v0.31.3 (an audit release that also uses 3.26 GiB less GPU memory on every Qwen4-35B-A3B pack).
+- README and docs fact-checked against the code: the star nudge's `gh` check and `HARNESS_NO_STAR` opt-out, the sidecar's repo map, and Maya in the ops commands.
+
+### Fixed
+- `tests/test_harness.py` runs the setup-order check in a temporary HOME, so it no longer writes the gufo pull log to the real `~/.cache` or fails when that folder is read-only.
+
 ## 2.16.0 - 2026-12-17
 
 Harbor container adapter (`harness_harbor`), repo-gated semantic code search (`search_code`), Go and Node syntax checks, and tighter core tool schemas.
