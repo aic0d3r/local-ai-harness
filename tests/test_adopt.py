@@ -1,5 +1,5 @@
 """python3 tests/test_adopt.py - setup/adopt.py against a temp HOME: copy sections, provider merge, rtk install (fake archives, no network)."""
-import hashlib, http.server, io, json, os, socket, sys, tarfile, tempfile, threading, zipfile
+import hashlib, http.server, io, json, os, socket, subprocess, sys, tarfile, tempfile, threading, zipfile
 
 HOME = tempfile.mkdtemp()
 os.environ.update(HOME=HOME, USERPROFILE=HOME, PI_HOME=os.path.join(HOME, ".pi"))
@@ -119,6 +119,18 @@ assert open(os.path.join(AGENT, "AGENTS.md")).read() == open(os.path.join(adopt.
 assert hashlib.sha256(open(os.path.join(adopt.REPO, "config", "AGENTS.md"), "rb").read()).hexdigest() not in adopt.OLD_AGENTS
 # the prompt-cost files: installed when absent (the ask config where the package reads it), then left alone
 assert os.path.isfile(os.path.join(AGENT, "APPEND_SYSTEM.md"))
+# an unedited older shipped APPEND_SYSTEM.md (the real previous one) is refreshed; an edited one is left alone
+shipped = open(os.path.join(adopt.REPO, "config", "APPEND_SYSTEM.md")).read()
+prev = subprocess.run(["git", "-C", adopt.REPO, "show", "281d949:config/APPEND_SYSTEM.md"], capture_output=True).stdout
+assert hashlib.sha256(prev).hexdigest() in adopt.OLD_APPEND_SYSTEM
+open(os.path.join(AGENT, "APPEND_SYSTEM.md"), "wb").write(prev)
+assert "updated APPEND_SYSTEM.md" in run(adopt.agents) and open(os.path.join(AGENT, "APPEND_SYSTEM.md")).read() == shipped
+assert hashlib.sha256(shipped.encode()).hexdigest() not in adopt.OLD_APPEND_SYSTEM
+open(os.path.join(AGENT, "APPEND_SYSTEM.md"), "w").write("mine")
+assert "left untouched" in run(adopt.agents) and open(os.path.join(AGENT, "APPEND_SYSTEM.md")).read() == "mine"
+# daily mode takes the fastest route (upstream fixes allowed); the no-copy rule is for leaderboard runs only (harbor-mode)
+assert "upstream already fixed it" in shipped and "pip download" not in shipped
+assert "pip download" in open(os.path.join(adopt.REPO, "harness_harbor", "harbor-mode", "core.ts")).read()
 ask = os.path.join(HOME, ".config", "rpiv-ask-user-question", "config.json")
 assert json.load(open(ask))["guidance"]["description"]
 open(ask, "w").write("{}")

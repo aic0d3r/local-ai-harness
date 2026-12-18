@@ -410,6 +410,11 @@ OLD_AGENTS = {
     "a8e652148e4be1a8c7e8fc5ea6fdc141916bf0c67d5e6d1d27b3a09aa79bd4c4",
     "ab4daa6e92313d41a6fe3d7a5ef2871a01f9691efd7faf2f0e122cb038401194",
 }
+# same for config/APPEND_SYSTEM.md (git log -- config/APPEND_SYSTEM.md)
+OLD_APPEND_SYSTEM = {
+    "a9fdcd8cc32c463dc371db770f79b1d757f5b18dce55e41c973f99f0ea3d2115",
+    "f80dcd5c4cf07fd22cb16e20b127c20437a5d905bf61b6d2909f8a274157126f",
+}
 
 
 OLD_SUBAGENTS = {
@@ -432,7 +437,8 @@ def agents():
                            ("APPEND_SYSTEM.md", os.path.join(AGENT, "APPEND_SYSTEM.md"), "semble-first search rule"),
                            ("ask-user-question.json", ask_config_path(), "ask_user_question's short guidance")):
         name = os.path.basename(dst) if src != "ask-user-question.json" else dst
-        if src == "AGENTS.md" and os.path.isfile(dst) and hashlib.sha256(open(dst, "rb").read()).hexdigest() in OLD_AGENTS:
+        old = {"AGENTS.md": OLD_AGENTS, "APPEND_SYSTEM.md": OLD_APPEND_SYSTEM}.get(src, set())
+        if os.path.isfile(dst) and hashlib.sha256(open(dst, "rb").read()).hexdigest() in old:
             shutil.copy(os.path.join(REPO, "config", src), dst)
             ok(f"updated {name} (an unedited copy of an older shipped one)")
         elif os.path.isfile(dst):
