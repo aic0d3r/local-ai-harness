@@ -258,7 +258,7 @@ VISION = os.path.join(AGENT, "harness-vision")
 
 # ---------- Maya refusal ablation: one saved answer, applied by Maya's own --ablation setup ----------
 MAYA_ABLATION = os.path.join(AGENT, "harness-maya-ablation")
-MAYA_ABLATE_MODELS = ("glm-5.3-flash", "deepseek", "deepseek-1214-maya-xs", "minimax-m3.1-flash", "inkling2-mini", "qwen4-q4")
+MAYA_ABLATE_MODELS = ("glm-5.3-flash", "deepseek", "deepseek-1214-maya-xs", "mistral-5-nano", "minimax-m3.1-flash", "inkling2-mini", "qwen4-q4")
 
 
 def maya_ablation_pref():

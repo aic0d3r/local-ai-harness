@@ -171,7 +171,7 @@ On desktop NVIDIA and AMD cards it is the engine for the big models the harness 
 |---|---|---|
 | `glm-5.3-flash` | `glm-maya-xs` / `s24` / `s` / `m` / `l` | 73 / 95 / 97 / 116 / 156 GB; picked from VRAM + RAM (XS under 128 GB, S24 for 24 GB cards, S/M/L at 128/160/192 GB) |
 | `deepseek-1214-maya-xs` | `deepseek-1214-maya-xs` / `s` / `m` | Maya-XS (~121 GB memory, 283 GB), Maya-S (~154 GB memory, 316 GB, from 192 GB VRAM + RAM) or Maya-M (~177 GB memory, 338 GB, from 224 GB VRAM + RAM) |
-| `mistral-5-nano` | `nemochonk-maya-m` / `l` | Maya-M (45.9 GB IQ3_S + Q8_0, under 72 GB VRAM + RAM) or lossless Maya-L (60.0 GB MXFP4 + BF16, from 72 GB VRAM + RAM); both + 3.34 GB vision, inline MTP, 1M ctx; NVIDIA, AMD, Intel Arc |
+| `mistral-5-nano` | `nemochonk-maya-s` / `m` / `l` | Maya-S (38.6 GB IQ2_M + Q8_0, under 56 GB VRAM + RAM), Maya-M (45.9 GB IQ3_S + Q8_0, from 56 GB) or lossless Maya-L (60.0 GB MXFP4 + BF16, from 72 GB); all + 3.34 GB vision, inline MTP, 1M ctx; NVIDIA, AMD, Intel Arc |
 | `deepseek` | `deepseek-maya-s` | Maya-S, 340 GB |
 | `minimax-m3.1-flash` | `minimax-maya-xs` / `maya-s` | 93 / 122 GB; S from 160 GB |
 | `hy4-flash` | `hy4-flash-maya-xs` / `s` / `m` / `l` | 108 / 116 / 132 / 153 GB; S/M/L from 68/80/104 GB VRAM + RAM |
@@ -181,12 +181,12 @@ On desktop NVIDIA and AMD cards it is the engine for the big models the harness 
 ```bash
 ./setup.sh                          # wizard: pick maya, then the model; scripts/install-maya.sh clones and builds it
 ./harness use maya                  # or wire the saved model directly
-scripts/install-maya.sh             # clone the tested release (1.2.25) into ~/coding/project-maya, run Maya's setup
+scripts/install-maya.sh             # clone the tested release (1.2.27) into ~/coding/project-maya, run Maya's setup
 server/start-maya.sh                # start it on :8080 (MAYA_DIR, MAYA_PORT, MAYA_MODEL, MAYA_CONFIG)
 scripts/upgrade-maya.sh             # check out the newest release, restart, check decode, roll back on failure
 ```
 
-`scripts/install-maya.sh` clones Project Maya at the launcher's tested tag (`server/start-maya.sh --print-tag`, 1.2.25)
+`scripts/install-maya.sh` clones Project Maya at the launcher's tested tag (`server/start-maya.sh --print-tag`, 1.2.27)
 and runs its `setup.sh --yes --no-start --model <id> --download-model`. The first build takes 20-40 minutes. The launcher
 reads `config/profiles.json` (`catalog.*.maya`, `maya_cfg`, `maya_opts`): GLM, Hy4, DeepSeek-V4.1-Flash-1214 and Mistral 5 Nano pick the size that fits this PC's
 VRAM + RAM (see the table above), so a 24 GB card gets Maya-XS or S24 instead of a model it cannot hold well; the chosen
@@ -197,7 +197,7 @@ The harness recommendation on desktop NVIDIA/AMD cards (32-63 GB RAM with 56+ GB
 RAM with 128+ GB VRAM+RAM: GLM-5.3-Flash) picks Maya, while Strata keeps the small-model boxes and the 128 GB-VRAM
 Flash-Next route.
 
-**Ablation.** Maya ships a refusal-direction file for GLM-5.3-Flash, DeepSeek-V4.1-Flash/1214, MiniMax-M3.1-Flash,
+**Ablation.** Maya ships a refusal-direction file for GLM-5.3-Flash, DeepSeek-V4.1-Flash/1214, Mistral 5 Nano, MiniMax-M3.1-Flash,
 Inkling 2 Mini and Qwen4-35B-A3B. `./harness config -> ablation` saves on/off in `harness-maya-ablation`, reruns Maya's
 setup with `--setup --ablation on|off` (a few KB direction file, no model download) and patches the config's
 `ablate.default` when on; the config menu shows the row only for models with a direction file.
