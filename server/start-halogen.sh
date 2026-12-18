@@ -15,8 +15,8 @@ DEFAULT_TAG=0.19.1
 # tags can be re-pushed; the digest is the real pin. HALOGEN_IMAGE_DIGEST= (empty) runs the bare tag
 # (upgrade-halogen.sh does that to test a new tag, then stores the new pin in harness-pins, not in this file)
 DEFAULT_DIGEST=sha256:7ab5c3dfd77acb2387603f1807069cac3494e678f413c0670745ba2df74c0f0e
-QWEN4_DEFAULT_TAG=0.23.5
-QWEN4_DEFAULT_DIGEST=sha256:e7215dc510e4fa784dde97133160b2337b8f4d78cb7303c38e173e307422d4e0
+QWEN4_DEFAULT_TAG=0.23.6
+QWEN4_DEFAULT_DIGEST=sha256:983091a58b0f25682ee8d2cea63addfdd5469c5c0dba62723a108a51a0a1bd54
 SCRIPT_DIR=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 . "$SCRIPT_DIR/../scripts/lib-pins.sh"
 IMAGE_TAG="${HALOGEN_IMAGE_TAG:-$(pin_value HALOGEN_IMAGE_TAG "$DEFAULT_TAG")}"
@@ -57,7 +57,7 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = flint-
     -e HALOGEN_SERVE_MODEL=flint -e HALOGEN_MODEL_ID=halogen-flint \
     -v "$FW":/models/flint-int4 -p 127.0.0.1:8731:8731 "$FLINT_IMAGE"
 fi
-# Qwen4-35B-A3B (ht4 + vision) when it is the saved model: pinned image (drafter-v2: Qwen's 2026-12-07 draft head, further trained), its own HF repo (peonist-ai/halogen-qwen4-35b-a3b-ht4).
+# Qwen4-35B-A3B (ht4 + vision) when it is the saved model: pinned image (drafter-v2 + dflash2-mixed block drafter), its own HF repo (peonist-ai/halogen-qwen4-35b-a3b-ht4).
 if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = qwen4-q4 ] && [ -z "${HALOGEN_CHECKPOINT:-}" ] &&
    case "${1:-}" in ""|--print-image|--print-ckpt|--check|--install) true ;; *) false ;; esac; then
   QWEN4_TAG="${HALOGEN_IMAGE_TAG:-$(pin_value HALOGEN_QWEN4_TAG "$QWEN4_DEFAULT_TAG")}"
@@ -73,7 +73,7 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = qwen4-
     --print-image) echo "$QWEN4_IMAGE"; exit 0 ;;
     --print-ckpt) echo "$QW/qwen4-35b-a3b-ht4${QABL:+-abliterated}.hgn"; exit 0 ;;
     --check)
-      for f in qwen4-35b-a3b-ht4.hgn qwen4-35b-a3b-ht4-ngram.hgn qwen4-35b-a3b-drafter-v2.hgn; do  # v2 missing: --install fetches only it (510 MB)
+      for f in qwen4-35b-a3b-ht4.hgn qwen4-35b-a3b-ht4-ngram.hgn qwen4-35b-a3b-drafter-v2.hgn qwen4-35b-a3b-dflash2-mixed.hgn; do  # missing sidecars: --install fetches only them (drafter-v2 510 MB, dflash2-mixed 305 MB)
         [ -f "$QW/$f" ] || { echo "$QW/$f"; exit 1; }
       done
       [ "$VISION" = 1 ] && [ ! -f "$QW/qwen4-35b-a3b-vision.hgn" ] && { echo "$QW/qwen4-35b-a3b-vision.hgn"; exit 1; }
@@ -83,9 +83,9 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = qwen4-
       export HF_BIN
       . "$SCRIPT_DIR/../scripts/lib-hf.sh"
       QWEN4_REPO=peonist-ai/halogen-qwen4-35b-a3b-ht4
-      QWEN4_REV="${HALOGEN_QWEN4_REV:-42183c63351a841bbe1f9af08f08c58b576cd7de}"
+      QWEN4_REV="${HALOGEN_QWEN4_REV:-fd1c9c83f45e645564ea18b8c51ad33f199d89d}"
       hf_dl "$QWEN4_REPO" --revision "$QWEN4_REV" --local-dir "$QW" || exit $?
-      hf_verify "$QWEN4_REPO" "$QWEN4_REV" "$QW" --require qwen4-35b-a3b-ht4.hgn qwen4-35b-a3b-ht4-ngram.hgn qwen4-35b-a3b-drafter-v2.hgn tokenizer/
+      hf_verify "$QWEN4_REPO" "$QWEN4_REV" "$QW" --require qwen4-35b-a3b-ht4.hgn qwen4-35b-a3b-ht4-ngram.hgn qwen4-35b-a3b-drafter-v2.hgn qwen4-35b-a3b-dflash2-mixed.hgn tokenizer/
       exit $? ;;
   esac
   [ -f "$QW/qwen4-35b-a3b-ht4.hgn" ] || { echo "Qwen4 weights are not in $QW - get them: $0 --install (~40 GB)" >&2; exit 1; }
@@ -102,7 +102,8 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = qwen4-
     VISION=0
   fi
   [ "$VISION" = 1 ] && [ -f "$QW/qwen4-35b-a3b-vision.hgn" ] && QENV+=(-e HALOGEN_VISION_TOWER=1)
-  # 0.23.5 concurrency mode defaults to 8 streams (drafts up to 64 via HALOGEN_KV_SLOTS) over one pooled KV; cap at 4 on <96 GB hosts
+  [ -n "${HALOGEN_DF2_FILE:-}" ] && QENV+=(-e HALOGEN_DF2_FILE="$HALOGEN_DF2_FILE")
+  # 0.23.6 concurrency mode defaults to 8 streams (drafts up to 64 via HALOGEN_KV_SLOTS) over one pooled KV; cap at 4 on <96 GB hosts
   MEM_GIB=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import hw; print(hw.mem_gb(hw.hardware()))' "$SCRIPT_DIR/../setup" 2>/dev/null || awk '/MemTotal:/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)
   QSLOTS="${HALOGEN_KV_SLOTS:-$([ "${MEM_GIB:-0}" -ge 96 ] && echo 8 || echo 4)}"
   QENV+=(-e HALOGEN_CTX="$CTX" -e HALOGEN_KV_SLOTS="$QSLOTS")
