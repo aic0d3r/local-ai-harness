@@ -922,7 +922,9 @@ h.bring_up = lambda d, e, p, y: calls.append(f"start plan={p is not None}") or (
 h.finish = lambda e, m, no_tune, launch=False, share=False: calls.append(f"probe={not no_tune}")
 real_cap, h.capacity = h.capacity, lambda: {"gpu_name": "t", "vram_gb": 0, "fast_gb": 8, "disk_free_gb": 500}  # keeps lspci out of the recorded calls
 real_run, h.subprocess.run = h.subprocess.run, lambda *a, **k: calls.append("upgrade" if a[0][0] == "bash" else " ".join(a[0][:3])) or types.SimpleNamespace(returncode=0)
+real_home, os.environ["HOME"] = os.environ["HOME"], tempfile.mkdtemp()  # the pull log goes to ~/.cache: keep it off the real one
 h.cmd_setup(argparse.Namespace(yes=False, verbose=False, reconfigure=False, no_tune=False))
+os.environ["HOME"] = real_home
 h.subprocess.run, h.subprocess.Popen = real_run, real_popen
 h.capacity = real_cap
 for n, f in saved.items(): setattr(h, n, f)
