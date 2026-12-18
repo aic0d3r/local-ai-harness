@@ -57,7 +57,7 @@ export function buildHarborPrompt(cwd: string, opts: HarborPromptOptions): strin
 	}
 	lines.push(
 		"",
-		"Use the facts the task and its files give you (dates, versions, paths, data) over your own assumptions. Before you finish, reread the task and check that every requirement it states (names, signatures, files, formats, outputs) is met.",
+		"Use the facts the task and its files give you (dates, versions, paths, data) over your own assumptions. Before you finish, reread the task and check that every requirement it states (names, signatures, files, formats, outputs) is met. Do not copy or diff against another copy of the project's code (pip download, site-packages, upstream repos, git history): solve the task from the code in front of you.",
 	);
 
 	const parts = [lines.join("\n")];

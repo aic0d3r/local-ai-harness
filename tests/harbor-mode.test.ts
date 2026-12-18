@@ -11,7 +11,7 @@ test("buildHarborPrompt stays compact, static, and gates search_code on semble a
 	expect(without).toContain("Working directory: /app");
 	expect(without).not.toContain("search_code");
 	expect(without).not.toContain("serena");
-	expect(without.length).toBeLessThan(1_400); // oppi v2's prompt is about this size
+	expect(without.length).toBeLessThan(1_600); // oppi v2's prompt plus our no-outside-copies rule
 
 	const withSemble = buildHarborPrompt("/app", { timeoutS: 300, maxOutputChars: 12_000, hasSemble: true });
 	expect(withSemble).toContain("Tools: bash, read, edit, write, search_code.");

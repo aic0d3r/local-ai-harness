@@ -12,7 +12,7 @@ import { BudgetTracker, buildHarborPrompt, hasEnoughSourceFiles, LoopTracker, pr
 
 // Ported from ompi's OMPI_FINISH_GATE. Board data: 19 of 29 sampled Qwen4 pi DeepSWE fails passed >=90% of tests.
 export const FINISH_GATE_MESSAGE =
-	"Before you finish: reread the task and list every requirement it states (names, signatures, files, formats, behaviours, outputs, edge cases) as a checklist. Check each one against your work, and write or run a quick test wherever you can. Fix anything that is not met. Then finish with a short summary.";
+	"Before you finish: reread the task and list every requirement it states (names, signatures, files, formats, behaviours, outputs, edge cases) as a checklist. Check each one against your work, and write or run a quick test wherever you can. A bug report often names one symptom of several: read the rest of each file you changed and check its other functions for the same kind of mistake (inverted conditions, off-by-one, wrong separator or case), with a quick check of each. Find bugs by reading and testing this code, not by comparing it with another copy of the project (pip download, site-packages, upstream repos or git history). Fix anything that is not met. Then finish with a short summary.";
 
 const SEARCH_TIMEOUT_MS = 25_000;
 const SEARCH_MAX_CHARS = 6_000;
