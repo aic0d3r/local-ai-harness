@@ -18,7 +18,7 @@ assert [o["id"] for o in CAT["hy4-flash"]["maya_opts"]] == ["hy4-flash-maya-xs",
 assert "maya" in CAT["deepseek-1214-maya-xs"]["engines"] and CAT["deepseek-1214-maya-xs"]["maya_cfg"] == "maya-deepseek-1214-maya-xs.json"
 assert [o["id"] for o in CAT["deepseek-1214-maya-xs"]["maya_opts"]] == ["deepseek-1214-maya-xs", "deepseek-1214-maya-s", "deepseek-1214-maya-m"]
 assert "maya" in CAT["mistral-5-nano"]["engines"] and CAT["mistral-5-nano"]["maya"] == "nemochonk-maya-l" and CAT["mistral-5-nano"]["maya_cfg"] == "maya-nemochonk-maya-l.json"
-assert [o["id"] for o in CAT["mistral-5-nano"]["maya_opts"]] == ["nemochonk-maya-m", "nemochonk-maya-l"]
+assert [o["id"] for o in CAT["mistral-5-nano"]["maya_opts"]] == ["nemochonk-maya-s", "nemochonk-maya-m", "nemochonk-maya-l"]
 assert h.catalog_id("maya-maya-s-v2-iq2_xxs") == "glm-5.3-flash"
 assert h.catalog_id("maya-glm-maya-s") == "glm-5.3-flash"
 assert h.catalog_id("maya-maya-s24") == "glm-5.3-flash"
@@ -36,7 +36,8 @@ for mid, params in (("maya-maya-s-v2-iq2_xxs", {"temperature": 1.0, "top_p": 0.9
                     ("maya-deepseek-1214-maya-xs", {"temperature": 0.9, "top_p": 0.95}),
                     ("maya-hy4-flash-maya-s", {"temperature": 0.9, "top_p": 1.0}),
                     ("maya-nemochonk-maya-l", {"temperature": 1.0, "top_p": 1.0, "min_p": 0.005}),
-                    ("maya-nemochonk-maya-m", {"temperature": 1.0, "top_p": 1.0, "min_p": 0.005})):
+                    ("maya-nemochonk-maya-m", {"temperature": 1.0, "top_p": 1.0, "min_p": 0.005}),
+                    ("maya-nemochonk-maya-s", {"temperature": 1.0, "top_p": 1.0, "min_p": 0.005})):
     mp = h.entries.model_profile(mid)
     assert mp["reasoning"] and mp["samplingParams"] == params, (mid, mp)
 assert h._hw.engine_title("maya", "maya-maya-s-v2-iq2_xxs") == "maya · GLM-5.3-Flash"
@@ -57,6 +58,7 @@ assert mt("hy4-flash", 96, 24)["id"] == "hy4-flash-maya-l"
 assert mt("deepseek-1214-maya-xs", 128, 32)["id"] == "deepseek-1214-maya-xs"
 assert mt("deepseek-1214-maya-xs", 160, 32)["id"] == "deepseek-1214-maya-s"
 assert mt("deepseek-1214-maya-xs", 192, 32)["id"] == "deepseek-1214-maya-m"
+assert mt("mistral-5-nano", 32, 16)["id"] == "nemochonk-maya-s"
 assert mt("mistral-5-nano", 32, 24)["id"] == "nemochonk-maya-m"
 assert mt("mistral-5-nano", 64, 24)["id"] == "nemochonk-maya-l"
 
@@ -89,7 +91,7 @@ assert launch("--print-dir").stdout.strip() == MDIR
 assert launch("--print-config").stdout.strip().endswith("maya-maya-s-v2-iq2_xxs.json")
 assert launch("--print-run").stdout.strip().endswith("run-maya-maya-s-v2-iq2_xxs.sh")
 assert launch("--print-model").stdout.strip() == "/x/m.gguf"
-assert launch("--print-tag").stdout.strip() == "1.2.25"
+assert launch("--print-tag").stdout.strip() == "1.2.27"
 assert launch("--check").returncode == 0
 assert h._hw.has_weights("maya", "glm-5.3-flash")
 assert launch("--print-run", MAYA_MODEL="minimax-m3.1-flash").stdout.strip() == ""
@@ -108,7 +110,7 @@ assert subprocess.run(["python3", os.path.join(ROOT, "setup/harness.py"), "model
 class Mock(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
-        o = {"status": "ok", "max_context": 131072, "version": "1.2.25"} if self.path == "/health" else \
+        o = {"status": "ok", "max_context": 131072, "version": "1.2.27"} if self.path == "/health" else \
             {"data": [{"id": "maya-maya-s-v2-iq2_xxs", "meta": {"n_ctx": 131072}, "context_length": 131072,
                        "architecture": {"input_modalities": ["text", "image"]}}]}
         b = json.dumps(o).encode(); self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
@@ -162,8 +164,8 @@ r = subprocess.run(["bash", os.path.join(ROOT, "scripts", "install-maya.sh"), "-
                    env={**env, "MAYA_REINSTALL": "1", "MAYA_ABLATION": "off"})
 assert r.returncode == 0 and "--ablation off" in open(f"{MDIR}/args.log").read(), (r.returncode, r.stdout, r.stderr)
 assert "ablate" not in json.load(open(f"{MDIR}/{DS_CFG}"))
-assert h.common.maya_supports_ablation("glm-5.3-flash") and h.common.maya_supports_ablation("qwen4-q4")
-assert not h.common.maya_supports_ablation("hy4-flash") and not h.common.maya_supports_ablation("flash-next") and not h.common.maya_supports_ablation("mistral-5-nano")
+assert h.common.maya_supports_ablation("glm-5.3-flash") and h.common.maya_supports_ablation("qwen4-q4") and h.common.maya_supports_ablation("mistral-5-nano")
+assert not h.common.maya_supports_ablation("hy4-flash") and not h.common.maya_supports_ablation("flash-next")
 
 # prune inventory: configured model folders stay in use; an unreferenced folder under Maya's models dir is offered
 MODELS = f"{T}/maya-models"
