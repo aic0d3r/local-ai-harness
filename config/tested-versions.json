@@ -1,8 +1,8 @@
 {
-  "_note": "Versions of the CLIs the harness calls that the current release was tested with. ./setup.sh --doctor warns (never fails) when the installed one differs. A version without a patch part (\"0.13\") matches any 0.13.x. Bump after testing a new release; CI installs the pi listed here.",
+  "_note": "Versions of the CLIs the harness calls that the current release was tested with. ./setup.sh --doctor warns (never fails) when the installed one differs. A version without a patch part (\"0.14\") matches any 0.14.x. Bump after testing a new release; CI installs the pi listed here.",
   "pi": "1.10.0",
   "serena-agent": "2.1.0",
-  "uv": "0.13",
+  "uv": "0.14",
   "semble": "0.9.2",
   "duckduckgo-mcp-server": "0.7.0"
 }

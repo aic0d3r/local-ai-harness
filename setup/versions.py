@@ -59,7 +59,7 @@ def upgrade_hint(tool):
 
 
 def compare(tool, tested, have):
-    """-> (level, text). "0.13" tested matches any 0.13.x."""
+    """-> (level, text). "0.14" tested matches any 0.14.x."""
     if have == tested or have.startswith(tested + "."):
         return "ok", f"{tool} {have}"
     side = "newer" if key(have) > key(tested) else "older"
