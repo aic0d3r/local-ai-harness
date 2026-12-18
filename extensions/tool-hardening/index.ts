@@ -9,7 +9,7 @@
 //  - bash:  default 300s timeout (HARNESS_BASH_TIMEOUT) and file-backed stdio on POSIX so background
 //           jobs (`&`, nohup, setsid) neither die of SIGPIPE nor get killed when a foreground call times out.
 // Off switch: TOOL_HARDENING_DISABLED=1.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import {
 	createBashToolDefinition,
@@ -22,6 +22,7 @@ import {
 import {
 	countLines,
 	DEFAULT_TIMEOUT_S,
+	editFailureNote,
 	formatBashResult,
 	formatEditResult,
 	labelImageBlocks,
@@ -77,7 +78,19 @@ export default function toolHardening(pi: ExtensionAPI) {
 			return prepareEditArgs(args, originalEdit.prepareArguments?.bind(originalEdit));
 		},
 		async execute(id, params, signal, onUpdate, ctx) {
-			const result = await originalEdit.execute(id, params, signal, onUpdate, ctx);
+			let result;
+			try {
+				result = await originalEdit.execute(id, params, signal, onUpdate, ctx);
+			} catch (err) {
+				const message = err instanceof Error ? err.message : String(err);
+				let note: string | undefined;
+				try {
+					const p = String(params.path).replace(/^~(?=\/)/, process.env.HOME ?? "~");
+					note = editFailureNote(message, readFileSync(path.resolve(ctx?.cwd ?? initCwd, p), "utf8"), params.edits);
+				} catch {} // unreadable file: Pi's own error stands
+				if (note) throw new Error(note);
+				throw err;
+			}
 			const formatted = formatEditResult(params.path, params.edits?.length ?? 1, (result.details as any)?.diff);
 			return formatted ? { ...result, content: [{ type: "text" as const, text: formatted }] } : result;
 		},

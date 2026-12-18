@@ -46,15 +46,19 @@ export function buildHarborPrompt(cwd: string, opts: HarborPromptOptions): strin
 		"",
 		`Tools: ${toolList}.`,
 		`- bash: each call runs in a fresh shell in ${normCwd} (cd does not carry over). Commands stop after ${opts.timeoutS}s unless you pass timeout (seconds). Output over ${opts.maxOutputChars} chars keeps its head and tail and saves the full log to a file.`,
-		"- Start servers and long jobs in the background: nohup CMD > /tmp/NAME.log 2>&1 & . They keep running after the call returns and after you finish.",
-		"- read: view a file (use offset/limit for long files) or an image.",
+		"- Run tests and builds in the foreground, with a larger timeout if they need it, so you see their result. Only servers and daemons go in the background: nohup CMD > /tmp/NAME.log 2>&1 & . They keep running after you finish.",
+		"- read: view a file or an image. Use it rather than cat, head or sed, and read a whole section at once rather than many small slices.",
 		"- edit: exact-text replacements in one file; batch multiple edits to the same file in one call. Results include the changed lines and immediate syntax checks.",
 		"- write: create or overwrite a file.",
+		"- When calls do not depend on each other (reads, searches), make them together in one response.",
 	];
 	if (opts.hasSemble) {
 		lines.push("- search_code: semantic code search to locate relevant files/symbols in unfamiliar repos before grepping.");
 	}
-	lines.push("", "Use the facts the task and its files give you (dates, versions, paths, data) over your own assumptions.");
+	lines.push(
+		"",
+		"Use the facts the task and its files give you (dates, versions, paths, data) over your own assumptions. Before you finish, reread the task and check that every requirement it states (names, signatures, files, formats, outputs) is met.",
+	);
 
 	const parts = [lines.join("\n")];
 	for (const file of opts.contextFiles ?? []) {

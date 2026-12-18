@@ -4,7 +4,9 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import {
+	closestMatch,
 	EDIT_SNIPPET_CHARS,
+	editFailureNote,
 	formatBashResult,
 	formatEditResult,
 	labelImageBlocks,
@@ -23,6 +25,23 @@ const isAlive = (pid: number) => {
 		return false;
 	}
 };
+
+test("edit failure names every missing edit with its closest lines", () => {
+	const file = "def f(x):\n\treturn x + 1\n\ndef g(y):\n    return y * 2\n";
+	const msg = "Could not find edits[0] in a.py. The oldText must match exactly including all whitespace and newlines.";
+	const note = editFailureNote(msg, file, [
+		{ oldText: "def f(x):\n    return x + 1", newText: "" }, // indentation differs
+		{ oldText: "def g(y):", newText: "" }, // present: not listed
+		{ oldText: "totally absent line", newText: "" },
+	])!;
+	expect(note).toContain("the file is unchanged");
+	expect(note).toContain("edits[0] not found. The same lines are there with different indentation");
+	expect(note).toContain("1| def f(x):");
+	expect(note).not.toContain("edits[1] not found");
+	expect(note).toContain("edits[2] not found. No similar lines");
+	expect(editFailureNote("some other error", file, [])).toBeUndefined();
+	expect(closestMatch(file, "def g(y):\n    return y * 3")).toContain("Closest lines (1/2");
+});
 
 test("arg aliases normalize cross-harness names and coerce numeric strings", () => {
 	expect(prepareReadArgs({ file_path: "a.ts", start_line: "10", max_lines: "50" })).toEqual({

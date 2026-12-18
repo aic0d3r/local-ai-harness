@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 
 AGENT_SPECS: dict[str, dict[str, str]] = {
     "pi": {"name": "pi"},
@@ -30,7 +31,13 @@ def build_config(args: argparse.Namespace) -> dict:
         entry: dict = {
             **AGENT_SPECS[key],
             "model_name": f"openai/{args.model}",
-            "kwargs": {"model_api": "openai-completions", "version": args.pi_version},
+            # Harbor's own Pi options, so every arm (plain pi too) gets the same window and reply limit
+            "kwargs": {
+                "model_api": "openai-completions",
+                "version": args.pi_version,
+                "context_window": args.context,
+                "max_output_tokens": args.max_tokens,
+            },
             "env": {
                 "OPENAI_BASE_URL": args.base_url,
                 "OPENAI_API_KEY": args.api_key,
@@ -41,18 +48,27 @@ def build_config(args: argparse.Namespace) -> dict:
         }
         if key == "local-ai-harness" and args.trial_timeout:
             entry["env"]["HARNESS_TRIAL_TIMEOUT_S"] = str(args.trial_timeout)
+        if key == "local-ai-harness" and args.finish_gate:
+            entry["env"]["HARNESS_FINISH_GATE"] = "1"
         agents.append(entry)
 
     dataset: dict = {"path": args.tasks_dir}
     if args.tasks:
         dataset["task_names"] = [t.strip() for t in args.tasks.split(",") if t.strip()]
 
+    environment: dict = {"type": "docker"}
+    if args.host_network:
+        # Engines bind 127.0.0.1 and a host firewall can drop bridge->host traffic: share the host's network instead.
+        overlay = Path(args.out).resolve().with_suffix(".host-network.yaml")
+        overlay.write_text("services:\n  main:\n    network_mode: host\n", encoding="utf-8")
+        environment["extra_docker_compose"] = [str(overlay)]
+
     return {
         "jobs_dir": args.jobs_dir,
         "n_attempts": args.attempts,
         "n_concurrent_trials": args.concurrent,
         "agent_timeout_multiplier": args.timeout_multiplier,
-        "environment": {"type": "docker"},
+        "environment": environment,
         "datasets": [dataset],
         "agents": agents,
     }
@@ -76,6 +92,8 @@ def main() -> None:
     p.add_argument("--timeout-multiplier", type=float, default=1.0)
     p.add_argument("--trial-timeout", type=int, default=900, help="HARNESS_TRIAL_TIMEOUT_S for 75%%/90%% budget notices")
     p.add_argument("--jobs-dir", default="harness_harbor/jobs")
+    p.add_argument("--finish-gate", action="store_true", help="local-ai-harness: HARNESS_FINISH_GATE=1 (one requirement check before it ends)")
+    p.add_argument("--host-network", action="store_true", help="run task containers on the host network (use --base-url http://127.0.0.1:PORT/v1)")
     args = p.parse_args()
     cfg = build_config(args)
     with open(args.out, "w", encoding="utf-8") as f:

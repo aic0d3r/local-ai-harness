@@ -4,10 +4,15 @@
 // backed by `semble` ONLY when `semble` is on PATH, and appends late-stage time-budget and soft
 // 3x doom-loop notices without mutating history.
 import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { BudgetTracker, buildHarborPrompt, hasEnoughSourceFiles, LoopTracker, prepareSearchCodeArgs } from "./core.ts";
+
+// Ported from ompi's OMPI_FINISH_GATE. Board data: 19 of 29 sampled Qwen4 pi DeepSWE fails passed >=90% of tests.
+export const FINISH_GATE_MESSAGE =
+	"Before you finish: reread the task and list every requirement it states (names, signatures, files, formats, behaviours, outputs, edge cases) as a checklist. Check each one against your work, and write or run a quick test wherever you can. Fix anything that is not met. Then finish with a short summary.";
 
 const SEARCH_TIMEOUT_MS = 25_000;
 const SEARCH_MAX_CHARS = 6_000;
@@ -63,7 +68,24 @@ function runSemble(query: string, target: string, topK: number, cwd: string, sig
 	});
 }
 
+/** Task containers often have no git identity, so `git commit` fails; add a fallback the real configs still override (from oppi). */
+function gitIdentityFallback(): void {
+	try {
+		const has = (key: string) => spawnSync("git", ["config", "--get", key], { encoding: "utf8", timeout: 5_000 }).stdout?.trim();
+		if (process.env.GIT_CONFIG_GLOBAL || process.env.GIT_AUTHOR_NAME || has("user.email") || has("user.name")) return;
+		if (spawnSync("git", ["--version"], { timeout: 5_000 }).status !== 0) return;
+		const home = process.env.HOME || "/root";
+		const real = [process.env.XDG_CONFIG_HOME ? path.join(process.env.XDG_CONFIG_HOME, "git", "config") : path.join(home, ".config", "git", "config"), path.join(home, ".gitconfig")];
+		const dir = path.join(os.tmpdir(), "local-ai-harness");
+		mkdirSync(dir, { recursive: true });
+		const file = path.join(dir, "gitconfig");
+		writeFileSync(file, `[user]\n\tname = agent\n\temail = agent@localhost\n${real.map((p) => `[include]\n\tpath = ${p}\n`).join("")}`);
+		process.env.GIT_CONFIG_GLOBAL = file; // bash tool children inherit process.env
+	} catch {}
+}
+
 export default function harborMode(pi: ExtensionAPI) {
+	gitIdentityFallback();
 	const timeoutS = posNum("HARNESS_BASH_TIMEOUT", posNum("PI_BASH_TIMEOUT", 300));
 	const maxOutputChars = posNum("TOOL_TRIM_MAX_CHARS", 12_000);
 	const trialTimeoutS = posNum("HARNESS_TRIAL_TIMEOUT_S", 0);
@@ -111,6 +133,19 @@ export default function harborMode(pi: ExtensionAPI) {
 			}),
 		};
 	});
+
+	// Optional finish gate (HARNESS_FINISH_GATE=1): the first time the run would settle normally, ask once for a requirement check.
+	if (/^(1|true|yes|on)$/i.test(process.env.HARNESS_FINISH_GATE ?? "")) {
+		let gated = false; // one pi process = one Harbor trial
+		pi.on("agent_before_settle", (event: any) => {
+			if (gated || event.outcome !== "completed") return;
+			gated = true;
+			return {
+				entries: [{ type: "custom_message", customType: "finish-gate", content: FINISH_GATE_MESSAGE, display: true }],
+				continue: true,
+			};
+		});
+	}
 
 	pi.on("tool_result", async (event: any) => {
 		if (event.parentToolCallId) return;

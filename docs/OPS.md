@@ -68,9 +68,16 @@ Two tools ship for it:
 ./scripts/halogen-top.sh --strata     # same against Strata (:8080 or --strata <url>); no cache panel
 ./scripts/halogen-top.sh --llama      # same against any llama.cpp-style /metrics: gufo, Kyojin, strix-llama.cpp, llama-server
 ./scripts/halogen-top.sh --loom       # same against CIRU Qwen4 on hrx-loom (:18753)
+./scripts/halogen-top.sh --replay ~/.local/state/halogen-top/history.csv   # reprint the per-request log lines from a saved history
 ./scripts/session-audit.sh --perf     # prefill/decode for one session's own time window
 ./scripts/session-audit.sh --harness  # sidecar/NPU calls, latency, tokens offloaded, fallbacks
 ```
+
+Reading the dashboard: a `~` before a rate means other requests shared the GPU in that window, so the number is a
+per-stream average. A `—` means the engine moved its token counter without a usable timer behind it, so no rate exists.
+loom and vLLM update their token counters while a request runs, so they also get a LIVE line with wall-clock
+decode speed and the per-stream share. On loom that line is the decode speed to trust, because loom only adds request
+time when a request completes.
 
 Point `halogen-top.sh` at a remote box with `HALOGEN_URL=http://host:8731`. It appends each scrape to `$XDG_STATE_HOME/halogen-top/history.csv`; that file is
 what `--perf` uses to diff `/metrics` over a window: the counters are cumulative and carry no session

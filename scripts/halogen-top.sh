@@ -15,11 +15,16 @@
 #   ./scripts/halogen-top.sh --maya [url] [interval_s]   Project Maya (default http://127.0.0.1:8080): reads its
 #       /metrics/prometheus (llama-server metric names, plus maya:requests_total and draft counters).
 #       HALOGEN_URL overrides the url for any engine.
+#   ./scripts/halogen-top.sh [--engine] --replay history.csv   feed a saved history through the same per-request
+#       math and print the log lines (pass the engine flag the history was recorded with).
 #
 # halogen only bumps its token counters when a request *finishes*, so mid-request
 # there is no live t/s to show. Instead we show what is running right now (busy
 # time, in flight, queue, KV pool) and, per finished request, its own prefill and
-# decode rates taken from our deltas between scrapes. Every scrape is also appended
+# decode rates taken from our deltas between scrapes. Engines whose token counters move
+# mid-request (loom, vLLM, any other we see do it) also get a LIVE wall-clock rate.
+# A rate with no usable timer behind it shows as "—", never as 0 or a huge number.
+# Every scrape is also appended
 # to a history CSV that session-audit.sh --perf later diffs (column order is fixed).
 # Not a TTY (piped/logged)? One line per finished request instead of the dashboard.
 exec python3 - "$@" <<'PY'
@@ -30,6 +35,14 @@ except ImportError:  # non-POSIX: no raw keys, Ctrl-C still exits
     termios = tty = None
 
 _a = sys.argv[1:]
+REPLAY = None
+if "--replay" in _a:
+    _i = _a.index("--replay")
+    REPLAY = _a[_i + 1] if _i + 1 < len(_a) else ""
+    del _a[_i:_i + 2]
+    if not REPLAY:
+        print("usage: halogen-top.sh [--engine] --replay history.csv", file=sys.stderr)
+        sys.exit(2)
 STRATA = "--strata" in _a
 VLLM = "--vllm" in _a
 MAYA = "--maya" in _a
@@ -76,7 +89,7 @@ KEYS = {
     "proc": "llamacpp:requests_processing",
     "queued": "halogen:kv_pool_waiting_for_room",
 }
-TTY = sys.stdout.isatty()
+TTY = sys.stdout.isatty() and not REPLAY
 COLOR = TTY and not os.environ.get("NO_COLOR")
 TTY_FD = None
 if TTY and termios is not None:  # stdin carries the heredoc; keys come from the terminal itself
@@ -261,6 +274,18 @@ def scrape():
             h["slots"] = int(slots)
         if LOOM:
             h["longest_wait_s"] = m.get("loom_serve_model_oldest_queued_age_seconds", 0.0)
+    # counters for the LIVE line: these must move every step, not at request end (loom epochs, vLLM iterations)
+    if LOOM:
+        live = (m.get("loom_obs_total_decode_tokens"), m.get("loom_obs_total_prefill_tokens"), m.get("loom_obs_decode_rows"))
+    elif VLLM:
+        pt = m.get("vllm:prompt_tokens_total")
+        live = (m.get("vllm:generation_tokens_total"), None if pt is None else pt - m.get("vllm:prefix_cache_hits_total", 0.0),
+                m.get("vllm:num_requests_running"))
+    else:
+        live = (m.get(KEYS["pred_tokens"]), m.get(KEYS["prompt_tokens"]), m.get("llamacpp:requests_processing"))
+    for k, v in zip(("live:gen", "live:prompt", "live:streams"), live):
+        if v is not None:
+            m[k] = v
     if not (LLAMA or LOOM):
         try:
             cache = get("/cache")
@@ -365,23 +390,36 @@ def rrate(v):
     return f"{v/1000:.2f}k" if v >= 10000 else f"{v:,.1f}"
 
 
+def rcell(v, w, col, unit="", shared=False):
+    """None = no honest rate for that window; "~" = it shared the GPU with other requests"""
+    if v is None:
+        return DIM(pad("—", w)) + " " * len(unit)
+    return col(pad(("~" if shared else "") + rrate(v), w) + unit)
+
+
+def secs(sec, v, w):
+    """seconds behind a rate; meaningless when the rate itself is"""
+    return pad(format(sec, ".2f"), w) + "s" if v is not None else DIM(pad("—", w + 1))
+
+
 def prefmt(r, w, unit=False):
     """a fully prompt-cached request reads 0 new tokens: "0.0 t/s" would read as a stall"""
-    if r["ptok"] <= 0:
-        return DIM(pad("cached", w))
-    return CYN(pad(rrate(r["pre"]), w) + (" t/s" if unit else ""))
+    if r["ptok"] <= 0 and not LOOM:
+        return DIM(pad("cached", w)) + ("    " if unit else "")
+    return rcell(r["pre"], w, CYN, " t/s" if unit else "", r["shared"])
 
 
 # ── history CSV ──────────────────────────────────────────────────────────────
 rows = 0
 try:
-    os.makedirs(os.path.dirname(HIST), exist_ok=True)
-    if os.path.exists(HIST):
-        with open(HIST) as f:
-            rows = max(0, sum(1 for _ in f) - 1)
-    else:
-        with open(HIST, "w") as f:  # header: session-audit.sh --perf reads columns by name
-            f.write("epoch," + ",".join(KEYS) + "\n")
+    if not REPLAY:
+        os.makedirs(os.path.dirname(HIST), exist_ok=True)
+        if os.path.exists(HIST):
+            with open(HIST) as f:
+                rows = max(0, sum(1 for _ in f) - 1)
+        else:
+            with open(HIST, "w") as f:  # header: session-audit.sh --perf reads columns by name
+                f.write("epoch," + ",".join(KEYS) + "\n")
 except OSError:
     pass
 
@@ -401,24 +439,55 @@ def record(m):
 t0 = time.time()
 first = None          # metrics at start, for "this session" averages
 prev = None
+loom_base = None      # loom: snapshot at the last completion
 recent = collections.deque(maxlen=12)   # finished requests (ours, from deltas)
 dec_hist = collections.deque(maxlen=40)  # decode t/s per finished request, for the sparkline
 pre_hist = collections.deque(maxlen=40)  # prefill t/s per finished request, for the sparkline
 last_ok, last_err, tick = None, "", 0
 CACHE_KEYS = ("cache_hits", "cache_misses", "tokens_saved")
 pending = dict.fromkeys(CACHE_KEYS, 0.0)  # cache counters move at request start, not finish
+live_n = 0  # windows where tokens moved but no request finished: proof the counters are live
+live_win = collections.deque(maxlen=max(2, round(5 / INTERVAL) + 1))  # (t, gen, prompt) over ~5 s
+# below MIN_SEC or above a cap, tokens and seconds were sampled out of step (e.g. 249 tok / 0.00001 s)
+MIN_SEC, PRE_CAP, DEC_CAP = 0.05, 200_000.0, 5_000.0
 
 
-def finished(d, now):
+def honest(tok, sec, cap):
+    """tok/sec, or None when no real timer stands behind the tokens"""
+    if tok <= 0 or sec < MIN_SEC:
+        return None
+    v = tok / sec
+    return v if v <= cap else None
+
+
+def is_live():
+    # shortcut: other engines qualify after 3 tokens-without-a-finish windows, which assumes their request counter
+    # counts finishes; upgrade to a per-engine list if one counts starts and shows a bogus LIVE line
+    return LOOM or VLLM or live_n >= 3
+
+
+def live_rates():
+    """(decode, prefill, seconds) over the last few scrapes, wall clock; None until two clean samples"""
+    if len(live_win) < 2:
+        return None
+    (ta, ga, pa), (tb, gb, pb) = live_win[0], live_win[-1]
+    if tb <= ta or gb < ga or pb < pa:  # restart inside the window
+        return None
+    return (gb - ga) / (tb - ta), (pb - pa) / (tb - ta), tb - ta
+
+
+def finished(d, now, busy=0.0):
     """A window in which prompt/pred counters moved = one or more requests finished."""
     if d["prompt_tokens"] <= 0 and d["pred_tokens"] <= 0:
         return None
     n = int(max(1, d["requests"]))
     hits, miss = d["cache_hits"], d["cache_misses"]
+    timed = not LOOM  # loom adds request time at completion but tokens every epoch: no per-request rate exists
     r = dict(t=now, n=n, ptok=d["prompt_tokens"], psec=d["prompt_seconds"],
              gtok=d["pred_tokens"], gsec=d["pred_seconds"],
-             pre=rate(d["prompt_tokens"], d["prompt_seconds"]),
-             dec=rate(d["pred_tokens"], d["pred_seconds"]),
+             pre=honest(d["prompt_tokens"], d["prompt_seconds"], PRE_CAP) if timed else None,
+             dec=honest(d["pred_tokens"], d["pred_seconds"], DEC_CAP) if timed else None,
+             shared=n > 1 or busy > 0,
              saved=d["tokens_saved"],
              mtp=rate(d["draft_acc"], d["draft_rounds"]),
              cache="hit" if hits and not miss else "miss" if miss and not hits
@@ -432,8 +501,11 @@ def log_line(r, m):
     # when the between-scrape deltas are flat
     agg = (f"  |  since start  prefill {rrate(rate(m.get(KEYS['prompt_tokens'], 0), m.get(KEYS['prompt_seconds'], 0)))} t/s"
            f"  decode {rrate(rate(m.get(KEYS['pred_tokens'], 0), m.get(KEYS['pred_seconds'], 0)))} t/s")
-    return (f"{ts}  x{r['n']}  prefill {r['ptok']:>7,.0f} tok {'cached' if r['ptok'] <= 0 else format(r['pre'], '7.1f') + ' t/s'}"
-            f"  decode {r['gtok']:>6,.0f} tok {r['dec']:6.1f} t/s"
+    def lr(v, w):
+        return pad("—", w + 1) + "    " if v is None else ("~" if r["shared"] else " ") + format(v, f"{w}.1f") + " t/s"
+    pre = "cached" if r["ptok"] <= 0 and not LOOM else lr(r["pre"], 7)
+    return (f"{ts}  x{r['n']}  prefill {r['ptok']:>7,.0f} tok {pre}"
+            f"  decode {r['gtok']:>6,.0f} tok {lr(r['dec'], 6)}"
             f"  mtp {r['mtp']:4.0%}  cache {r['cache']}  saved {human(r['saved'])}" + agg)
 
 
@@ -442,6 +514,9 @@ def render(m, h, cache, offline):
     L = []
     up = time.time() - t0
     hal = not (STRATA or VLLM or MAYA or LLAMA or LOOM)  # halogen-only: hit/miss cache panel
+    # show only what this engine reports: a column of "0%" or "—" on every row is noise
+    has_mtp = KEYS["draft_rounds"] in m
+    has_reuse = KEYS["tokens_saved"] in m
     model = h.get("model", "strata" if STRATA else "maya" if MAYA else "vllm" if VLLM else "llamacpp" if LLAMA else "loom" if LOOM else "halogen")
     ver = (h.get("version") or {}).get("api", "")
     status = RED("● OFFLINE") if offline else GRN("● online")
@@ -472,7 +547,17 @@ def render(m, h, cache, offline):
         pos = pool.get("positions") or m.get("halogen:kv_pool_positions", 0)
         used = pool.get("used") or kv * pos
         L.append(row("KV pool", f"{bar(kv)} {kv*100:5.1f}%  {DIM(f'{human(used)} / {human(pos)} positions') if pos else ''}"))
-        if inflight:
+        lv = live_rates() if is_live() else None
+        if lv:
+            gen_r, pro_r, win = lv
+            streams = int(m.get("live:streams", 0))
+            txt = f"decode {MAG(rrate(gen_r))} t/s"
+            if streams > 1 and gen_r > 0:
+                txt += f"  ·  {streams} streams ≈ {MAG(rrate(gen_r / streams))} each"
+            if pro_r > 0:
+                txt += f"  ·  prefill {CYN(rrate(pro_r))} t/s"
+            L.append(row("LIVE", txt + DIM(f"   wall clock, last {dur(win)}")))
+        elif inflight:
             L.append(f"{IND}{DIM('t/s only updates when a request finishes; LAST FINISHED is the newest one')}")
         L.append("")
 
@@ -483,12 +568,12 @@ def render(m, h, cache, offline):
             ago = dur(time.time() - r["t"])
             many = f" ({r['n']} requests)" if r["n"] > 1 else ""
             L.append(row("LAST FINISHED", f"{many}{DIM('  ' + ago + ' ago')}"))
-            pre_cell = (DIM(pad("all prompt tokens from cache", 24)) if r["ptok"] <= 0 else
-                        f"{pad(format(r['ptok'], ',.0f'),9)} tok  {pad(format(r['psec'], '.2f'),6)}s  {prefmt(r, 7, True)}")
-            L.append(f"{IND}{CYN('prefill')}  {pre_cell}"
-                     f"   {DIM(('cache ' + r['cache'] + ', ' if hal else '') + human(r['saved']) + ' tok reused')}")
-            L.append(f"{IND}{MAG('decode')}    {pad(format(r['gtok'], ',.0f'),9)} tok  {pad(format(r['gsec'], '.2f'),7)}s  {MAG(pad(rrate(dec), 7))} t/s"
-                     f"   {DIM(f'mtp accept {mtp:.0%}')}")
+            pre_cell = (DIM(pad("all prompt tokens from cache", 24)) if r["ptok"] <= 0 and not LOOM else
+                        f"{pad(format(r['ptok'], ',.0f'),9)} tok  {secs(r['psec'], pre, 6)}  {prefmt(r, 7, True)}")
+            reuse = ('cache ' + r['cache'] + ', ' if hal else '') + (human(r['saved']) + ' tok reused' if has_reuse else '')
+            L.append(f"{IND}{CYN('prefill')}  {pre_cell}" + (f"   {DIM(reuse)}" if reuse else ""))
+            L.append(f"{IND}{MAG('decode')}   {pad(format(r['gtok'], ',.0f'),9)} tok  {secs(r['gsec'], dec, 6)}  "
+                     f"{rcell(dec, 7, MAG, ' t/s', r['shared'])}" + (f"   {DIM(f'mtp accept {mtp:.0%}')}" if has_mtp else ""))
         else:
             L.append(row("LAST FINISHED", DIM("none yet since start — waiting for a request to finish")))
         L.append("")
@@ -496,18 +581,18 @@ def render(m, h, cache, offline):
         # aggregate throughput: lifetime = since the server started, watch = since this dashboard did
         def g(k, src=m):
             return src.get(k, 0.0)
-        lp = rate(g(KEYS["prompt_tokens"]), g(KEYS["prompt_seconds"]))
-        ld = rate(g(KEYS["pred_tokens"]), g(KEYS["pred_seconds"]))
-        sp = rate(g(KEYS["prompt_tokens"]) - g(KEYS["prompt_tokens"], first),
-                  g(KEYS["prompt_seconds"]) - g(KEYS["prompt_seconds"], first))
-        sd = rate(g(KEYS["pred_tokens"]) - g(KEYS["pred_tokens"], first),
-                  g(KEYS["pred_seconds"]) - g(KEYS["pred_seconds"], first))
+        lp = honest(g(KEYS["prompt_tokens"]), g(KEYS["prompt_seconds"]), PRE_CAP)
+        ld = honest(g(KEYS["pred_tokens"]), g(KEYS["pred_seconds"]), DEC_CAP)
+        sp = honest(g(KEYS["prompt_tokens"]) - g(KEYS["prompt_tokens"], first),
+                    g(KEYS["prompt_seconds"]) - g(KEYS["prompt_seconds"], first), PRE_CAP)
+        sd = honest(g(KEYS["pred_tokens"]) - g(KEYS["pred_tokens"], first),
+                    g(KEYS["pred_seconds"]) - g(KEYS["pred_seconds"], first), DEC_CAP)
         L.append(row("THROUGHPUT", f"{DIM(pad('t/s', 8))} {pad('since start', 12)} {pad('this watch', 11)}   {DIM('per request, newest right')}"))
         # a watch with only cache hits reads 0 new prompt tokens: "0.0" would read as a stall
         wt = g(KEYS["prompt_tokens"]) - g(KEYS["prompt_tokens"], first)
         swatch = DIM(pad("cached" if wt <= 0 and g(KEYS["tokens_saved"]) - g(KEYS["tokens_saved"], first) > 0 else "—", 11))
-        L.append(f"{IND}{CYN(pad('prefill', 8))} {CYN(pad(rrate(lp), 12))} {(swatch if sp <= 0 else CYN(pad(rrate(sp), 11)))}   {CYN(spark(pre_hist))}")
-        L.append(f"{IND}{MAG(pad('decode', 8))} {MAG(pad(rrate(ld), 12))} {MAG(pad(rrate(sd), 11))}   {MAG(spark(dec_hist))}")
+        L.append(f"{IND}{CYN(pad('prefill', 8))} {rcell(lp, 12, CYN)} {(swatch if sp is None else CYN(pad(rrate(sp), 11)))}   {CYN(spark(pre_hist))}")
+        L.append(f"{IND}{MAG(pad('decode', 8))} {rcell(ld, 12, MAG)} {rcell(sd, 11, MAG)}   {MAG(spark(dec_hist))}")
         L.append("")
 
         # cache + mtp + totals
@@ -525,9 +610,10 @@ def render(m, h, cache, offline):
                      + f"  ·  {human(g('halogen:prompt_tokens_cached_total'))} tok saved"))
             L.append(f"{IND}{ent}/{maxe} entries  {cb/1e9:.2f} GB  ·  {int(cache.get('evicted', g('halogen:cache_evicted_total')))} evicted"
                      f"  ·  restore {cache.get('restore_ms_total', 0)/max(1, cache.get('hits', 1)):.0f} ms avg")
-        acc = rate(g("halogen:draft_tokens_accepted_total"), g("halogen:draft_tokens_total"))
-        L.append(row("MTP DRAFT", f"accept {GRN(f'{acc:.1%}')}  "
-                     f"{DIM(human(g('halogen:draft_tokens_accepted_total')) + ' / ' + human(g('halogen:draft_tokens_total')) + ' drafted')}"))
+        if has_mtp:
+            acc = rate(g("halogen:draft_tokens_accepted_total"), g("halogen:draft_tokens_total"))
+            L.append(row("MTP DRAFT", f"accept {GRN(f'{acc:.1%}')}  "
+                         f"{DIM(human(g('halogen:draft_tokens_accepted_total')) + ' / ' + human(g('halogen:draft_tokens_total')) + ' drafted')}"))
         L.append(row("TOTALS",
                      f"{g('halogen:requests_total'):,.0f} requests  ·  "
                      f"{human(g(KEYS['prompt_tokens']))} prompt tok  ·  {human(g(KEYS['pred_tokens']))} generated"))
@@ -542,15 +628,30 @@ def render(m, h, cache, offline):
         L.append("")
 
         # recent requests
-        L.append(row("RECENT", DIM("time        n   prompt tok  prefill t/s   gen tok  decode t/s   mtp  cache")))
+        # header built from the same pads as the rows so the columns cannot drift apart
+        hdr = f"{'time':<8}  {pad('n',2)}  {pad('prompt tok',11)}  {pad('prefill t/s',11)}  {pad('gen tok',9)}  {pad('decode t/s',10)}"
+        hdr += ("  " + pad("mtp", 5) if has_mtp else "") + ("  cache" if hal else "  " + pad("reused", 6) if has_reuse else "")
+        L.append(row("RECENT", DIM(hdr)))
         if not recent:
             L.append(f"{IND}{DIM('—')}")
         for r in reversed(recent):
             ts = time.strftime("%H:%M:%S", time.localtime(r["t"]))
-            pre, dec = r["pre"], r["dec"]
-            L.append(f"{IND}{ts}  {pad(r['n'],2)}  {pad(format(r['ptok'], ',.0f'),11)}  {prefmt(r,11)}"
-                     f"  {pad(format(r['gtok'], ',.0f'),9)}  {MAG(pad(rrate(dec),10))}"
-                     f"  {pad(format(r['mtp'], '.0%'),5)}  {r['cache']}")
+            line = (f"{IND}{ts}  {pad(r['n'],2)}  {pad(format(r['ptok'], ',.0f'),11)}  {prefmt(r,11)}"
+                    f"  {pad(format(r['gtok'], ',.0f'),9)}  {rcell(r['dec'], 10, MAG, '', r['shared'])}")
+            if has_mtp:
+                line += f"  {pad(format(r['mtp'], '.0%'),5)}"
+            if hal:
+                line += f"  {r['cache']}"
+            elif has_reuse:
+                line += f"  {pad(human(r['saved']), 6)}"
+            L.append(line)
+        # legend only for marks that are on screen
+        if any(r["shared"] and (r["pre"] or r["dec"]) for r in recent):
+            L.append(f"{IND}{DIM('~ ran alongside other requests: a per-stream average, not one request at full speed')}")
+        if LOOM and recent:
+            L.append(f"{IND}{DIM('— loom only adds request time when a request completes, so per-request t/s cannot be measured; see LIVE')}")
+        elif any(r["dec"] is None and r["gtok"] > 0 or r["pre"] is None and r["ptok"] > 0 for r in recent):
+            L.append(f"{IND}{DIM('— tokens moved without a usable timer that window (counters sampled out of step)')}")
     L.append("")
     L.append(DIM(f" every {INTERVAL:g}s  ·  history {HIST} ({rows} rows)  ·  {'Esc quits (Ctrl-C too)' if RAW_KEYS else 'Ctrl-C quits'}"))
     H = shutil.get_terminal_size((100, 30)).lines
@@ -581,10 +682,76 @@ def wait_key(seconds):
             return False
 
 
+def step(m, now):
+    """Diff one scrape against the last; returns the finished-request row, if any."""
+    global first, prev, loom_base, live_n
+    r = None
+    if first is None:
+        first = loom_base = m
+    if prev is not None:
+        busy = m.get("llamacpp:requests_processing", 0.0)  # still running after this window
+        if (m.get("live:gen", 0.0) > prev.get("live:gen", 0.0) and "halogen:requests_total" in m
+                and m["halogen:requests_total"] == prev.get("halogen:requests_total")):
+            live_n += 1
+        if LOOM:
+            # loom counts tokens per epoch during a request while time land at completion: diff from the last
+            # completed snapshot once completed_total moves (or use per-epoch deltas and show 0 s rates)
+            # shortcut: canceled/failed work is not in completed_total and rolls into the next completed row;
+            # upgrade when loom exposes a per-outcome terminal counter we can baseline on
+            req_now, req_prev = m.get("halogen:requests_total", 0.0), prev.get("halogen:requests_total", 0.0)
+            if req_now < req_prev:  # server restarted: counters reset
+                first = loom_base = m
+            elif req_now > req_prev:
+                base = loom_base if loom_base is not None else prev
+                d = {k: m.get(v, base.get(v, 0.0)) - base.get(v, 0.0) for k, v in KEYS.items()}
+                if d["pred_seconds"] < 0:  # a cancelled request moved first_output without a completion
+                    d["pred_seconds"] = 0.0
+                if any(d[k] < 0 for k in ("prompt_tokens", "pred_tokens")):
+                    first = m
+                else:
+                    r = finished(d, now, busy)
+                loom_base = m
+        else:
+            # shortcut: a scrape can omit a counter; treat it as no change that window
+            d = {k: m.get(v, prev.get(v, 0.0)) - prev.get(v, 0.0) for k, v in KEYS.items()}
+            if any(d[k] < 0 for k in ("prompt_tokens", "pred_tokens")):
+                first = m  # server restarted: counters reset
+            else:
+                for k in CACHE_KEYS:
+                    pending[k] += d[k]
+                    d[k] = pending[k]
+                r = finished(d, now, busy)
+                if r:
+                    pending.update(dict.fromkeys(CACHE_KEYS, 0.0))
+    prev = m
+    live_win.append((now, m.get("live:gen", 0.0), m.get("live:prompt", 0.0)))
+    if r:
+        recent.append(r)
+        if r["dec"]:
+            dec_hist.append(r["dec"])
+        if r["pre"]:
+            pre_hist.append(r["pre"])
+    return r
+
+
+def replay(path):
+    """history.csv -> the same log lines a live non-TTY run prints (regression check for the rate math)"""
+    import csv
+    with open(path) as f:
+        for rec in csv.DictReader(f):
+            try:
+                m = {v: float(rec[k]) for k, v in KEYS.items()}
+                t = float(rec["epoch"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            r = step(m, t)
+            if r:
+                print(log_line(r, m), flush=True)
+
+
 def main():
-    global first, prev, last_ok, last_err, tick
+    global last_ok, last_err, tick
     m = h = cache = {}
-    loom_base = None
     while True:
         offline = False
         try:
@@ -593,55 +760,9 @@ def main():
         except Exception as e:
             offline, last_err = True, str(getattr(e, "reason", e))
         if not offline:
-            if first is None:
-                first = loom_base = m
-            if prev is not None:
-                if LOOM:
-                    # loom counts tokens per epoch during a request while time land at completion: diff from the last
-                    # completed snapshot once completed_total moves (or use per-epoch deltas and show 0 s rates)
-                    # shortcut: canceled/failed work is not in completed_total and rolls into the next completed row;
-                    # upgrade when loom exposes a per-outcome terminal counter we can baseline on
-                    req_now, req_prev = m.get("halogen:requests_total", 0.0), prev.get("halogen:requests_total", 0.0)
-                    if req_now < req_prev:  # server restarted: counters reset
-                        first = loom_base = m
-                    elif req_now > req_prev:
-                        base = loom_base if loom_base is not None else prev
-                        d = {k: m.get(v, base.get(v, 0.0)) - base.get(v, 0.0) for k, v in KEYS.items()}
-                        if d["pred_seconds"] < 0:  # a cancelled request moved first_output without a completion
-                            d["pred_seconds"] = 0.0
-                        if any(d[k] < 0 for k in ("prompt_tokens", "pred_tokens")):
-                            first = m
-                        else:
-                            r = finished(d, time.time())
-                            if r:
-                                recent.append(r)
-                                if r["dec"]:
-                                    dec_hist.append(r["dec"])
-                                if r["pre"]:
-                                    pre_hist.append(r["pre"])
-                                if not TTY:
-                                    print(log_line(r, m), flush=True)
-                        loom_base = m
-                else:
-                    # shortcut: a scrape can omit a counter; treat it as no change that window
-                    d = {k: m.get(v, prev.get(v, 0.0)) - prev.get(v, 0.0) for k, v in KEYS.items()}
-                    if any(d[k] < 0 for k in ("prompt_tokens", "pred_tokens")):
-                        first = m  # server restarted: counters reset
-                    else:
-                        for k in CACHE_KEYS:
-                            pending[k] += d[k]
-                            d[k] = pending[k]
-                        r = finished(d, time.time())
-                        if r:
-                            pending.update(dict.fromkeys(CACHE_KEYS, 0.0))
-                            recent.append(r)
-                            if r["dec"]:
-                                dec_hist.append(r["dec"])
-                            if r["pre"]:
-                                pre_hist.append(r["pre"])
-                            if not TTY:
-                                print(log_line(r, m), flush=True)
-            prev = m
+            r = step(m, time.time())
+            if r and not TTY:
+                print(log_line(r, m), flush=True)
             record(m)
         elif not TTY:
             print(f"{time.strftime('%H:%M:%S')}  offline: {last_err}", flush=True)
@@ -656,6 +777,13 @@ def main():
             break
 
 
+if REPLAY:
+    try:
+        replay(REPLAY)
+    except OSError as e:
+        print(f"halogen-top: {e}", file=sys.stderr)
+        sys.exit(1)
+    sys.exit(0)
 if TTY:
     sys.stdout.write("\033[?1049h\033[?25l")  # alt screen, hide cursor
 old_term = None

@@ -142,12 +142,28 @@ def test_make_config() -> None:
         timeout_multiplier=1.0,
         trial_timeout=900,
         jobs_dir="jobs",
+        finish_gate=False,
+        host_network=False,
+        out="unused.json",
     )
     cfg = make_config.build_config(ns)
     assert len(cfg["agents"]) == 2
     assert cfg["agents"][1]["import_path"] == "harness_harbor:LocalAiHarness"
     assert cfg["agents"][1]["env"]["HARNESS_TRIAL_TIMEOUT_S"] == "900"
+    assert "HARNESS_FINISH_GATE" not in cfg["agents"][1]["env"]
+    assert cfg["agents"][0]["kwargs"]["context_window"] == 131072  # plain pi gets the window too
+    assert cfg["environment"] == {"type": "docker"}
     assert cfg["datasets"][0]["task_names"] == ["a", "b"]
+
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ns.finish_gate, ns.host_network, ns.out = True, True, f"{tmp}/ab.json"
+        cfg = make_config.build_config(ns)
+        assert cfg["agents"][1]["env"]["HARNESS_FINISH_GATE"] == "1"
+        assert "HARNESS_FINISH_GATE" not in cfg["agents"][0]["env"]
+        overlay = Path(cfg["environment"]["extra_docker_compose"][0])
+        assert "network_mode: host" in overlay.read_text()
 
 
 if __name__ == "__main__":

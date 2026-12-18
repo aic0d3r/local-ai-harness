@@ -124,6 +124,57 @@ export function formatEditResult(filePath: string, editCount: number, diff?: str
 	return `Edited ${filePath} (${editCount} replacement${editCount === 1 ? "" : "s"}). Changed lines (- old, + new):\n${snippet}`;
 }
 
+const lineKey = (line: string) => line.trim().replace(/\s+/g, " ");
+
+/** Best window of file lines for an edit's oldText (whitespace ignored), numbered as in the file (ported from oppi v2). */
+export function closestMatch(content: string, oldText: string, maxLines = 12): string | undefined {
+	const fileLines = content.split("\n");
+	const want = oldText.replace(/\n$/, "").split("\n");
+	const keys = want.map(lineKey);
+	const anchor = keys.findIndex((k) => k.length >= 3);
+	if (anchor === -1) return undefined;
+	let best = -1;
+	let bestScore = 0;
+	for (let i = 0; i < fileLines.length; i++) {
+		if (lineKey(fileLines[i]) !== keys[anchor]) continue;
+		const start = i - anchor;
+		let score = 0;
+		for (let j = 0; j < keys.length; j++) if (start + j >= 0 && start + j < fileLines.length && lineKey(fileLines[start + j]) === keys[j]) score++;
+		if (score > bestScore) [best, bestScore] = [start, score];
+	}
+	if (best === -1) {
+		// no exact anchor line: a renamed or rewrapped line still contains its first 40 chars
+		const needle = keys[anchor].slice(0, 40);
+		const at = fileLines.findIndex((line) => lineKey(line).includes(needle));
+		if (at === -1) return undefined;
+		best = Math.max(0, at - anchor);
+	}
+	const from = Math.max(0, best);
+	const to = Math.min(fileLines.length, from + Math.min(Math.max(want.length, 3), maxLines));
+	const width = String(to).length;
+	const shown = fileLines.slice(from, to).map((line, k) => `${String(from + k + 1).padStart(width, " ")}| ${line.replace(/\t/g, "→\t")}`);
+	const why =
+		bestScore === keys.length && bestScore > 0
+			? "The same lines are there with different indentation or spacing"
+			: `Closest lines (${bestScore}/${keys.length} lines match ignoring whitespace)`;
+	return `${why}, lines ${from + 1}-${to} (tabs shown as →):\n${shown.join("\n")}`;
+}
+
+/** Pi names only the first missing oldText; list every missing one with its closest lines. Undefined = nothing to add. */
+export function editFailureNote(message: string, content: string, edits: unknown): string | undefined {
+	if (!/Could not find/.test(message) || !Array.isArray(edits)) return undefined;
+	const text = content.replace(/\r\n/g, "\n");
+	const strip = (s: string) => s.replace(/[ \t]+$/gm, "");
+	const notes: string[] = [];
+	edits.forEach((edit: any, i: number) => {
+		const oldText = String(edit?.oldText ?? "").replace(/\r\n/g, "\n");
+		if (!oldText || text.includes(oldText) || strip(text).includes(strip(oldText))) return;
+		const hint = closestMatch(text, oldText);
+		notes.push(`edits[${i}] not found.${hint ? ` ${hint}` : " No similar lines in the file; read it again."}`);
+	});
+	return notes.length ? `${message} No edit was applied; the file is unchanged.\n${notes.join("\n")}` : undefined;
+}
+
 export function countLines(text: string): number {
 	return text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
 }
