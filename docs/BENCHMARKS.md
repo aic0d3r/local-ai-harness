@@ -282,6 +282,26 @@ Dropping that note (and the matching `AGENTS.md` line), same 6 questions, 12 run
 tokens 9,483 to 8,232 (-13%), model time 129.5 vs 130.0 s, all answers right. Text read rose (64.7k to 90.0k chars):
 `find_referencing_symbols` also lists test callers. Shipped: `setup/mcp.py` updates the old note on migrate and refresh.
 
+## Hashline edits: tried and dropped (2026-12-18)
+
+Hashline is oh-my-pi's edit format. `read` tags each line `LINE:HASH|` and `edit` names those anchors in place of
+retyped `oldText`. We built it into `tool-hardening` and ran omp's benchmark method: real files from this repo,
+one planted bug each (flipped operator, boolean, off-by-one), with only read/edit/write available. A run passed
+when the file came back byte-identical. Qwen4-35B-A3B on CIRU, thinking medium, 15 paired runs:
+
+| | `oldText` (shipped) | hashline |
+|---|---|---|
+| passed | 13/15 | 13/15 |
+| output tokens, median | 1,911 | 2,903 |
+| wall time, median | 49 s | 87 s |
+
+The model never failed an `oldText` edit, so hashline fixed nothing. It still cost about 12% more on every read, and
+the model retyped whole lines where `oldText` names a short snippet. Across 1,335 logged sessions (6,132 edits), 2.8%
+of edits failed to match: 0.5-0.9% on Opus, Sonnet and Gemini Neon, 5-13% on local and flash models. One retry
+turn per failure, guided by the closest-lines note, costs less than ~1k extra output tokens on every task. omp's gains
+came from models that failed most edits (Grok Code Fast: 6.7% to 68%). Revisit only for a model whose match-failure
+rate is far above 13%.
+
 ## Install & ops
 
 **Install: fully automated, one prompt total.** Clone github.com/aic0d3r/local-ai-harness (tagged releases, MIT, changelog in the repo) and run `./setup.sh --halogen auto` (Strix Halo; for other hardware or cloud models see [Engines](ENGINES.md)). It installs pi via npm if missing, pulls the pinned halogen image, and if you don't have the model files it downloads them for you: ~124 GB resumable (that's the one prompt you'll see; it checks your free space first), then the pinned strix-llama.cpp image for the sidecar, the tiny GGUF sha256-verified against Hugging Face, the extension suite, prompt templates, theme, and the systemd keep-alive unit. Your own model entries and pi settings are never touched. `./setup.sh --doctor` verifies every piece with live probes; `./setup.sh --uninstall` backs everything up and returns pi to stock in one command.
