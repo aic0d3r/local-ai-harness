@@ -37,7 +37,7 @@ class H(http.server.BaseHTTPRequestHandler):
         b = json.dumps(o).encode(); self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
         if self.path == "/health":
-            self.send({"status": "ok", "max_context": 131072, "version": "1.2.28", "model_label": "GLM-5.3-Flash · Maya-S"})
+            self.send({"status": "ok", "max_context": 131072, "version": "1.2.29", "model_label": "GLM-5.3-Flash · Maya-S"})
         elif self.path.startswith("/props"):
             self.send({"default_generation_settings": {"n_ctx": 131072}, "total_slots": 1})
         else:
