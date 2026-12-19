@@ -3,6 +3,19 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## 2.20.0 - 2026-12-19
+
+osmos v0.32.1-v0.32.2 `nemochonk-flash` support and faster halogen engine probing.
+
+### Added
+- osmos v0.32.1-v0.32.2 support for the Mistral 5 Flash (`nemochonk-flash`) pack and dual-overlay handling (`--q5k-dense` Q5_KR and `--q8-dense`).
+
+### Changed
+- Updated `nemochonk-nano` throughput figures in `config/profiles.json` and `docs/ENGINES.md` for libosmos v0.32.1+.
+
+### Fixed
+- `config/profiles.json`: probe `halogen` on `/v1/models` instead of `/health`. Halogen 0.23.8's `/health` runs an internal 1 s engine probe after ~2 s idle, which stalled `./harness config` and `./harness setup` startup.
+
 ## 2.19.0 - 2026-12-19
 
 `taint-gate` `off` mode, deferrable star prompt, RPC-safe update checks, and faster CLI startup.
