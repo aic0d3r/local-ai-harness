@@ -63,6 +63,7 @@ Decode = output t/s. Short prompts read faster than long context; both are liste
 | Strix Halo (128 GB unified) | osmos v0.32.0 | osmos-nemochonk-nano | 56.6 / 56.2 t/s | 1253.8 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | osmos v0.22.1 | osmos-inkling-2-mini | 52.4 / 49.6 t/s | 1237.3 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | osmos v0.21.2 | osmos-inkling-2-mini | 52.0 / 44.5 t/s | 1263.4 t/s | 70W | 1 |
+| Strix Halo (128 GB unified) | osmos v0.33.0 | osmos-muse-glimmer-1.5 | 51.6 / 21.2 t/s | 446.4 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | gufo v0.38.1 | inkling-2-mini | 50.1 / 41.5 t/s | 1928.8 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | osmos v0.30.1 | osmos-osmos-evo-1214 | 32.5 / 21.9 t/s | 331.0 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | osmos v0.30.3 | osmos-osmos-evo-1214 | 31.0 / 23.5 t/s | 585.0 t/s | 70W | 1 |
