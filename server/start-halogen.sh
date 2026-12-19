@@ -83,7 +83,7 @@ if [ "${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}" = qwen4-
       export HF_BIN
       . "$SCRIPT_DIR/../scripts/lib-hf.sh"
       QWEN4_REPO=peonist-ai/halogen-qwen4-35b-a3b-ht4
-      QWEN4_REV="${HALOGEN_QWEN4_REV:-fd1c9c83f45e645564ea18b8c51ad33f199d89d}"
+      QWEN4_REV="${HALOGEN_QWEN4_REV:-56e6986268e809345f2cb909233c228f3062c40a}"
       hf_dl "$QWEN4_REPO" --revision "$QWEN4_REV" --local-dir "$QW" || exit $?
       hf_verify "$QWEN4_REPO" "$QWEN4_REV" "$QW" --require qwen4-35b-a3b-ht4.hgn qwen4-35b-a3b-ht4-ngram.hgn qwen4-35b-a3b-drafter-v2.hgn qwen4-35b-a3b-dflash2-mixed.hgn tokenizer/
       exit $? ;;
