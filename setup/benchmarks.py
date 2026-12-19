@@ -586,14 +586,14 @@ def offer_star():
     prev = tui.IN_MENU
     tui.IN_MENU = True  # Esc declines instead of aborting a finished command
     try:
-        yes = tui.ask_yn(f"Star {repo.split('/')[-1]} on GitHub? ({note})", False)
+        yes = tui.ask_yn(f"Star {repo.split('/')[-1]} on GitHub? ({note})", False, no="Not now")
     except (KeyboardInterrupt, EOFError):
         yes = False
     finally:
         tui.IN_MENU = prev
     os.makedirs(common.AGENT, exist_ok=True)
     if not yes:
-        open(flag, "w").write("declined\n")
+        open(flag, "w").write("later\n")
         return
     if authed:
         try:

@@ -210,6 +210,13 @@ test("star nudge fires once on the 3rd completed session and honors HARNESS_NO_S
 	const before = notes.length;
 	await done();
 	expect(notes.length).toBe(before);
+
+	// 'later' from setup's "Not now" still triggers the one-time 3rd-session nudge
+	fs.writeFileSync(starFlag, "later\n");
+	fs.writeFileSync(starSessions, "2\n");
+	await done();
+	expect(fs.readFileSync(starFlag, "utf8").trim()).not.toBe("later");
+	expect(fs.existsSync(starSessions)).toBe(false);
 	if (ci === undefined) delete process.env.CI;
 	else process.env.CI = ci;
 });

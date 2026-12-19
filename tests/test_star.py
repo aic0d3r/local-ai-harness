@@ -39,8 +39,8 @@ def run_with(gh_calls, answer, has_gh=True, tty=True, env=None, open_ok=True):
             rc = gh_calls.pop(0) if gh_calls else 1
             return types.SimpleNamespace(returncode=rc)
         h.subprocess.run = fake_run
-        def fake_ask(q, default=False):
-            asked.append((q, default))
+        def fake_ask(q, default=False, no="No"):
+            asked.append((q, default, no))
             return answer
         tui.ask_yn = fake_ask
         webbrowser.open = lambda url: (opened.append(url), open_ok)[1]
@@ -71,9 +71,9 @@ finally:
     sys.stdin, sys.stdout = orig_in, orig_out
 assert open(FLAG).read().strip() == "already"
 
-# 4. gh authed, not yet starred, user declines -> writes 'declined', default is False
+# 4. gh authed, not yet starred, user picks Not now -> writes 'later' (setup won't re-ask; pi nudges once at session 3), default is False
 st, seen, asked, opened, _ = run_with([0, 1], False)
-assert st == "declined" and asked[0][1] is False and "uses gh" in asked[0][0] and opened == []
+assert st == "later" and asked[0][1] is False and asked[0][2] == "Not now" and "uses gh" in asked[0][0] and opened == []
 
 # 5. gh authed, not yet starred, user says yes -> stars via gh api PUT
 st, seen, asked, opened, out = run_with([0, 1, 0], True)

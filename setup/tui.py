@@ -410,42 +410,43 @@ def pick_rows(question, rows, esc=None, notes=()):
 IN_MENU = False  # ./harness config: Esc at a yes/no answers No (back to the menu) instead of quitting it
 
 
-def ask_yn(question, default=False, notes=()):
+def ask_yn(question, default=False, notes=(), no="No"):
     """Every yes/no in the wizard: gum choose Yes/No when installed (same look as choose()), else a plain prompt.
     question: 'Headline? one line of detail'; notes: at most one more short line, as in choose()."""
+    no_lbl = no.lower()
     if not sys.stdin.isatty():
-        no_terminal(question, "yes" if default else "no")
+        no_terminal(question, "yes" if default else no_lbl)
         return default
     if shutil.which("gum"):
         # gum choose, not gum confirm: confirm exits 1 for both "No" and Esc, so Esc could not cancel
         print("\n" + question_text(question, notes))  # our headline and detail: gum cuts a --header off, and would put it under them
-        print(gum_hint("no" if IN_MENU else None))
+        print(gum_hint(no_lbl if IN_MENU else None))
         # stdout only: gum draws its menu on stderr, so capturing stderr leaves a blank prompt
-        r = subprocess.run([*GUM_CHOOSE, "--selected", "Yes" if default else "No", "Yes", "No"],
+        r = subprocess.run([*GUM_CHOOSE, "--selected", "Yes" if default else no, "Yes", no],
                            stdout=subprocess.PIPE, text=True)
         out = r.stdout.strip()
-        if out in ("Yes", "No"):
+        if out in ("Yes", no):
             print(paint(orange(), ">") + f" {out.lower()}")
             return out == "Yes"
         if r.returncode == 1 and IN_MENU:  # Esc in ./harness config: No, back to the menu like its submenus
-            print(paint(orange(), ">") + " no")
+            print(paint(orange(), ">") + f" {no_lbl}")
             return False
         if r.returncode in (1, 130):  # Esc / Ctrl-C cancel the wizard: a yes/no is not a menu, there is no level above
             cancel()
     print("\n" + question_text(question, notes))
-    esc = "Esc = no" if IN_MENU else "Esc cancels"
-    prompt = ("[Y/n]" if default else "[y/N]") + " " + paint("2", f"(Enter = {'yes' if default else 'no'}, {esc})") + " "
+    esc = f"Esc = {no_lbl}" if IN_MENU else "Esc cancels"
+    prompt = ("[Y/n]" if default else "[y/N]") + " " + paint("2", f"(Enter = {'yes' if default else no_lbl}, {esc})") + " "
     print(prompt, end="", flush=True)
     while True:
         k = key().lower()
         if k == "\x1b" and IN_MENU:
-            print("no")
+            print(no_lbl)
             return False
         if k == "\x1b":
             cancel()
         if k in ("\r", "\n", "y", "n"):
             a = default if k in ("\r", "\n") else k == "y"
-            print("yes" if a else "no")
+            print("yes" if a else no_lbl)
             return a
         print("\n" + paint("2", f"  y or n, Enter for the default, {esc}") + "\n" + prompt, end="", flush=True)
 

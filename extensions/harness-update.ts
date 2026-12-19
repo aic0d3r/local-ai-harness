@@ -85,7 +85,8 @@ const fail = (e: any) => `harness-update failed: ${why(e)}`;
 
 // one-time nudge on the 3rd pi session if setup/bench never showed the prompt; shares harness-star with the CLI
 const maybeStarNudge = async (ctx: { ui: { notify: (m: string, level: "info" | "error") => void } }) => {
-	if (process.env.HARNESS_NO_STAR || process.env.CI || fs.existsSync(STAR_FLAG)) return;
+	if (process.env.HARNESS_NO_STAR || process.env.CI) return;
+	if (fs.existsSync(STAR_FLAG) && fs.readFileSync(STAR_FLAG, "utf8").trim() !== "later") return;
 	let count = 0;
 	try { count = Number(fs.readFileSync(STAR_SESSIONS, "utf8").trim()) || 0; } catch { /* first session */ }
 	count += 1;
