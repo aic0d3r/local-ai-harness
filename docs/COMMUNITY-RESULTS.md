@@ -78,12 +78,13 @@ Each machine's latest run; earlier re-posts stay in `data/community-bench.jsonl`
 </details>
 
 <details>
-<summary>1 excluded run (partial / nonconforming)</summary>
+<summary>2 excluded runs (partial / nonconforming)</summary>
 
 Partial runs fell back to a 4k prompt, had it cut, or shared the server with another client; nonconforming runs measured another machine's server. Both stay in `data/community-bench.jsonl` and are left out of the medians.
 
 | GPU | Engine | Model | Code t/s | Prose t/s | Prefill t/s | Power | Timing | Reporter | Issue | Date |
 |---|---|---|---:|---:|---:|---:|---|---|---|---|
+| Strix Halo | halogen v0.23.9 | halogen-qwen4-35b-a3b *(partial)* | 171.5 | 122.6 | 3566.0 | 70W | engine | @aic0d3r | [#39](https://github.com/aic0d3r/local-ai-harness/issues/39) | 2026-12-19 |
 | Strix Halo | strata v0.2.28 | qwen4-35b-a3b-ud-q4_k_xl (MTP 12-04) *(partial)* | 46.4 | 43.3 | 454.0 | 70W | engine | @aic0d3r | [#17](https://github.com/aic0d3r/local-ai-harness/issues/17) | 2026-12-07 |
 
 </details>
