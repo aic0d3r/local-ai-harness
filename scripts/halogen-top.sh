@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # halogen-top.sh — live dashboard for the halogen flash server.
-#   ./scripts/halogen-top.sh [interval_s]      (default 1s, Esc or Ctrl-C to quit)
+#   ./scripts/halogen-top.sh [interval_s]      (default 1s; Space pauses, r resets watch, Esc/q/Ctrl-C quits)
 #   ./scripts/halogen-top.sh --strata [url] [interval_s]   Strata (llama.cpp server, default
 #       http://127.0.0.1:8080): same dashboard minus the halogen-only prompt-cache panel
 #       (Strata's vLLM-style /metrics is mapped onto the same counters).
@@ -28,7 +28,7 @@
 # to a history CSV that session-audit.sh --perf later diffs (column order is fixed).
 # Not a TTY (piped/logged)? One line per finished request instead of the dashboard.
 exec python3 - "$@" <<'PY'
-import collections, datetime, json, os, select, shutil, signal, sys, time, urllib.request
+import collections, datetime, json, os, re, select, shutil, signal, sys, time, urllib.request
 try:
     import termios, tty
 except ImportError:  # non-POSIX: no raw keys, Ctrl-C still exits
@@ -104,9 +104,30 @@ def c(code, s):
     return f"\033[{code}m{s}\033[0m" if COLOR else str(s)
 
 
+ORG_CODE = "38;2;255;122;26" if os.environ.get("COLORTERM") in ("truecolor", "24bit") else "38;5;208"
 B, DIM = (lambda s: c("1", s)), (lambda s: c("2", s))
-GRN, YEL, RED, CYN, MAG = (lambda s: c("32", s)), (lambda s: c("33", s)), \
-    (lambda s: c("31", s)), (lambda s: c("36", s)), (lambda s: c("35", s))
+GRN, YEL, RED, CYN, ORG = (lambda s: c("32", s)), (lambda s: c("33", s)), \
+    (lambda s: c("31", s)), (lambda s: c("36", s)), (lambda s: c(ORG_CODE, s))
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _clip(text, width):
+    """Truncate text to visible width with '…', keeping ANSI escapes intact and closed."""
+    if width <= 1 or len(_ANSI.sub("", text)) <= width:
+        return text
+    out, vis, styled = [], 0, False
+    for tok in re.split(r"(\x1b\[[0-9;]*m)", text):
+        if tok.startswith("\x1b["):
+            out.append(tok)
+            styled = True
+        else:
+            take = tok[:max(0, width - 1 - vis)]
+            out.append(take)
+            vis += len(take)
+            if vis >= width - 1:
+                break
+    out.append("…" + ("\033[0m" if styled else ""))
+    return "".join(out)
 
 
 def get(path, js=True):
@@ -332,9 +353,9 @@ def npu_line():
     except OSError:
         pass
     for k, (n, bad, ms, fl) in agg.items():
-        out += f"  ·  {k} {n}" + (f" ({fl} flagged)" if fl else "") + f" {ms/n:.0f}ms avg" + (RED(f" {bad} failed") if bad else "")
+        out += f" · {k} {n}" + (f" ({fl} flagged)" if fl else "") + f" {ms/n:.0f}ms avg" + (RED(f" {bad} failed") if bad else "")
     if not agg:
-        out += DIM("  ·  no harness NPU calls this session")
+        out += DIM(" · no harness NPU calls this session")
     return out
 
 
@@ -373,14 +394,21 @@ def rate(tok, sec):
     return tok / sec if sec > 0 else 0.0
 
 
-# panel labels padded to one width so values start in a single column; IND aligns sub-rows under them
-LBL = 15
-IND = " " * (LBL + 2)
+# row labels padded to one width so values start at col 17; IND aligns sub-rows under them
+LBL = 13
+IND = " " * (LBL + 4)
 
 
-def row(label, text=""):
+def section(title, right=""):
+    head = f"── {title}"
+    if right:
+        return f" {DIM(f'{head:<14}')}  {right}"
+    return f" {DIM(head)}"
+
+
+def row(label, text="", col=DIM):
     # pad before colouring: escape sequences count toward str formatting and would shift columns
-    return f" {c('1', f'{label:<{LBL}}')} {text}"
+    return f"  {col(f'{label:<{LBL}}')}  {text}"
 
 
 def pad(s, w):
@@ -446,7 +474,7 @@ loom_base = None      # loom: snapshot at the last completion
 recent = collections.deque(maxlen=12)   # finished requests (ours, from deltas)
 dec_hist = collections.deque(maxlen=40)  # decode t/s per finished request, for the sparkline
 pre_hist = collections.deque(maxlen=40)  # prefill t/s per finished request, for the sparkline
-last_ok, last_err, tick = None, "", 0
+last_ok, last_err, tick, paused = None, "", 0, False
 CACHE_KEYS = ("cache_hits", "cache_misses", "tokens_saved")
 # cache counters move at request start, and strix llama.cpp books prompt tokens per batch: carry them to the finish
 PENDING_KEYS = CACHE_KEYS + ("prompt_tokens", "prompt_seconds")
@@ -521,7 +549,7 @@ def log_line(r, m):
 
 
 def render(m, h, cache, offline):
-    W = shutil.get_terminal_size((100, 30)).columns
+    W, H = shutil.get_terminal_size((100, 30))
     L = []
     up = time.time() - t0
     hal = not (STRATA or VLLM or MAYA or LLAMA or LOOM)  # halogen-only: hit/miss cache panel
@@ -530,14 +558,15 @@ def render(m, h, cache, offline):
     has_reuse = KEYS["tokens_saved"] in m
     model = h.get("model", "strata" if STRATA else "maya" if MAYA else "vllm" if VLLM else "llamacpp" if LLAMA else "loom" if LOOM else "halogen")
     ver = (h.get("version") or {}).get("api", "")
-    status = RED("● OFFLINE") if offline else GRN("● online")
-    L.append(f" {B(model)} {DIM('v' + ver) if ver else ''}  {DIM(URL)}   {status}"
-             f"   {DIM('watching ' + dur(up))}")
-    L.append(DIM("─" * min(W, 100)))
+    status = RED("● offline") if offline else GRN("● online")
+    if paused:
+        status += "  " + YEL("⏸ paused")
+    L.append(f" {B(model)}" + (f" {DIM('v' + ver)}" if ver else "") + f"  {DIM(URL)}  {status}  {DIM('· ' + dur(up))}")
+    L.append(" " + DIM("─" * max(10, min(W - 2, 98))))
     if offline:
-        L.append(f" {RED('cannot reach server')}: {last_err}")
+        L.append(f"  {RED('✗ cannot reach server')}: {last_err}")
         if last_ok:
-            L.append(DIM(f" last good scrape {dur(time.time() - last_ok)} ago — retrying every {INTERVAL:g}s"))
+            L.append("  " + DIM(f"last good scrape {dur(time.time() - last_ok)} ago · retrying every {INTERVAL:g}s"))
         L.append("")
     if m:
         inflight = int(h.get("in_flight", m.get("llamacpp:requests_processing", 0)))
@@ -548,32 +577,35 @@ def render(m, h, cache, offline):
             now = DIM("this engine does not report running requests")  # gufo
         elif inflight:
             spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[tick % 10]
-            now = YEL(f"{spin} working") + (f"  {B(inflight)} running" if VLLM else f"  {B(inflight)}/{slots} slots busy  ·  busy {B(dur(busy_s))}")
+            now = YEL(f"{spin} working") + (f"  {B(inflight)} running" if VLLM else f"  {B(inflight)}/{slots} slots busy · busy {B(dur(busy_s))}")
         else:
             now = GRN("◦ idle") + ("" if VLLM else f"  0/{slots} slots")
         if queued:
             lw = float(h.get("longest_wait_s", 0) or 0)  # halogen 0.18.3+
-            now += "  ·  " + RED(f"{queued} queued" + (f" (oldest {dur(lw)})" if lw >= 1 else ""))
-        L.append(row("NOW", now))
+            now += " · " + RED(f"{queued} queued" + (f" (oldest {dur(lw)})" if lw >= 1 else ""))
+        L.append(section("status"))
+        L.append(row("now", now))
         kv = m.get("llamacpp:kv_cache_usage_ratio", 0.0)
         pool = cache.get("pool", {})
         pos = pool.get("positions") or m.get("halogen:kv_pool_positions", 0)
         used = pool.get("used") or kv * pos
+        bar_w = max(10, min(24, W - 46))
         # gufo exports no requests_processing and a kv ratio hard-coded to 0: hide a bar that never moves
         if "llamacpp:kv_cache_usage_ratio" in m and ("llamacpp:requests_processing" in m or not LLAMA):
-            L.append(row("KV pool", f"{bar(kv)} {kv*100:5.1f}%  {DIM(f'{human(used)} / {human(pos)} positions') if pos else ''}"))
+            L.append(row("kv pool", f"{bar(kv, bar_w)} {kv*100:5.1f}%  {DIM(f'{human(used)} / {human(pos)} positions') if pos else ''}"))
         lv = live_rates(m) if is_live(m) else None
         if lv:
-            # same columns as PER REQUEST below: total throughput sits right above the per-request averages
+            L.append("")
+            # same columns as per request below: total throughput sits right above the per-request averages
             gen_r, pre_all, pre_each, win = lv
             streams = int(m.get("live:streams", 0))
             note = "engine's own rate" if win is None else f"wall clock, last {dur(win)}"
-            L.append(row("LIVE", f"{DIM(pad('t/s', 8))} {pad('all streams', 12)} {pad('per stream', 11)}   {DIM(note)}"))
-            L.append(f"{IND}{CYN(pad('prefill', 8))} {rcell(pre_all, 12, CYN)} {rcell(pre_each, 11, CYN)}")
-            L.append(f"{IND}{MAG(pad('decode', 8))} {rcell(gen_r, 12, MAG)} {rcell(gen_r / streams if streams else None, 11, MAG)}"
-                     f"   {DIM(f'{streams} ' + ('decoding' if LOOM else 'running'))}")
+            L.append(section("live", f"{DIM(pad('all streams', 12))}  {DIM(pad('per stream', 11))}   {DIM(note)}"))
+            L.append(row("prefill", f"{rcell(pre_all, 12, CYN)}  {rcell(pre_each, 11, CYN)}", CYN))
+            L.append(row("decode", f"{rcell(gen_r, 12, ORG)}  {rcell(gen_r / streams if streams else None, 11, ORG)}"
+                         f"   {DIM(f'{streams} ' + ('decoding' if LOOM else 'running'))}", ORG))
         elif inflight:
-            L.append(f"{IND}{DIM('t/s only updates when a request finishes; LAST FINISHED is the newest one')}")
+            L.append(f"{IND}{DIM('t/s updates when a request finishes; see last finished')}")
         L.append("")
 
         # last finished request
@@ -581,16 +613,16 @@ def render(m, h, cache, offline):
             r = recent[-1]
             pre, dec, mtp = r["pre"], r["dec"], r["mtp"]
             ago = dur(time.time() - r["t"])
-            many = f" ({r['n']} requests)" if r["n"] > 1 else ""
-            L.append(row("LAST FINISHED", f"{many}{DIM('  ' + ago + ' ago')}"))
+            many = f"({r['n']} requests) · " if r["n"] > 1 else ""
+            L.append(f" {DIM('── last finished')}  {DIM(many + ago + ' ago')}")
             pre_cell = (DIM(pad("all prompt tokens from cache", 24)) if r["ptok"] <= 0 and not LOOM else
-                        f"{pad(format(r['ptok'], ',.0f'),9)} tok  {secs(r['psec'], pre, 6)}  {prefmt(r, 7, True)}")
+                        f"{pad(format(r['ptok'], ',.0f'), 9)} tok  {secs(r['psec'], pre, 6)}  {prefmt(r, 7, True)}")
             reuse = ('cache ' + r['cache'] + ', ' if hal else '') + (human(r['saved']) + ' tok reused' if has_reuse else '')
-            L.append(f"{IND}{CYN('prefill')}  {pre_cell}" + (f"   {DIM(reuse)}" if reuse else ""))
-            L.append(f"{IND}{MAG('decode')}   {pad(format(r['gtok'], ',.0f'),9)} tok  {secs(r['gsec'], dec, 6)}  "
-                     f"{rcell(dec, 7, MAG, ' t/s', r['shared'])}" + (f"   {DIM(f'mtp accept {mtp:.0%}')}" if has_mtp else ""))
+            L.append(row("prefill", pre_cell + (f"   {DIM(reuse)}" if reuse else ""), CYN))
+            L.append(row("decode", f"{pad(format(r['gtok'], ',.0f'), 9)} tok  {secs(r['gsec'], dec, 6)}  "
+                         f"{rcell(dec, 7, ORG, ' t/s', r['shared'])}" + (f"   {DIM(f'mtp {mtp:.0%}')}" if has_mtp else ""), ORG))
         else:
-            L.append(row("LAST FINISHED", DIM("none yet since start — waiting for a request to finish")))
+            L.append(f" {DIM('── last finished')}  {DIM('none yet — waiting for a request to finish')}")
         L.append("")
 
         # aggregate throughput: lifetime = since the server started, watch = since this dashboard did
@@ -602,15 +634,16 @@ def render(m, h, cache, offline):
                     g(KEYS["prompt_seconds"]) - g(KEYS["prompt_seconds"], first), PRE_CAP)
         sd = honest(g(KEYS["pred_tokens"]) - g(KEYS["pred_tokens"], first),
                     g(KEYS["pred_seconds"]) - g(KEYS["pred_seconds"], first), DEC_CAP)
-        L.append(row("PER REQUEST", f"{DIM(pad('t/s', 8))} {pad('since start', 12)} {pad('this watch', 11)}   {DIM('each finished, newest right')}"))
+        L.append(section("per request", f"{DIM(pad('since start', 12))}  {DIM(pad('this watch', 11))}   {DIM('newest right')}"))
         # a watch with only cache hits reads 0 new prompt tokens: "0.0" would read as a stall
         wt = g(KEYS["prompt_tokens"]) - g(KEYS["prompt_tokens"], first)
         swatch = DIM(pad("cached" if wt <= 0 and g(KEYS["tokens_saved"]) - g(KEYS["tokens_saved"], first) > 0 else "—", 11))
-        L.append(f"{IND}{CYN(pad('prefill', 8))} {rcell(lp, 12, CYN)} {(swatch if sp is None else CYN(pad(rrate(sp), 11)))}   {CYN(spark(pre_hist))}")
-        L.append(f"{IND}{MAG(pad('decode', 8))} {rcell(ld, 12, MAG)} {rcell(sd, 11, MAG)}   {MAG(spark(dec_hist))}")
+        L.append(row("prefill", f"{rcell(lp, 12, CYN)}  {(swatch if sp is None else CYN(pad(rrate(sp), 11)))}   {CYN(spark(pre_hist))}", CYN))
+        L.append(row("decode", f"{rcell(ld, 12, ORG)}  {rcell(sd, 11, ORG)}   {ORG(spark(dec_hist))}", ORG))
         L.append("")
 
         # cache + mtp + totals
+        L.append(section("details"))
         if hal:
             hr = cache.get("hit_rate")
             thr = cache.get("token_hit_rate")
@@ -620,66 +653,83 @@ def render(m, h, cache, offline):
             ent = cache.get("entries", int(g("halogen:cache_entries")))
             maxe = cache.get("max_entries", "?")
             cb = cache.get("bytes", g("halogen:cache_bytes"))
-            L.append(row("PROMPT CACHE", f"hit {GRN(f'{hr:.1%}')} of requests"
+            L.append(row("prompt cache", f"hit {GRN(f'{hr:.1%}')} of requests"
                      + (f", {GRN(f'{thr:.1%}')} of tokens" if thr is not None else "")
-                     + f"  ·  {human(g('halogen:prompt_tokens_cached_total'))} tok saved"))
-            L.append(f"{IND}{ent}/{maxe} entries  {cb/1e9:.2f} GB  ·  {int(cache.get('evicted', g('halogen:cache_evicted_total')))} evicted"
-                     f"  ·  restore {cache.get('restore_ms_total', 0)/max(1, cache.get('hits', 1)):.0f} ms avg")
+                     + f" · {human(g('halogen:prompt_tokens_cached_total'))} tok saved"))
+            ev = int(cache.get("evicted", g("halogen:cache_evicted_total")))
+            rest = cache.get("restore_ms_total", 0) / max(1, cache.get("hits", 1))
+            L.append(f"{IND}{DIM(f'{ent}/{maxe} entries  {cb/1e9:.2f} GB · {ev} evicted · restore {rest:.0f} ms avg')}")
         if has_mtp:
             acc = rate(g("halogen:draft_tokens_accepted_total"), g("halogen:draft_tokens_total"))
-            L.append(row("MTP DRAFT", f"accept {GRN(f'{acc:.1%}')}  "
+            L.append(row("mtp draft", f"accept {GRN(f'{acc:.1%}')}  "
                          f"{DIM(human(g('halogen:draft_tokens_accepted_total')) + ' / ' + human(g('halogen:draft_tokens_total')) + ' drafted')}"))
-        L.append(row("TOTALS",
-                     (f"{g('halogen:requests_total'):,.0f} requests  ·  " if "halogen:requests_total" in m else "") +
-                     f"{human(g(KEYS['prompt_tokens']))} prompt tok  ·  {human(g(KEYS['pred_tokens']))} generated"))
+        L.append(row("totals",
+                     (f"{g('halogen:requests_total'):,.0f} requests · " if "halogen:requests_total" in m else "") +
+                     f"{human(g(KEYS['prompt_tokens']))} prompt tok · {human(g(KEYS['pred_tokens']))} generated"))
         if not (STRATA or VLLM or MAYA or LLAMA or LOOM):
             nl = npu_line()
             if nl:
-                L.append(row("NPU", nl))
+                L.append(row("npu", nl))
         qw = g("halogen:queue_waited_total")  # halogen 0.18.3+; absent on older/Strata
         if qw:
-            L.append(row("QUEUE", f"{qw:.0f} waited >30s  ·  {dur(g('halogen:queue_wait_seconds_total'))} total"
-                         f"  ·  {g('halogen:queue_gave_up_total'):.0f} gave up"))
+            L.append(row("queue", f"{qw:.0f} waited >30s · {dur(g('halogen:queue_wait_seconds_total'))} total"
+                         f" · {g('halogen:queue_gave_up_total'):.0f} gave up"))
         L.append("")
 
-        # recent requests
+        # recent requests — full-width 2-space indent so all columns fit cleanly on 80-col terminals
         # header built from the same pads as the rows so the columns cannot drift apart
-        hdr = f"{'time':<8}  {pad('n',2)}  {pad('prompt tok',11)}  {pad('prefill t/s',11)}  {pad('gen tok',9)}  {pad('decode t/s',10)}"
+        hdr = f"{'time':<8}  {pad('n', 2)}  {pad('prompt tok', 11)}  {pad('prefill t/s', 11)}  {pad('gen tok', 9)}  {pad('decode t/s', 10)}"
         hdr += ("  " + pad("mtp", 5) if has_mtp else "") + ("  cache" if hal else "  " + pad("reused", 6) if has_reuse else "")
-        L.append(row("RECENT", DIM(hdr)))
+        L.append(section("recent"))
+        L.append(f"  {DIM(hdr)}")
         if not recent:
-            L.append(f"{IND}{DIM('—')}")
+            L.append(f"  {DIM('—')}")
         for r in reversed(recent):
             ts = time.strftime("%H:%M:%S", time.localtime(r["t"]))
-            line = (f"{IND}{ts}  {pad(r['n'],2)}  {pad(format(r['ptok'], ',.0f'),11)}  {prefmt(r,11)}"
-                    f"  {pad(format(r['gtok'], ',.0f'),9)}  {rcell(r['dec'], 10, MAG, '', r['shared'])}")
+            line = (f"  {DIM(ts)}  {pad(r['n'], 2)}  {pad(format(r['ptok'], ',.0f'), 11)}  {prefmt(r, 11)}"
+                    f"  {pad(format(r['gtok'], ',.0f'), 9)}  {rcell(r['dec'], 10, ORG, '', r['shared'])}")
             if has_mtp:
-                line += f"  {pad(format(r['mtp'], '.0%'),5)}"
+                line += f"  {pad(format(r['mtp'], '.0%'), 5)}"
             if hal:
-                line += f"  {r['cache']}"
+                line += f"  {GRN(r['cache']) if r['cache'] == 'hit' else DIM(r['cache'])}"
             elif has_reuse:
                 line += f"  {pad(human(r['saved']), 6)}"
             L.append(line)
         # legend only for marks that are on screen
         if any(r["shared"] and (r["pre"] or r["dec"]) for r in recent):
-            L.append(f"{IND}{DIM('~ ran alongside other requests: a per-stream average, not one request at full speed')}")
+            L.append(f"  {DIM('~ ran alongside other requests: per-stream average, not one request at full speed')}")
         if LOOM and recent:
-            L.append(f"{IND}{DIM('— loom times a request only as a whole, so no per-request t/s; see LIVE')}")
+            L.append(f"  {DIM('— loom times a request only as a whole, so no per-request t/s; see live')}")
         elif any(r["dec"] is None and r["gtok"] > 0 or r["pre"] is None and r["ptok"] > 0 for r in recent):
-            L.append(f"{IND}{DIM('— tokens moved without a usable timer that window (counters sampled out of step)')}")
-    L.append("")
-    L.append(DIM(f" every {INTERVAL:g}s  ·  history {HIST.replace(os.path.expanduser('~'), '~', 1)} ({rows} rows)  ·  {'Esc quits (Ctrl-C too)' if RAW_KEYS else 'Ctrl-C quits'}"))
-    H = shutil.get_terminal_size((100, 30)).lines
-    out = "\033[H" + "\n".join(line + "\033[K" for line in L[:H - 1]) + "\033[J"
+            L.append(f"  {DIM('— tokens moved without a usable timer that window (counters sampled out of step)')}")
+    hist_short = HIST.replace(os.path.expanduser("~"), "~", 1)
+    keys_hint = f"Space {'resume' if paused else 'pause'} · r reset · Esc / q quits" if RAW_KEYS else "Ctrl-C quits"
+    footer = DIM(f"  {keys_hint} · every {INTERVAL:g}s · {rows} rows · {hist_short}")
+    body = [_clip(line, W) for line in L[:max(0, H - 3)]]
+    lines = body + ([""] if body and body[-1] != "" else []) + [_clip(footer, W)]
+    out = "\033[H" + "\n".join(line + "\033[K" for line in lines[:max(1, H - 1)]) + "\033[J"
     sys.stdout.write(out)
     sys.stdout.flush()
 
 
+def reset_watch():
+    """Reset 'this watch' baseline, sparklines, and recent rows without touching lifetime server counters or CSV."""
+    global t0, first, loom_base, live_n
+    t0 = time.time()
+    first = loom_base = prev
+    recent.clear()
+    dec_hist.clear()
+    pre_hist.clear()
+    live_win.clear()
+    pending.update(dict.fromkeys(PENDING_KEYS, 0.0))
+    live_n = 0
+
+
 def wait_key(seconds):
-    """Sleep one interval; True when Esc, q or Ctrl-C (as a byte) asks to quit now."""
+    """Sleep one interval; return 'quit', 'pause', 'reset', or None."""
     if not RAW_KEYS:
         time.sleep(seconds)
-        return False
+        return None
     end = time.time() + seconds
     while True:
         r, _, _ = select.select([TTY_FD], [], [], max(0.0, end - time.time()))
@@ -689,12 +739,16 @@ def wait_key(seconds):
             except BlockingIOError:
                 data = b""
             except OSError:
-                return True
+                return "quit"
             if not data or b"\x03" in data or b"q" in data.lower() or (
                     b"\x1b" in data and not data.startswith((b"\x1b[", b"\x1bO"))):
-                return True
+                return "quit"
+            if b" " in data:
+                return "pause"
+            if b"r" in data.lower():
+                return "reset"
         if time.time() >= end:
-            return False
+            return None
 
 
 def step(m, now):
@@ -771,31 +825,38 @@ def replay(path):
 
 
 def main():
-    global last_ok, last_err, tick
+    global last_ok, last_err, tick, paused
     m = h = cache = {}
+    offline = False
     while True:
-        offline = False
-        try:
-            m, h, cache = scrape()
-            last_ok = time.time()
-        except Exception as e:
-            offline, last_err = True, str(getattr(e, "reason", e))
-        if not offline:
-            r = step(m, time.time())
-            if r and not TTY:
-                print(log_line(r, m), flush=True)
-            record(m)
-        elif not TTY:
-            print(f"{time.strftime('%H:%M:%S')}  offline: {last_err}", flush=True)
+        if not paused:
+            offline = False
+            try:
+                m, h, cache = scrape()
+                last_ok = time.time()
+            except Exception as e:
+                offline, last_err = True, str(getattr(e, "reason", e))
+            if not offline:
+                r = step(m, time.time())
+                if r and not TTY:
+                    print(log_line(r, m), flush=True)
+                record(m)
+            elif not TTY:
+                print(f"{time.strftime('%H:%M:%S')}  offline: {last_err}", flush=True)
+            tick += 1
         if TTY:
             try:
                 render(m if first is not None else {}, h, cache, offline)
             except Exception:  # e.g. /health or /cache replied with an unexpected shape
                 sys.stdout.write("\033[H\033[J unexpected reply from the server\n")
                 sys.stdout.flush()
-        tick += 1
-        if wait_key(INTERVAL):
+        act = wait_key(INTERVAL)
+        if act == "quit":
             break
+        if act == "pause":
+            paused = not paused
+        elif act == "reset":
+            reset_watch()
 
 
 if REPLAY:

@@ -2668,7 +2668,7 @@ try:
     with contextlib.redirect_stdout(io.StringIO()):
         h.cmd_config(None)
     assert any(x.startswith("parallel") and "auto (4)" in x for x in menus[0][1]), menus[0][1]
-    assert menus[1][1] == ["auto (4)", "1 (off)", "2", "3", "4", "5", "6", "7", "8"], menus[1][1]
+    assert menus[1][1] == ["auto (4)   current", "1 (off)", "2", "3", "4", "5", "6", "7", "8"], menus[1][1]
     assert h.jget(h.common.EXTRAS)["parallel"] == 6
     cur["streams"] = 4
     h.jput(h.common.EXTRAS, {})
@@ -2677,7 +2677,7 @@ try:
     with contextlib.redirect_stdout(io.StringIO()):
         h.cmd_config(None)
     assert any(x.startswith("parallel") and "auto (3)" in x for x in menus[0][1]), menus[0][1]
-    assert menus[1][1] == ["auto (3)", "1 (off)", "2", "3", "4", "5", "6", "7", "8"], menus[1][1]
+    assert menus[1][1] == ["auto (3)   current", "1 (off)", "2", "3", "4", "5", "6", "7", "8"], menus[1][1]
     assert h.jget(h.common.EXTRAS)["parallel"] == 8
     # 4e. 8-stream engine defaults auto to N-1 (7)
     cur["streams"] = 8

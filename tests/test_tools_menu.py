@@ -173,4 +173,42 @@ try:
 finally:
     upkeep.git, upkeep.subprocess.Popen, upkeep.sys.stdin = real_git, real_popen, real_stdin
 assert not any(a and a[0] == "fetch" for a in fetched), fetched
-print("ok: tools group, setup config entry, instant config cache, and setup speedups")
+
+# config_menu semantic colors on TTY + submenu current badge + speed_tail TTY styling
+import benchmarks, fcntl, json, pty, select, struct, termios  # noqa: E402
+real_isatty = sys.stdout.isatty
+try:
+    sys.stdout.isatty = lambda: True
+    assert "\033[32mon\033[0m" == config_menu._paint_val("sidecar", "on", 0, False)
+    assert "\033[2moff\033[0m" == config_menu._paint_val("sidecar", "off", 0, False)
+    assert "\033[36mgufo v1\033[0m" == config_menu._paint_val("engine", "gufo v1", 0, True)
+    assert "\033[33m25.0 GB\033[0m" == config_menu._paint_val("prune", "25.0 GB", 25e9, False)
+finally:
+    sys.stdout.isatty = real_isatty
+
+_st_dir = tempfile.mkdtemp()
+with open(os.path.join(_st_dir, "harness-speed.jsonl"), "w") as _f:
+    _f.write(json.dumps({"t": "2026-12-19T02:10:11.000Z", "provider": "osmos", "prompt": 9000, "ttft": 2.1, "pf_tps": 4285, "tps": 74.8}) + "\n")
+_pid, _fd = pty.fork()
+if _pid == 0:
+    os.environ["COLORTERM"] = "truecolor"
+    os.environ["PI_CODING_AGENT_DIR"] = _st_dir
+    os.execvp(sys.executable, [sys.executable, "-c",
+        f"import sys; sys.path.insert(0, {os.path.join(os.path.dirname(__file__), '..', 'setup')!r}); "
+        "import benchmarks; benchmarks.speed_tail(once=True, provider='osmos')"])
+fcntl.ioctl(_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+_buf, _end = b"", time.time() + 2.0
+while time.time() < _end:
+    if select.select([_fd], [], [], 0.05)[0]:
+        try:
+            _c = os.read(_fd, 8192)
+            if not _c: break
+            _buf += _c
+        except OSError:
+            break
+os.waitpid(_pid, 0)
+os.close(_fd)
+_st_out = _buf.decode("utf-8", "replace")
+assert "── recent replies" in _st_out and "38;2;255;122;26" in _st_out and "36m" in _st_out, _st_out
+
+print("ok: tools group, setup config entry, instant config cache, TUI styling, and setup speedups")

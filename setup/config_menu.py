@@ -1,5 +1,5 @@
 """Interactive ./harness config menu and saved-choice helpers split out of harness.py."""
-import json, os, subprocess, sys, threading, time
+import json, os, shutil, subprocess, sys, threading, time
 import benchmarks, common, hw as _hw, tui, upkeep, versions
 
 _h = None  # bound by harness.py to itself (works under both __main__ and `import harness`)
@@ -119,11 +119,30 @@ def cmd_config(a):
         tui.IN_MENU = False
 
 
+def _paint_val(k, v, old, running_any):
+    """Semantic value colouring matching setup/tui.py (orange stays cursor-only)."""
+    if k in ("engine", "model"):
+        return tui.paint("2" if v == "-" else "36", v)
+    if k == "running":
+        return tui.paint("36" if running_any else "2", v)
+    if k in ("upgrade", "upgrade-tools"):
+        return tui.paint("33", v)
+    if k == "prune":
+        return tui.paint("33" if old >= 20e9 else "2", v)
+    if v in ("on", "pi"):
+        return tui.paint("32", v)
+    if v in ("off", "none", "-", "1 (off)", "shown"):
+        return tui.paint("2", v)
+    return v
+
+
 def _config_menu():
     agent_dir = common.AGENT
     hints = os.path.join(agent_dir, "harness-hints-shown")
     cache_path = os.path.join(agent_dir, "harness-config-cache.json")
     last = None  # (key, row) picked last round: its row changed = say so above the redrawn menu
+    status = None  # (kind, msg) shown once above the redrawn menu ('ok' | 'warn' | 'info')
+    pause_next = False  # pause after multi-line commands/tools before clearing the screen for redraw
     lock = threading.Lock()
     disk = common.jget(cache_path, {})
     if not isinstance(disk, dict):
@@ -319,17 +338,36 @@ def _config_menu():
         cells = [c for g in groups.values() for c in g]
         # align column 2 over short values (<=22 chars) so long model/running lines don't push every other row's help off-screen
         w = [max(len(c[1]) for c in cells), max((len(c[2]) for c in cells if c[3] and len(c[2]) <= 22), default=0)]
+        running_any = bool(live or tiny)
+        cols = shutil.get_terminal_size((80, 24)).columns if sys.stdout.isatty() else 200
+        show_desc = cols >= w[0] + w[1] + 20  # individual wide rows clip with '…' in tui.choose instead of hiding all descriptions
         def fmt_row(k, n, v, d, desc):
             pad = " " * max(0, w[1] - len(v)) if desc and d else ""
-            val = tui.paint("33", v) if k == "prune" and old >= 20e9 else v
+            val = _paint_val(k, v, old, running_any)
             return f"{n:<{w[0]}}  {val}{pad}" + (f"  {tui.paint('2', d)}" if desc and d else "")
-        plain = lambda desc: [f"{n:<{w[0]}}  " + (f"{v:<{w[1]}}  {d}" if desc and d and len(v) <= w[1] else f"{v}  {d}" if desc and d else v) for _, n, v, d in cells]  # noqa: E731
-        show_desc = tui.fits(plain(True))
         row = {k: fmt_row(k, n, v, d, show_desc) for k, n, v, d in cells}
         titles = [f"── {t}" for t, g in groups.items() if g]
         options = [o for t, g in groups.items() if g for o in (f"── {t}", *(row[c[0]] for c in g))]
-        if last and last[0] != "running" and row.get(last[0], last[1]) != last[1]:  # running: memory moves by itself; its step says what it did
-            print(tui.paint("32", "✓ " + " ".join(next(c for c in cells if c[0] == last[0])[1:3])))  # 'sidecar on': the row's value, not its help
+        if status is None and last and last[0] != "running" and row.get(last[0], last[1]) != last[1]:
+            status = ("ok", " ".join(next(c for c in cells if c[0] == last[0])[1:3]))  # 'sidecar on': the row's value, not its help
+        if sys.stdout.isatty():
+            if pause_next and sys.stdin.isatty():
+                print("\n" + tui.paint("2", "  press any key to return to config"), end="", flush=True)
+                tui.key()
+            pause_next = False
+            sys.stdout.write("\033[H\033[J")
+            sys.stdout.flush()
+        else:
+            pause_next = False
+        if status:
+            kind, msg = status
+            if kind == "ok":
+                print(tui.paint("32", f"✓ {msg}"))
+            elif kind == "warn":
+                print(tui.paint("33", f"! {msg}"))
+            else:
+                print(tui.paint("2", f"· {msg}"))
+            status = None
         pick = tui.choose("Change which setting?", options, False, esc="done", notes=[*notes[:2], common.next_hint(live)], headers=titles,  # Esc at the top closes quietly
                       start=last and row.get(last[0]))
         if pick == "done":
@@ -338,15 +376,17 @@ def _config_menu():
         last = (k, row[k])
         if k in {t[0] for t in common.TOOLS}:
             common.run_tool(k)
+            if k != "monitor":  # monitor uses alt-screen and restores cleanly on exit
+                pause_next = True
         elif k == "running":
             names = [common.ename(e) for e in ours] + (["the ling-tiny sidecar"] if tiny else [])
             if not names:
-                print("  nothing the harness started is running")
+                status = ("info", "nothing the harness started is running")
             elif tui.ask_yn(f"Stop {', '.join(names)}? frees the GPU memory; a pi session using it loses its engine until ./start.sh", True):
                 for e in ours:
                     _h.stop_engine(e, live)
                 _hw.stop_sidecar()
-                print(f"  stopped; {_hw.mem_after_stop()}")
+                status = ("ok", f"stopped · {_hw.mem_after_stop()}")
         elif k == "engine":
             eng, mod = _h.pick_target(_hw.detect(), False, esc=tui.BACK, engine_first=True)  # the row says engine: the engine menu, not the model one
             if eng is tui.BACK:
@@ -354,6 +394,7 @@ def _config_menu():
             _h.install_extensions(eng, verbose=False)
             _h.finish(eng, mod, bool(common.jget(os.path.join(common.AGENT, "harness-tuned.json"), {}).get(_hw.hw_key(eng, mod))))
             forget("newer")  # the update line named the engine before: check the new one
+            pause_next = True
         elif k == "model":
             changed = _hw.ask_model(eng, back=True)
             if changed is tui.BACK:
@@ -361,6 +402,7 @@ def _config_menu():
             if changed:
                 switch_now(eng)
                 forget("newer")  # halogen's update check depends on the model
+                pause_next = True
         elif k == "weights":
             eng = p.get("engine", "halogen")
             changed = _h.ask_weights(eng if eng in common.WEIGHTS_ASK else "halogen", back=True)
@@ -373,47 +415,49 @@ def _config_menu():
                 if plan is None or (eng in running and not _h.stop_engine(eng, running)):
                     continue
                 _h.start_engine(eng, others, plan)
+                pause_next = True
         elif k == "agent":
             was_off = common.no_pi()  # read before open("w") truncates the file
             os.makedirs(common.AGENT, exist_ok=True)
             open(os.path.join(common.AGENT, "harness-agent"), "w").write("pi\n" if was_off else "none\n")
             if was_off:
                 _h.install_extensions(p.get("engine", "halogen"), verbose=False, launch=False)  # never start an engine from a toggle
-                print("  pi wired; ./harness setup finishes the provider setup")
+                status = ("ok", "agent pi · ./harness setup finishes the provider setup")
             else:
-                print("  pi wiring off (nothing uninstalled; ./start.sh now only brings the engine up)")
+                status = ("ok", "agent none · pi wiring off (nothing uninstalled; ./start.sh brings the engine up only)")
         elif k == "sidecar":
             os.makedirs(common.AGENT, exist_ok=True)
             open(os.path.join(common.AGENT, "harness-sidecar"), "w").write("0\n" if sc else "1\n")
             if sc:
                 _hw.stop_sidecar()
-                print("  sidecar off, stopped" if not _hw.sidecar_up() else
-                      "  saved; stop failed - run ./setup.sh to stop it")
+                status = (("ok", "sidecar off, stopped") if not _hw.sidecar_up() else
+                          ("warn", "sidecar off saved · stop failed, run ./setup.sh to stop it"))
             else:
                 r = common.tool("systemctl", "--user", "start", "ling-tiny.service")
-                print("  sidecar on, started" if not r.returncode else
-                      "  saved; start failed - run ./setup.sh to install it")
+                status = (("ok", "sidecar on, started") if not r.returncode else
+                          ("warn", "sidecar on saved · start failed, run ./setup.sh to install it"))
         elif k == "voice":
             st = common.jget(common.EXTRAS, {})
             st["voice"] = not voice
             common.jput(common.EXTRAS, st)
             if voice:
-                print("  voice off (nothing uninstalled; /speak and /talk stay available)")
+                status = ("ok", "voice off · /speak and /talk stay available")
             else:
                 _h.install_extensions((common.active() or {}).get("engine", "halogen"), ["--voice"], verbose=False, launch=False)  # never start an engine from a toggle
+                pause_next = True
         elif k == "maya-size":
             cur, cyc = common.maya_size_pref(), ["", *may_sz]  # shortcut: MAYA_SIZE in the environment wins over this saved choice
             new = cyc[(cyc.index(cur) + 1) % len(cyc)] if cur in cyc else ""
             os.makedirs(common.AGENT, exist_ok=True)
             open(common.MAYA_SIZE, "w").write(new + "\n")
-            print(f"  saved: Maya size {new or 'auto'}; the next start installs it if it is not there (./start.sh)")
+            status = ("ok", f"size {new or 'auto'} · next start installs it if missing (./start.sh)")
         elif k == "maya-ablate":
             new_on = not may_abl_on
             old_pref = common.maya_ablation_pref()
             os.makedirs(common.AGENT, exist_ok=True)
             open(common.MAYA_ABLATION, "w").write(("on" if new_on else "off") + "\n")
-            print(f"  saved: Maya ablation {'on' if new_on else 'off'}")
             if not tui.ask_yn(f"Apply Maya ablation {'on' if new_on else 'off'} now? reruns Maya's setup and restarts it", True):
+                status = ("ok", f"ablation {'on' if new_on else 'off'} · applies on next setup/reinstall")
                 continue
             running = {x["engine"]: x for x in _hw.detect()["engines"]}
             was = "maya" in running
@@ -430,17 +474,19 @@ def _config_menu():
                 if was:
                     plan = _h.plan_start("maya", others, ask_start=False)
                     if plan is not None: _h.start_engine("maya", others, plan)
+                pause_next = True
                 continue
             if was:
                 plan = _h.plan_start("maya", others, ask_start=False)
                 if plan is None or not _h.start_engine("maya", others, plan):
                     print("  ! Maya did not restart; run ./start.sh")
+            pause_next = True
         elif k == "vision":
             on = not common.vision_on()
             running = {x["engine"]: x for x in _hw.detect()["engines"]}
             restart = eng in running and tui.ask_yn(f"Restart {common.ename(eng)} now so vision is {'on' if on else 'off'}?", True)
             if on and eng in running and not restart:  # the running server has no vision part: pi must not send it images
-                print(f"  vision stays off: it loads with a restart of {common.ename(eng)}")
+                status = ("warn", f"vision stays off · loads with a restart of {common.ename(eng)}")
                 continue
             os.makedirs(common.AGENT, exist_ok=True)
             open(common.VISION, "w").write("1\n" if on else "0\n")
@@ -449,8 +495,9 @@ def _config_menu():
                 plan = _h.plan_start(eng, others, ask_start=False)
                 if not (plan is not None and _h.stop_engine(eng, running) and _h.start_engine(eng, others, plan)) and on:
                     open(common.VISION, "w").write("0\n")
-                    print("  ! restart failed; vision stays off")
+                    status = ("warn", "restart failed · vision stays off")
                     continue
+                pause_next = True
             mj = os.path.join(common.AGENT, "models.json")  # pi's entry follows, so it never sends screenshots a server cannot read
             m = common.jget(mj, {})
             for x in m.get("providers", {}).get(common.PROFILES["engines"][eng]["provider"], {}).get("models", []):
@@ -461,8 +508,9 @@ def _config_menu():
             ram_gb = _hw.mem_gb(_hw.hardware())
             avail = {n: cfg for n, cfg in common.CIRU_PRESETS.items()
                      if (n != "long-1m" or ram_gb >= 96) and (n != "64gb" or common.engine_model(eng) == "qwen4-q4")}
-            opts = [f"{name:<12} {cfg[4]}" for name, cfg in avail.items()]
-            got = tui.choose("CIRU preset?", opts, False, esc=tui.BACK)
+            opts = [f"{name:<12} {tui.paint('2', cfg[4])}" + (f"  {tui.badge('current')}" if name == cpre else "") for name, cfg in avail.items()]
+            got = tui.choose("CIRU preset?", opts, False, esc=tui.BACK,
+                             start=next((o for o in opts if o.startswith(f"{cpre} ")), None))
             if got is tui.BACK:
                 continue
             chosen = got.split()[0]
@@ -479,39 +527,51 @@ def _config_menu():
                 if plan is not None and _h.stop_engine(eng, running) and _h.start_engine(eng, others, plan):
                     _, tuned = _hw.measured(eng, p.get("model")) or (None, {})
                     _h.apply(eng, p.get("model"), tuned)
+                    pause_next = True
                 else:
                     if prev is None: st.pop("ciru_preset", None)
                     else: st["ciru_preset"] = prev
                     common.jput(common.EXTRAS, st)
-                    print("  ! restart failed; preset unchanged")
+                    status = ("warn", "restart failed · preset unchanged")
         elif k == "parallel":
             hint = (f"CIRU preset {cpre} defaults auto to {auto_n}" if cpre else
                     f"{common.ename(eng)} measured {streams} stream{'s' if streams != 1 else ''}; auto leaves one to this session"
                     if type(streams) is int and streams >= 1 and eng else "unprobed (./harness tune measures your engine); auto uses 4")
-            got = tui.choose(f"Subagents at once? {hint}",
-                             [f"auto ({auto_n})", "1 (off)", *map(str, range(2, 9))], False, esc=tui.BACK)
+            cur_par = f"auto ({auto_n})" if par == "auto" else "1 (off)" if par == 1 else str(par)
+            raw_opts = [f"auto ({auto_n})", "1 (off)", *map(str, range(2, 9))]
+            opts = [f"{o:<10} {tui.badge('current')}" if o == cur_par else o for o in raw_opts]
+            got = tui.choose(f"Subagents at once? {hint}", opts, False, esc=tui.BACK,
+                             start=next((o for o in opts if o.startswith(cur_par)), None))
             if got is tui.BACK:
                 continue
             st = common.jget(common.EXTRAS, {})
             st["parallel"] = "auto" if got.startswith("auto") else int(got.split()[0])
             common.jput(common.EXTRAS, st)
         elif k == "sandbox":
-            got = tui.choose("Bash sandbox (taint-gate bwrap, takes effect immediately)?", [
-                "relaxed  (default) RO root + hidden secrets, keeps net & GPU",
-                "tainted  strict: also drops network (--unshare-net) when tainted",
-                "always   RO root on every command, strict when tainted",
-                "off      disable bwrap sandbox",
-            ], False, esc=tui.BACK)
+            cur_sb = common.jget(common.EXTRAS, {}).get("sandbox", "relaxed")
+            sb_rows = [
+                ("relaxed", "(default) RO root + hidden secrets, keeps net & GPU"),
+                ("tainted", "strict: also drops network (--unshare-net) when tainted"),
+                ("always", "RO root on every command, strict when tainted"),
+                ("off", "disable bwrap sandbox"),
+            ]
+            opts = [f"{n:<9}{tui.paint('2', d)}" + (f"  {tui.badge('current')}" if n == cur_sb else "") for n, d in sb_rows]
+            got = tui.choose("Bash sandbox (taint-gate bwrap, takes effect immediately)?", opts, False, esc=tui.BACK,
+                             start=next((o for o in opts if o.startswith(cur_sb + " ")), None))
             if got is tui.BACK:
                 continue
             st = common.jget(common.EXTRAS, {})
             st["sandbox"] = got.split()[0]
             common.jput(common.EXTRAS, st)
         elif k == "taint-gate":
-            got = tui.choose("Risky calls after outside content (takes effect immediately)?", [
-                "contain  (default) no prompts: run them in a strict jail (read-only, no net, clean env); asks if bwrap is missing",
-                "ask      prompt for every risky call",
-            ], False, esc=tui.BACK)
+            cur_tg = common.jget(common.EXTRAS, {}).get("taint_gate", "contain")
+            tg_rows = [
+                ("contain", "(default) no prompts: run in a strict jail (RO, no net, clean env); asks if bwrap is missing"),
+                ("ask", "prompt for every risky call"),
+            ]
+            opts = [f"{n:<9}{tui.paint('2', d)}" + (f"  {tui.badge('current')}" if n == cur_tg else "") for n, d in tg_rows]
+            got = tui.choose("Risky calls after outside content (takes effect immediately)?", opts, False, esc=tui.BACK,
+                             start=next((o for o in opts if o.startswith(cur_tg + " ")), None))
             if got is tui.BACK:
                 continue
             st = common.jget(common.EXTRAS, {})
@@ -521,22 +581,24 @@ def _config_menu():
             remember = osmos_budget_mode() == "remember"
             tight = osmos_fill_preset() == "tight"
             got = tui.choose("osmos memory? takes effect on next start", [
-                f"sizing    {'reuse last sizing' if remember else 'size every start'}  -> {'size every start (~3 min)' if remember else 'reuse last sizing'}",
-                f"headroom  {'tight (4 GiB free)' if tight else 'default (8 GiB free)'}  -> {'default (8 GiB, desktop headroom)' if tight else 'tight (4 GiB, ~+6% decode; +6 GiB w/ sidecar)'}",
+                f"sizing    {tui.paint('36', 'reuse last sizing' if remember else 'size every start')}  "
+                + tui.paint("2", f"→ {'size every start (~3 min)' if remember else 'reuse last sizing'}"),
+                f"headroom  {tui.paint('36', 'tight (4 GiB free)' if tight else 'default (8 GiB free)')}  "
+                + tui.paint("2", f"→ {'default (8 GiB, desktop headroom)' if tight else 'tight (4 GiB, ~+6% decode; +6 GiB w/ sidecar)'}"),
             ], False, esc=tui.BACK)
             if got is tui.BACK:
                 continue
             if got.startswith("sizing"):
                 os.makedirs(common.AGENT, exist_ok=True)
                 open(common.OSMOS_BUDGET_MODE, "w").write("auto\n" if remember else "remember\n")
-                print("  osmos sizes its memory on every start (~3 min, adapts to what else runs)" if remember else
-                      "  osmos reuses the last sized memory when as much is free (one build; sizes again when less is)")
+                status = ("ok", "osmos sizes its memory on every start (~3 min, adapts to what else runs)" if remember else
+                          "osmos reuses the last sized memory when as much is free (one build; sizes again when less is)")
             else:
                 st = common.jget(common.EXTRAS, {})
                 st["osmos_fill"] = "default" if tight else "tight"
                 common.jput(common.EXTRAS, st)
-                print("  osmos keeps 8 GiB RAM free (+6 GiB with sidecar) on next start" if tight else
-                      "  osmos keeps 4 GiB RAM free (+6 GiB with sidecar) on next start; close heavy apps before starting")
+                status = ("ok", "osmos keeps 8 GiB RAM free (+6 GiB with sidecar) on next start" if tight else
+                          "osmos keeps 4 GiB RAM free (+6 GiB with sidecar) on next start · close heavy apps before starting")
         elif k == "osmos-q5k-dense":
             st = common.jget(common.EXTRAS, {})
             new_on = not q5k_on
@@ -545,9 +607,9 @@ def _config_menu():
             if new_on:
                 have = upkeep.engine_have("osmos")
                 need_note = f" (needs osmos 0.30.2+, you have {have or '?'})" if (upkeep._ver(have) or ("v", ())) < upkeep._ver("0.30.2") else ""
-                print(f"  q5k-dense on: takes effect on next start (fetches 4.25 GB patch once){need_note}")
+                status = ("ok", f"q5k-dense on · next start (fetches 4.25 GB patch once){need_note}")
             else:
-                print("  q5k-dense off: stock Q8/Q6 dense weights on next start")
+                status = ("ok", "q5k-dense off · stock Q8/Q6 dense weights on next start")
         elif k == "osmos-q8-dense":
             st = common.jget(common.EXTRAS, {})
             new_on = not q8_on
@@ -556,9 +618,9 @@ def _config_menu():
             if new_on:
                 have = upkeep.engine_have("osmos")
                 need_note = f" (needs osmos 0.32.0+, you have {have or '?'})" if (upkeep._ver(have) or ("v", ())) < upkeep._ver("0.32.0") else ""
-                print(f"  q8-dense on: takes effect on next start (fetches 3.10 GB patch once){need_note}")
+                status = ("ok", f"q8-dense on · next start (fetches 3.10 GB patch once){need_note}")
             else:
-                print("  q8-dense off: lossless BF16 dense weights on next start")
+                status = ("ok", "q8-dense off · lossless BF16 dense weights on next start")
         elif k == "update":
             os.makedirs(common.AGENT, exist_ok=True)
             open(common.UPDATE_PREF, "w").write("0\n" if upd == "1" else "1\n")
@@ -575,20 +637,24 @@ def _config_menu():
             if upkeep.offer_upgrade(eng, newer) and not upkeep.run_upgrade(eng):
                 print("! upgrade failed; still on the previous version")
             forget("newer")
+            pause_next = True
         elif k == "upgrade-tools":
             subprocess.run(["bash", os.path.join(common.REPO, "scripts", "install-tools.sh")])
             mcp_json = os.path.join(common.AGENT, "mcp.json")
             if os.path.isfile(mcp_json):
                 subprocess.run([sys.executable, os.path.join(common.REPO, "setup", "mcp.py"), "migrate", mcp_json])
             forget("stale_tools")
+            pause_next = True
         elif k == "rollback":
             _h.rollback_engine(eng)
             forget("newer")
+            pause_next = True
         elif k == "prune":
             upkeep.prune(upkeep.PRUNE_ENGINES)
+            pause_next = True
         elif k == "hints" and os.path.exists(hints):
             os.remove(hints)
-            print("  sudo hints will show on the next ./setup.sh run")
+            status = ("ok", "sudo hints reset · will show on the next ./setup.sh run")
         if k in ("engine", "model", "upgrade", "rollback"):
             forget("ver", "title", "pins", "live", "reclaim", "wf")
         elif k in ("weights", "maya-ablate"):

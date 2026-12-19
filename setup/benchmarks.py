@@ -836,24 +836,53 @@ def speed_row(r):
     return f"{r['t'][11:19]}  speed {' · '.join(parts)}"
 
 
+def _styled_speed_row(r):
+    """TTY-styled reply row matching setup/monitor palette (cyan prefill, brand orange decode)."""
+    if not (r.get("pf_tps") or r.get("tps")):
+        return None
+    k = lambda n: f"{n / 1000:.1f}k" if n >= 1000 else str(int(n + 0.5))  # noqa: E731
+    parts = []
+    if r.get("pf_tps"):
+        pf_detail = f"({k(r['prompt'])} tok, {r['ttft']:.1f}s)"
+        parts.append(f"{tui.paint('36', 'pf ' + k(r['pf_tps']) + '/s')} {tui.paint('2', pf_detail)}")
+    if r.get("tps"):
+        parts.append(tui.paint(tui.orange(), f"{k(r['tps'])} t/s"))
+    return f"  {tui.paint('2', r['t'][11:19])}  " + tui.paint("2", " · ").join(parts)
+
+
 def speed_tail(once=False, provider=None):
     """Engines without a metrics endpoint: per-reply speeds pi measured client-side for provider (None: all); the last 10,
     then follow."""
-    print(f"{provider or 'every'} reply speed timed by pi (prefill includes queueing, so it reads a little low): {common.SPEED_LOG}")
+    tty = sys.stdout.isatty()
+    if tty:
+        w = shutil.get_terminal_size((80, 24)).columns
+        log_short = common.SPEED_LOG.replace(os.path.expanduser("~"), "~", 1)
+        mode = "snapshot" if once else "watching · Ctrl-C quits"
+        print(f" {tui.paint('1', provider or 'every engine')}  {tui.paint('2', 'client-side speeds · ' + mode)}")
+        print(" " + tui.paint("2", "─" * max(10, min(w - 2, 78))))
+        print(" " + tui.paint("2", f"── recent replies  ({log_short})"))
+    else:
+        print(f"{provider or 'every'} reply speed timed by pi (prefill includes queueing, so it reads a little low): {common.SPEED_LOG}")
     if not os.path.exists(common.SPEED_LOG):
-        print("no replies logged yet: start pi (./start.sh ~/your-project) and send a prompt")
+        if tty:
+            print("  " + tui.paint("2", "no replies logged yet · start pi (./start.sh ~/your-project) and send a prompt"))
+        else:
+            print("no replies logged yet: start pi (./start.sh ~/your-project) and send a prompt")
         if once:
             return
         open(common.SPEED_LOG, "a").close()
+    fmt = _styled_speed_row if tty else speed_row
     def row(line):
         try:
             r = json.loads(line)
-            return speed_row(r) if provider in (None, r.get("provider")) else None
+            return fmt(r) if provider in (None, r.get("provider")) else None
         except (ValueError, KeyError, TypeError):
             return None  # a line cut mid-write or from an older format
     f = open(common.SPEED_LOG)
     every = f.readlines()
     lines, follow, seen = [x for x in every if row(x)][-10:], not once, every[-1] if every else None
+    if tty and not lines and once:
+        print("  " + tui.paint("2", "—"))
     try:
         while True:
             for line in lines:

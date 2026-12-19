@@ -80,5 +80,69 @@ strix = run("--llama", csv=STRIX)
 assert len(strix) == 1 and "900 tok" in strix[0] and rates(strix[0], "prefill") == 1000.0 \
     and rates(strix[0], "decode") == 100.0, strix
 
-print(f"ok: {len(generic)} generic rows, {len(loom)} loom rows, no impossible rates")
+# TTY dashboard: setup palette (brand orange), section headers, width clipping at 76x22, Space pause, r reset, q quit
+import fcntl, http.server, json, pty, select, struct, termios, threading, time
+
+class _StubServer(http.server.BaseHTTPRequestHandler):
+    n = 0
+    def log_message(self, *a): pass
+    def do_GET(self):
+        if self.path == "/health":
+            b = json.dumps({"model": "Qwen3.8-Flash-Next", "version": {"api": "0.18.3"}, "slots": 4, "in_flight": 0, "queued": 0}).encode()
+        elif self.path == "/cache":
+            b = json.dumps({"hit_rate": 0.9, "entries": 4, "max_entries": 16, "bytes": 1_000_000_000, "evicted": 0, "hits": 4, "restore_ms_total": 80, "pool": {"used": 1000, "positions": 8192}}).encode()
+        elif self.path == "/metrics":
+            _StubServer.n += 1; n = _StubServer.n
+            b = "\n".join([
+                f"llamacpp:prompt_tokens_total {1000 * n}", f"llamacpp:prompt_seconds_total {0.5 * n}",
+                f"llamacpp:tokens_predicted_total {200 * n}", f"llamacpp:tokens_predicted_seconds_total {2.5 * n}",
+                f"halogen:requests_total {n}", f"halogen:cache_hits_total {n}", "halogen:cache_misses_total 0",
+                f"halogen:prompt_tokens_cached_total {5000 * n}", "llamacpp:kv_cache_usage_ratio 0.25",
+                "llamacpp:requests_processing 0", "halogen:kv_pool_waiting_for_room 0", ""]).encode()
+        else:
+            b = b"{}"
+        self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+
+_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _StubServer)
+threading.Thread(target=_srv.serve_forever, daemon=True).start()
+_ansi = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+def _read_pty(fd, dur=0.5):
+    buf, end = b"", time.time() + dur
+    while time.time() < end:
+        if select.select([fd], [], [], max(0.02, end - time.time()))[0]:
+            try:
+                chunk = os.read(fd, 8192)
+                if not chunk: break
+                buf += chunk
+            except OSError:
+                break
+    return buf.decode("utf-8", "replace")
+def _frame(raw):
+    return raw.split("\x1b[H")[-1].split("\x1b[?25h")[0]
+
+_pid, _fd = pty.fork()
+if _pid == 0:
+    os.environ["COLORTERM"] = "truecolor"
+    os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp()
+    os.execvp("bash", ["bash", os.path.join(ROOT, "scripts/halogen-top.sh"), f"http://127.0.0.1:{_srv.server_port}", "0.2"])
+fcntl.ioctl(_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 22, 76, 0, 0))
+_f1 = _frame(_read_pty(_fd, 0.75))
+_plain1 = [_ansi.sub("", ln) for ln in _f1.splitlines()]
+assert "38;2;255;122;26" in _f1, "expected brand orange decode highlight"
+assert any("── status" in ln for ln in _plain1) and any("── per request" in ln for ln in _plain1), _plain1
+assert max((len(ln) for ln in _plain1), default=0) <= 76, _plain1
+assert "Space pause · r reset · Esc / q quits" in _plain1[-1], _plain1[-1]
+os.write(_fd, b" ")
+_f2 = _ansi.sub("", _frame(_read_pty(_fd, 0.35)))
+assert "paused" in _f2 and "Space resume" in _f2, _f2
+os.write(_fd, b"r")
+_f3 = _ansi.sub("", _frame(_read_pty(_fd, 0.35)))
+assert "none yet" in _f3, _f3
+os.write(_fd, b"q")
+_, _st = os.waitpid(_pid, 0)
+os.close(_fd)
+_srv.shutdown()
+assert os.waitstatus_to_exitcode(_st) == 0, _st
+
+print(f"ok: {len(generic)} generic rows, {len(loom)} loom rows, TTY layout/pause/reset verified")
 sys.exit(0)
