@@ -512,7 +512,7 @@ assert pack() == "osmos-evo"
 open(f"{ink_agent}/harness-model", "w").write("inkling2-mini\n")
 assert pack() == "inkling-2-mini" and pack(OSMOS_PACK="osmos-evo-1017") == "osmos-evo-1017"
 # the other packs the catalog names: Flash-Next fully in GPU memory, the small liberated Inkling
-for mid, want in (("flash-next-ud-iq3_xxs", "qwen38-ud-iq3_xxs"), ("qwen4-q4", "qwen4-35b-a3b-q4"), ("deepseek-1214-s", "osmos-evo-1214-s"), ("deepseek-1214-ud", "ud-iq1_m-1214"), ("deepseek-1214-ud-q2", "ud-q2_k_xl-1214"), ("deepseek-1214", "osmos-evo-1214"), ("mistral-5-nano", "nemochonk-nano"), ("inkling2-mini-liberated", "inkling-2-mini-liberated"), ("inkling2-mini-liberated-s", "inkling-2-mini-liberated-s"), ("inkling2-small", "osmos-evo-inkling"), ("qwen36-q4", "osmos-evo")):
+for mid, want in (("flash-next-ud-iq3_xxs", "qwen38-ud-iq3_xxs"), ("qwen4-q4", "qwen4-35b-a3b-q4"), ("deepseek-1214-s", "osmos-evo-1214-s"), ("deepseek-1214-ud", "ud-iq1_m-1214"), ("deepseek-1214-ud-q2", "ud-q2_k_xl-1214"), ("deepseek-1214", "osmos-evo-1214"), ("mistral-5-nano", "nemochonk-nano"), ("mistral-5-flash", "nemochonk-flash"), ("inkling2-mini-liberated", "inkling-2-mini-liberated"), ("inkling2-mini-liberated-s", "inkling-2-mini-liberated-s"), ("inkling2-small", "osmos-evo-inkling"), ("qwen36-q4", "osmos-evo")):
     open(f"{ink_agent}/harness-model", "w").write(mid + "\n")
     assert pack() == want, (mid, pack())
 # DeepSeek-1214 packs have no abliterated overlay: start-osmos.sh preserves an existing --q5k-dense overlay even when
@@ -537,13 +537,25 @@ os.makedirs(f"{d1214_root}/models/.hf/mrsirg97-rgb--NemoChonk-Nano-95B-A7B-Previ
 os.makedirs(f"{d1214_root}/models/nemochonk-nano", exist_ok=True)
 _q8_hf = f"{d1214_root}/models/.hf/mrsirg97-rgb--NemoChonk-Nano-95B-A7B-Preview-GGUF/m5-nano-dense-q8.gguf"
 open(_q8_hf, "wb").write(_q8_bytes)
+_fq5_bytes, _fq8_bytes = b"m5-flash-q5k", b"m5-flash-q8"
+os.makedirs(f"{d1214_root}/models/.hf/mrsirg97-rgb--NemoChonk-Flash-422B-A24B-Preview-GGUF", exist_ok=True)
+os.makedirs(f"{d1214_root}/models/nemochonk-flash", exist_ok=True)
+_fq5_hf = f"{d1214_root}/models/.hf/mrsirg97-rgb--NemoChonk-Flash-422B-A24B-Preview-GGUF/m5-flash-dense-q5k.gguf"
+_fq8_hf = f"{d1214_root}/models/.hf/mrsirg97-rgb--NemoChonk-Flash-422B-A24B-Preview-GGUF/m5-flash-dense-q8.gguf"
+open(_fq5_hf, "wb").write(_fq5_bytes)
+open(_fq8_hf, "wb").write(_fq8_bytes)
 open(f"{d1214_root}/lib/tools/install/packs.json", "w").write(json.dumps({
     "packs": {"osmos-evo-1214-s": {"dense_q5k": "evo-1214-dense-q5k"}, "ud-q2_k_xl-1214": {"dense_q5k": "evo-1214-dense-q5k"}, "osmos-evo-1214": {"dense_q5k": "evo-1214-dense-q5k"},
-              "nemochonk-nano": {"dense_q8": "m5-nano-dense-q8"}},
+              "nemochonk-nano": {"dense_q8": "m5-nano-dense-q8"},
+              "nemochonk-flash": {"dense_q5k": "m5-flash-dense-q5k", "dense_q8": "m5-flash-dense-q8"}},
     "files": {"evo-1214-dense-q5k": {"repo": "mrsirg97-rgb/osmos-evo-1214", "path": "patches/dense-Q5_K.gguf",
                                      "bytes": len(_q5k_bytes), "sha256": _hl.sha256(_q5k_bytes).hexdigest()},
               "m5-nano-dense-q8": {"repo": "mrsirg97-rgb/NemoChonk-Nano-95B-A7B-Preview-GGUF", "path": "m5-nano-dense-q8.gguf",
-                                   "bytes": len(_q8_bytes), "sha256": _hl.sha256(_q8_bytes).hexdigest()}},
+                                   "bytes": len(_q8_bytes), "sha256": _hl.sha256(_q8_bytes).hexdigest()},
+              "m5-flash-dense-q5k": {"repo": "mrsirg97-rgb/NemoChonk-Flash-422B-A24B-Preview-GGUF", "path": "m5-flash-dense-q5k.gguf",
+                                     "bytes": len(_fq5_bytes), "sha256": _hl.sha256(_fq5_bytes).hexdigest()},
+              "m5-flash-dense-q8": {"repo": "mrsirg97-rgb/NemoChonk-Flash-422B-A24B-Preview-GGUF", "path": "m5-flash-dense-q8.gguf",
+                                    "bytes": len(_fq8_bytes), "sha256": _hl.sha256(_fq8_bytes).hexdigest()}},
 }))
 open(f"{d1214_root}/models/osmos-evo-1214-s/m.gguf", "w").write("x")
 _q5k_link = f"{d1214_root}/models/osmos-evo-1214-s/dense-Q5_K.gguf"
@@ -588,6 +600,24 @@ _rm5inst = subprocess.run(["bash", so, "--install"], capture_output=True, text=T
 assert _rm5inst.returncode == 0 and "--q8-dense" in _rm5inst.stdout and "--q5k-dense" not in _rm5inst.stdout, (_rm5inst.returncode, _rm5inst.stdout, _rm5inst.stderr)
 _rm5inst0 = subprocess.run(["bash", so, "--install"], capture_output=True, text=True, env=dict(_envm5, OSMOS_Q8_DENSE="0"))
 assert _rm5inst0.returncode == 0 and "--q8-dense" not in _rm5inst0.stdout, (_rm5inst0.returncode, _rm5inst0.stdout, _rm5inst0.stderr)
+# Mistral 5 nemochonk-flash: supports both --q5k-dense (default on) and --q8-dense (never passes both), fast-switches between them
+open(f"{d1214_root}/models/nemochonk-flash/m.gguf", "w").write("x")
+_fq5_link = f"{d1214_root}/models/nemochonk-flash/m5-flash-dense-q5k.gguf"
+_fq8_link = f"{d1214_root}/models/nemochonk-flash/m5-flash-dense-q8.gguf"
+os.symlink(_fq5_hf, _fq5_link)
+_cfgm5f = f"{d1214_root}/models/nemochonk-flash/osmos.json"
+open(_cfgm5f, "w").write(json.dumps({"model": f"{d1214_root}/models/nemochonk-flash/m.gguf", "overlay": _fq5_link}))
+_envm5f = dict(_envm5, OSMOS_PACK="nemochonk-flash")
+_rm5finst = subprocess.run(["bash", so, "--install"], capture_output=True, text=True, env=_envm5f)
+assert _rm5finst.returncode == 0 and "--q5k-dense" in _rm5finst.stdout and "--q8-dense" not in _rm5finst.stdout, (_rm5finst.stdout, _rm5finst.stderr)
+_rm5finst_q8 = subprocess.run(["bash", so, "--install"], capture_output=True, text=True, env=dict(_envm5f, OSMOS_Q8_DENSE="1"))
+assert _rm5finst_q8.returncode == 0 and "--q8-dense" in _rm5finst_q8.stdout and "--q5k-dense" not in _rm5finst_q8.stdout, (_rm5finst_q8.stdout, _rm5finst_q8.stderr)
+_rm5finst0 = subprocess.run(["bash", so, "--install"], capture_output=True, text=True, env=dict(_envm5f, OSMOS_Q5K_DENSE="0"))
+assert _rm5finst0.returncode == 0 and "--q5k-dense" not in _rm5finst0.stdout and "--q8-dense" not in _rm5finst0.stdout, (_rm5finst0.stdout, _rm5finst0.stderr)
+_rm5fq8 = subprocess.run(["bash", so], capture_output=True, text=True, env=dict(_envm5f, OSMOS_Q8_DENSE="1"))
+assert _rm5fq8.returncode == 0 and _rm5fq8.stdout.startswith("served:--config ") and json.load(open(_cfgm5f)).get("overlay") == _fq8_link, (_rm5fq8.stdout, _rm5fq8.stderr)
+_rm5fq5 = subprocess.run(["bash", so], capture_output=True, text=True, env=dict(_envm5f, OSMOS_Q5K_DENSE="1"))
+assert _rm5fq5.returncode == 0 and _rm5fq5.stdout.startswith("served:--config ") and json.load(open(_cfgm5f)).get("overlay") == _fq5_link, (_rm5fq5.stdout, _rm5fq5.stderr)
 # config_menu.osmos_q5k_dense_on and ask_osmos_q5k: reads installed osmos.json when unset, prompts once on 0.30.2+ (or upgrading to it)
 import config_menu as _cm
 _old_om, _old_ex = os.environ.get("OSMOS_MODELS"), h.common.EXTRAS
@@ -632,6 +662,11 @@ try:
     assert _cm.osmos_q8_dense_on("mistral-5-nano") is False and "q8-dense off" in _cm.choices_items("osmos")
     open(h.common.EXTRAS, "w").write(json.dumps({"osmos_q8_dense": True}))
     assert _cm.osmos_q8_dense_on("mistral-5-nano") is True and "q8-dense on" in _cm.choices_items("osmos")
+    open(h.common.MODEL_FILE, "w").write("mistral-5-flash\n")
+    open(h.common.EXTRAS, "w").write(json.dumps({"osmos_q5k_dense": True}))
+    assert _cm.osmos_q5k_dense_on("mistral-5-flash") is True and "q5k-dense on" in _cm.choices_items("osmos")
+    open(h.common.EXTRAS, "w").write(json.dumps({"osmos_q5k_dense": False}))
+    assert _cm.osmos_q5k_dense_on("mistral-5-flash") is False and "q5k-dense off" in _cm.choices_items("osmos")
 finally:
     h.common.MODEL_FILE, h.upkeep.engine_have, h.tui.ask_yn, sys.stdin = _old_q5k_hooks
     h.common.EXTRAS = _old_ex
@@ -645,6 +680,7 @@ assert h.catalog_id("osmos-ud-iq1_m-1214") == "deepseek-1214-ud" and h.engine_ti
 assert h.catalog_id("osmos-ud-q2_k_xl-1214") == "deepseek-1214-ud-q2" and h.engine_title("osmos", "osmos-ud-q2_k_xl-1214") == "osmos · DeepSeek-V4.1-1214, UD-Q2_K_XL"
 assert h.catalog_id("osmos-osmos-evo-1214") == "deepseek-1214" and h.engine_title("osmos", "osmos-osmos-evo-1214") == "osmos · DeepSeek-V4.1-1214, evo"
 assert h.catalog_id("osmos-nemochonk-nano") == "mistral-5-nano" and h.engine_title("osmos", "osmos-nemochonk-nano") == "osmos · Mistral 5 Nano"
+assert h.catalog_id("osmos-nemochonk-flash") == "mistral-5-flash" and h.engine_title("osmos", "osmos-nemochonk-flash") == "osmos · Mistral 5 Flash"
 assert h.engine_title("osmos", "osmos-osmos-evo") == "osmos · DeepSeek-V4.1-Flash (osmos-evo)"
 assert h.entries.model_profile("osmos-inkling-2-mini", h.PROFILES)["compat"] == {"thinkingFormat": "openai"}  # not DeepSeek's profile
 real_model = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else "qwen38-27b\n"
