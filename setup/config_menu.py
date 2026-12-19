@@ -568,6 +568,7 @@ def _config_menu():
             tg_rows = [
                 ("contain", "(default) no prompts: run in a strict jail (RO, no net, clean env); asks if bwrap is missing"),
                 ("ask", "prompt for every risky call"),
+                ("off", "disable taint-gate (no prompts, no tainting)"),
             ]
             opts = [f"{n:<9}{tui.paint('2', d)}" + (f"  {tui.badge('current')}" if n == cur_tg else "") for n, d in tg_rows]
             got = tui.choose("Risky calls after outside content (takes effect immediately)?", opts, False, esc=tui.BACK,

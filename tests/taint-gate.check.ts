@@ -482,6 +482,9 @@ test("contain (default): risky bash runs in the strict jail with a note, secrets
 	expect(parseGateMode(undefined)).toBe("contain");
 	expect(parseGateMode("bogus")).toBe("contain");
 	expect(parseGateMode("ASK")).toBe("ask");
+	expect(parseGateMode("OFF")).toBe("off");
+	expect(parseGateMode("0")).toBe("off");
+	expect(parseGateMode("false")).toBe("off");
 	const prevS = process.env.TAINT_GATE_SANDBOX;
 	process.env.TAINT_GATE_SANDBOX = "relaxed";
 	delete process.env.TAINT_GATE_MODE;
@@ -510,6 +513,9 @@ test("contain (default): risky bash runs in the strict jail with a note, secrets
 		// /taint-gate ask brings the prompt back for this session
 		expect(await h["cmd:taint-gate"].handler("ask")).toContain("taint-gate: ask");
 		expect((await h.tool_call(post, { cwd: CWD, hasUI: false })).block).toBe(true);
+		// /taint-gate off disables tainting and gating without prompting or blocking
+		expect(await h["cmd:taint-gate"].handler("off")).toContain("taint-gate: off");
+		expect(await h.tool_call(post, { cwd: CWD, hasUI: false })).toBeUndefined();
 		expect(await h["cmd:taint-gate"].handler("nope")).toContain("unknown mode");
 		// harness-extras.json taint_gate=ask, and the sandbox off (no containment) both ask
 		for (const extras of [{ taint_gate: "ask" }, { sandbox: "off" }]) {
@@ -519,6 +525,13 @@ test("contain (default): risky bash runs in the strict jail with a note, secrets
 			await h2.tool_result({ toolName: "webfetch", input: {}, content: [] });
 			expect((await h2.tool_call(post, { cwd: CWD, hasUI: false })).block, JSON.stringify(extras)).toBe(true);
 		}
+		// harness-extras.json taint_gate=off disables it even when sandbox is off
+		delete process.env.TAINT_GATE_SANDBOX;
+		fs.writeFileSync(extrasFile, JSON.stringify({ taint_gate: "off", sandbox: "off" }));
+		const h3 = wire();
+		await h3.tool_result({ toolName: "webfetch", input: {}, content: [] });
+		expect(await h3.tool_call(post, { cwd: CWD, hasUI: true, ui })).toBeUndefined();
+		expect(await h3["cmd:taint-stats"].handler()).toContain("tainted: no");
 	} finally {
 		if (prevExtras === null) fs.rmSync(extrasFile, { force: true });
 		else fs.writeFileSync(extrasFile, prevExtras);

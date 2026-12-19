@@ -21,7 +21,7 @@
  * Default (taint_gate=contain): no prompts. A risky bash call runs in a strict bwrap jail instead (whole host read-only,
  * private /tmp, no network, cleared env, secrets hidden), a subagent starts tainted, and a risky read/edit/write is denied
  * with a reason. Without bwrap it asks as above. taint_gate=ask (TAINT_GATE_MODE, /taint-gate, ./harness config) always asks.
- * Off switch: TAINT_GATE_DISABLED=1.
+ * Off switch: taint_gate=off (TAINT_GATE_MODE, /taint-gate, ./harness config) or TAINT_GATE_DISABLED=1.
  */
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -267,8 +267,13 @@ export function parseSandboxMode(raw = process.env.TAINT_GATE_SANDBOX, fallback:
 	return fallback;
 }
 
-export type GateMode = "contain" | "ask";
-export const parseGateMode = (raw: unknown): GateMode => (String(raw ?? "").trim().toLowerCase() === "ask" ? "ask" : "contain");
+export type GateMode = "contain" | "ask" | "off";
+export const parseGateMode = (raw: unknown): GateMode => {
+	const v = String(raw ?? "").trim().toLowerCase();
+	if (v === "ask") return "ask";
+	if (v === "off" || v === "0" || v === "false") return "off";
+	return "contain";
+};
 
 const JAIL_NOTE =
 	"[taint-gate: outside content is in context, so this command ran in a strict sandbox: read-only files, private /tmp, no network, " +
@@ -296,6 +301,7 @@ export default function taintGate(pi: ExtensionAPI) {
 	pi.on("tool_result", async (event: any) => {
 		if (process.env.TAINT_GATE_DISABLED) return;
 		if (event?.toolCallId && jailed.delete(String(event.toolCallId))) return { content: [...(event.content ?? []), { type: "text", text: JAIL_NOTE }] };
+		if (gateMode() === "off") return;
 		// a failed bash or subagent still returns what it fetched (pi marks any non-zero exit as an error), so only other errors are skipped
 		if (event?.isError && event?.toolName !== "bash" && event?.toolName !== "subagent") return;
 		// a subagent that fetched a page hands the text back as its answer: that is outside content too
@@ -303,7 +309,7 @@ export default function taintGate(pi: ExtensionAPI) {
 	});
 
 	pi.on("tool_call", async (event: any, ctx: any) => {
-		if (process.env.TAINT_GATE_DISABLED || !tainted) return;
+		if (process.env.TAINT_GATE_DISABLED || gateMode() === "off" || !tainted) return;
 		const why = riskyAfterOutside(String(event?.toolName ?? ""), event?.input, ctx?.cwd ?? process.cwd());
 		if (!why) return;
 		if (okForSession.has(why)) {
@@ -412,12 +418,17 @@ export default function taintGate(pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("taint-gate", {
-		description: "risky calls after outside content: contain (default, jail them, no prompts) | ask (prompt for each)",
+		description: "risky calls after outside content: contain (default, jail them, no prompts) | ask (prompt for each) | off (disable)",
 		handler: async (args: string) => {
 			const a = String(args ?? "").trim().toLowerCase();
-			if (a === "ask" || a === "contain") gateOverride = a;
-			else if (a) return `unknown mode "${a}" — use: contain | ask`;
-			return `taint-gate: ${gateMode()} | sandbox: ${sandboxMode()}${gateMode() === "contain" && sandboxMode() === "off" ? " (no bwrap, so it asks)" : ""} (./harness config -> taint-gate or TAINT_GATE_MODE makes it permanent)`;
+			if (a === "ask" || a === "contain" || a === "off") {
+				gateOverride = a;
+				if (a === "off") { setTainted(null); approvedCalls.clear(); }
+			} else if (a) return `unknown mode "${a}" — use: contain | ask | off`;
+			const whyAsk = gateMode() === "contain" && sandboxMode() === "off"
+				? (!hasBwrap() ? " (no bwrap, so it asks)" : " (sandbox off, so it asks)")
+				: "";
+			return `taint-gate: ${gateMode()} | sandbox: ${sandboxMode()}${whyAsk} (./harness config -> taint-gate or TAINT_GATE_MODE makes it permanent)`;
 		},
 	});
 
