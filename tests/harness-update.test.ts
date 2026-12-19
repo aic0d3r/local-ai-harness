@@ -41,17 +41,29 @@ ext({ on: (n: string, h: any) => (handlers[n] = h), registerCommand: (n: string,
 const notes: string[] = [];
 const ctx = { hasUI: true, ui: { notify: (m: string) => notes.push(m) } };
 const stamp = path.join(agent, "harness-update-stamp");
+const start = async (c: any = ctx) => {
+	await handlers.session_start({}, c);
+	await handlers.before_agent_start({}, c);
+};
 
-test("headless session_start (hasUI: false) skips update check without writing stamp", async () => {
+test("session_start alone skips checks so RPC hosts do not drop notifications", async () => {
 	fs.rmSync(stamp, { force: true });
 	notes.length = 0;
-	await handlers.session_start({}, { ...ctx, hasUI: false });
+	await handlers.session_start({}, ctx);
+	expect(notes).toEqual([]);
+	expect(fs.existsSync(stamp)).toBe(false);
+});
+
+test("headless run (hasUI: false) skips update check without writing stamp", async () => {
+	fs.rmSync(stamp, { force: true });
+	notes.length = 0;
+	await start({ ...ctx, hasUI: false });
 	expect(notes).toEqual([]);
 	expect(fs.existsSync(stamp)).toBe(false);
 });
 
 test("quiet when up to date, writes stamp", async () => {
-	await handlers.session_start({}, ctx);
+	await start();
 	expect(notes).toEqual([]);
 	expect(fs.existsSync(stamp)).toBe(true);
 });
@@ -59,21 +71,21 @@ test("quiet when up to date, writes stamp", async () => {
 test("unreleased master commits are not offered", async () => {
 	commit("wip");
 	fs.utimesSync(stamp, 0, 0);
-	await handlers.session_start({}, ctx);
+	await start();
 	expect(notes).toEqual([]);
 });
 
 test("notice when a new release is out (stamp stale), no pull", async () => {
 	release("two", "v1.1.0");
 	fs.utimesSync(stamp, 0, 0);
-	await handlers.session_start({}, ctx);
+	await start();
 	expect(notes.at(-1)).toContain("harness v1.1.0 is out");
 	expect(fs.existsSync(path.join(clone, "setup-ran"))).toBe(false);
 });
 
 test("fresh stamp skips the check", async () => {
 	notes.length = 0;
-	await handlers.session_start({}, ctx);
+	await start();
 	expect(notes).toEqual([]);
 });
 
@@ -109,7 +121,7 @@ test("HARNESS_AUTOUPDATE=1 applies at startup", async () => {
 	release("three", "v1.3.0");
 	fs.utimesSync(stamp, 0, 0);
 	process.env.HARNESS_AUTOUPDATE = "1";
-	await handlers.session_start({}, ctx);
+	await start();
 	delete process.env.HARNESS_AUTOUPDATE;
 	expect(notes.at(-1)).toContain("updated to v1.3.0");
 	expect(fs.readFileSync(path.join(clone, "f"), "utf8")).toBe("three");
@@ -119,7 +131,7 @@ test("HARNESS_NO_UPDATE_CHECK=1: no daily fetch, no stamp", async () => {
 	fs.rmSync(stamp, { force: true });
 	notes.length = 0;
 	process.env.HARNESS_NO_UPDATE_CHECK = "1";
-	await handlers.session_start({}, ctx);
+	await start();
 	delete process.env.HARNESS_NO_UPDATE_CHECK;
 	expect(notes).toEqual([]);
 	expect(fs.existsSync(stamp)).toBe(false);
@@ -142,9 +154,13 @@ test("Windows re-installs with setup.ps1 -Yes (preserving engine/url), everythin
 	expect(savedArgs[savedArgs.indexOf("-Url") + 1]).toBe("http://192.168.1.20:8080");
 });
 
-test("star nudge fires once on the 3rd pi session and honors HARNESS_NO_STAR", async () => {
+test("star nudge fires once on the 3rd completed session and honors HARNESS_NO_STAR", async () => {
 	const starFlag = path.join(agent, "harness-star");
 	const starSessions = path.join(agent, "harness-star-sessions");
+	const done = async (c: any = ctx, stopReason = "stop") => {
+		await start(c);
+		await handlers.agent_end({ messages: [{ stopReason }] }, c);
+	};
 	fs.rmSync(starFlag, { force: true });
 	fs.rmSync(starSessions, { force: true });
 	fs.writeFileSync(stamp, ""); // fresh update stamp so only star nudge runs
@@ -153,24 +169,37 @@ test("star nudge fires once on the 3rd pi session and honors HARNESS_NO_STAR", a
 	const ci = process.env.CI;
 	process.env.CI = ""; // CI runners set it; maybeStarNudge skips the nudge under CI
 	process.env.HARNESS_NO_STAR = "1";
-	await handlers.session_start({}, ctx);
+	await done();
 	delete process.env.HARNESS_NO_STAR;
 	expect(notes).toEqual([]);
 	expect(fs.existsSync(starSessions)).toBe(false);
 
-	// headless runs (no UI) neither count toward the nudge nor spend the flag
-	await handlers.session_start({}, { ...ctx, hasUI: false });
+	// headless runs (no UI), prompt-only starts, and error/aborted turns do not count or spend the flag
+	await done({ ...ctx, hasUI: false });
+	await start();
+	await handlers.agent_end({ messages: [{ stopReason: "error" }] }, ctx);
+	await handlers.agent_end({ messages: [{ stopReason: "aborted" }] }, ctx);
 	expect(notes).toEqual([]);
 	expect(fs.existsSync(starSessions)).toBe(false);
 	expect(fs.existsSync(starFlag)).toBe(false);
 
-	// sessions 1 and 2 stay quiet; 3rd either nudges or silently records 'already' if gh is authed & starred
-	await handlers.session_start({}, ctx);
-	await handlers.session_start({}, ctx);
+	// sessions 1 and 2 stay quiet; 2nd reply in same session does not double-count; 3rd either nudges or records 'already'
+	await handlers.agent_end({ messages: [{ stopReason: "stop" }] }, ctx);
+	await handlers.agent_end({ messages: [{ stopReason: "stop" }] }, ctx);
+	expect(fs.readFileSync(starSessions, "utf8").trim()).toBe("1");
+	await done();
 	expect(notes).toEqual([]);
 	expect(fs.readFileSync(starSessions, "utf8").trim()).toBe("2");
 
-	await handlers.session_start({}, ctx);
+	// an update notice in the same session suppresses the star nudge
+	release("star-skip", "v1.3.1");
+	fs.utimesSync(stamp, 0, 0);
+	await done();
+	expect(notes.at(-1)).toContain("harness v1.3.1 is out");
+	expect(fs.readFileSync(starSessions, "utf8").trim()).toBe("2");
+	expect(fs.existsSync(starFlag)).toBe(false);
+
+	await done();
 	expect(fs.existsSync(starFlag)).toBe(true);
 	expect(fs.existsSync(starSessions)).toBe(false);
 	const state = fs.readFileSync(starFlag, "utf8").trim();
@@ -179,7 +208,7 @@ test("star nudge fires once on the 3rd pi session and honors HARNESS_NO_STAR", a
 
 	// 4th session never repeats
 	const before = notes.length;
-	await handlers.session_start({}, ctx);
+	await done();
 	expect(notes.length).toBe(before);
 	if (ci === undefined) delete process.env.CI;
 	else process.env.CI = ci;

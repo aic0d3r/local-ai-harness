@@ -1,5 +1,5 @@
 """Shared paths, config JSON/HTTP/subprocess helpers, and catalog lookups for setup/."""
-import functools, glob, hashlib, json, os, re, shutil, subprocess, sys, urllib.parse, urllib.request
+import functools, glob, hashlib, json, os, re, shutil, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jsonio
 
@@ -92,7 +92,36 @@ def tool(name, *a, timeout=None):
     return subprocess.run([name, *a], capture_output=True, text=True, timeout=timeout) if shutil.which(name) else subprocess.CompletedProcess((), 127, "", "")
 
 
+def pmap(fn, items, max_workers=8):
+    """Parallel map on daemon threads (avoids concurrent.futures import and its atexit join blocking CLI exit)."""
+    items = list(items)
+    if len(items) <= 1:
+        return [fn(x) for x in items]
+    import threading
+    out, err, nxt, lock = [None] * len(items), [], [0], threading.Lock()
+    def worker():
+        while not err:
+            with lock:
+                i = nxt[0]
+                if i >= len(items):
+                    return
+                nxt[0] = i + 1
+            try:
+                out[i] = fn(items[i])
+            except Exception as e:
+                err.append(e)
+    ts = [threading.Thread(target=worker, daemon=True) for _ in range(min(max_workers, len(items)))]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    if err:
+        raise err[0]
+    return out
+
+
 def http(url, body=None, timeout=3, key=None):
+    import urllib.parse, urllib.request
     if not key:  # Strata in Docker serves only with its key: every probe of a local engine port has to carry it
         u = urllib.parse.urlsplit(url)
         if u.hostname in ("127.0.0.1", "localhost"):

@@ -1,5 +1,5 @@
 """Benchmarks, ./harness tune, community --share rows, speed logs, and live monitoring."""
-import json, os, re, shutil, subprocess, sys, time, urllib.parse, urllib.request, uuid
+import json, os, re, shutil, subprocess, sys, time, uuid
 import common, entries, hw as _hw, tui, upkeep
 
 def _term_width():
@@ -464,6 +464,7 @@ def _share_bench(s, used, busy, base, model_id, ctx, statistics):
     if depth == SHARE_DEPTH and ttft > 60:
         depth, (prompt, ptok, ttft, prefill) = SHARE_SMALL, cold(SHARE_SMALL)
     at_depth = s(f"{prompt}\n\n{BENCH_CODE}", 256, f"code answer after {depth // 1024}K")[2]
+    import urllib.parse
     remote = urllib.parse.urlsplit(base).hostname not in ("127.0.0.1", "localhost", "::1")
     shared = any(busy)
     status = "nonconforming" if remote else "partial" if depth < SHARE_DEPTH or (ptok and ptok < depth // 2) or shared else "complete"
@@ -553,6 +554,7 @@ def publish_share(payload, table):
         r = subprocess.run(["gh", "issue", "create", "-R", SHARE_REPO, "-t", title, "-b", body], capture_output=True, text=True)
         if r.returncode == 0:
             return f"✓ posted: {r.stdout.strip()}\n  the row appears in the matrix in about a minute; comment /remove on it to withdraw"
+    import urllib.parse
     url = f"https://github.com/{SHARE_REPO}/issues/new?" + urllib.parse.urlencode({"title": title, "body": body})
     try:
         import webbrowser
@@ -704,6 +706,7 @@ def cmd_share(a):
     ctx = _hw.server_ctx(0, base, key) if a.url else budget(eng or common.CUSTOM, mid)[0]
     label = label or server_engine(base, key)
     print(f"== {SHARE_ID}: {label} · {mid} (about 45 s; close other GPU work first) ==")
+    import urllib.parse
     if urllib.parse.urlsplit(base).hostname not in ("127.0.0.1", "localhost", "::1"):
         print(f"  ! {base} is another machine: the hardware columns describe this one, so the row is marked nonconforming")
     try:
@@ -799,6 +802,7 @@ def monitor_cmd(eng, url=None, once=False):
     if eng != "strata":
         url = (url or f"http://127.0.0.1:{common.PROFILES['engines'].get(eng, {}).get('port', 8000)}").rstrip("/")
         try:
+            import urllib.request
             body = "" if once else urllib.request.urlopen(url + "/metrics", timeout=2).read().decode("utf-8", "ignore")
         except (OSError, ValueError):
             body = ""  # down, or no /metrics
@@ -910,6 +914,7 @@ def speed_tail(once=False, provider=None):
 
 def live_reply(eng, model_id, timeout=120):
     """Ask the engine itself for a few tokens over HTTP (no agent needed) -> (ok, detail)."""
+    import urllib.error
     ep = common.custom_endpoint() if eng == common.CUSTOM else None
     port = "" if ep else common.PROFILES["engines"][eng]["port"]
     base, key, where = (ep["url"], ep["key"], ep["url"]) if ep else (f"http://127.0.0.1:{port}", common.engine_key(eng), f":{port}")

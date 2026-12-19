@@ -5,7 +5,6 @@
   versions.py stale [mcp.json] [--cli-only]   tab-separated "TOOL\tHAVE\tTESTED\tHINT" for tools older than tested
 
 A flag error after an upstream release then reads "tested on serena-agent 1.7.0, you have 1.8.2" instead of a harness bug."""
-from concurrent.futures import ThreadPoolExecutor
 import json, os, re, shutil, subprocess, sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -82,8 +81,20 @@ def stale(mcp_path=None, cli_only=False):
     tested, mcp = _load(mcp_path)
     items = [(t, v) for t, v in tested.items() if not (cli_only and t in MCP)]
     if len(items) > 1:
-        with ThreadPoolExecutor(max_workers=len(items)) as ex:
-            haves = list(ex.map(lambda it: installed(it[0], mcp), items))
+        import threading
+        haves, err = [None] * len(items), []
+        def _run(i, tool):
+            try:
+                haves[i] = installed(tool, mcp)
+            except Exception as e:
+                err.append(e)
+        ts = [threading.Thread(target=_run, args=(i, t), daemon=True) for i, (t, _) in enumerate(items)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        if err:
+            raise err[0]
     else:
         haves = [installed(t, mcp) for t, _ in items]
     return [(t, have, v, upgrade_hint(t)) for (t, v), have in zip(items, haves)

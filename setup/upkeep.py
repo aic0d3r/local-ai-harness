@@ -1,6 +1,5 @@
 """Release checks, image pins, upgraders, rollbacks, and disk pruning."""
-from concurrent.futures import ThreadPoolExecutor
-import glob, json, os, re, shutil, subprocess, sys, time, urllib.request
+import glob, json, os, re, shutil, subprocess, sys, time
 import common, hw as _hw, tui
 
 def git(*a, timeout=15):
@@ -156,6 +155,7 @@ def vtag(v):
 
 def image_version(ref):
     """The org.opencontainers.image.version label of a ghcr.io image tag, read from the registry without pulling it."""
+    import urllib.request
     repo, tag = ref.removeprefix("ghcr.io/").rsplit(":", 1)
     tok = json.load(common.http(f"https://ghcr.io/token?scope=repository:{repo}:pull"))["token"]
     get = lambda path, accept: json.load(urllib.request.urlopen(urllib.request.Request(  # noqa: E731
@@ -237,6 +237,7 @@ def engine_update(engine):
                 return remember_update(engine, "")
             return remember_update(engine, update_line(engine, have, new, notes))
         if src == "ghcr" and not img:  # highest x.y.z tag
+            import urllib.request
             tok = json.load(common.http(f"https://ghcr.io/token?scope=repository:{repo}:pull"))["token"]
             req = urllib.request.Request(f"https://ghcr.io/v2/{repo}/tags/list?n=1000", headers={"Authorization": f"Bearer {tok}"})
             tags = [t for t in json.load(urllib.request.urlopen(req, timeout=3))["tags"] if re.fullmatch(r"\d+\.\d+\.\d+", t)]
@@ -478,11 +479,7 @@ def prune_plan(eng):
 def prune_plans(engs):
     """-> {engine: (images, {dir: bytes})} for the engines with something old (prune_plan), and the total bytes."""
     engs = list(engs)
-    if len(engs) > 1:
-        with ThreadPoolExecutor(max_workers=min(8, len(engs))) as ex:
-            results = list(ex.map(prune_plan, engs))
-    else:
-        results = [prune_plan(e) for e in engs]
+    results = common.pmap(prune_plan, engs)
     plans = {}
     for e, (imgs, dirs) in zip(engs, results):
         if imgs or dirs:
@@ -655,8 +652,7 @@ def weight_sets(maya_top=None):
         "ql": ("server/start-qwen36.sh", "--print-lora", {**q_env, "LLAMACPP_FAMILY": "flash-next"}),
         **{f"q:{f}": ("server/start-qwen36.sh", "--print-model", {**q_env, "LLAMACPP_FAMILY": f}) for f in ("qwen36", "flint-q4", "ornith-q4", "qwen4-q4")},
     }
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        out = dict(zip(probes, ex.map(lambda a: common.launcher_out(a[0], a[1], **a[2]), probes.values())))
+    out = dict(zip(probes, common.pmap(lambda a: common.launcher_out(a[0], a[1], **a[2]), probes.values())))
     masterclass = _set_dir(out["cm"])  # its parent is the models folder start-ciru.sh resolves (CIRU_MODELS, ~/LLMBench/models, ~/models)
     stock = common.halogen_ckpt()
     hdirs = _halogen_dirs()
@@ -969,7 +965,7 @@ def _local_ciru_ver(model):
         return ""
 
 
-def versioned_title(eng, mod):
+def versioned_title(eng, mod, local_ver=None):
     """engine_title with the installed version after the engine (osmos v0.11.3 · DeepSeek-...), for the screens that show it."""
     t, v = _hw.engine_title(eng, mod), installed_version(eng)
     if mod:
@@ -977,6 +973,6 @@ def versioned_title(eng, mod):
         entry = common.catalog().get(cid, {})
         if entry.get(f"{eng}_label"):
             lbl = common.engine_model_label(eng, cid)
-            pv = _local_ciru_ver(cid) if eng == "ciru" and cid.startswith("qwen4") else ""
+            pv = (_local_ciru_ver(cid) if local_ver is None else local_ver) if eng == "ciru" and cid.startswith("qwen4") else ""
             t = f"{common.ename(eng)} · {lbl}" + (f" {pv}" if pv and pv not in lbl else "")
     return t.replace(" · ", f" {v} · ", 1) if v else t

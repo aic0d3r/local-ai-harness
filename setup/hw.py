@@ -499,15 +499,14 @@ def ask_route(esc=None, running=()):
             rec_k = next((k for k, *_ in rows if routes[k].get("model") == rec_m or _model_fam(routes[k].get("model")) == _model_fam(rec_m)), rows[0][0])
         is_cur = lambda k, b: b["engine"] == cur and runs(k)  # noqa: E731
         # pin current & recommended at the top, then downloaded models, then the rest fastest-first
-        rows.sort(key=lambda x: (not is_cur(x[0], x[1]), x[0] != rec_k,
-                                 not has_weights(x[1]["engine"], x[1].get("model", routes[x[0]]["model"])),
-                                 -speed_num(x[2]), x[0]))
+        on_disk = {k: has_weights(b["engine"], b.get("model", routes[k]["model"])) for k, b, *_ in rows}
+        rows.sort(key=lambda x: (not is_cur(x[0], x[1]), x[0] != rec_k, not on_disk[x[0]], -speed_num(x[2]), x[0]))
         w = [max(len(c) for c in col) for col in zip(*[(routes[k]["label"].split(" (")[0], common.ename(b["engine"]), tg(s), p) for k, b, s, p in rows])]
         def _row_tags(k, b, mode):
             if not mode:
                 return []
             cur_hit, rec_hit = is_cur(k, b), k == rec_k
-            disk_hit = not cur_hit and (mode != "short" or not rec_hit) and has_weights(b["engine"], b.get("model", routes[k]["model"]))
+            disk_hit = not cur_hit and (mode != "short" or not rec_hit) and on_disk[k]
             return [t for t, on in (("current", cur_hit), ("recommended", rec_hit), ("on disk", disk_hit)) if on]
         build = lambda mode: {(f"{routes[k]['label'].split(' (')[0]:<{w[0]}}  {common.ename(b['engine']):<{w[1]}}  {tg(s):>{w[2]}}  {p:>{w[3]}}  "  # noqa: E731
                                + tui.tags_str(_row_tags(k, b, mode))).rstrip(): (k, b)

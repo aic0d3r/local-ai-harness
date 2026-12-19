@@ -1,5 +1,5 @@
 """./harness bench --share (share-v1 row + fingerprint) and ./harness serve, against a mock Ollama-like server."""
-import contextlib, getpass, io, json, os, socket, sys, tempfile, threading, types, http.server
+import contextlib, getpass, io, json, os, socket, sys, tempfile, threading, types, http.server, urllib.error
 
 AGENT = tempfile.mkdtemp()
 os.environ["PI_CODING_AGENT_DIR"] = AGENT
@@ -49,7 +49,7 @@ assert r["depth"] == 4096 and r["protocol"] == "share-v1" and r["prefill"] > 0 a
 real = h.stream_once
 def refuse(port, mid, prompt, n, timeout=None, base=None, key=None, timings=None):
     if len(prompt) > 50000:
-        raise h.urllib.error.HTTPError(base, 400, "too long", {}, None)
+        raise urllib.error.HTTPError(base, 400, "too long", {}, None)
     return real(port, mid, prompt, n, timeout, base, key)
 h.stream_once = refuse
 assert h.share_bench(URL, None, "m", 0)["depth"] == 4096

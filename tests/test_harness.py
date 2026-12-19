@@ -1,5 +1,5 @@
 """python3 tests/test_harness.py - wizard core against a mock OpenAI server (no real engine needed)."""
-import json, os, pty, re, shutil, subprocess, sys, tempfile, threading, time, types, http.server
+import json, os, pty, re, shutil, subprocess, sys, tempfile, threading, time, types, http.server, urllib.request
 
 AGENT = tempfile.mkdtemp()
 os.environ["PI_CODING_AGENT_DIR"] = AGENT
@@ -467,11 +467,11 @@ assert ":0.24.0" in subprocess.run(["bash", q4_hal, "--print-image"], capture_ou
 _q4m = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
 open(h.MODEL_FILE, "w").write("qwen4-q4\n")
 assert h.engine_have("halogen") == "0.23.8"
-_real_h_http, _real_h_open = h.http, h.upkeep.urllib.request.urlopen
+_real_h_http, _real_h_open = h.http, urllib.request.urlopen
 h.http = lambda url, *a, **k: __import__("io").BytesIO(b'{"token": "t"}')
-h.upkeep.urllib.request.urlopen = lambda req, *a, **k: __import__("io").BytesIO(b'{"tags": ["0.23.8", "0.24.0"]}')
+urllib.request.urlopen = lambda req, *a, **k: __import__("io").BytesIO(b'{"tags": ["0.23.8", "0.24.0"]}')
 assert h.engine_update("halogen").startswith("halogen v0.23.8 → v0.24.0"), h.engine_update("halogen")
-h.http, h.upkeep.urllib.request.urlopen = _real_h_http, _real_h_open
+h.http, urllib.request.urlopen = _real_h_http, _real_h_open
 open(h.MODEL_FILE, "w").write("flint-q4\n")
 assert h.engine_update("halogen") == ""  # Flint runs its own preview image
 open(h.MODEL_FILE, "w").write("qwen4-q4\n")
@@ -1684,19 +1684,19 @@ assert h.monitor_cmd("strata", "http://nas:8080", True)[4] == "http://nas:8080"
 class _M:
     def __init__(self, body): self.body = body
     def read(self): return self.body
-_uo = h.urllib.request.urlopen
-h.urllib.request.urlopen = lambda *a, **k: _M(b'vllm:num_requests_running{engine="0"} 0.0\n')
+_uo = urllib.request.urlopen
+urllib.request.urlopen = lambda *a, **k: _M(b'vllm:num_requests_running{engine="0"} 0.0\n')
 assert h.monitor_cmd("ciru")[2:] == ["--vllm", f"http://127.0.0.1:{h.PROFILES['engines']['ciru']['port']}"] and h.monitor_cmd("ciru", once=True) is None
 for _body, _eng in ((b"llamacpp:requests_processing 0\n", "gufo"), (b"gufo_request_success_total 0\n", "gufo"),
                     (b"kyojin:requests_total 0\n", "kyojin"), (b"llamacpp:prompt_tokens_total 0\n", "llamacpp"),
                     (b"llamacpp:prompt_tokens_total 0\n", "llama-server")):
-    h.urllib.request.urlopen = lambda *a, _b=_body, **k: _M(_b)
+    urllib.request.urlopen = lambda *a, _b=_body, **k: _M(_b)
     assert h.monitor_cmd(_eng)[2:] == ["--llama", f"http://127.0.0.1:{h.PROFILES['engines'][_eng]['port']}"], (_eng, h.monitor_cmd(_eng))
-h.urllib.request.urlopen = lambda *a, **k: _M(b'loom_serve_model_active_requests{model="m"} 0\n')
+urllib.request.urlopen = lambda *a, **k: _M(b'loom_serve_model_active_requests{model="m"} 0\n')
 assert h.monitor_cmd("ciru")[2:] == ["--loom", f"http://127.0.0.1:{h.PROFILES['engines']['ciru']['port']}"]
-h.urllib.request.urlopen = lambda *a, **k: _M(b"llama_server:requests_processing 0\n")
+urllib.request.urlopen = lambda *a, **k: _M(b"llama_server:requests_processing 0\n")
 assert h.monitor_cmd("ciru") is None
-h.urllib.request.urlopen = _uo
+urllib.request.urlopen = _uo
 # halogen-top.sh --llama maps llama.cpp counters plus gufo's request counter; piped output is one line per finished reply
 class _Metrics(http.server.BaseHTTPRequestHandler):
     calls = 0

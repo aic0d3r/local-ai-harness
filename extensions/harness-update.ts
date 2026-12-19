@@ -109,9 +109,14 @@ const maybeStarNudge = async (ctx: { ui: { notify: (m: string, level: "info" | "
 export default function (pi: ExtensionAPI) {
 	// a subagent child is a full pi too: N children would fetch, merge and refresh at once, and spend the star nudge unseen
 	if (process.env.PI_SUBAGENT === "1") return;
-	pi.on("session_start", async (_e, ctx) => {
-		if (!ctx.hasUI) return; // headless runs (print/json) would spend the daily stamp and one-time star nudge unseen
-		let notified = false;
+	let updateChecked = false;
+	let starChecked = false;
+	let notified = false;
+	pi.on("session_start", async () => { updateChecked = false; starChecked = false; notified = false; });
+	// first prompt only: RPC hosts (Paseo) subscribe per turn and drop notifications emitted during session_start
+	pi.on("before_agent_start", async (_e, ctx) => {
+		if (updateChecked || !ctx.hasUI) return; // headless runs (print/json) would spend the daily stamp unseen
+		updateChecked = true;
 		const repo = repoPath();
 		if (repo && process.env.HARNESS_NO_UPDATE_CHECK !== "1") { // opt-out: no daily git fetch
 			let fresh = false;
@@ -131,7 +136,14 @@ export default function (pi: ExtensionAPI) {
 				} catch { /* offline, no upstream, not a repo: stay silent, retry next start */ }
 			}
 		}
-		if (!notified) await maybeStarNudge(ctx);
+	});
+	// star nudge waits for a completed reply so it never delays a prompt and stays inside Paseo's active turn
+	pi.on("agent_end", async (e, ctx) => {
+		if (starChecked || notified || !ctx.hasUI) return;
+		const last = (e as { messages?: { stopReason?: string }[] })?.messages?.at(-1);
+		if (last?.stopReason === "error" || last?.stopReason === "aborted") return;
+		starChecked = true;
+		await maybeStarNudge(ctx);
 	});
 
 	pi.registerCommand("harness-update", {

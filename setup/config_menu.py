@@ -218,10 +218,17 @@ def _config_menu():
             cache[key] = upkeep.installed_version(e)
         return cache[key]
 
+    def ciru_ver(m):
+        key = ("ver", "ciru_local", m)
+        if key not in cache:
+            cache[key] = upkeep._local_ciru_ver(m)
+        return cache[key]
+
     def versioned_title(e, m):
         key = ("title", e, m)
         if key not in cache:
-            cache[key] = upkeep.versioned_title(e, m)
+            cv = ciru_ver(common.catalog_id(m)) if e == "ciru" and m and common.catalog_id(m).startswith("qwen4") else None
+            cache[key] = upkeep.versioned_title(e, m, local_ver=cv)
         return cache[key]
 
     def osmos_weights_file():
@@ -263,11 +270,12 @@ def _config_menu():
             eu = common.jget(common.ENGINE_UPDATE, {})
             if isinstance(eu, dict) and eu.get("engine") == eng and isinstance(eu.get("line"), str):
                 cache[("newer", eng)] = eu["line"]
-        pending = [t for t in (
-            bg(("reclaim",), lambda: upkeep.prune_plans(upkeep.ENGINE_REPOS)[1] + sum(x[3] for x in upkeep.weight_plan(upkeep.PRUNE_ENGINES)), "reclaim"),
-            bg(("stale_tools",), lambda: versions.stale(os.path.join(agent_dir, "mcp.json"), cli_only=True), "stale_tools"),
-            bg(("newer", eng), lambda e=eng: upkeep.engine_update(e)) if check_upd else None,
-        ) if t]
+        probes = [
+            (("reclaim",), lambda: upkeep.prune_plans(upkeep.ENGINE_REPOS)[1] + sum(x[3] for x in upkeep.weight_plan(upkeep.PRUNE_ENGINES)), "reclaim"),
+            (("stale_tools",), lambda: versions.stale(os.path.join(agent_dir, "mcp.json"), cli_only=True), "stale_tools"),
+            *((("newer", eng), lambda e=eng: upkeep.engine_update(e), None) for _ in (0,) if check_upd),
+        ]
+        pending = [t for key, fn, field in probes if (t := bg(key, fn, field)) and key not in cache]
         if pending:
             deadline = time.monotonic() + 0.025  # fast/stubbed probes finish immediately; real slow probes continue in background
             for t in pending:
@@ -281,13 +289,13 @@ def _config_menu():
             stale_tools = cache.get(("stale_tools",), [])
         # model label with installed CIRU package version (e.g. 'Qwen4-35B-A3B, Ciru MASTERCLASS v6.1')
         m_lbl = common.engine_model_label(eng, _hw.menu_model(eng)) if multi else ""
-        c_ver = upkeep._local_ciru_ver(_hw.menu_model(eng)) if eng == "ciru" and _hw.menu_model(eng).startswith("qwen4") else ""
+        c_ver = ciru_ver(_hw.menu_model(eng)) if eng == "ciru" and _hw.menu_model(eng).startswith("qwen4") else ""
         if c_ver and c_ver not in m_lbl:
             m_lbl = f"{m_lbl} {c_ver}"
         # running row: compact memory ('66/125 GiB free') + running engine/package version
         run_val = _hw.mem_line(live, tiny, ports=False).replace(" of ", "/")
         for re_eng in live:
-            rv = (upkeep._local_ciru_ver(common.engine_model(re_eng)) if re_eng == "ciru" and common.engine_model(re_eng).startswith("qwen4") else "") or version(re_eng)
+            rv = (ciru_ver(common.engine_model(re_eng)) if re_eng == "ciru" and common.engine_model(re_eng).startswith("qwen4") else "") or version(re_eng)
             ename = common.ename(re_eng)
             if rv and f"{ename} " in run_val and f"{ename} {rv}" not in run_val:
                 run_val = run_val.replace(f"{ename} ", f"{ename} {rv} ", 1)
