@@ -1,7 +1,7 @@
 {
   "_doc": "Engine + model-family defaults used by ./harness. Engines are probed in order; name = what menus and messages call one (default: its id); models.* are regexes on the served model id (first match wins), merged over `default`.",
   "engines": {
-    "halogen":  { "port": 8731,  "probe": "/health",     "provider": "halogen", "npu": true,  "managed": true,  "note": "Strix Halo NPU+GPU engine; provisioned by setup.sh --halogen",
+    "halogen":  { "port": 8731,  "probe": "/v1/models",  "provider": "halogen", "npu": true,  "managed": true,  "note": "Strix Halo NPU+GPU engine; provisioned by setup.sh --halogen",
                  "hide": "^(decider|qwen3-embedding|qwen3guard|qwen3-reranker)",
                  "script": "server/start-halogen.sh", "loses": "nothing", "model_label": "Qwen3.8-Flash-Next (halogen .hgn)",
                  "update": { "have": "pin server/start-halogen.sh DEFAULT_TAG HALOGEN_IMAGE_TAG", "latest": "ghcr:peonist-ai/halogen-flash-server", "notes": "https://github.com/peonist-ai/halogen-flash-server/blob/main/CHANGELOG.md",
