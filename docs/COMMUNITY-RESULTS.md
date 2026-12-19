@@ -10,6 +10,7 @@ Complete runs only, one run per machine (its latest), sorted fastest-first by co
 
 | Engine | Model | Quant | Code t/s | Prose t/s | Prefill t/s | @depth t/s | Power | n |
 |---|---|---|---:|---:|---:|---:|---:|---:|
+| halogen v0.23.8 | halogen-qwen4-35b-a3b | qwen4-35b-a3b-ht4.hgn | 174.4 | 115.1 | 3479.8 | 140.8 | 70W | 1 |
 | CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-MASTERCLASS | G4/G3+Q8_0 | 152.9 | 122.0 | 3432.0 | 141.6 | 70W | 1 |
 | halogen v0.22.4 | halogen-qwen4-35b-a3b | qwen4-35b-a3b-ht4.hgn | 140.2 | 106.1 | 3055.7 | 128.8 | 70W | 1 |
 | halogen v0.21.0 | halogen-qwen4-35b-a3b | qwen4-35b-a3b-ht4.hgn | 124.2 | 101.4 | 3071.8 | 110.4 | 70W | 1 |
@@ -39,12 +40,13 @@ Complete runs only, one run per machine (its latest), sorted fastest-first by co
 Each machine's latest run; earlier re-posts stay in `data/community-bench.jsonl`.
 
 <details>
-<summary>All 23 complete runs (latest per machine, sorted by code decode)</summary>
+<summary>All 24 complete runs (latest per machine, sorted by code decode)</summary>
 
 ### Strix Halo — 128 GB unified
 
 | Engine | Model | Code t/s | Prose t/s | Prefill t/s | Power | Timing | Reporter | Issue | Date |
 |---|---|---:|---:|---:|---:|---|---|---|---|
+| halogen v0.23.8 | halogen-qwen4-35b-a3b | 174.4 | 115.1 | 3479.8 | 70W | engine | @aic0d3r | [#36](https://github.com/aic0d3r/local-ai-harness/issues/36) | 2026-12-19 |
 | CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-MASTERCLASS | 152.9 | 122.0 | 3432.0 | 70W | client | @aic0d3r | [#34](https://github.com/aic0d3r/local-ai-harness/issues/34) | 2026-12-17 |
 | halogen v0.22.4 | halogen-qwen4-35b-a3b | 140.2 | 106.1 | 3055.7 | 70W | engine | @aic0d3r | [#21](https://github.com/aic0d3r/local-ai-harness/issues/21) | 2026-12-08 |
 | halogen v0.21.0 | halogen-qwen4-35b-a3b | 124.2 | 101.4 | 3071.8 | 70W | engine | @aic0d3r | [#16](https://github.com/aic0d3r/local-ai-harness/issues/16) | 2026-12-07 |

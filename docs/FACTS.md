@@ -43,6 +43,7 @@ Decode = output t/s. Short prompts read faster than long context; both are liste
 <!-- facts-community:start -->
 | GPU | Engine | Model | decode, code / @depth | prefill | power | n |
 |---|---|---|---|---|---|---|
+| Strix Halo (128 GB unified) | halogen v0.23.8 | halogen-qwen4-35b-a3b | 174.4 / 140.8 t/s | 3479.8 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | CIRU hrx-loom v0.3.0 | Qwen4-35B-A3B-Ciru-MASTERCLASS | 152.9 / 141.6 t/s | 3432.0 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | halogen v0.22.4 | halogen-qwen4-35b-a3b | 140.2 / 128.8 t/s | 3055.7 t/s | 70W | 1 |
 | Strix Halo (128 GB unified) | halogen v0.21.0 | halogen-qwen4-35b-a3b | 124.2 / 110.4 t/s | 3071.8 t/s | 70W | 1 |
