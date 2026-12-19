@@ -183,12 +183,12 @@ On desktop NVIDIA and AMD cards it is the engine for the big models the harness 
 ```bash
 ./setup.sh                          # wizard: pick maya, then the model; scripts/install-maya.sh clones and builds it
 ./harness use maya                  # or wire the saved model directly
-scripts/install-maya.sh             # clone the tested release (1.2.30) into ~/coding/project-maya, run Maya's setup
+scripts/install-maya.sh             # clone the tested release (1.2.32) into ~/coding/project-maya, run Maya's setup
 server/start-maya.sh                # start it on :8080 (MAYA_DIR, MAYA_PORT, MAYA_MODEL, MAYA_CONFIG)
 scripts/upgrade-maya.sh             # check out the newest release, restart, check decode, roll back on failure
 ```
 
-`scripts/install-maya.sh` clones Project Maya at the launcher's tested tag (`server/start-maya.sh --print-tag`, 1.2.30)
+`scripts/install-maya.sh` clones Project Maya at the launcher's tested tag (`server/start-maya.sh --print-tag`, 1.2.32)
 and runs its `setup.sh --yes --no-start --model <id> --download-model`. The first build takes 20-40 minutes. The launcher
 reads `config/profiles.json` (`catalog.*.maya`, `maya_cfg`, `maya_opts`): GLM, Hy4, DeepSeek-V4.1-Flash-1214 and Mistral 5 Nano pick the size that fits this PC's
 VRAM + RAM (see the table above), so a 24 GB card gets Maya-XS or S24 instead of a model it cannot hold well; the chosen
