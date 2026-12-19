@@ -3,6 +3,17 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## 2.21.0 - 2026-12-19
+
+osmos v0.33.0 Muse-Glimmer-1.5-30B support, Strata v0.2.35, and Maya v1.2.32.
+
+### Added
+- `muse-glimmer-1.5` model on osmos v0.33.0+ (Meta Muse-Glimmer-1.5-30B: dense 30B INT4-QAT, 17.6 GB pack, 1M context, DFlash-2, 25.0 GiB all-resident; reported ~99.2 t/s greedy session decode on Strix Halo).
+
+### Changed
+- Bumped Maya to v1.2.32 (`server/start-maya.sh` `DEFAULT_TAG`).
+- Strata v0.2.35 notes in `config/profiles.json` and `docs/ENGINES.md`: page-locked RAM-spilled experts, a cost-based draft window on RX 6000/7000, and a partial on-card K/V cache for 1M context on 12 GB AMD cards.
+
 ## 2.20.0 - 2026-12-19
 
 osmos v0.32.1-v0.32.2 `nemochonk-flash` support and faster halogen engine probing.
