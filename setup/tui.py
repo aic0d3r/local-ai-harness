@@ -375,11 +375,11 @@ def paint(code, text):
 
 
 def badge(tag):
-    """Subtle semantic colour for menu tags (recommended=brand orange, current/running=cyan, on disk=dim)."""
+    """Subtle semantic colour for menu tags (recommended=green, current/running=cyan, on disk=dim); orange stays cursor-only."""
     if not tag:
         return ""
     if tag.startswith("recommended"):
-        return paint(orange(), tag)
+        return paint("32", tag)
     if tag in ("current", "running"):
         return paint("36", tag)
     return paint("2", tag)

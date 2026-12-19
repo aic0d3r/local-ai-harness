@@ -473,6 +473,7 @@ TOOLS = (  # (menu key, command, one-line description): the `── tools` group
 )
 SETUP_TOOLS = (("config", "./harness config", "change saved settings and extras"), *TOOLS)
 _after_config = None  # hooked by harness.py so edits made via ./harness config survive Esc in setup
+_ensure_undo = None   # hooked by harness.py: lazily snapshot UNDO before first answer write so idle setup Esc never clobbers another run
 
 
 def tool_rows(include_config=False):

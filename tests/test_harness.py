@@ -1196,21 +1196,27 @@ h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if "Inkli
 assert h.ask_route() == ("ciru", "inkling2-mini") and h.osmos_own()  # CIRU first; osmos would serve the same answer
 h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if x.startswith("Pick an engine"))
 assert h.ask_route() is h.ENGINE_MENU
-# Pick an engine instead at top, then ── models header, then Qwen4 per engine fastest first, Inkling 2 Mini, Flash-Next recommended
-order, hdrs_seen = [], []
-h.choose = lambda q, o, y, esc=None, notes=(), headers=(), **kw: order.extend(o) or hdrs_seen.extend(headers) or h.BACK
+# Pick an engine instead at top, then ── models header, then one row per model (current/recommended first, on disk, then fastest-first)
+order, hdrs_seen, starts_seen = [], [], []
+h.choose = lambda q, o, y, esc=None, notes=(), headers=(), start=None, **kw: order.extend(o) or hdrs_seen.extend(headers) or starts_seen.append(start) or h.BACK
 h.ask_route(h.BACK)
 assert order[0] == "Pick an engine instead" and order[1] == "── models" and "── models" in hdrs_seen and h.common.TOOLS_TITLE in hdrs_seen, (order[:3], hdrs_seen)
 q4 = [o for o in order if o.startswith("Qwen4")]
-sp = [h.speed_num((re.search(r"~?[\d.]+(?:-[\d.]+)? tg", o) or re.match("", "")).group()) for o in q4]
-assert order[2:2 + len(q4)] == q4 and sorted(o.split()[1] for o in q4) == sorted(h.ename(e["engine"]) for e in h.runnable(R["qwen4"], plain)) and sp == sorted(sp, reverse=True), order
-assert order[2 + len(q4)].startswith("Inkling 2 Mini") and [o for o in order if o.endswith("recommended") or "recommended," in o][0].startswith("Qwen3.8-Flash-Next"), order
-assert "halogen" not in " ".join(q4)  # halogen needs the NPU
-# under 128 GB the Inkling row is the recommendation, and too-big models are collapsed
+assert len(q4) == 1 and "CIRU" in q4[0] and "halogen" not in q4[0], q4  # one row per model, best engine (halogen needs NPU)
+assert order[2].startswith("Qwen3.8-Flash-Next") and "recommended" in order[2] and starts_seen[-1] == order[2], (order[2], starts_seen[-1])
+# active profile's real model beats a drifted harness-model (no false "current" on CIRU's Inkling fallback)
+saved_act_m, h.active = h.active, (lambda: {"engine": "ciru", "model": "Qwen4-35B-A3B-Ciru-MASTERCLASS"})
+open(h.MODEL_FILE, "w").write("mistral-5-nano\n")
+order.clear(); starts_seen.clear()
+h.ask_route(h.BACK)
+assert order[2].startswith("Qwen4-35B-A3B") and "current" in order[2] and starts_seen[-1] == order[2], (order[2:5], starts_seen[-1])
+assert not any(o.startswith("Inkling 2 Mini") and "current" in o for o in order), order
+h.active = saved_act_m
+# under 128 GB the Inkling row is the recommendation (at top), and too-big models are collapsed
 h.hardware = lambda: {"npu": False, "ram_gb": 64}
 order.clear()
 h.ask_route(h.BACK)
-assert [o for o in order if "recommended" in o][0].startswith("Inkling 2 Mini") and any("CIRU" in o for o in order if o.startswith("Qwen4")), order  # 64 GB fits CIRU Qwen4 via vision-dflash-64gb
+assert order[2].startswith("Inkling 2 Mini") and "recommended" in order[2] and any("CIRU" in o for o in order if o.startswith("Qwen4")), order  # 64 GB fits CIRU Qwen4 via vision-dflash-64gb
 assert any(o.startswith("Too big for this machine") for o in order), order
 h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(o for o in o if "recommended" in o)
 assert h.ask_route() == ("ciru", "inkling2-mini")
@@ -2067,10 +2073,31 @@ h.AGENT = real_agent
 # declining "Continue?" (or Esc before it) puts every saved answer back; a file the questions created is removed again
 real_agent, h.AGENT = h.AGENT, tempfile.mkdtemp()
 open(f"{h.AGENT}/harness-sidecar", "w").write("1\n")
+open(f"{h.AGENT}/harness-model", "w").write("mistral-5-nano\n")
+mt_before = os.stat(f"{h.AGENT}/harness-model").st_mtime_ns
 snap = h.snapshot_answers()
 open(f"{h.AGENT}/harness-sidecar", "w").write("0\n"); open(f"{h.AGENT}/harness-weights", "w").write("abliterated\n")
 h.restore_answers(snap)
 assert open(f"{h.AGENT}/harness-sidecar").read() == "1\n" and not os.path.exists(f"{h.AGENT}/harness-weights")
+assert os.stat(f"{h.AGENT}/harness-model").st_mtime_ns == mt_before  # untouched files are never rewritten
+# _model_env pins the chosen model/pack so a concurrent setup changing harness-model mid-download cannot start the wrong pack
+assert h._model_env("osmos", "mistral-5-nano") == {"OSMOS_PACK": "nemochonk-nano"}
+assert h._model_env("osmos", "deepseek") == {"OSMOS_PACK": "osmos-evo"}
+assert h._model_env("ciru", "qwen4-q4") == {"CIRU_FAMILY": "qwen4-q4"}
+real_mod_file, h.common.MODEL_FILE = h.common.MODEL_FILE, f"{h.AGENT}/harness-model"
+open(h.common.MODEL_FILE, "w").write("qwen4-q4\n")  # simulate concurrent overwrite mid-download
+plan_pin = {"stop": [], "download": False, "weights": None, "engine": "osmos", "model": "mistral-5-nano", "saved_model": "mistral-5-nano", "osmos_pack": "mistral-5-nano"}
+seen_envs, real_run_p, real_popen_p, real_re = [], h.subprocess.run, h.subprocess.Popen, h._hw.running_engines
+h.subprocess.run = lambda cmd, env=None, **kw: (seen_envs.append(("run", (env or {}).get("OSMOS_PACK"))), types.SimpleNamespace(returncode=0))[1]
+h.subprocess.Popen = lambda cmd, env=None, **kw: (seen_envs.append(("popen", (env or {}).get("OSMOS_PACK"))), types.SimpleNamespace(poll=lambda: None, pid=1))[1]
+h._hw.running_engines = lambda: [{"engine": "osmos", "port": 8091, "models": ["nemochonk-nano"]}]
+real_ready, h._hw.answers_ready = h._hw.answers_ready, lambda *a: True
+try:
+    assert h.start_engine("osmos", {}, plan_pin, wait_s=1)
+    assert seen_envs == [("run", "nemochonk-nano"), ("popen", "nemochonk-nano")], seen_envs
+    assert open(h.common.MODEL_FILE).read().strip() == "mistral-5-nano"
+finally:
+    h.subprocess.run, h.subprocess.Popen, h._hw.running_engines, h._hw.answers_ready, h.common.MODEL_FILE = real_run_p, real_popen_p, real_re, real_ready, real_mod_file
 h.AGENT = real_agent
 # containers are matched by port and image (the engine's word or its repo's name), not port alone; osmos and CIRU never run in one (docker is stubbed)
 real_run = h.subprocess.run
