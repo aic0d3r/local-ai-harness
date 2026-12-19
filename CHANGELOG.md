@@ -3,6 +3,19 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## 2.19.0 - 2026-12-19
+
+`taint-gate` `off` mode, deferrable star prompt, RPC-safe update checks, and faster CLI startup.
+
+### Added
+- `taint-gate`: `off` mode disables taint tracking and prompts (`taint_gate=off` in `./harness config`, `/taint-gate off`, or `TAINT_GATE_MODE=off`; also accepts `0` and `false`).
+
+### Changed
+- Star prompt uses `Not now` instead of `No` and saves `later` to `harness-star`, so pi re-nudges on the 3rd session (`tui.ask_yn` accepts a `no` label).
+- `extensions/harness-update.ts`: daily update check runs on the first `before_agent_start` instead of `session_start`, so RPC hosts (Paseo) see the notification and headless runs (`!ctx.hasUI`) skip it. The star nudge runs on `agent_end` after a completed reply.
+- Replaced `ThreadPoolExecutor` with daemon threads (`common.pmap` and inline threads in `setup/versions.py`) so CLI exit is not blocked on `atexit`, deferred `urllib` imports until HTTP calls, and cached local CIRU version and on-disk weight lookups in the config and route menus.
+- Community benchmark row from `#36` (halogen v0.23.8 on Strix Halo, 174.4 t/s code decode) synced to `README.md`, `data/community-bench.jsonl`, `docs/COMMUNITY-RESULTS.md`, and `docs/FACTS.md`.
+
 ## 2.18.1 - 2026-12-19
 
 Fix the pinned Qwen4-35B-A3B HT4 Hugging Face revision in `server/start-halogen.sh`.
