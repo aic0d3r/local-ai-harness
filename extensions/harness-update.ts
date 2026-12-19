@@ -110,6 +110,7 @@ export default function (pi: ExtensionAPI) {
 	// a subagent child is a full pi too: N children would fetch, merge and refresh at once, and spend the star nudge unseen
 	if (process.env.PI_SUBAGENT === "1") return;
 	pi.on("session_start", async (_e, ctx) => {
+		if (!ctx.hasUI) return; // headless runs (print/json) would spend the daily stamp and one-time star nudge unseen
 		let notified = false;
 		const repo = repoPath();
 		if (repo && process.env.HARNESS_NO_UPDATE_CHECK !== "1") { // opt-out: no daily git fetch

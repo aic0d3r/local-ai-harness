@@ -39,8 +39,16 @@ const handlers: Record<string, any> = {};
 const cmds: Record<string, any> = {};
 ext({ on: (n: string, h: any) => (handlers[n] = h), registerCommand: (n: string, o: any) => (cmds[n] = o.handler) } as any);
 const notes: string[] = [];
-const ctx = { ui: { notify: (m: string) => notes.push(m) } };
+const ctx = { hasUI: true, ui: { notify: (m: string) => notes.push(m) } };
 const stamp = path.join(agent, "harness-update-stamp");
+
+test("headless session_start (hasUI: false) skips update check without writing stamp", async () => {
+	fs.rmSync(stamp, { force: true });
+	notes.length = 0;
+	await handlers.session_start({}, { ...ctx, hasUI: false });
+	expect(notes).toEqual([]);
+	expect(fs.existsSync(stamp)).toBe(false);
+});
 
 test("quiet when up to date, writes stamp", async () => {
 	await handlers.session_start({}, ctx);
@@ -149,6 +157,12 @@ test("star nudge fires once on the 3rd pi session and honors HARNESS_NO_STAR", a
 	delete process.env.HARNESS_NO_STAR;
 	expect(notes).toEqual([]);
 	expect(fs.existsSync(starSessions)).toBe(false);
+
+	// headless runs (no UI) neither count toward the nudge nor spend the flag
+	await handlers.session_start({}, { ...ctx, hasUI: false });
+	expect(notes).toEqual([]);
+	expect(fs.existsSync(starSessions)).toBe(false);
+	expect(fs.existsSync(starFlag)).toBe(false);
 
 	// sessions 1 and 2 stay quiet; 3rd either nudges or silently records 'already' if gh is authed & starred
 	await handlers.session_start({}, ctx);
