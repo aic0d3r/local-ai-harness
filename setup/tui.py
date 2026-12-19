@@ -110,10 +110,119 @@ def fits(options):
     return all(len(_ANSI.sub("", o)) + 2 <= w for o in options)  # +2: gum's cursor prefix
 
 
+def _choose_tty(question, options, esc, notes, headers, start):
+    """Interactive arrow-key menu with truly non-selectable section headers (gum choose lets the cursor land on headers)."""
+    header_set = set(headers)
+    selectable = [i for i, o in enumerate(options) if o not in header_set]
+    pos = selectable.index(options.index(start)) if start in options and start not in header_set else 0
+    print("\n" + question_text(question, notes))
+    print(gum_hint(esc))
+    h = min(len(options), max(5, shutil.get_terminal_size().lines - 6))
+    top, drawn = 0, 0
+    old_tty, fd = None, None
+    try:
+        import termios, tty
+        fd = sys.stdin.fileno()
+        old_tty = termios.tcgetattr(fd)
+        tty.setcbreak(fd)
+    except Exception:
+        old_tty = None
+
+    def style_sel(text):
+        if os.environ.get("NO_COLOR"):
+            return f"> {text}"
+        oc = orange()
+        return f"\033[{oc}m> " + text.replace("\033[0m", f"\033[0m\033[{oc}m") + "\033[0m"
+
+    def render():
+        nonlocal drawn, top
+        cur = selectable[pos]
+        want_top = cur - 1 if cur > 0 and options[cur - 1] in header_set else cur
+        if want_top < top:
+            top = want_top
+        elif cur >= top + h:
+            top = cur - h + 1
+        top = max(0, min(top, len(options) - h))
+        w = max(10, shutil.get_terminal_size().columns - 2)
+        lines = []
+        for i in range(top, top + h):
+            o = options[i]
+            if o in header_set:
+                lines.append("  " + paint("2", _clip(o, w)))
+            elif i == cur:
+                lines.append(style_sel(_clip(o, w)))
+            else:
+                lines.append("  " + _clip(o, w))
+        if len(options) > h:
+            lines.append(paint("2", f"  {top + 1}-{top + h} of {len(options)}"))
+        sys.stdout.write((f"\x1b[{drawn}A" if drawn else "") + "".join(f"\r\x1b[K{l}\n" for l in lines))
+        sys.stdout.flush()
+        drawn = len(lines)
+
+    def clear():
+        nonlocal drawn
+        if drawn:
+            sys.stdout.write(f"\x1b[{drawn}A\r\x1b[J")
+            sys.stdout.flush()
+            drawn = 0
+
+    def read_keys():
+        if old_tty is None:
+            return key()
+        data = os.read(fd, 64)
+        if not data or b"\x04" in data or b"\x03" in data:
+            clear()
+            cancel()
+        return data.decode(errors="ignore")
+
+    sys.stdout.write("\x1b[?25l")
+    try:
+        render()
+        while True:
+            k = read_keys()
+            while k:
+                if k.startswith("\x1b["):
+                    j = next((i + 1 for i in range(2, len(k)) if "@" <= k[i] <= "~"), len(k))
+                    tok, k = k[:j], k[j:]
+                elif k.startswith("\x1bO") and len(k) >= 3:
+                    tok, k = k[:3], k[3:]
+                else:
+                    tok, k = k[0], k[1:]
+                if tok in ("\x1b[A", "\x1bOA", "k"):
+                    pos = max(0, pos - 1)
+                elif tok in ("\x1b[B", "\x1bOB", "j"):
+                    pos = min(len(selectable) - 1, pos + 1)
+                elif tok in ("\x1b[H", "\x1bOH", "\x1b[1~", "g"):
+                    pos = 0
+                elif tok in ("\x1b[F", "\x1bOF", "\x1b[4~", "G"):
+                    pos = len(selectable) - 1
+                elif tok == "\x1b[5~":
+                    pos = max(0, pos - h)
+                elif tok == "\x1b[6~":
+                    pos = min(len(selectable) - 1, pos + h)
+                elif tok in ("\r", "\n"):
+                    clear()
+                    picked = options[selectable[pos]]
+                    print(paint(orange(), ">") + f" {_ANSI.sub('', picked).strip()}")
+                    return picked
+                elif tok in ("\x1b", "q"):
+                    clear()
+                    return escape(esc)
+            render()
+    except KeyboardInterrupt:
+        clear()
+        cancel()
+    finally:
+        if old_tty is not None:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old_tty)
+        sys.stdout.write("\x1b[?25h")
+        sys.stdout.flush()
+
+
 def choose(question, options, yes, esc=None, notes=(), headers=(), start=None):
     """notes: detail lines printed wrapped under the question. A row's detail goes here, not into its label: wide labels clip
     with '…' in gum rather than dropping to the numbered list.
-    headers: options that only title the rows under them (dim; picking one redraws the menu), never returned.
+    headers: options that only title the rows under them (dim, skipped by arrow keys), never returned.
     start: the row the cursor starts on (a redrawn menu keeps it on the row just changed)."""
     real = [o for o in options if o not in headers]
     if len(real) == 1 or yes:
@@ -121,6 +230,8 @@ def choose(question, options, yes, esc=None, notes=(), headers=(), start=None):
     if not sys.stdin.isatty():
         no_terminal(question, real[0])
         return real[0]
+    if headers and sys.stdout.isatty():
+        return _choose_tty(question, options, esc, notes, headers, start)
     if shutil.which("gum"):
         # uniform arrow-key navigation across all menus: single Esc = back, real section headers, cursor memory
         print("\n" + question_text(question, notes))

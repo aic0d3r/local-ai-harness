@@ -291,6 +291,22 @@ finally:
 assert got == wide_opt and gum_seen and "\u2026" in gum_seen[0][-1], (got, gum_seen)
 print("ok: choose keeps gum on wide/ANSI rows and maps plain output back to the exact option")
 
+# choose() with section headers on a real PTY: arrows jump right over headers (never selectable)
+PY_HDR = ("import sys; sys.path.insert(0, sys.argv[1]); import tui\n"
+          "opts = ['Pick an engine instead', '── models', 'Model A', 'Model B', '── tools', 'config']\n"
+          "r = tui.choose('Which model?', opts, False, esc=tui.BACK, headers=['── models', '── tools'], start='Model A')\n"
+          "print('CHOSEN', 'BACK' if r is tui.BACK else r)")
+# Up from Model A skips '── models' straight to 'Pick an engine instead'
+rc, out = pty_run([sys.executable, "-c", PY_HDR, os.path.join(ROOT, "setup")], 80, keys=(b"\x1b[A", b"\r"))
+assert rc == 0 and "CHOSEN Pick an engine instead" in out and "> ── models" not in out and "> ── tools" not in out, (rc, out)
+# Down twice from Model A -> Model B -> skips '── tools' straight to 'config'
+rc, out = pty_run([sys.executable, "-c", PY_HDR, os.path.join(ROOT, "setup")], 80, keys=(b"\x1b[B", b"\x1b[B", b"\r"))
+assert rc == 0 and "CHOSEN config" in out and "> ── models" not in out and "> ── tools" not in out, (rc, out)
+# Esc backs out cleanly
+rc, out = pty_run([sys.executable, "-c", PY_HDR, os.path.join(ROOT, "setup")], 80, keys=(b"\x1b",))
+assert rc == 0 and "CHOSEN BACK" in out, (rc, out)
+print("ok: choose skips section headers on arrow keys in a real PTY")
+
 # setup UX: notice splits notes URL, OK: gets ✓ under StepTracker, summary_row keeps ·-items whole, update_offer preserves CIRU version
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf):
