@@ -271,6 +271,18 @@ def maya_ablation_pref():
         return ""
 
 
+MAYA_SIZE = os.path.join(AGENT, "harness-maya-size")
+
+
+def maya_size_pref():
+    """Maya size the user chose (xs/s/s24/m/l: the id's last part), MAYA_SIZE first, else the saved file; '' = pick by RAM+VRAM."""
+    try:
+        v = (os.environ.get("MAYA_SIZE") or open(MAYA_SIZE).read()).strip().lower()
+    except OSError:
+        return ""
+    return v if v.isalnum() else ""
+
+
 def maya_supports_ablation(model):
     """Catalog model Maya can load a refusal-direction file for (the setup downloads it, ~few KB)."""
     cid = catalog_id(model) if model else ""

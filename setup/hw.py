@@ -98,6 +98,9 @@ def maya_target(model, hw=None, cap=None):
     fallback = {"id": entry.get("maya"), "cfg": entry.get("maya_cfg"), "label": "Maya", "gb": entry.get("download_gb")}
     if not opts:
         return fallback
+    want = common.maya_size_pref()
+    if want and (o := next((o for o in opts if o["id"].rsplit("-", 1)[-1] == want), None)):
+        return o  # the user's size beats the RAM+VRAM pick
     hw, cap = hw or hardware(), cap or capacity()
     if hw.get("gpu") not in ("amd", "nvidia") or not cap:
         return fallback
@@ -118,6 +121,15 @@ def maya_target(model, hw=None, cap=None):
         return next((o for o in opts if o["id"] == want), fallback)
     fits = [o for o in opts if total >= o.get("min_gb", 0)]
     return fits[-1] if fits else opts[0]
+
+
+def maya_sizes(model):
+    """'S 42 GB, M 49 GB, L 63 GB' for a model with Maya sizes (the picked one in brackets), '' when it has one."""
+    opts = (common.catalog().get(model) or common.catalog().get(common.catalog_id(model)) or {}).get("maya_opts") or []
+    if len(opts) < 2:
+        return ""
+    pick = maya_target(model).get("id")
+    return ", ".join((f"[{o['label'].removeprefix('Maya-')} {o['gb']} GB]" if o["id"] == pick else f"{o['label'].removeprefix('Maya-')} {o['gb']} GB") for o in opts)
 
 
 def recommend(hw, cap):
@@ -196,15 +208,113 @@ def serves_other(engine, running):
     return engine in ("gufo", "halogen", "maya") and bool(served) and common.catalog_id(served[0]) != common.engine_model(engine)
 
 
-def runnable(route, hw):
-    """The engines of a profiles.json route this box can run, in route order."""
-    ok = lambda e: (e.get("needs") != "npu" or (hw["npu"] and mem_gb(hw) >= common.PROFILES["recommend"]["halogen_min_ram_gb"])) and mem_gb(hw) >= e.get("min_ram_gb", 0)
-    return [e for e in route["engines"] if ok(e)]
+STRIX_ONLY = ("halogen", "gufo", "ciru", "kyojin")  # built for gfx1151 only (docs/ENGINES.md)
 
 
-def best_engine(route, hw):
+def is_strix_halo(cap=None):
+    """True when the detected GPU is a Strix Halo / Gorgon Halo APU."""
+    name = str((cap if cap is not None else capacity()).get("gpu_name", ""))
+    return "Strix Halo" in name or "Gorgon Halo" in name
+
+
+def hw_class(hw=None, cap=None):
+    """Short hardware class label for menu recommendations ('Strix Halo', 'desktop GPU', 'Apple Silicon', 'CPU')."""
+    hw, cap = hw or hardware(), cap if cap is not None else capacity()
+    if is_strix_halo(cap):
+        return "Strix Halo"
+    if hw.get("gpu") == "apple":
+        return "Apple Silicon"
+    if hw.get("gpu") in ("nvidia", "amd", "intel"):
+        return "desktop GPU"
+    return "CPU"
+
+
+def hw_summary(hw=None, cap=None):
+    """One-line hardware summary for TUI headers: 'Strix Halo · 128 GB unified · NPU' or 'RTX 4090 · 24 GB VRAM · 64 GB RAM'."""
+    hw, cap = hw or hardware(), cap if cap is not None else capacity()
+    ram = mem_gb(hw)
+    vram = float(cap.get("vram_gb") or 0)
+    name = str(cap.get("gpu_name") or "").strip()
+    if is_strix_halo(cap):
+        mem = f"{ram:g} GB unified" if ram else "unified"
+        return " · ".join(p for p in ("Strix Halo", mem, "NPU" if hw.get("npu") else "") if p)
+    if hw.get("gpu") == "apple":
+        return " · ".join(p for p in (name or "Apple Silicon", f"{ram:g} GB unified" if ram else "") if p)
+    if hw.get("gpu") in ("nvidia", "amd", "intel"):
+        gpu = name or f"{hw['gpu'].upper()} GPU"
+        return " · ".join(p for p in (gpu, f"{vram:g} GB VRAM" if vram else "", f"{ram:g} GB RAM" if ram else "") if p)
+    return f"{ram:g} GB RAM · no supported GPU" if ram else "no supported GPU"
+
+
+def _gpu_ok(engine, hw, strix):
+    """True when `engine` can run on this GPU family (ignoring RAM/VRAM size)."""
+    if strix:
+        return True
+    if engine in STRIX_ONLY:
+        return False
+    gpu = hw.get("gpu")
+    if engine == "llamacpp":
+        return gpu == "amd"
+    if engine == "maya":
+        return gpu in ("nvidia", "amd", "intel")
+    return True
+
+
+def _avail_mem_gb(engine, hw, cap, strix):
+    """Memory pool (GB) available to `engine`: unified RAM on Strix Halo/Mac, RAM+VRAM for Maya/Strata on desktop GPUs."""
+    ram = mem_gb(hw)
+    vram = float((cap or {}).get("vram_gb") or 0)
+    if strix or hw.get("gpu") == "apple":
+        return ram
+    return ram + vram if engine in ("maya", "strata") else ram
+
+
+def model_fits(engine, model, hw=None, cap=None):
+    """-> (fits: bool, need_gb: int) for `model` on `engine` on this hardware."""
+    hw, cap = hw or hardware(), cap if cap is not None else capacity()
+    strix = is_strix_halo(cap)
+    avail = _avail_mem_gb(engine, hw, cap, strix)
+    if not avail:
+        return True, 0
+    cat = common.catalog().get(model, {})
+    need = cat.get("min_ram_gb") or 0
+    if engine == "strata":
+        need = max(need, cat.get("ram_gb") or 0)
+    elif engine == "maya":
+        opts = cat.get("maya_opts") or []
+        if opts:
+            mt = maya_target(model, hw, cap)
+            need = max(need, int(mt.get("min_gb") or mt.get("gb") or 0))
+        else:
+            need = max(need, int(cat.get("download_gb") or 0))
+    return (avail >= need if need else True), int(need)
+
+
+def runnable(route, hw, cap=None):
+    """The engines of a profiles.json route this box can run, in hardware-appropriate order."""
+    cap = capacity() if cap is None else cap
+    strix = is_strix_halo(cap)
+    ram = mem_gb(hw)
+
+    def ok(e):
+        if not _gpu_ok(e["engine"], hw, strix):
+            return False
+        if e.get("needs") == "npu" and not (hw.get("npu") and ram >= common.PROFILES["recommend"]["halogen_min_ram_gb"]):
+            return False
+        min_ram = e.get("min_ram_gb", 0)
+        return _avail_mem_gb(e["engine"], hw, cap, strix) >= min_ram
+
+    es = [e for e in route["engines"] if ok(e)]
+    if not strix and hw.get("gpu") in ("nvidia", "amd", "intel"):
+        # Desktop GPUs: prefer Maya/Strata over osmos (osmos is Strix Halo first; Maya is the desktop GPU big-model engine)
+        prio = {"maya": 0, "strata": 1, "llamacpp": 2, "osmos": 3}
+        es.sort(key=lambda e: prio.get(e["engine"], 4))
+    return es
+
+
+def best_engine(route, hw, cap=None):
     """The engine of a route this box runs fastest by ./harness tune results, else its first usable one: -> {engine, why, ...} or None."""
-    es = runnable(route, hw)
+    es = runnable(route, hw, cap)
     fast = [(float(m[1]["decode_tps"]), e) for e in es for m in [measured(e["engine"], e.get("model", route.get("model")))] if m]
     return max(fast, key=lambda x: x[0])[1] if fast else next(iter(es), None)
 
@@ -345,45 +455,77 @@ def _model_fam(m):
 
 
 def ask_route(esc=None, running=()):
-    """Strix Halo: ask which MODEL to run and pick its best engine (profiles.json \"routes\"). Saves the model answer.
-    -> (engine, model), None when the box is not a Strix Halo / there is no terminal, ENGINE_MENU when the user wants
-    the engine instead, or esc (BACK) for Esc. Esc in the quant menu comes back here."""
-    if not sys.stdin.isatty() or "Strix Halo" not in capacity().get("gpu_name", ""):
+    """Ask which MODEL to run and pick its best engine for the detected hardware (profiles.json \"routes\").
+    Works on Strix Halo and desktop GPUs alike. -> (engine, model), None when no terminal or no GPU routes fit,
+    ENGINE_MENU when the user picks 'Pick an engine instead', or esc (BACK) for Esc."""
+    if not sys.stdin.isatty():
         return None
+    show_too_big = False
     while True:
-        hw, routes = hardware(), {k: v for k, v in common.PROFILES["routes"].items() if not k.startswith("_")}
-        # the recommendation: Flash-Next (the first route, halogen's NPU tools); under 128 GB Inkling 2 Mini (recommend())
-        rec_k = "inkling2" if mem_gb(hw) < common.PROFILES["recommend"]["halogen_min_ram_gb"] else next(iter(routes))
-        # shortcut: the Inkling row still offers CIRU when ciru_fit() says no (a small GTT pool); add the fit to best_engine if that happens
+        hw, cap = hardware(), capacity()
+        strix = is_strix_halo(cap)
+        routes = {k: v for k, v in common.PROFILES["routes"].items() if not k.startswith("_")}
         other = "Pick an engine instead"
         cur = (common.active() or {}).get("engine")
         runs = lambda k: bool(cur and routes[k]["model"] and (menu_model(cur) == routes[k]["model"] or _model_fam(menu_model(cur)) == _model_fam(routes[k]["model"])))  # noqa: E731
         stay = {}  # route -> (your engine's entry, the fastest one): the model you run stays on your engine
         for k, r in routes.items():
-            mine, best = next((e for e in r["engines"] if e["engine"] == cur), None), best_engine(r, hw)
+            es = runnable(r, hw, cap)
+            mine, best = next((e for e in es if e["engine"] == cur), None), best_engine(r, hw, cap)
             if k != EVERY_ENGINE and runs(k) and mine and best and mine is not best:
                 stay[k] = (mine, best)
-        # Qwen4: a row per engine it runs on here; every other model: one row, on your engine or its fastest
-        rows = [(k, b, route_speed(b, r["model"]), route_prefill(b, r["model"])) for k, r in routes.items()
-                for b in (runnable(r, hw) if k == EVERY_ENGINE else [stay[k][0] if k in stay else best_engine(r, hw)]) if b]
-        rows.sort(key=lambda x: (x[0] != EVERY_ENGINE, x[0] != "inkling2", -speed_num(x[2])))  # Qwen4, Inkling 2 Mini, then the rest; fastest first
+        # Qwen4: a row per engine it runs on here (on Strix Halo); every other model: one row, on your engine or its best
+        rows, too_big = [], []
+        for k, r in routes.items():
+            es = runnable(r, hw, cap)
+            if not es:
+                gpu_es = [e for e in r["engines"] if _gpu_ok(e["engine"], hw, strix) and (e.get("needs") != "npu" or hw.get("npu"))]
+                if gpu_es:
+                    too_big.append((k, gpu_es[0], gpu_es[0].get("min_ram_gb", 0)))
+                continue
+            picked = es if (k == EVERY_ENGINE and strix) else [stay[k][0] if k in stay else best_engine(r, hw, cap)]
+            for b in picked:
+                if b:
+                    rows.append((k, b, route_speed(b, r["model"]), route_prefill(b, r["model"])))
+        if not rows:
+            return None
+        # recommendation: Strix Halo = Flash-Next (128 GB) or Inkling 2 Mini (<128 GB); desktop GPU = recommend()'s model
+        if strix:
+            rec_k = "inkling2" if mem_gb(hw) < common.PROFILES["recommend"]["halogen_min_ram_gb"] else next(iter(routes))
+        else:
+            rec_m = recommend(hw, cap).get("model")
+            rec_k = next((k for k, *_ in rows if routes[k].get("model") == rec_m or _model_fam(routes[k].get("model")) == _model_fam(rec_m)), rows[0][0])
+        if strix:
+            rows.sort(key=lambda x: (x[0] != EVERY_ENGINE, x[0] != "inkling2", -speed_num(x[2])))  # Qwen4, Inkling 2 Mini, then the rest; fastest first
+        else:
+            rows.sort(key=lambda x: (x[0] != rec_k, -speed_num(x[2]), x[0]))
         w = [max(len(c) for c in col) for col in zip(*[(routes[k]["label"].split(" (")[0], common.ename(b["engine"]), tg(s), p) for k, b, s, p in rows])]
         is_cur = lambda k, b: b["engine"] == cur and runs(k)  # noqa: E731
+        def _row_tags(k, b, rec):
+            return [t for t, on in (("current", rec and is_cur(k, b)), ("recommended", rec and k == rec_k),
+                                    ("on disk", rec and not is_cur(k, b) and has_weights(b["engine"], b.get("model", routes[k]["model"])))) if on]
         build = lambda rec: {(f"{routes[k]['label'].split(' (')[0]:<{w[0]}}  {common.ename(b['engine']):<{w[1]}}  {tg(s):>{w[2]}}  {p:>{w[3]}}  "  # noqa: E731
-                              + ", ".join(t for t, on in (("current", rec and is_cur(k, b)), ("recommended", rec and k == rec_k),
-                                                          ("on disk", rec and not is_cur(k, b) and has_weights(b["engine"], b.get("model", routes[k]["model"])))) if on)).rstrip(): (k, b)
+                              + tui.tags_str(_row_tags(k, b, rec))).rstrip(): (k, b)
                              for k, b, s, p in rows}
         labels, first = build(True), ""
         if not tui.fits([*labels]):  # an 80-column window: the tags move to the detail line
             now = next((routes[k]["label"].split(" (")[0] for k, b, *_ in rows if is_cur(k, b)), None)
             labels, first = build(False), f"recommended = {routes[rec_k]['label'].split(' (')[0]}; " + (f"current = {now}; " if now else "")
-        notes = [f"{first}fastest first; tg/pp = decode/prefill t/s, {common.weights_pref()} weights" + (", ~ = published" if any(x.startswith("~") for r in rows for x in r[2:]) else "")]
+        notes = [f"{hw_summary(hw, cap)} · {first}tg/pp = decode/prefill t/s, {common.weights_pref()} weights" + (", ~ = published" if any(x.startswith("~") for r in rows for x in r[2:]) else "")]
         notes += [f"{routes[k]['label'].split(' (')[0]} stays on {common.ename(cur)}, your engine; {common.ename(b['engine'])} runs it faster ({route_speed(b, routes[k]['model'])})"
                   for k, (m, b) in stay.items() if speed_num(route_speed(b, routes[k]["model"])) > speed_num(route_speed(m, routes[k]["model"]))]
         notes.append(common.next_hint(running))
-        tools_title, tools = tui.paint("2", common.TOOLS_TITLE), dict((r, k) for k, r in common.tool_rows(include_config=not tui.IN_MENU))
+        models_title = "── models"
+        tools_title = common.TOOLS_TITLE
+        tools = dict((r, k) for k, r in common.tool_rows(include_config=not tui.IN_MENU))
+        headers = [models_title, tools_title]
+        too_big_toggle = f"Too big for this machine ({len(too_big)}) — {'hide' if show_too_big else 'show'}" if too_big else None
+        too_big_rows = {f"{routes[k]['label'].split(' (')[0]:<{w[0]}}  {common.ename(e['engine']):<{w[1]}}  {tui.paint('2', f'needs {need} GB')}": (k, e)
+                        for k, e, need in too_big} if (too_big and show_too_big) else {}
+        opts = [other, models_title, *labels] + ([too_big_toggle, *too_big_rows] if too_big_toggle else []) + [tools_title, *tools]
+        start_row = next((lbl for lbl, (k, b) in labels.items() if is_cur(k, b)), None) or next((lbl for lbl, (k, _) in labels.items() if k == rec_k), next(iter(labels)))
         while True:
-            pick = tui.choose("Which model do you want to run?", [*labels, other, tools_title, *tools], False, esc, notes)
+            pick = tui.choose("Which model do you want to run?", opts, False, esc, notes, headers=headers, start=start_row)
             if pick is tui.BACK:
                 return tui.BACK
             if pick in tools:
@@ -392,11 +534,14 @@ def ask_route(esc=None, running=()):
                     running.clear()
                     running.update({e["engine"]: e for e in running_engines()})
                 break
-            if pick == tools_title:
+            if pick in headers:
                 continue
+            if pick == too_big_toggle:
+                show_too_big = not show_too_big
+                break
             if pick == other:
                 return ENGINE_MENU
-            k, b = labels[pick]
+            k, b = labels.get(pick) or too_big_rows[pick]
             model = b.get("model", routes[k]["model"])  # an engine can run its own build of the route's model (osmos's Flash-Next pack)
             if model:
                 model = ask_variant(model, b["engine"], tui.BACK)
@@ -599,24 +744,43 @@ def offer_recommendation(eng):
 
 
 def ask_model(engine, back=False):
-    """Which model the engine loads, when it can load more than one; current answer first. -> True if it changed, or BACK."""
+    """Which model the engine loads, when it can load more than one; fitting models first (current on top), too-big collapsed. -> True if it changed, or BACK."""
     cat = common.catalog()
     ids = [m for m in cat if engine in cat[m]["engines"]]
     if len(ids) < 2 or not sys.stdin.isatty():
         return False
     cur = menu_model(engine)
+    hw, cap = hardware(), capacity()
     # a row per model, then its quants: 'Qwen3.6-35B-A3B, Q8_0' is family 'Qwen3.6-35B-A3B', quant 'Q8_0'
     fam = lambda m: common.model_name(m).partition(", ")[0]  # noqa: E731
     fams = {}
     for m in sorted(ids, key=lambda m: m != cur):
         fams.setdefault(fam(m), []).append(m)
     groups = {g[0]: g for g in fams.values()}  # keyed by the current quant, else the catalog's first: its tag and t/s show
-    choice = None
+    fit_ids, big_ids = [], []
+    for k, g in groups.items():
+        if cur in g or any(model_fits(engine, x, hw, cap)[0] for x in g):
+            fit_ids.append(k)
+        else:
+            big_ids.append(k)
+    if not fit_ids:
+        fit_ids, big_ids = big_ids, []
+    choice, show_big = None, False
     while True:
-        pick, notes = model_rows(list(groups), engine, cur, fam, groups)  # the label's (aside) is about every engine: the row carries this engine's tag
-        choice = tui.choose(f"Which model for {common.ename(engine)}?", list(pick), False, tui.BACK if back else None, notes, start=choice)  # Esc in quants: cursor stays
+        shown_ids = fit_ids + (big_ids if show_big else [])
+        pick, notes = model_rows(shown_ids, engine, cur, fam, groups)  # the label's (aside) is about every engine: the row carries this engine's tag
+        big_toggle = f"Too big for this machine ({len(big_ids)}) — {'hide' if show_big else 'show'}" if big_ids else None
+        opts = list(pick)
+        if big_toggle:
+            idx = len(fit_ids)
+            opts = opts[:idx] + [big_toggle] + opts[idx:]
+        choice = tui.choose(f"Which model for {common.ename(engine)}?", opts, False, tui.BACK if back else None, notes, start=choice)  # Esc in quants: cursor stays
         if choice is tui.BACK:
             return tui.BACK
+        if choice == big_toggle:
+            show_big = not show_big
+            choice = None
+            continue
         g = groups[pick[choice]]
         if len(g) == 1:
             m = g[0]

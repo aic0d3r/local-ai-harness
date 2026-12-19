@@ -81,7 +81,8 @@
         {"engine": "halogen", "needs": "npu", "why": "65 t/s decode, ~1,500 t/s prefill, keeps the NPU guard/triage/dedup tools (measured)"},
         {"engine": "gufo", "why": "40 t/s decode, ~1,265 t/s prefill on UD-Q4_K_XL, the only quant gufo qualifies (measured); the smaller quants the hardware pick can choose are untested"},
         {"engine": "strata", "why": "43 t/s decode, ~990 t/s prefill, open source (measured)"},
-        {"engine": "osmos", "model": "flash-next-ud-iq3_xxs", "min_ram_gb": 110, "why": "~51.5 t/s decode on code (44.2 prose) with the MTP head, 963 t/s prefill, 512K context: its qwen38-ud-iq3_xxs pack, fully in GPU memory (libosmos README, osmos 0.20.0; reported, not measured here)"}
+        {"engine": "osmos", "model": "flash-next-ud-iq3_xxs", "min_ram_gb": 110, "why": "~51.5 t/s decode on code (44.2 prose) with the MTP head, 963 t/s prefill, 512K context: its qwen38-ud-iq3_xxs pack, fully in GPU memory (libosmos README, osmos 0.20.0; reported, not measured here)"},
+        {"engine": "maya", "reported": true, "why": "CYBER-FROST-3.8-PS Q5_K_M on NVIDIA/AMD desktop GPUs (reported)"}
       ]
     },
     "qwen4": {
@@ -93,7 +94,8 @@
         {"engine": "gufo", "reported": true, "why": "~82.1 t/s decode with built-in MTP (75.9 with MTP sidecar, 58.2 AR), 3,336 t/s prefill at 0 / 3,280 at 8K / 3,123 at 32K on UD-Q4_K_XL (gufo v0.40.0 docs, Strix Halo 128 GB; reported, not measured here)"},
         {"engine": "osmos", "reported": true, "why": "~73.1 t/s drafted decode (1 stream; 235 t/s at 8 streams), 1,811 / 1,667 / 1,486 t/s prefill at 4K / 32K / 128K, 1M context on qwen4-35b-a3b-q4 (osmos v0.25.1, Strix Halo 128 GB; reported, not measured here)"},
         {"engine": "strata", "reported": true, "why": "Strata 0.2.26+ (--family qwen4-35b-a3b, UD-Q4_K_XL, vision, 1M native context; 0.2.34+ retires strata-q4-lite so every AMD card runs Qwen4 on the main strata engine alongside NVIDIA, Intel Arc and Mac with WMMA prefill, faster RDNA3/3.5/4 decode attention, Loop on AMD, MTP-4 and opt-in DFlash2; reported, not measured here)"},
-        {"engine": "llamacpp", "reported": true, "why": "~55-58 t/s code decode with MTP sidecar (48-50 without), 2,117 t/s pp512 / 1,850 at 8K on UD-Q4_K_XL (Halobox v1.2.0, Strix Halo 128 GB Vulkan; reported, not measured here)"}
+        {"engine": "llamacpp", "reported": true, "why": "~55-58 t/s code decode with MTP sidecar (48-50 without), 2,117 t/s pp512 / 1,850 at 8K on UD-Q4_K_XL (Halobox v1.2.0, Strix Halo 128 GB Vulkan; reported, not measured here)"},
+        {"engine": "maya", "reported": true, "why": "~139 t/s decode on RX 7900 XTX, FITQ 4.0 bpw / UD-Q4_K_XL MTP, vision (desktop GPU; reported)"}
       ]
     },
     "ornith": {
@@ -127,7 +129,8 @@
         {"engine": "ciru", "why": "95.6 t/s decode, 2,168 t/s prefill at 8K (64.8 / 1,904 at 32K), 1M context, vision: CIRU v1.7.0 with DFlash 2 (bench-v1, measured here 2026-11-28; osmos v0.19.0 46.8 / 1,107, v0.18.2 45.0 / 1,067, same day)"},
         {"engine": "osmos", "why": "48.2 t/s decode, 1,157 t/s prefill at 8K (1,081 at 32K), 1M context, the release's own weights (bench-v1, osmos 0.22.1, 70 W, measured here 2026-12-02; 0.15.0 measured 47.3 / 1,038); strix-llama.cpp measured 20 t/s / 324 and fell back to the CPU"},
         {"engine": "strata", "why": "36.4 t/s decode, 863 t/s prefill at 8K, 128K context: its SQ-20 native pack, 19.4 GB (measured 2026-11-24 on Strata 0.2.20; decode 26.6 at 8K and 18 at 32K depth)"},
-        {"engine": "gufo", "why": "~47.4 t/s decode plain, 59.4 on prose with its drafter (gufo 0.40.0+ replaced DSpark with DFlash2, +14-26%), 2,296 t/s prefill at 2K, 1M context: Unsloth's UD-Q4_K_XL, gufo 0.37.0+ (gufo's model page; reported, not measured here)"}
+        {"engine": "gufo", "why": "~47.4 t/s decode plain, 59.4 on prose with its drafter (gufo 0.40.0+ replaced DSpark with DFlash2, +14-26%), 2,296 t/s prefill at 2K, 1M context: Unsloth's UD-Q4_K_XL, gufo 0.37.0+ (gufo's model page; reported, not measured here)"},
+        {"engine": "maya", "reported": true, "why": "Maya-L 17.6 GB, 1M ctx, vision on NVIDIA/AMD/Intel desktop GPUs (reported)"}
       ]
     },
   "tess": {
@@ -141,7 +144,8 @@
       "label": "Inkling 2 Small (384 experts a layer, streams from the SSD)",
       "model": "inkling2-small",
       "engines": [
-        {"engine": "osmos", "min_ram_gb": 110, "why": "~30 t/s decode, ~400 t/s prefill, 256K context: osmos's osmos-evo-inkling pack, ~84 GB resident beside SSD-streamed experts (the maintainer's report, 2026-11-30, not a ./harness tune run; osmos 0.21.0 README: 22.5 t/s drafted, 370 prefill)"}
+        {"engine": "osmos", "min_ram_gb": 110, "why": "~30 t/s decode, ~400 t/s prefill, 256K context: osmos's osmos-evo-inkling pack, ~84 GB resident beside SSD-streamed experts (the maintainer's report, 2026-11-30, not a ./harness tune run; osmos 0.21.0 README: 22.5 t/s drafted, 370 prefill)"},
+        {"engine": "maya", "min_ram_gb": 128, "reported": true, "why": "594B IQ1_S-mix 129.7 GB or IQ2_XXS-mix 150 GB on NVIDIA/AMD desktop GPUs, 1M ctx (reported)"}
       ]
     },
   "qwen38-27b": {
@@ -155,14 +159,16 @@
       "label": "DeepSeek-V4.1-1214 (DeepSeek-V4.1-Flash-1214, 768B, 1M context, streams from the SSD)",
       "model": "deepseek-1214-s",
       "engines": [
-        {"engine": "osmos", "min_ram_gb": 110, "reported": true, "why": "~48.1 t/s greedy / 38.8 sampled session decode (68.9-71.6 t/s at S=8, 95.1% HumanEval) with --q5k-dense on osmos-evo-1214-s (also ud-iq1_m-1214 at 97.0% HumanEval, zero-1-bit ud-q2_k_xl-1214 at 2.89 bpw, and osmos-evo-1214), 1M context (libosmos v0.30.2+/v0.31.2+, Strix Halo 128 GB; reported, not measured here)"}
+        {"engine": "osmos", "min_ram_gb": 110, "reported": true, "why": "~48.1 t/s greedy / 38.8 sampled session decode (68.9-71.6 t/s at S=8, 95.1% HumanEval) with --q5k-dense on osmos-evo-1214-s (also ud-iq1_m-1214 at 97.0% HumanEval, zero-1-bit ud-q2_k_xl-1214 at 2.89 bpw, and osmos-evo-1214), 1M context (libosmos v0.30.2+/v0.31.2+, Strix Halo 128 GB; reported, not measured here)"},
+        {"engine": "maya", "model": "deepseek-1214-maya-xs", "min_ram_gb": 110, "reported": true, "why": "Maya-XS 283 GB (~121 GB memory) to Maya-M 338 GB on NVIDIA/AMD desktop GPUs, 1M ctx (reported)"}
       ]
     },
     "deepseek": {
       "label": "DeepSeek-V4.1-Flash (1M context, streams from the SSD)",
       "model": "deepseek",
       "engines": [
-        {"engine": "osmos", "why": "36-42 t/s decode, 430-490 t/s prefill, 1M context (measured at 70 W, osmos-evo)"}
+        {"engine": "osmos", "why": "36-42 t/s decode, 430-490 t/s prefill, 1M context (measured at 70 W, osmos-evo)"},
+        {"engine": "maya", "min_ram_gb": 110, "reported": true, "why": "Maya-S 340 GB on NVIDIA/AMD desktop GPUs (reported)"}
       ]
     },
     "hy4-flash": {
@@ -170,21 +176,24 @@
       "model": "hy4-flash",
       "engines": [
         {"engine": "osmos", "min_ram_gb": 110, "why": "29.5 t/s decode, 506.9 t/s prefill at 2K, 1M context (measured here, osmos hy4-flash)"},
-        {"engine": "strata", "model": "hy4-flash-sq64", "reported": true, "why": "64-128 GB RAM + 8+ GB GPU, 128K ctx, DFly2 + vision (SQ-64/96/128, reported)"}
+        {"engine": "strata", "model": "hy4-flash-sq64", "reported": true, "why": "64-128 GB RAM + 8+ GB GPU, 128K ctx, DFly2 + vision (SQ-64/96/128, reported)"},
+        {"engine": "maya", "min_ram_gb": 110, "reported": true, "why": "Maya-XS 108 GB to Maya-L 153 GB on NVIDIA/AMD desktop GPUs, 1M ctx, vision (reported)"}
       ]
     },
     "glm53-flash": {
       "label": "GLM-5.3-Flash (EXL3, 320B MoE on 128 GB Strix Halo)",
       "model": "glm-5.3-flash",
       "engines": [
-        {"engine": "kyojin", "min_ram_gb": 110, "reported": true, "why": "~27.4-36.8 t/s decode, 567-633 t/s prefill, 131K-512K ctx, vision (reported)"}
+        {"engine": "kyojin", "min_ram_gb": 110, "reported": true, "why": "~27.4-36.8 t/s decode, 567-633 t/s prefill, 131K-512K ctx, vision (reported)"},
+        {"engine": "maya", "min_ram_gb": 76, "reported": true, "why": "Maya-XS 73 GB to Maya-L 156 GB on NVIDIA/AMD desktop GPUs, 1M ctx, vision (reported)"}
       ]
     },
     "mistral-5-nano": {
       "label": "Mistral 5 Nano (95B MoE, 7B active, 1M context, MTP)",
       "model": "mistral-5-nano",
       "engines": [
-        {"engine": "osmos", "min_ram_gb": 64, "reported": true, "why": "~53.5 t/s session decode (124.7 t/s at S=8, 97.6% HumanEval) and 1,361 / 1,277 / 650 t/s prefill (4K / 32K / 1M) with --q8-dense (60.3 GiB all-resident at 1M ctx; 64.0 GiB lossless at 45.1 t/s), nemochonk-nano (libosmos v0.32.0, Strix Halo 128 GB; reported, not measured here)"}
+        {"engine": "osmos", "min_ram_gb": 64, "reported": true, "why": "~53.5 t/s session decode (124.7 t/s at S=8, 97.6% HumanEval) and 1,361 / 1,277 / 650 t/s prefill (4K / 32K / 1M) with --q8-dense (60.3 GiB all-resident at 1M ctx; 64.0 GiB lossless at 45.1 t/s), nemochonk-nano (libosmos v0.32.0, Strix Halo 128 GB; reported, not measured here)"},
+        {"engine": "maya", "min_ram_gb": 42, "reported": true, "why": "Maya-S 42 GB (IQ2_M), Maya-M 49 GB (IQ3_S from 56 GB), or lossless Maya-L 63 GB (MXFP4 from 72 GB VRAM+RAM), 1M ctx, vision; desktop GPU pick (reported)"}
       ]
     }
   },

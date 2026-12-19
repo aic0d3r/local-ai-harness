@@ -215,4 +215,12 @@ finally:
 TOP = os.path.join(os.path.realpath(ROOT), "scripts", "halogen-top.sh")
 assert h.monitor_cmd("maya") == ["bash", TOP, "--maya"]
 assert h.monitor_cmd("maya", "http://nas:8080", True) == ["bash", TOP, "--maya", "http://nas:8080"]
+assert h._hw.maya_sizes("mistral-5-nano").count("[") == 1 and h._hw.maya_sizes("minimax-m3.1-flash") and not h._hw.maya_sizes("qwen4-q4")
+os.environ["MAYA_SIZE"] = "s"  # a chosen size beats the RAM+VRAM pick
+try:
+    assert mt("mistral-5-nano", 64, 24)["id"] == "nemochonk-maya-s" and mt("glm-5.3-flash", 128, 64)["id"] == "glm-maya-s"
+    os.environ["MAYA_SIZE"] = "zz"  # unknown size: auto
+    assert mt("mistral-5-nano", 64, 24)["id"] == "nemochonk-maya-l"
+finally:
+    del os.environ["MAYA_SIZE"]
 print("ok: Maya profile, variants, ablation, launcher, detection, install, prune and monitor")

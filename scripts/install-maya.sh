@@ -73,8 +73,12 @@ esac
 if [ "${1:-}" != --yes ] && [ "$FRESH" = 0 ]; then
   prompt_yn "run Maya's setup for $MODEL_ID${GB:+ (~$GB GB download)}?" n || { echo "  aborted" >&2; exit 1; }
 fi
-BROWSER=true MAYA_NO_OPEN=1 bash "$DIR/setup.sh" --yes --no-start --model "$ID" --download-model "${EXTRA[@]}" < /dev/null \
-  || { echo "  Maya setup failed - re-run to resume, or run ./setup.sh in $DIR to see its questions" >&2; exit 1; }
+LOG="${TMPDIR:-/tmp}/harness-maya-setup.log"
+echo "  (full Maya output: $LOG)"
+BROWSER=true MAYA_NO_OPEN=1 bash "$DIR/setup.sh" --yes --no-start --model "$ID" --download-model "${EXTRA[@]}" < /dev/null 2>&1 \
+  | tee "$LOG" | python3 "$REPO/scripts/quiet-maya.py"
+[ "${PIPESTATUS[0]}" = 0 ] \
+  || { echo "  Maya setup failed - re-run to resume (full output: $LOG), or run ./setup.sh in $DIR to see its questions" >&2; exit 1; }
 CFG=$(MAYA_MODEL=$MODEL_ID bash "$START" --print-config 2>/dev/null)
 [ -n "$CFG" ] || { echo "  Maya setup finished but wrote no config for $MODEL_ID ($ID) in $DIR" >&2; exit 1; }
 if [ -n "$ABLATE" ]; then

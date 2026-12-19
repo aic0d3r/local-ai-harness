@@ -280,6 +280,8 @@ def _config_menu():
         q8_on = osmos_q8_dense_on(_hw.menu_model("osmos")) if q8_m5 else False
         may_abl = eng == "maya" and common.maya_supports_ablation(_hw.menu_model("maya"))
         may_abl_on = common.maya_ablation_on(_hw.menu_model("maya")) if may_abl else False
+        may_sz = [o["id"].rsplit("-", 1)[-1] for o in common.catalog().get(_hw.menu_model("maya"), {}).get("maya_opts", ())] if eng == "maya" else []
+        may_sz = may_sz if len(may_sz) > 1 else []
         # (key, name, value, what it means), grouped under a title row each; Esc or q closes, so there is no done row
         groups = {"what runs": [
             # gufo, Strata, strix-llama.cpp: the model row below names the model
@@ -288,6 +290,7 @@ def _config_menu():
             *([("ciru-preset", "preset", cpre, common.CIRU_PRESETS[cpre][4])] if cpre else []),
             # vllm, ollama, lmstudio, a custom endpoint: their weights are not ours; a model without an abliterated build has one
             *([("weights", "weights", common.weights_pref(), "every engine, next start")] if (not eng or eng in common.WEIGHTS_ASK) and not no_abl else []),
+            *([("maya-size", "size", common.maya_size_pref() or "auto", f"Maya size ({', '.join(may_sz)}); installs it next start")] if may_sz else []),
             *([("maya-ablate", "ablation", "on" if may_abl_on else "off", "Maya refusal direction; reruns its setup, next start")] if may_abl else []),
             ("running", "running", run_val, "stop" if ours or tiny else "")],
             "extras": [
@@ -398,6 +401,12 @@ def _config_menu():
                 print("  voice off (nothing uninstalled; /speak and /talk stay available)")
             else:
                 _h.install_extensions((common.active() or {}).get("engine", "halogen"), ["--voice"], verbose=False, launch=False)  # never start an engine from a toggle
+        elif k == "maya-size":
+            cur, cyc = common.maya_size_pref(), ["", *may_sz]  # shortcut: MAYA_SIZE in the environment wins over this saved choice
+            new = cyc[(cyc.index(cur) + 1) % len(cyc)] if cur in cyc else ""
+            os.makedirs(common.AGENT, exist_ok=True)
+            open(common.MAYA_SIZE, "w").write(new + "\n")
+            print(f"  saved: Maya size {new or 'auto'}; the next start installs it if it is not there (./start.sh)")
         elif k == "maya-ablate":
             new_on = not may_abl_on
             old_pref = common.maya_ablation_pref()

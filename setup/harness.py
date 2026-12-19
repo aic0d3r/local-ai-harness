@@ -211,7 +211,7 @@ def heap_holder(running):
     return [e for e in running if common.PROFILES["engines"].get(e, {}).get("script")]
 
 
-STRIX_ONLY = ("halogen", "gufo", "ciru", "kyojin")  # built for gfx1151 only (docs/ENGINES.md)
+STRIX_ONLY = _hw.STRIX_ONLY  # built for gfx1151 only (docs/ENGINES.md)
 
 
 _MENU_VERS = {}  # pick_engine clears it: a redrawn engine menu reuses installed versions instead of rerunning every launcher
@@ -220,18 +220,23 @@ _MENU_VERS = {}  # pick_engine clears it: a redrawn engine menu reuses installed
 def engine_menu(running, esc=None, start=None):
     """One screen: state, model, last speed, what you lose, memory conflicts. -> engine name, or BACK.
     start: the engine to put the cursor on (back from its model/weights submenu)."""
+    show_all = False
     while True:
         cur = (common.active() or {}).get("engine")
         hw = _hw.hardware()  # fresh box: the recommended engine, halogen where it can run, then the NVIDIA engines on an NVIDIA box, then engines we can start for you
         cap = _hw.capacity()
+        strix = _hw.is_strix_halo(cap)
+        hw_cls = _hw.hw_class(hw, cap)
         rec = _hw.recommend(hw, cap)["engine"]
-        # off a Strix Halo, hide the engines that cannot start there (strix-llama.cpp's images need an AMD GPU), unless up or saved
-        fits = lambda e: ("Strix Halo" in cap.get("gpu_name", "") or e in running or e == cur  # noqa: E731
+        # off a Strix Halo, hide the engines that cannot start there (strix-llama.cpp's images need an AMD GPU), unless up, saved, or expanded
+        fits = lambda e: (strix or e in running or e == cur  # noqa: E731
                           or not (e in STRIX_ONLY or (e == "llamacpp" and hw["gpu"] != "amd")))
-        order = sorted(filter(fits, common.PROFILES["engines"]), key=lambda e: (e != cur, e not in running, e != rec, not (hw["npu"] and e == "halogen"),
-                                                           not (hw["gpu"] == "nvidia" and e == "strata"),
-                                                           not (hw["gpu"] in ("nvidia", "amd") and e == "maya"),
-                                                           "script" not in common.PROFILES["engines"][e], e))
+        hidden = [e for e in common.PROFILES["engines"] if not fits(e)]
+        pool = common.PROFILES["engines"] if show_all else list(filter(fits, common.PROFILES["engines"]))
+        order = sorted(pool, key=lambda e: (not fits(e), e != cur, e not in running, e != rec, not (hw["npu"] and e == "halogen"),
+                                            not (hw["gpu"] == "nvidia" and e == "strata"),
+                                            not (hw["gpu"] in ("nvidia", "amd") and e == "maya"),
+                                            "script" not in common.PROFILES["engines"][e], e))
         holder = heap_holder(running)
         # an engine without a launcher is yours to start: listed only while it answers, the rest share one row
         others = [e for e in order if not common.PROFILES["engines"][e].get("script") and e not in running]
@@ -252,25 +257,43 @@ def engine_menu(running, esc=None, start=None):
         mod = {e: common.short_model(common.catalog_id(would(e))) if "27B" in common.model_name(common.catalog_id(would(e))) else
                _hw.engine_title(e, would(e)).split(" · ", 1)[1].split(" (")[0].split(", ")[0] for e in shown}
         mod = {e: n if len(n) <= 24 else n[:23] + "…" for e, n in mod.items()}  # a served id can be ~40 columns: gum cuts a row at the window edge
-        tag = {e: ", ".join(t for t, on in (("current", e == cur), ("running", e in running), ("recommended", e == rec),
-                                            ("on disk", e not in running and e != cur and _hw.has_weights(e, common.catalog_id(would(e))))) if on) for e in shown}
+        def _eng_tags(e):
+            unfit = ("Strix Halo only" if e in STRIX_ONLY else "AMD GPU only") if not fits(e) else ""
+            return tui.tags_str([t for t, on in (("current", e == cur), ("running", e in running), ("recommended", e == rec),
+                                                 ("on disk", e not in running and e != cur and fits(e) and _hw.has_weights(e, common.catalog_id(would(e)))),
+                                                 (unfit, bool(unfit))) if on])
+        tag = {e: _eng_tags(e) for e in shown}
         cols = [{e: common.ename(e) for e in shown}, vers, mod, speed, pp, tag]
-        w = [max(map(len, c.values())) for c in cols]
-        labels = {"  ".join(f"{c[e]:{'>' if i in (3, 4) else '<'}{w[i]}}" for i, c in enumerate(cols) if w[i]).rstrip(): e for e in shown}
+        w = [max(len(tui._ANSI.sub("", v)) for v in c.values()) if c else 0 for c in cols]
+        labels = {}
+        for e in shown:
+            parts = []
+            for i, c in enumerate(cols):
+                if not w[i]:
+                    continue
+                v = c[e]
+                pad = " " * max(0, w[i] - len(tui._ANSI.sub("", v)))
+                parts.append((pad + v) if i in (3, 4) else (v + pad))
+            labels["  ".join(parts).rstrip()] = e
         start_lbl = next((l for l, e in labels.items() if e == start), None)
         other = f"Another server on this box ({', '.join(map(common.ename, others))})"
+        show_all_row = (f"Show all engines ({len(hidden)} hidden)" if not show_all else f"Hide unfit engines ({len(hidden)})") if hidden else None
         keep = [common.ename(e) for e in order if common.PROFILES["engines"][e].get("loses") == "nothing"]
         lost = sorted({common.PROFILES["engines"][e].get("loses") for e in order} - {"nothing", None})
         lost = [x.split(" (")[0] for x in lost]  # 'NPU tools (guard, triage, dedup)': the name is enough on one line
-        notes = ["; ".join(([f"only {', '.join(keep)} keep{'s' if len(keep) == 1 else ''} the {', '.join(lost)}"] if keep and lost else [])
-                           + ([f"starting another stops {', '.join(map(common.ename, holder))}"] if holder else []))]
+        notes = [_hw.hw_summary(hw, cap) + (f" · recommended for {hw_cls}: {common.ename(rec)}" if rec else "")]
+        notes.append("; ".join(([f"only {', '.join(keep)} keep{'s' if len(keep) == 1 else ''} the {', '.join(lost)}"] if keep and lost else [])
+                               + ([f"starting another stops {', '.join(map(common.ename, holder))}"] if holder else [])))
         if any(speed.values()):
             notes.append("model = what it runs; tg/pp = measured decode/prefill t/s, blank = not yet")
         notes.append(common.next_hint(running))
-        tools_title, tools = tui.paint("2", common.TOOLS_TITLE), dict((r, k) for k, r in common.tool_rows(include_config=not tui.IN_MENU))
+        engines_title, tools_title = "── engines", common.TOOLS_TITLE
+        tools = dict((r, k) for k, r in common.tool_rows(include_config=not tui.IN_MENU))
+        headers = [engines_title, tools_title]
+        opts = [engines_title, *labels] + ([other] if others else []) + ([show_all_row] if show_all_row else []) + [tools_title, *tools]
         while True:
-            choice = tui.choose("Which engine?", [*labels] + ([other] if others else []) + [tools_title, *tools], False, esc, [n for n in notes if n],
-                                 **({'start': start_lbl} if start_lbl else {}))
+            choice = tui.choose("Which engine?", opts, False, esc, [n for n in notes if n], headers=headers,
+                                **({'start': start_lbl} if start_lbl else {}))
             if choice is tui.BACK:
                 return tui.BACK
             if choice in tools:
@@ -281,8 +304,11 @@ def engine_menu(running, esc=None, start=None):
                         running.update({e["engine"]: e for e in _hw.running_engines()})
                     _MENU_VERS.clear()
                 break
-            if choice == tools_title:
+            if choice in headers:
                 continue
+            if choice == show_all_row:
+                show_all = not show_all
+                break
             if choice in labels:
                 return labels[choice]
             ports = {f"{common.ename(e)} on :{common.PROFILES['engines'][e]['port']}": e for e in others}
@@ -1332,6 +1358,12 @@ def plan_steps(eng, plan, no_tune=False, upgrade="", loose=(), pins=(), osmos_up
     hm = common.engine_model("halogen")
     gm = common.engine_model(eng)
     cm = common.engine_model("ciru")
+    def maya_line(mm, free):
+        t, sz = _hw.maya_target(mm), _hw.maya_sizes(mm)
+        pick = "your pick" if common.maya_size_pref() else "auto-picked for this RAM+VRAM"
+        return (f"install Maya with {common.model_name(mm)} ({t.get('label')}, ~{t.get('gb')} GB model download, {free}, first build 20-40 min"
+                + (f"; sizes {sz}, {pick}: change with MAYA_SIZE=<size> or ./harness config" if sz else "") + ")")
+
     ciru_sz = f"~{common.engine_download_gb('ciru', cm)} GB with hrx-loom" if cm in ("qwen4-q4", "qwen4-crown", "qwen4-ultra") else "~43 GB with its venv"
     return [(k, s) for k, s in (  # prepare_start's order
         ("pi", ("skip pi wiring (engine + sidecar only)" if common.no_pi() else "update pi extensions, providers, skills")
@@ -1353,8 +1385,7 @@ def plan_steps(eng, plan, no_tune=False, upgrade="", loose=(), pins=(), osmos_up
         ("install", p.get("install") == "strata" and (
             f"install Strata with {common.catalog()[ms]['label']} (" + ("reuses weights on disk)" if _hw.has_weights("strata", ms) else f"its setup downloads ~{common.engine_download_gb('strata', ms)} GB, resumable{reuse_suffix('strata', ms)})") if ms != common.DEFAULT_MODEL else
             f"install Strata for the {common.weights_pref()} weights (" + ("orca-uncensored in place" if common.weights_pref() == "abliterated" else "shared stock UD-Q4_K_XL in place") + ")")),
-        ("install", p.get("install") == "maya" and (
-            f"install Maya with {common.model_name(p.get('maya_model') or common.engine_model('maya'))} ({_hw.maya_target(p.get('maya_model') or common.engine_model('maya')).get('label')}, ~{_hw.maya_target(p.get('maya_model') or common.engine_model('maya')).get('gb')} GB model download, {free}, first build 20-40 min)")),
+        ("install", p.get("install") == "maya" and maya_line(p.get("maya_model") or common.engine_model("maya"), free)),
         ("upgrade", upgrade and not (osmos_upgrade_first or strata_upgrade_in_install) and f"upgrade {upgrade}"),
         ("start", None if (plan and upgrade and not (osmos_upgrade_first or strata_upgrade_in_install)) else
          (f"restart {common.ename(eng)} on {common.engine_model_label(eng, common.engine_model(eng))}" if eng in plan["stop"] else f"start {common.ename(eng)}")
@@ -1368,10 +1399,9 @@ def cmd_setup(a):
     d = _hw.detect()
     h = d["hardware"]
     verbose = a.verbose or common.active() is None  # first run shows everything; later runs only what needs you
-    gpu = {"amd": "AMD GPU", "nvidia": "NVIDIA GPU", "apple": "Apple GPU"}.get(h["gpu"], "no supported GPU") + (" + NPU" if h["npu"] else "")
-    print(f"hardware: {h['ram_gb']} GB RAM, {gpu}; running: {', '.join(common.ename(x['engine']) for x in d['engines']) or 'nothing'}")
     cap = _hw.capacity()
-    if a.yes or not sys.stdin.isatty() or "Strix Halo" not in cap.get("gpu_name", ""):  # Strix Halo: the model menu's first row is the recommendation
+    print(f"hardware: {_hw.hw_summary(h, cap)}; running: {', '.join(common.ename(x['engine']) for x in d['engines']) or 'nothing'}")
+    if a.yes or not sys.stdin.isatty():  # interactive terminal shows the recommendation inside the model menu
         print("\n".join(_hw.describe(_hw.recommend(h, cap), cap)[1:]))
     # 1. every question first ...
     if not a.yes:

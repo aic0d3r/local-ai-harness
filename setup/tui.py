@@ -122,10 +122,9 @@ def choose(question, options, yes, esc=None, notes=(), headers=(), start=None):
         no_terminal(question, real[0])
         return real[0]
     if shutil.which("gum"):
-        # a long menu gets a search line (gum filter); it has no title rows, so a menu with headers stays gum choose
-        search = not headers and len(real) > SEARCH_ROWS
+        # uniform arrow-key navigation across all menus: single Esc = back, real section headers, cursor memory
         print("\n" + question_text(question, notes))
-        print(gum_hint(esc, search))
+        print(gum_hint(esc))
         # stdout only: gum draws its menu on stderr, so capturing stderr leaves the user a blank screen
         # gum shows 10 rows by default and pages the rest behind a bare "••"; every row fits unless the window is short
         h = min(len(options), max(5, shutil.get_terminal_size().lines - 4))
@@ -134,17 +133,12 @@ def choose(question, options, yes, esc=None, notes=(), headers=(), start=None):
         plain_to_orig = {_ANSI.sub("", disp_of[o]).strip(): o for o in real}
         header_plains = {_ANSI.sub("", disp_of[o]).strip(): disp_of[o] for o in headers}
         shown = [disp_of[o] for o in options]
-        shown_real = [disp_of[o] for o in real]
         at = disp_of[start if start in real else real[0]]  # the cursor starts on a row you can pick, not on a title
         while True:
             sel = at.replace(",", "\\,")  # gum splits --selected on commas: 'restarts, rolls back' matched nothing, the cursor fell to the top
-            cmd = ([*GUM_FILTER, f"--height={h + 1}", *shown_real] if search else  # +1: the search line; no --selected, the cursor starts on top
-                   [*GUM_CHOOSE, f"--height={h}", *([f"--selected={sel}"] if headers or start else []), *shown])
+            cmd = [*GUM_CHOOSE, f"--height={h}", *([f"--selected={sel}"] if headers or start else []), *shown]
             r = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
             out = r.stdout.strip()  # gum prints the plain text of a painted row
-            if search and not out and r.returncode == 0:  # Enter on a search that matched nothing: say so, ask again
-                print(paint("2", f"  nothing matched; all {len(real)} rows again"))
-                continue
             if out and out in header_plains:  # a title: nothing to pick, the menu stays with the cursor there
                 at = header_plains[out]  # --selected matches the row as drawn, paint included
                 continue
@@ -378,6 +372,22 @@ def paint(code, text):
     if not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
         return text
     return f"\033[{code}m{text}\033[0m"
+
+
+def badge(tag):
+    """Subtle semantic colour for menu tags (recommended=brand orange, current/running=cyan, on disk=dim)."""
+    if not tag:
+        return ""
+    if tag.startswith("recommended"):
+        return paint(orange(), tag)
+    if tag in ("current", "running"):
+        return paint("36", tag)
+    return paint("2", tag)
+
+
+def tags_str(tags):
+    """Join non-empty semantic badges with ', '."""
+    return ", ".join(badge(t) for t in tags if t)
 
 
 def summary_row(label, text, width=None):

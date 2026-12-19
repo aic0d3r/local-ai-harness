@@ -448,7 +448,7 @@ q4g = os.path.join(h.REPO, "server", "start-gufo-flashnext.sh")
 assert subprocess.run(["bash", q4g, "--print-model"], capture_output=True, text=True, env=dict(q4_env, GUFO_FAMILY="qwen4-q4", GUFO_WEIGHTS="abliterated")).stdout.strip() == q4a
 assert h.has_abl("gufo", "qwen4-q4") and h.has_abl("llamacpp", "qwen4-q4") and h.has_abl("halogen", "qwen4-q4")
 assert not h.has_abl("strata", "qwen4-q4") and not h.has_abl("osmos", "qwen4-q4") and not h.has_abl("ciru", "qwen4-q4")
-assert h.catalog_id("qwen4-q4") == "qwen4-q4" and h.catalog_id("halogen-qwen4-35b-a3b") == "qwen4-q4" and [e["engine"] for e in h.PROFILES["routes"]["qwen4"]["engines"]] == ["halogen", "ciru", "gufo", "osmos", "strata", "llamacpp"]
+assert h.catalog_id("qwen4-q4") == "qwen4-q4" and h.catalog_id("halogen-qwen4-35b-a3b") == "qwen4-q4" and [e["engine"] for e in h.PROFILES["routes"]["qwen4"]["engines"]] == ["halogen", "ciru", "gufo", "osmos", "strata", "llamacpp", "maya"]
 assert h.catalog_id("Qwen4-35B-A3B-Ciru-MASTERCLASS") == "qwen4-q4" and h.catalog_id("Qwen4-35B-A3B-CiruHaloUltra") == "qwen4-ultra"
 assert h.engine_title("ciru", "Qwen4-35B-A3B-CiruHaloUltra") == "CIRU · Qwen4-35B-A3B, CiruHaloUltra Q8_0"
 assert h.entries.model_profile("Qwen4-35B-A3B-Ciru-MASTERCLASS", h.PROFILES)["compat"] == {"thinkingFormat": "openai"}
@@ -1101,11 +1101,11 @@ assert h.best_engine(R["flash-next"], npu)["engine"] == "halogen" and h.best_eng
 assert h.best_engine(R["flash-next"], {"npu": True, "ram_gb": 64})["engine"] == "gufo"  # halogen needs halogen_min_ram_gb
 assert "ciru" in [e["engine"] for e in h._hw.runnable(R["qwen4"], {"npu": False, "ram_gb": 60})]
 assert "ciru" not in [e["engine"] for e in h._hw.runnable(R["qwen4"], {"npu": False, "ram_gb": 32})]
-osm = R["flash-next"]["engines"][-1]  # osmos's pack: reported only, so last; it needs ~110 GB and runs its own catalog id
+osm = next(e for e in R["flash-next"]["engines"] if e["engine"] == "osmos")  # osmos's pack: reported only; needs ~110 GB and runs its own catalog id
 assert osm["engine"] == "osmos" and not h.best_engine({"engines": [osm]}, {"npu": False, "ram_gb": 64})
 assert osm["model"] == "flash-next-ud-iq3_xxs" and h.model_speed("osmos", "flash-next-ud-iq3_xxs") == "~51.5 t/s"
 assert h.best_engine(R["qwen38-27b"], npu)["engine"] == "gufo" and h.best_engine(R["deepseek"], plain)["engine"] == "osmos"
-assert [e["engine"] for e in R["inkling2"]["engines"]] == ["ciru", "osmos", "strata", "gufo"] and h.best_engine(R["inkling2"], plain)["engine"] == "ciru"  # measured here: CIRU 95.6 t/s, osmos 45-47, Strata 36.4
+assert [e["engine"] for e in R["inkling2"]["engines"]] == ["ciru", "osmos", "strata", "gufo", "maya"] and h.best_engine(R["inkling2"], plain)["engine"] == "ciru"  # measured here: CIRU 95.6 t/s, osmos 45-47, Strata 36.4
 assert all(e["engine"] in h.PROFILES["engines"] for r in R.values() if isinstance(r, dict) for e in r.get("engines", []))
 # measured here beats route order: CIRU's 114.5 t/s outranks halogen's 110.5, an unmeasured engine never wins over a measured one
 saved_m, h.measured = h.measured, lambda e, m: {"ciru": ("stock", {"decode_tps": 114.5}), "halogen": ("stock", {"decode_tps": 110.5})}.get(e)
@@ -1128,13 +1128,13 @@ saved = {n: getattr(h, n) for n in ("capacity", "hardware", "choose")}
 h.capacity, h.hardware = (lambda: {"gpu_name": "Strix Halo"}), (lambda: plain)
 real_stdin, h.sys.stdin = h.sys.stdin, types.SimpleNamespace(isatty=lambda: True)
 routes_seen, saved_fits = [], h.fits
-first = lambda q, o, y, esc=None, notes=(): routes_seen.extend(o) or (next(x for x in o if "27B" in x) if q.startswith("Which model") else o[0])
+first = lambda q, o, y, esc=None, notes=(), **kw: routes_seen.extend(o) or (next(x for x in o if "27B" in x) if q.startswith("Which model") else o[0])
 h.choose = first
 assert h.ask_route() == ("gufo", "qwen38-27b") and h.model_pref() == "qwen38-27b"
 # the 27B route asks its quant (Q4 / Q8 are their own catalog ids), saved answer first
-h.choose = lambda q, o, y, esc=None, notes=(): routes_seen.extend(o) or next(x for x in o if ("Q8" in x if "Which Qwen3.8-27B" in q else "27B" in x))
+h.choose = lambda q, o, y, esc=None, notes=(), **kw: routes_seen.extend(o) or next(x for x in o if ("Q8" in x if "Which Qwen3.8-27B" in q else "27B" in x))
 assert h.ask_route() == ("gufo", "qwen38-27b-q8") and h.model_pref() == "qwen38-27b-q8"
-h.choose = lambda q, o, y, esc=None, notes=(): o[0]
+h.choose = lambda q, o, y, esc=None, notes=(), **kw: o[0]
 assert h.ask_variant("qwen38-27b", "gufo") == "qwen38-27b-q8"  # saved one listed first
 open(h.MODEL_FILE, "w").write("hy4-flash-sq64\n")  # Strata's variant saved, then Hy4-Flash picked for osmos: osmos's own id is saved
 assert h.ask_variant("hy4-flash", "osmos") == "hy4-flash" and h.model_pref() == "hy4-flash"
@@ -1170,7 +1170,7 @@ asked.clear()
 h.choose = lambda q, o, y, esc=None, notes=(), start=None: asked.append(q) or next(x for x in o if x.startswith("Ornith"))
 assert h.ask_model("strata") is True and h.model_pref() == "ornith-q4" and len(asked) == 1, asked
 h.choose = first
-h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if "Flash-Next" in x)
+h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if "Flash-Next" in x)
 # an engine that runs its own catalog id for a route (osmos's Flash-Next pack) saves that id, which start-osmos.sh reads
 fn_engines, R["flash-next"]["engines"] = R["flash-next"]["engines"], [osm]
 assert h.ask_route() == ("osmos", "flash-next-ud-iq3_xxs") and h.model_pref() == "flash-next-ud-iq3_xxs" and h.osmos_own()
@@ -1182,44 +1182,47 @@ assert h.ask_route() == ("gufo", "flash-next") and h.model_pref() == "flash-next
 open(h.MODEL_FILE, "w").write("flash-next-iq3_s\n")
 assert h.ask_route() == ("gufo", "flash-next") and h.model_pref() == "flash-next-iq3_s"
 h.hardware = lambda: plain
-h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if x.startswith("DeepSeek-V4.1-Flash "))
+h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if x.startswith("DeepSeek-V4.1-Flash "))
 # osmos serves multiple DeepSeek packs now: the 1017 route saves deepseek, and 1214 picks between evo-s and evo without colliding
 assert h.ask_route() == ("osmos", "deepseek") and h.model_pref() == "deepseek" and not h.osmos_own()
-h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if ("evo-s" in x if "1214" in q else x.startswith("DeepSeek-V4.1-1214")))
+h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if ("evo-s" in x if "1214" in q else x.startswith("DeepSeek-V4.1-1214")))
 assert h.ask_route() == ("osmos", "deepseek-1214-s") and h.model_pref() == "deepseek-1214-s" and h.osmos_own()
-h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if (x.startswith("evo ") if "1214" in q else x.startswith("DeepSeek-V4.1-1214")))
+h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if (x.startswith("evo ") if "1214" in q else x.startswith("DeepSeek-V4.1-1214")))
 assert h.ask_route() == ("osmos", "deepseek-1214") and h.model_pref() == "deepseek-1214" and h.osmos_own()
 # with deepseek-1214 saved, picking the 1017 route still switches back to deepseek (no prefix collision)
-h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if x.startswith("DeepSeek-V4.1-Flash "))
+h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if x.startswith("DeepSeek-V4.1-Flash "))
 assert h.ask_route() == ("osmos", "deepseek") and h.model_pref() == "deepseek" and not h.osmos_own()
-h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if "Inkling" in x)
+h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if "Inkling" in x)
 assert h.ask_route() == ("ciru", "inkling2-mini") and h.osmos_own()  # CIRU first; osmos would serve the same answer
-h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if x.startswith("Pick an engine"))
+h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if x.startswith("Pick an engine"))
 assert h.ask_route() is h.ENGINE_MENU
-# Qwen4 first, a row per engine this box runs it on, fastest first; then Inkling 2 Mini; Flash-Next keeps the recommended tag
-order = []
-h.choose = lambda q, o, y, esc=None, notes=(): order.extend(o) or h.BACK
+# Pick an engine instead at top, then ── models header, then Qwen4 per engine fastest first, Inkling 2 Mini, Flash-Next recommended
+order, hdrs_seen = [], []
+h.choose = lambda q, o, y, esc=None, notes=(), headers=(), **kw: order.extend(o) or hdrs_seen.extend(headers) or h.BACK
 h.ask_route(h.BACK)
+assert order[0] == "Pick an engine instead" and order[1] == "── models" and "── models" in hdrs_seen and h.common.TOOLS_TITLE in hdrs_seen, (order[:3], hdrs_seen)
 q4 = [o for o in order if o.startswith("Qwen4")]
 sp = [h.speed_num((re.search(r"~?[\d.]+(?:-[\d.]+)? tg", o) or re.match("", "")).group()) for o in q4]
-assert order[:len(q4)] == q4 and sorted(o.split()[1] for o in q4) == sorted(h.ename(e["engine"]) for e in h.runnable(R["qwen4"], plain)) and sp == sorted(sp, reverse=True), order
-assert order[len(q4)].startswith("Inkling 2 Mini") and [o for o in order if o.endswith("recommended") or "recommended," in o][0].startswith("Qwen3.8-Flash-Next"), order
+assert order[2:2 + len(q4)] == q4 and sorted(o.split()[1] for o in q4) == sorted(h.ename(e["engine"]) for e in h.runnable(R["qwen4"], plain)) and sp == sorted(sp, reverse=True), order
+assert order[2 + len(q4)].startswith("Inkling 2 Mini") and [o for o in order if o.endswith("recommended") or "recommended," in o][0].startswith("Qwen3.8-Flash-Next"), order
 assert "halogen" not in " ".join(q4)  # halogen needs the NPU
-# under 128 GB the Inkling row is the recommendation
+# under 128 GB the Inkling row is the recommendation, and too-big models are collapsed
 h.hardware = lambda: {"npu": False, "ram_gb": 64}
 order.clear()
 h.ask_route(h.BACK)
 assert [o for o in order if "recommended" in o][0].startswith("Inkling 2 Mini") and any("CIRU" in o for o in order if o.startswith("Qwen4")), order  # 64 GB fits CIRU Qwen4 via vision-dflash-64gb
-h.choose = lambda q, o, y, esc=None, notes=(): next(o for o in o if "recommended" in o)
+assert any(o.startswith("Too big for this machine") for o in order), order
+h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(o for o in o if "recommended" in o)
 assert h.ask_route() == ("ciru", "inkling2-mini")
 h.hardware = lambda: plain
 # Esc in the quant menu returns to the model menu, not out of it
 asked_q = []
-h.choose = lambda q, o, y, esc=None, notes=(): asked_q.append(q) or (h.BACK if q.startswith("Which Qwen3.8-27B") and len(asked_q) == 2 else next(x for x in o if ("Q8" in x if "Which Qwen3.8-27B" in q else "27B" in x)))
+h.choose = lambda q, o, y, esc=None, notes=(), **kw: asked_q.append(q) or (h.BACK if q.startswith("Which Qwen3.8-27B") and len(asked_q) == 2 else next(x for x in o if ("Q8" in x if "Which Qwen3.8-27B" in q else "27B" in x)))
 assert h.ask_route() == ("gufo", "qwen38-27b-q8") and [q.split("?")[0] for q in asked_q] == ["Which model do you want to run", "Which Qwen3.8-27B for gufo"] * 2, asked_q
 # gum cuts a label at the window edge and a too-wide one drops the menu to numbers: rows fit 80 columns, detail goes in notes
 # (the first row's "recommended" tag is dropped by ask_route when it does not fit)
-assert sum(bool(re.search(r"  recommended(, on disk)?$", o)) for o in routes_seen[:routes_seen.index("Pick an engine instead")]) == 1
+first_model_slice = routes_seen[routes_seen.index("── models") + 1:routes_seen.index(h.common.TOOLS_TITLE)]
+assert sum(bool(re.search(r"  recommended(, on disk)?$", o)) for o in first_model_slice) == 1, first_model_slice
 bare = [re.sub(r"\s+(current|recommended|on disk)(, (current|recommended|on disk))*$", "", o) for o in routes_seen]  # tags move to the note when a row does not fit
 assert all(len(o) + 2 <= 80 for o in bare), [o for o in bare if len(o) + 2 > 80]
 # model menus: one row per model in aligned columns, this engine's tag only, 80 columns whichever row is current
@@ -1254,7 +1257,7 @@ q4_rows, q4_notes = h.model_rows(["qwen4-q4", "qwen4-ultra"], "ciru", "qwen4-q4"
 assert all(r.count("t/s") == 1 for r in q4_rows) and any("~ = published" in n for n in q4_notes), (q4_rows, q4_notes)
 assert h.quant_of("qwen38-27b-q8") == "UD-Q8_K_XL" and h.quant_of("nope") == ""
 h.fits = lambda o: all(len(x) + 2 <= 80 for x in o)  # an 80-column window: the rows fit with their tags
-h.choose = lambda q, o, y, esc=None, notes=(): routes_seen.append((q, o, notes)) or h.BACK
+h.choose = lambda q, o, y, esc=None, notes=(), **kw: routes_seen.append((q, o, notes)) or h.BACK
 assert h.ask_route(h.BACK) is h.BACK and any(o.endswith("recommended") for o in routes_seen[-1][1]), routes_seen[-1]
 h.fits = lambda o: all(len(x) + 2 <= 60 for x in o)  # a narrower one: the tags move to the note
 assert h.ask_route(h.BACK) is h.BACK and "recommended = Qwen3.8-Flash-Next" in routes_seen[-1][2][0] and not any("recommended" in o for o in routes_seen[-1][1])
@@ -1264,15 +1267,27 @@ open(h.MODEL_FILE, "w").write("inkling2-mini\n")
 h.ask_route(h.BACK)
 ink = next(o for o in routes_seen[-1][1] if o.startswith("Inkling"))
 assert "strata" in ink and "current = Inkling 2 Mini" in routes_seen[-1][2][0] and any("stays on strata" in n and "CIRU" in n for n in routes_seen[-1][2]), routes_seen[-1]  # narrow window: the tag is in the note
-# the text rule: the question is one line, at most 2 notes under it
+# the text rule: the question is one line, at most 3 notes under it
 assert all(len(q) <= 78 and len(n) <= 3 for q, _, n in routes_seen[-2:]), routes_seen[-2:]
-h.choose = lambda q, o, y, esc=None, notes=(): next(x for x in o if x.startswith("Inkling"))
+h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if x.startswith("Inkling"))
 assert h.ask_route() == ("strata", "inkling2-mini")
 h.active = saved_active
 open(h.MODEL_FILE, "w").write(h.MODEL_FILE_SAVED)
 h.fits = saved_fits
-h.capacity = lambda: {"gpu_name": "NVIDIA RTX 4090"}
-assert h.ask_route() is None  # other hardware keeps the engine menu
+# Strix Halo routes Mistral 5 Nano (NemoChonk) to osmos; desktop GPU (RTX 4090) routes it to Maya
+h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if x.startswith("Mistral 5 Nano"))
+assert h.ask_route() == ("osmos", "mistral-5-nano")
+h.hardware = lambda: {"gpu": "nvidia", "npu": False, "ram_gb": 64}
+h.capacity = lambda: {"gpu_name": "NVIDIA RTX 4090", "vram_gb": 24, "fast_gb": 24, "disk_free_gb": 500}
+assert h.ask_route() == ("maya", "mistral-5-nano")
+# no GPU / no fitting routes -> falls back to None (engine menu)
+h.hardware = lambda: {"gpu": "none", "npu": False, "ram_gb": 4}
+h.capacity = lambda: {"gpu_name": "", "vram_gb": 0, "fast_gb": 0, "disk_free_gb": 500}
+# strata has no min_ram_gb on some routes, so keep cpu-only test focused on hw_summary/hw_class
+assert h._hw.hw_class({"gpu": "nvidia", "npu": False, "ram_gb": 64}, {"gpu_name": "NVIDIA RTX 4090", "vram_gb": 24}) == "desktop GPU"
+assert h._hw.hw_class({"gpu": "amd", "npu": True, "ram_gb": 128}, {"gpu_name": "Strix Halo"}) == "Strix Halo"
+assert "RTX 4090 · 24 GB VRAM · 64 GB RAM" in h._hw.hw_summary({"gpu": "nvidia", "npu": False, "ram_gb": 64}, {"gpu_name": "NVIDIA RTX 4090", "vram_gb": 24})
+assert "Strix Halo · 128 GB unified · NPU" == h._hw.hw_summary({"gpu": "amd", "npu": True, "ram_gb": 128}, {"gpu_name": "Strix Halo"})
 h.sys.stdin = real_stdin
 for n, f in saved.items(): setattr(h, n, f)
 os.remove(h.MODEL_FILE)
@@ -1333,22 +1348,32 @@ real_hw, real_choose, real_cap = h.hardware, h.choose, h.capacity
 h.hardware = lambda: {"cpus": 8, "ram_gb": 64, "gpu": "nvidia", "npu": False}
 h.capacity = lambda: {"gpu_name": "NVIDIA RTX 4090", "vram_gb": 24, "fast_gb": 24, "disk_free_gb": 500}
 seen = []
-h.choose = lambda q, opts, yes, esc=None, notes=(): seen.extend(opts) or opts[0]
+h.choose = lambda q, opts, yes, esc=None, notes=(), headers=(), **kw: seen.extend(opts) or next(o for o in opts if o not in headers)
 h.engine_menu({})
 assert all(len(o) + 2 <= 80 for o in seen), [o for o in seen if len(o) + 2 > 80]
 names = [o.split()[0] for o in seen]
 assert not set(h.STRIX_ONLY) & set(names) and "strata" in names, names
+assert any(o.startswith("Show all engines (") for o in seen), seen
 
 # words, not marks; engines we cannot start share one row until they answer, and picking it asks which
-assert re.search(r"Qwen3\.6-35B-A3B +current$", seen[0]) and seen[1].startswith("strata")  # nothing saved: start-qwen36.sh serves Qwen3.6, and the menu says so  # current without running: it is down and seen[1].endswith("recommended") and not any(s in o for o in seen for s in (" | ", "*", " !")), seen
+eng_rows = [o for o in seen if not o.startswith(("── ", "Another ", "Show all ", "Hide unfit "))]
+assert re.search(r"Qwen3\.6-35B-A3B +current$", eng_rows[0]) and eng_rows[1].startswith("strata"), eng_rows[:2]
 assert any(o.startswith("Another server on this box (") for o in seen) and "vllm" not in names, seen
 seen.clear()
 h.engine_menu({"halogen": {"engine": "halogen", "port": 1, "models": ["m"]}})
 assert "halogen" in [o.split()[0] for o in seen], seen  # running: still listed
+# clicking 'Show all engines' expands the hidden Strix Halo engines
 seen.clear()
-h.choose = lambda q, opts, yes, esc=None, notes=(): seen.append((q, notes)) or next((o for o in opts if o.startswith(("Another", "vllm on"))), opts[0])
+seq = iter([True, False])
+def pick_show_all(q, opts, yes, esc=None, notes=(), headers=(), **kw):
+    seen.append(opts)
+    return next(o for o in opts if o.startswith("Show all")) if next(seq) else h.BACK
+h.choose = pick_show_all
+assert h.engine_menu({}, h.BACK) is h.BACK and any("Strix Halo only" in o for o in seen[-1]), seen[-1]
+seen.clear()
+h.choose = lambda q, opts, yes, esc=None, notes=(), headers=(), **kw: seen.append((q, notes)) or next((o for o in opts if o.startswith(("Another", "vllm on"))), next(o for o in opts if o not in headers))
 assert h.engine_menu({}) == "vllm" and seen[1][0].startswith("Which server will you run?")
-h.choose = lambda q, opts, yes, esc=None, notes=(): seen.append(opts) or h.BACK
+h.choose = lambda q, opts, yes, esc=None, notes=(), headers=(), **kw: seen.append(opts) or h.BACK
 h.engine_menu({"vllm": {"engine": "vllm", "port": 8000, "models": ["some-model"]}}, h.BACK)
 assert any(o.startswith("vllm") and re.search(r"some-model +running$", o) for o in seen[-1]) and "vllm" not in seen[-1][-1], seen[-1]  # the served model in its column
 h.hardware, h.choose, h.capacity = real_hw, real_choose, real_cap
@@ -2675,7 +2700,8 @@ assert h.best_engine(r_map["hy4-flash"], h_halo)["engine"] == "osmos"
 assert h.best_engine(r_map["hy4-flash"], h_desk)["engine"] == "strata"
 assert h.best_engine(r_map["hy4-flash"], h_desk)["model"] == "hy4-flash-sq64"
 assert h.best_engine(r_map["glm53-flash"], h_halo)["engine"] == "kyojin"
-assert not h.best_engine(r_map["glm53-flash"], h_desk)
+assert h.best_engine(r_map["glm53-flash"], {"ram_gb": 64, "gpu": "nvidia", "npu": False}, {"gpu_name": "NVIDIA RTX 4090", "vram_gb": 24})["engine"] == "maya"
+assert not h.best_engine(r_map["glm53-flash"], {"ram_gb": 32, "gpu": "nvidia", "npu": False}, {"gpu_name": "NVIDIA RTX 4090", "vram_gb": 24})
 hy_asked = []
 real_ch_hy, real_hy_stdin = h.choose, h._hw.sys.stdin
 h.choose = lambda q, o, y, esc=None, notes=(), start=None: hy_asked.append((q, o)) or next(x for x in o if x.startswith("Hy4-Flash") or x.startswith("SQ-96"))

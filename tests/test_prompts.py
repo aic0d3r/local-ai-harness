@@ -117,22 +117,22 @@ assert len(gum_kwargs) == 3, gum_kwargs
 assert all("stderr" not in k and not k.get("capture_output") for k in gum_kwargs), gum_kwargs
 print("ok: gum Esc (1) goes back, gum Ctrl-C (130) quits, gum's menu reaches the terminal")
 
-# a menu past SEARCH_ROWS gets gum filter (type to search); Enter on no match asks again; menus with title rows stay gum choose
-calls, replies = [], iter(["", "option 7\n"])
+# all menus (short, long, or titled) use uniform gum choose (arrow keys, single Esc = back, real headers)
+calls, replies = [], iter(["option 7\n"])
 real_run = h.subprocess.run
 try:
     with fake(Tty()), contextlib.redirect_stdout(io.StringIO()) as buf:
         h.shutil.which = lambda c, *a, **k: "/usr/bin/gum"
         h.subprocess.run = lambda a, **k: calls.append(a) or types.SimpleNamespace(returncode=0, stdout=next(replies))
         assert h.choose("Which?", ten, False, esc=h.BACK) == "option 7"
-        assert [c[1] for c in calls] == ["filter", "filter"] and "Esc twice = back" in buf.getvalue(), (calls, buf.getvalue())
+        assert [c[1] for c in calls] == ["choose"] and "Esc = back" in buf.getvalue(), (calls, buf.getvalue())
         calls.clear(); replies = iter(["option 2\n"])
         assert h.choose("Which?", ten[:9], False) == "option 2" and calls[0][1] == "choose"
         calls.clear(); replies = iter(["option 3\n"])
         assert h.choose("Which?", ["title", *ten], False, headers=["title"]) == "option 3" and calls[0][1] == "choose"
 finally:
     h.subprocess.run = real_run
-print("ok: long menus get a search line, short or titled ones stay a plain list")
+print("ok: all menus use uniform gum choose (arrow keys, single Esc, headers)")
 
 # the config submenus return BACK instead of exiting, and write nothing when they do
 buf = io.StringIO()

@@ -64,8 +64,8 @@ stop(){
 # the same NPU choice as the existing build (the NPU build links XRT), read once: a failed link deletes osmos-serve, and the
 # rollback's rebuild must not then drop NPU support
 npu=(); ldd "$DIR/bin/osmos-serve" 2>/dev/null | grep -q xrt && npu=(NPU=1)
-build(){  # what osmos_install.py runs
-  (cd "$DIR" && git submodule update --init && make -j "${npu[@]}" && make -j serve "${npu[@]}" && make -j api "${npu[@]}") > "$1" 2>&1
+build(){  # what osmos_install.py runs; the old archive goes first: Make's `ar rcs` keeps members whose sources a release dropped (duplicate symbols at link)
+  (cd "$DIR" && rm -f lib/libosmos.a && git submodule update --init && make -j "${npu[@]}" && make -j serve "${npu[@]}" && make -j api "${npu[@]}") > "$1" 2>&1
 }
 start(){ setsid nohup bash "$START" > "$1" 2>&1 < /dev/null & }
 POLL=${OSMOS_POLL_S:-15}  # seconds between health checks (the tests use 1)
