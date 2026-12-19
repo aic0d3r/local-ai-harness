@@ -3,16 +3,22 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
-## Unreleased
+## 2.18.0 - 2026-12-19
 
-Oppi v2's tool and prompt fixes, a check-before-finish nudge for headless runs, and separate rules for daily work and leaderboard runs.
+osmos v0.32.0 Mistral 5 Nano, taint-gate bwrap containment, Maya desktop GPU sizing, and engine bumps.
 
 ### Added
+- osmos v0.32.0 support for the Mistral 5 Nano (`nemochonk-nano`) pack and `--q8-dense` overlay.
+- Maya desktop GPU support and size selector, plus `scripts/quiet-maya.py` and pinned setup model state.
+- `halogen-top`: replay mode, Strata and gufo support, vLLM v1 token parsing, and a `LIVE` all-streams/per-stream table (renaming `THROUGHPUT` to `PER REQUEST`).
 - `extensions/verify-gate.ts`: in headless runs (`pi -p`, subagents), if the agent edited source after its last test or build command, it gets one request to run a check before it ends. It stays silent in interactive sessions and in runs that already ran a check. Off switch: `VERIFY_GATE_DISABLED=1`.
 - `edit` failures name every `oldText` that is missing, with the closest lines in the file and whether only the indentation differs (ported from oppi v2).
 - Harbor runs: an optional finish gate (`HARNESS_FINISH_GATE=1`, `make_config.py --finish-gate`) that asks once for a requirement check and a review of the rest of each changed file, a fallback git identity so `git commit` works in task containers, and `make_config.py --host-network` for engines that listen on 127.0.0.1 only.
 
 ### Changed
+- Bumped defaults: halogen Qwen4 to `0.23.8` (`0.23.7` fixed concurrent sampled strict-tools crashes; `0.23.8` speeds up long-prompt prefill) and Project Maya to `v1.2.30` (`v1.2.28` through `v1.2.30`, adding dynamic auto KV up to 1M context on Mistral 5 Nano).
+- TTY dashboards, config menus, route menu, and section-header skipping in the TTY chooser.
+- Community benchmark row from `#35` synced to `data/community-bench.jsonl`, `docs/COMMUNITY-RESULTS.md`, and `docs/FACTS.md`.
 - Daily prompt (`config/APPEND_SYSTEM.md`): tests and builds run in the foreground, reads cover whole sections, and independent calls go out together. For a bug in a dependency or a fork, the agent checks for an upstream fix first and uses it, since that is the fastest route. Setup refreshes an unedited older copy of the file; an edited one stays untouched.
 - Harbor prompt (`harness_harbor/harbor-mode`): oppi v2's tool guidance, plus a rule against copying the fix from another copy of the project (pip download, site-packages, upstream repos, git history). The Harness Leaderboard scores that as a fail, and in a 6-task check every pass of both oppi and this harness had copied it. The rule stays out of the daily prompt.
 - `make_config.py` passes the context window and reply limit to every arm, plain pi included, so A/B runs compare like with like.
