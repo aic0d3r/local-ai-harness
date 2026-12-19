@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # osmos (libosmos) serving the osmos-evo pack (DeepSeek-V4.1-Flash) on osmos-api :8091, or the pack the saved model names
-# in config/profiles.json (catalog "osmos": osmos-evo-1214-s, ud-iq1_m-1214, ud-q2_k_xl-1214, osmos-evo-1214, nemochonk-nano, inkling-2-mini, inkling-2-mini-liberated, inkling-2-mini-liberated-s, osmos-evo-inkling, hy4-flash, qwen38-ud-iq3_xxs, qwen4-35b-a3b-q4). Weights (DeepSeek-1017 only): stock, or
+# in config/profiles.json (catalog "osmos": osmos-evo-1214-s, ud-iq1_m-1214, ud-q2_k_xl-1214, osmos-evo-1214, nemochonk-nano, nemochonk-flash, inkling-2-mini, inkling-2-mini-liberated, inkling-2-mini-liberated-s, osmos-evo-inkling, hy4-flash, qwen38-ud-iq3_xxs, qwen4-35b-a3b-q4). Weights (DeepSeek-1017 only): stock, or
 # abliterated = huihui-ai's UD-IQ1_M patch as an overlay (0.6 GB, the pack's own files untouched; docs/ENGINES.md#abliterated-models).
 # On DeepSeek-1214 packs (libosmos 0.30.2+), --q5k-dense (4.25 GB Q5_K dense overlay) defaults on for new osmos-evo-1214-s / ud-iq1_m-1214 / ud-q2_k_xl-1214 installs (opt-in on osmos-evo-1214) and can be toggled in ./harness config or via OSMOS_Q5K_DENSE=1|0.
-# On Mistral 5 nemochonk-nano (libosmos 0.32.0+), --q8-dense (3.10 GB Q8_0 dense overlay) defaults on for new installs and can be toggled in ./harness config or via OSMOS_Q8_DENSE=1|0.
+# On Mistral 5 nemochonk-nano (libosmos 0.32.0+), --q8-dense (3.10 GB Q8_0 dense overlay) defaults on for new installs; on nemochonk-flash (0.32.1+), --q5k-dense (10.3 GB Q5_KR dense overlay) defaults on (or opt-in --q8-dense 15.9 GB via OSMOS_Q8_DENSE=1). Both can be toggled in ./harness config or via OSMOS_Q5K_DENSE / OSMOS_Q8_DENSE=1|0.
 # osmos holds ~91 GiB of the GPU heap: one big engine at a time, stop halogen/gufo first (the wizard does).
 # The pack is laid out by libosmos's own installer, which is also what fetches, verifies and (un)sets the overlay, so
 # this launcher calls it rather than repeating that logic: `osmos_install.py <pack> --serve` builds nothing that is
@@ -121,18 +121,29 @@ serve_if_complete() {
 if [ "${1:-}" = --install ]; then
   iflags=(--models "$OSMOS_MODELS" --no-build)
   [ -n "$(npu_flags)" ] && iflags+=(--npu)
-  # new 1214-s / ud-iq1_m-1214 / ud-q2_k_xl-1214 installs default --q5k-dense on (v0.30.2+); osmos-evo-1214 stays stock dense unless opted in
+  # new 1214-s / ud-iq1_m-1214 / ud-q2_k_xl-1214 (v0.30.2+) and nemochonk-flash (v0.32.1+) installs default --q5k-dense on;
+  # new nemochonk-nano (v0.32.0+) installs default --q8-dense on. osmos_install.py accepts at most one dense overlay flag.
   q5k_p=$(q5k_dense_pref)
-  case "$PACK" in
-    osmos-evo-1214-s|ud-iq1_m-1214|ud-q2_k_xl-1214) [ "$q5k_p" != no ] && pack_has_q5k && iflags+=(--q5k-dense) ;;
-    *) [ "$q5k_p" = yes ] && pack_has_q5k && iflags+=(--q5k-dense) ;;
-  esac
-  # new nemochonk-nano installs default --q8-dense on (v0.32.0+: -3.71 GiB VRAM, faster decode, 97.6% HumanEval)
   q8_p=$(q8_dense_pref)
+  added_dense=0
   case "$PACK" in
-    nemochonk-nano) [ "$q8_p" != no ] && pack_has_q8 && iflags+=(--q8-dense) ;;
-    *) [ "$q8_p" = yes ] && pack_has_q8 && iflags+=(--q8-dense) ;;
+    osmos-evo-1214-s|ud-iq1_m-1214|ud-q2_k_xl-1214)
+      [ "$q5k_p" != no ] && pack_has_q5k && { iflags+=(--q5k-dense); added_dense=1; } ;;
+    nemochonk-flash)
+      if [ "$q5k_p" = yes ] && pack_has_q5k; then
+        iflags+=(--q5k-dense); added_dense=1
+      elif [ "$q5k_p" != no ] && ! { [ -n "${OSMOS_Q8_DENSE:-}" ] && [ "$q8_p" = yes ]; } && pack_has_q5k; then
+        iflags+=(--q5k-dense); added_dense=1
+      fi ;;
+    *)
+      [ "$q5k_p" = yes ] && pack_has_q5k && { iflags+=(--q5k-dense); added_dense=1; } ;;
   esac
+  if [ "$added_dense" = 0 ]; then
+    case "$PACK" in
+      nemochonk-nano) [ "$q8_p" != no ] && pack_has_q8 && iflags+=(--q8-dense) ;;
+      *) [ "$q8_p" = yes ] && pack_has_q8 && iflags+=(--q8-dense) ;;
+    esac
+  fi
   # re-laying out an existing pack (e.g. adding --q5k-dense): skip re-hashing hundreds of GB already on disk
   [ -f "$CFG" ] && iflags+=(--trust-size --have "$OSMOS_MODELS")
   cd "$OSMOS_DIR" && exec python3 tools/install/osmos_install.py "$PACK" "${iflags[@]}"
@@ -163,27 +174,24 @@ serve() {
   exec "$OSMOS_DIR/bin/osmos-api" --config "$run" --port "$PORT"
 }
 
-# overlay management: 1214 packs manage dense_q5k and nemochonk-nano manages dense_q8 when explicitly toggled (never stripping
-# an existing overlay when unset, so upgrades stay offline-safe); 1017 packs manage abliterated via W; other packs keep osmos.json as-is.
+# overlay management: 1214 packs manage dense_q5k, nemochonk-nano manages dense_q8, and nemochonk-flash supports both
+# dense_q5k and dense_q8 when explicitly toggled (never stripping an existing overlay when unset, so upgrades stay
+# offline-safe); 1017 packs manage abliterated via W; other packs keep osmos.json as-is.
 OVERLAY_FIELD=""
 OVERLAY_FLAG=""
 WANT_OVERLAY=""
 OVERLAY_DESC=""
-if pack_has_q5k; then
-  q5k=$(q5k_dense_pref)
-  if [ -n "$q5k" ]; then
-    OVERLAY_FIELD=dense_q5k
-    OVERLAY_FLAG=--q5k-dense
-    WANT_OVERLAY=$q5k
-    OVERLAY_DESC=$([ "$q5k" = yes ] && echo "q5k-dense" || echo "stock dense")
-  fi
-elif pack_has_q8; then
-  q8=$(q8_dense_pref)
-  if [ -n "$q8" ]; then
-    OVERLAY_FIELD=dense_q8
-    OVERLAY_FLAG=--q8-dense
-    WANT_OVERLAY=$q8
-    OVERLAY_DESC=$([ "$q8" = yes ] && echo "q8-dense" || echo "lossless dense")
+if pack_has_q5k || pack_has_q8; then
+  q5k=$(pack_has_q5k && q5k_dense_pref || true)
+  q8=$(pack_has_q8 && q8_dense_pref || true)
+  if [ "$q5k" = yes ]; then
+    OVERLAY_FIELD=dense_q5k; OVERLAY_FLAG=--q5k-dense; WANT_OVERLAY=yes; OVERLAY_DESC="q5k-dense"
+  elif [ "$q8" = yes ]; then
+    OVERLAY_FIELD=dense_q8; OVERLAY_FLAG=--q8-dense; WANT_OVERLAY=yes; OVERLAY_DESC="q8-dense"
+  elif [ "$q5k" = no ]; then
+    OVERLAY_FIELD=dense_q5k; OVERLAY_FLAG=--q5k-dense; WANT_OVERLAY=no; OVERLAY_DESC="stock dense"
+  elif [ "$q8" = no ]; then
+    OVERLAY_FIELD=dense_q8; OVERLAY_FLAG=--q8-dense; WANT_OVERLAY=no; OVERLAY_DESC="lossless dense"
   fi
 else
   case "$PACK" in
@@ -198,9 +206,24 @@ else
 fi
 
 if [ -n "$WANT_OVERLAY" ]; then
-  # already on the requested overlay state, and already laid out: nothing to rewrite
-  have_overlay=$([ "$(print_weights)" != stock ] && echo yes || echo no)
-  if [ "$WANT_OVERLAY" = "$have_overlay" ]; then
+  # already on the requested overlay state (matching the exact overlay file when switching between dense_q5k and dense_q8)
+  cur_ov=$(print_weights)
+  on_target=no
+  if [ "$WANT_OVERLAY" = no ]; then
+    [ "$cur_ov" = stock ] && on_target=yes
+  elif [ "$cur_ov" != stock ]; then
+    if [ -f "$MANIFEST" ] && python3 - "$MANIFEST" "$PACK" "$OVERLAY_FIELD" "$cur_ov" <<'PY' 2>/dev/null
+import json, os, sys
+m = json.load(open(sys.argv[1]))
+oid = m.get("packs", {}).get(sys.argv[2], {}).get(sys.argv[3])
+want = os.path.basename(m.get("files", {}).get(oid, {}).get("path", "")) if oid else ""
+sys.exit(0 if not want or os.path.basename(sys.argv[4]) == want else 1)
+PY
+    then
+      on_target=yes
+    fi
+  fi
+  if [ "$on_target" = yes ]; then
     serve_if_complete
   # a switch with the patch already on disk: set or drop osmos.json's "overlay" (and link the patch where the installer
   # would) instead of the installer, whose derived-shard check hashes the whole pack (~147 GB, minutes) and ignores
@@ -243,18 +266,23 @@ PY
     echo "osmos: switched to $OVERLAY_DESC (patch already on disk)" >&2
     serve_if_complete
   fi
-  case "$OVERLAY_FIELD" in
-    dense_q5k) patch_sz="4.25 GB" ;;
-    dense_q8)  patch_sz="3.10 GB" ;;
-    *)         patch_sz="0.6 GB" ;;
+  case "$PACK:$OVERLAY_FIELD" in
+    nemochonk-flash:dense_q5k) patch_sz="10.3 GB" ;;
+    nemochonk-flash:dense_q8)  patch_sz="15.9 GB" ;;
+    *:dense_q5k)               patch_sz="4.25 GB" ;;
+    *:dense_q8)                patch_sz="3.10 GB" ;;
+    *)                         patch_sz="0.6 GB" ;;
   esac
   echo "osmos: switching to $OVERLAY_DESC (the installer fetches the $patch_sz patch the first time)" >&2
 else
   # preserve an existing --q5k-dense or --q8-dense overlay if a missing file forces a re-layout below
-  if pack_has_q5k && [ "$(print_weights)" != stock ]; then
-    WANT_OVERLAY=yes; OVERLAY_FLAG=--q5k-dense
-  elif pack_has_q8 && [ "$(print_weights)" != stock ]; then
-    WANT_OVERLAY=yes; OVERLAY_FLAG=--q8-dense
+  cur_ov=$(print_weights)
+  if [ "$cur_ov" != stock ]; then
+    if pack_has_q5k && [[ "$cur_ov" != *q8* ]]; then
+      WANT_OVERLAY=yes; OVERLAY_FLAG=--q5k-dense
+    elif pack_has_q8; then
+      WANT_OVERLAY=yes; OVERLAY_FLAG=--q8-dense
+    fi
   fi
   serve_if_complete
 fi

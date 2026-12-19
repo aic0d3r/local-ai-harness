@@ -19,7 +19,7 @@ def choices_items(eng=None):
     # the weights answer means nothing to a model without an abliterated build (Qwen3.6, Inkling off CIRU)
     weights = [] if ink and not common.has_abl(eng, cm) or eng in ("halogen", "gufo", "strata", "llamacpp", "maya") and not common.has_abl(eng, common.engine_model(eng)) else [f"weights {common.weights_pref()}"]
     preset = [f"preset {common.ciru_preset()}"] if eng and common.ciru_preset_switch(eng) else []
-    q5k = [f"q5k-dense {'on' if osmos_q5k_dense_on(cm) else 'off'}"] if eng == "osmos" and cm.startswith("deepseek-1214") else []
+    q5k = [f"q5k-dense {'on' if osmos_q5k_dense_on(cm) else 'off'}"] if eng == "osmos" and (cm.startswith("deepseek-1214") or cm == "mistral-5-flash") else []
     q8 = [f"q8-dense {'on' if osmos_q8_dense_on(cm) else 'off'}"] if eng == "osmos" and cm == "mistral-5-nano" else []
     abl = [f"ablation {'on' if common.maya_ablation_on(_hw.menu_model(eng)) else 'off'}"] if eng == "maya" and common.maya_supports_ablation(_hw.menu_model(eng)) else []
     return [f"model {model}", *weights, *abl, *preset, *q5k, *q8, f"sidecar {'on' if common.sidecar_on(eng) else 'off'}",
@@ -43,7 +43,7 @@ def osmos_fill_preset():
     return v if v in ("default", "tight") else "default"
 
 
-Q5K_DEFAULT_MODELS = ("deepseek-1214-s", "deepseek-1214-ud", "deepseek-1214-ud-q2")  # evo-1214 regresses greedy/agent decode with --q5k-dense (libosmos v0.30.2)
+Q5K_DEFAULT_MODELS = ("deepseek-1214-s", "deepseek-1214-ud", "deepseek-1214-ud-q2", "mistral-5-flash")  # evo-1214 regresses greedy/agent decode with --q5k-dense (libosmos v0.30.2)
 Q8_DEFAULT_MODELS = ("mistral-5-nano",)
 
 
@@ -301,8 +301,11 @@ def _config_menu():
                 run_val = run_val.replace(f"{ename} ", f"{ename} {rv} ", 1)
         upd_desc = (("update available · never installs" if newer else ("up to date · never installs" if newer_known or not check_upd else "checking… · never installs"))
                     if upd == "1" else "never installs")
-        q5k_1214 = eng == "osmos" and _hw.menu_model("osmos").startswith("deepseek-1214")
-        q5k_on = osmos_q5k_dense_on(_hw.menu_model("osmos")) if q5k_1214 else False
+        q5k_model = _hw.menu_model("osmos") if eng == "osmos" else ""
+        q5k_1214 = q5k_model.startswith("deepseek-1214") or q5k_model == "mistral-5-flash"
+        q5k_on = osmos_q5k_dense_on(q5k_model) if q5k_1214 else False
+        q5k_desc = ("Q5_K dense overlay (-18.3 GiB, +45-72% decode, 10.3 GB)" if q5k_model == "mistral-5-flash"
+                    else "Q5_K dense overlay (-0.8 GiB, +7-10% decode, 4.25 GB)")
         q8_m5 = eng == "osmos" and _hw.menu_model("osmos") == "mistral-5-nano"
         q8_on = osmos_q8_dense_on(_hw.menu_model("osmos")) if q8_m5 else False
         may_abl = eng == "maya" and common.maya_supports_ablation(_hw.menu_model("maya"))
@@ -334,7 +337,7 @@ def _config_menu():
             ("update", "update check", "on" if upd == "1" else "off", upd_desc),
             ("share", "bench sharing", "off" if benchmarks.share_pref() == "0" else "ask", "offer to post probe speeds"),
             *([("osmos-budget", "osmos memory", *osmos_budget_row())] if eng == "osmos" else []),
-            *([("osmos-q5k-dense", "q5k-dense", "on" if q5k_on else "off", "Q5_K dense overlay (-0.8 GiB, +7-10% decode, 4.25 GB)")] if q5k_1214 else []),
+            *([("osmos-q5k-dense", "q5k-dense", "on" if q5k_on else "off", q5k_desc)] if q5k_1214 else []),
             *([("osmos-q8-dense", "q8-dense", "on" if q8_on else "off", "Q8_0 dense overlay (-3.7 GiB, +19% decode, 3.10 GB)")] if q8_m5 else [])],
             "upkeep": [
             *([("upgrade", "upgrade", newer.split(" · ")[0], "restarts, rolls back on failure")] if newer else []),
@@ -615,10 +618,12 @@ def _config_menu():
             common.jput(common.EXTRAS, st)
             if new_on:
                 have = upkeep.engine_have("osmos")
-                need_note = f" (needs osmos 0.30.2+, you have {have or '?'})" if (upkeep._ver(have) or ("v", ())) < upkeep._ver("0.30.2") else ""
-                status = ("ok", f"q5k-dense on · next start (fetches 4.25 GB patch once){need_note}")
+                min_v, sz = ("0.32.1", "10.3 GB") if q5k_model == "mistral-5-flash" else ("0.30.2", "4.25 GB")
+                need_note = f" (needs osmos {min_v}+, you have {have or '?'})" if (upkeep._ver(have) or ("v", ())) < upkeep._ver(min_v) else ""
+                status = ("ok", f"q5k-dense on · next start (fetches {sz} patch once){need_note}")
             else:
-                status = ("ok", "q5k-dense off · stock Q8/Q6 dense weights on next start")
+                stock_lbl = "lossless BF16 dense weights" if q5k_model == "mistral-5-flash" else "stock Q8/Q6 dense weights"
+                status = ("ok", f"q5k-dense off · {stock_lbl} on next start")
         elif k == "osmos-q8-dense":
             st = common.jget(common.EXTRAS, {})
             new_on = not q8_on
@@ -670,7 +675,7 @@ def _config_menu():
             forget("ver", "title", "pins", "live", "reclaim", "wf")
         elif k in ("running", "sidecar", "vision", "ciru-preset"):
             forget("live", "reclaim")
-        elif k == "osmos-q5k-dense":
+        elif k in ("osmos-q5k-dense", "osmos-q8-dense"):
             forget("reclaim", "wf")
         elif k == "prune":
             forget("reclaim")
