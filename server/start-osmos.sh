@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # osmos (libosmos) serving the osmos-evo pack (DeepSeek-V4.1-Flash) on osmos-api :8091, or the pack the saved model names
-# in config/profiles.json (catalog "osmos": osmos-evo-1214-s, ud-iq1_m-1214, ud-q2_k_xl-1214, osmos-evo-1214, nemochonk-nano, nemochonk-flash, inkling-2-mini, inkling-2-mini-liberated, inkling-2-mini-liberated-s, osmos-evo-inkling, hy4-flash, qwen38-ud-iq3_xxs, qwen4-35b-a3b-q4). Weights (DeepSeek-1017 only): stock, or
+# in config/profiles.json (catalog "osmos": osmos-evo-1214-s, ud-iq1_m-1214, ud-q2_k_xl-1214, osmos-evo-1214, nemochonk-nano, nemochonk-flash, muse-glimmer-1.5, inkling-2-mini, inkling-2-mini-liberated, inkling-2-mini-liberated-s, osmos-evo-inkling, hy4-flash, qwen38-ud-iq3_xxs, qwen4-35b-a3b-q4). Weights (DeepSeek-1017 only): stock, or
 # abliterated = huihui-ai's UD-IQ1_M patch as an overlay (0.6 GB, the pack's own files untouched; docs/ENGINES.md#abliterated-models).
 # On DeepSeek-1214 packs (libosmos 0.30.2+), --q5k-dense (4.25 GB Q5_K dense overlay) defaults on for new osmos-evo-1214-s / ud-iq1_m-1214 / ud-q2_k_xl-1214 installs (opt-in on osmos-evo-1214) and can be toggled in ./harness config or via OSMOS_Q5K_DENSE=1|0.
 # On Mistral 5 nemochonk-nano (libosmos 0.32.0+), --q8-dense (3.10 GB Q8_0 dense overlay) defaults on for new installs; on nemochonk-flash (0.32.1+), --q5k-dense (10.3 GB Q5_KR dense overlay) defaults on (or opt-in --q8-dense 15.9 GB via OSMOS_Q8_DENSE=1). Both can be toggled in ./harness config or via OSMOS_Q5K_DENSE / OSMOS_Q8_DENSE=1|0.
@@ -21,7 +21,7 @@ CFG=$OSMOS_MODELS/$PACK/osmos.json
 # the wizard's saved answer (stock|abliterated); OSMOS_WEIGHTS overrides it. --print-weights only reports.
 WEIGHTS="${OSMOS_WEIGHTS:-$(cat "$AGENT_DIR/harness-weights" 2>/dev/null)}"
 WEIGHTS=${WEIGHTS:-stock}
-case "$PACK" in *inkling*|qwen38*|qwen4*|hy4*|*-1214*|nemochonk*) WEIGHTS=stock ;; esac  # the weights answer is DeepSeek-1017's (other packs ignore it)
+case "$PACK" in *inkling*|qwen38*|qwen4*|hy4*|*-1214*|nemochonk*|muse-glimmer*) WEIGHTS=stock ;; esac  # the weights answer is DeepSeek-1017's (other packs ignore it)
 MANIFEST=$OSMOS_DIR/tools/install/packs.json
 
 # explicit q5k-dense preference: OSMOS_Q5K_DENSE=1|0|on|off|true|false, else harness-extras.json's osmos_q5k_dense; empty = unset
@@ -195,7 +195,7 @@ if pack_has_q5k || pack_has_q8; then
   fi
 else
   case "$PACK" in
-    *inkling*|qwen38*|qwen4*|hy4*|*-1214*|nemochonk*) ;;  # no managed overlay on this pack/checkout: preserve osmos.json as-is
+    *inkling*|qwen38*|qwen4*|hy4*|*-1214*|nemochonk*|muse-glimmer*) ;;  # no managed overlay on this pack/checkout: preserve osmos.json as-is
     *)
       OVERLAY_FIELD=overlay
       OVERLAY_FLAG=--abliterated

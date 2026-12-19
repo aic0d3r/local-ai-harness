@@ -512,7 +512,7 @@ assert pack() == "osmos-evo"
 open(f"{ink_agent}/harness-model", "w").write("inkling2-mini\n")
 assert pack() == "inkling-2-mini" and pack(OSMOS_PACK="osmos-evo-1017") == "osmos-evo-1017"
 # the other packs the catalog names: Flash-Next fully in GPU memory, the small liberated Inkling
-for mid, want in (("flash-next-ud-iq3_xxs", "qwen38-ud-iq3_xxs"), ("qwen4-q4", "qwen4-35b-a3b-q4"), ("deepseek-1214-s", "osmos-evo-1214-s"), ("deepseek-1214-ud", "ud-iq1_m-1214"), ("deepseek-1214-ud-q2", "ud-q2_k_xl-1214"), ("deepseek-1214", "osmos-evo-1214"), ("mistral-5-nano", "nemochonk-nano"), ("mistral-5-flash", "nemochonk-flash"), ("inkling2-mini-liberated", "inkling-2-mini-liberated"), ("inkling2-mini-liberated-s", "inkling-2-mini-liberated-s"), ("inkling2-small", "osmos-evo-inkling"), ("qwen36-q4", "osmos-evo")):
+for mid, want in (("flash-next-ud-iq3_xxs", "qwen38-ud-iq3_xxs"), ("qwen4-q4", "qwen4-35b-a3b-q4"), ("deepseek-1214-s", "osmos-evo-1214-s"), ("deepseek-1214-ud", "ud-iq1_m-1214"), ("deepseek-1214-ud-q2", "ud-q2_k_xl-1214"), ("deepseek-1214", "osmos-evo-1214"), ("mistral-5-nano", "nemochonk-nano"), ("mistral-5-flash", "nemochonk-flash"), ("muse-glimmer-1.5", "muse-glimmer-1.5"), ("inkling2-mini-liberated", "inkling-2-mini-liberated"), ("inkling2-mini-liberated-s", "inkling-2-mini-liberated-s"), ("inkling2-small", "osmos-evo-inkling"), ("qwen36-q4", "osmos-evo")):
     open(f"{ink_agent}/harness-model", "w").write(mid + "\n")
     assert pack() == want, (mid, pack())
 # DeepSeek-1214 packs have no abliterated overlay: start-osmos.sh preserves an existing --q5k-dense overlay even when
@@ -618,6 +618,14 @@ _rm5fq8 = subprocess.run(["bash", so], capture_output=True, text=True, env=dict(
 assert _rm5fq8.returncode == 0 and _rm5fq8.stdout.startswith("served:--config ") and json.load(open(_cfgm5f)).get("overlay") == _fq8_link, (_rm5fq8.stdout, _rm5fq8.stderr)
 _rm5fq5 = subprocess.run(["bash", so], capture_output=True, text=True, env=dict(_envm5f, OSMOS_Q5K_DENSE="1"))
 assert _rm5fq5.returncode == 0 and _rm5fq5.stdout.startswith("served:--config ") and json.load(open(_cfgm5f)).get("overlay") == _fq5_link, (_rm5fq5.stdout, _rm5fq5.stderr)
+# Meta Muse-Glimmer-1.5: stock weights only (ignores harness-weights=abliterated)
+os.makedirs(f"{d1214_root}/models/muse-glimmer-1.5", exist_ok=True)
+open(f"{d1214_root}/models/muse-glimmer-1.5/m.gguf", "w").write("x")
+open(f"{d1214_root}/models/muse-glimmer-1.5/d.gguf", "w").write("x")
+_cfgmg = f"{d1214_root}/models/muse-glimmer-1.5/osmos.json"
+open(_cfgmg, "w").write(json.dumps({"model": f"{d1214_root}/models/muse-glimmer-1.5/m.gguf", "drafter": f"{d1214_root}/models/muse-glimmer-1.5/d.gguf"}))
+_rmg = subprocess.run(["bash", so], capture_output=True, text=True, env=dict(_envm5, OSMOS_PACK="muse-glimmer-1.5"))
+assert _rmg.returncode == 0 and _rmg.stdout.startswith("served:--config ") and "overlay" not in json.load(open(_cfgmg)), (_rmg.stdout, _rmg.stderr)
 # config_menu.osmos_q5k_dense_on and ask_osmos_q5k: reads installed osmos.json when unset, prompts once on 0.30.2+ (or upgrading to it)
 import config_menu as _cm
 _old_om, _old_ex = os.environ.get("OSMOS_MODELS"), h.common.EXTRAS
@@ -681,6 +689,7 @@ assert h.catalog_id("osmos-ud-q2_k_xl-1214") == "deepseek-1214-ud-q2" and h.engi
 assert h.catalog_id("osmos-osmos-evo-1214") == "deepseek-1214" and h.engine_title("osmos", "osmos-osmos-evo-1214") == "osmos · DeepSeek-V4.1-1214, evo"
 assert h.catalog_id("osmos-nemochonk-nano") == "mistral-5-nano" and h.engine_title("osmos", "osmos-nemochonk-nano") == "osmos · Mistral 5 Nano"
 assert h.catalog_id("osmos-nemochonk-flash") == "mistral-5-flash" and h.engine_title("osmos", "osmos-nemochonk-flash") == "osmos · Mistral 5 Flash"
+assert h.catalog_id("osmos-muse-glimmer-1.5") == "muse-glimmer-1.5" and h.engine_title("osmos", "osmos-muse-glimmer-1.5") == "osmos · Muse-Glimmer-1.5-30B"
 assert h.engine_title("osmos", "osmos-osmos-evo") == "osmos · DeepSeek-V4.1-Flash (osmos-evo)"
 assert h.entries.model_profile("osmos-inkling-2-mini", h.PROFILES)["compat"] == {"thinkingFormat": "openai"}  # not DeepSeek's profile
 real_model = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else "qwen38-27b\n"

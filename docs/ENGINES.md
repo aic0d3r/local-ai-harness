@@ -28,6 +28,7 @@ llama.cpp).
 Flash-Next: halogen (NPU + 110 GB RAM) > gufo > Strata > osmos (110 GB RAM, its 512K pack; reported, so after the measured ones); Qwen4-35B-A3B: halogen (NPU) > CIRU (110 GB RAM) > gufo > osmos > Strata > strix-llama.cpp (all reported; once `./harness tune` has measured them, the fastest goes first); Qwen3.6-35B-A3B: strix-llama.cpp > Strata; Qwen3.8-27B: gufo (DFlash2 draft); DeepSeek-V4.1-Flash: osmos;
 Hy4-Flash: osmos (110 GB RAM, measured) > Strata (`SQ-64`/`SQ-96`/`SQ-128`, reported); GLM-5.3-Flash: Kyojin (110 GB RAM, reported);
 Mistral 5 Nano: osmos (64 GB+ RAM, `nemochonk-nano`, 1M ctx, reported); Mistral 5 Flash: osmos (64 GB+ RAM, `nemochonk-flash`, 422B streamed, 1M ctx, reported);
+Muse-Glimmer-1.5-30B: osmos (32 GB+ RAM, `muse-glimmer-1.5`, 1M ctx, DFlash-2, reported);
 Inkling 2 Mini: CIRU > osmos > Strata > gufo (gufo reported, the rest measured here); Flint: strix-llama.cpp > halogen's preview (both reported; halogen's wiring untested); Ornith: strix-llama.cpp > Strata; Tess 4.5: CIRU; Inkling 2 Small: osmos (all reported).
 The 27B order is measured here (2026-11-18, `bench-v1`, UD-Q4_K_XL + DFlash2, 262k ctx, back to back): gufo 0.32.0 decodes
 40.2 t/s code / 30.2 prose / 28.0 at 8K / 21.6 at 32K and prefills 453-464 (401 at 32K); halo-box llama.cpp with
@@ -281,6 +282,16 @@ Both packs use stock weights only, and `config/profiles.json` (`models.nemochonk
 `min_p 0.005`. Libosmos v0.32.2 adds `-no-pie` to `HIP_RUNPATH` in `Makefile` so HIP binaries link cleanly under ROCm 10.x /
 TheRock clang as well as ROCm 7.x, and accepts loopback `Host` headers (`localhost`, `127.0.0.1`, `[::1]`) on any valid port
 `1..65535` behind local reverse proxies such as `llama-swap` while keeping DNS rebinding and `Origin`/CSRF protections.
+
+For **Meta Muse-Glimmer-1.5-30B** (libosmos v0.33.0+, `muse-glimmer` architecture, `muse-glimmer-1.5` pack, Apache 2.0),
+libosmos pins Meta's official GGUFs directly by SHA-256 (`15.7 GB` INT4-QAT `Q4_K` trunk repacked in-place to tiled `FQ4`
+for native `gfx1151` `W4A8` with `--no-int8` fallback + `1.88 GB` DFlash-2 `B=16` drafter + opt-in `1.66 GB` `--vision`
+ViT-G/14 `mmproj`), paired with hybrid 39× SWA-2048 `F16` + 13× Global NoPE paged `Q4_1` KV (`4.06 GiB` at 1M context). It
+fits 100% all-resident at 1M context in `25.0 GiB` drafted (`21.8 GiB` plain); libosmos v0.33.0 reports `99.2 t/s` greedy /
+`88.0 t/s` sampled session decode (`137.0 t/s` S=8, `614 / 366 / 271 t/s` prefill at 4K / 128K / 256K, `98.0%` GSM8K-100,
+`92.1%` HumanEval-164). Stock weights only; `muse-glimmer-1.5` always reasons under its Harmony ATEM dialect (`low`, `medium`,
+`high`, `xhigh` — `none` is rejected), so `config/profiles.json` (`models.muse-glimmer`) maps those four levels (`off`/`max`
+null) and sends `temperature 1.0`, `top_p 0.95`, `top_k 64`.
 
 **Measuring.** `./harness tune` is the quick subset of `bench` (same prompts and code path): 3 short-code decodes and one 8K cold prefill,
 medians, `protocol: bench-v1`. It is still short-code decode at near-zero context, so compare it only with `bench` cells, not with the battery or other projects'. `./harness bench` is the fixed protocol (`bench-v1`: warm-up, 3 runs, median and spread; cold prefill

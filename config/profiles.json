@@ -202,6 +202,13 @@
       "engines": [
         {"engine": "osmos", "min_ram_gb": 64, "reported": true, "why": "~11.7 t/s session decode (12.7 t/s S=4 plain, 188.1 t/s 6K TTFT) with --q5k-dense Q5_KR (265 GB, 40.9 GiB min RAM, 42.4% resident at 108 GiB; --q8-dense 9.9 t/s; lossless 6.8 t/s), nemochonk-flash (libosmos v0.32.1+, Strix Halo 128 GB; reported, not measured here)"}
       ]
+    },
+    "muse-glimmer": {
+      "label": "Muse-Glimmer-1.5-30B (Meta dense 30B INT4-QAT, W4A8, 1M context, DFlash-2, Apache 2.0)",
+      "model": "muse-glimmer-1.5",
+      "engines": [
+        {"engine": "osmos", "min_ram_gb": 32, "reported": true, "why": "~99.2 t/s greedy / 88.0 t/s sampled session decode (137.0 t/s at S=8, 98.0% GSM8K, 92.1% HumanEval) and 614 / 366 / 271 t/s prefill (4K / 128K / 256K) in 25.0 GiB all-resident at 1M ctx (DFlash-2 B=16, Q4_1 global KV), muse-glimmer-1.5 (libosmos v0.33.0+, Strix Halo 128 GB; reported, not measured here)"}
+      ]
     }
   },
   "recommend": {
@@ -257,6 +264,7 @@
     "deepseek-1214-maya-xs": { "label": "DeepSeek-V4.1-Flash-1214, Maya-XS / Maya-S / Maya-M (DeepSeek-V4.1-Flash-1214-Maya-GGUF: XS 283 GB / ~121 GB memory, S 316 GB / ~154 GB memory from 192 GB VRAM+RAM, M 338 GB / ~177 GB memory from 224 GB VRAM+RAM, n-gram tables on SSD, 1M ctx; Maya v1.2.23+ for M)", "tags": {"maya": "1214, ~121 GB, 1M"}, "engines": ["maya"], "served": ["maya-deepseek-1214-maya-xs", "maya-deepseek-1214-maya-s", "maya-deepseek-1214-maya-m"], "maya": "deepseek-1214-maya-xs", "maya_cfg": "maya-deepseek-1214-maya-xs.json", "maya_opts": [{"id": "deepseek-1214-maya-xs", "cfg": "maya-deepseek-1214-maya-xs.json", "label": "Maya-XS", "gb": 283, "min_gb": 0}, {"id": "deepseek-1214-maya-s", "cfg": "maya-deepseek-1214-maya-s.json", "label": "Maya-S", "gb": 316, "min_gb": 192}, {"id": "deepseek-1214-maya-m", "cfg": "maya-deepseek-1214-maya-m.json", "label": "Maya-M", "gb": 338, "min_gb": 224}], "ctx": 1048576, "download_gb": 283, "min_ram_gb": 110 },
     "mistral-5-nano": { "label": "Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview, 95B MoE, 7B active, 1M ctx, MTP; osmos 0.32+: nemochonk-nano, 58.5 GB lossless + 3.1 GB --q8-dense, 59.8-62.4 GiB all-resident, ~64.8 t/s session / 130.0 t/s S=8, 97.6% HumanEval; Maya: Maya-S 42 GB, Maya-M 49 GB from 56 GB, or lossless Maya-L 63 GB from 72 GB VRAM+RAM, vision; Maya v1.2.26+ for S)", "tags": {"maya": "95B, 1M, vision, MTP", "osmos": "95B, 1M, MTP"}, "engines": ["maya", "osmos"], "osmos": "nemochonk-nano", "osmos_min": "0.32.0", "osmos_gb": 62, "served": ["maya-nemochonk-maya-l", "maya-nemochonk-maya-m", "maya-nemochonk-maya-s", "maya-nemochonk"], "maya": "nemochonk-maya-l", "maya_cfg": "maya-nemochonk-maya-l.json", "maya_opts": [{"id": "nemochonk-maya-s", "cfg": "maya-nemochonk-maya-s.json", "label": "Maya-S", "gb": 42, "min_gb": 0}, {"id": "nemochonk-maya-m", "cfg": "maya-nemochonk-maya-m.json", "label": "Maya-M", "gb": 49, "min_gb": 56}, {"id": "nemochonk-maya-l", "cfg": "maya-nemochonk-maya-l.json", "label": "Maya-L", "gb": 63, "min_gb": 72}], "ctx": 1048576, "download_gb": 63 },
     "mistral-5-flash": { "label": "Mistral 5 Flash (NemoChonk-Flash-422B-A24B-Preview, 422B MoE, 24B active, 1M ctx, MTP, streams from SSD; osmos 0.32.1+: nemochonk-flash, 255 GB lossless + 10.3 GB --q5k-dense Q5_KR or 15.9 GB --q8-dense, 40.9-58.9 GiB min RAM, ~11.7 t/s session / 188 t/s TTFT with --q5k-dense)", "tags": {"osmos": "422B, 1M, from SSD"}, "engines": ["osmos"], "osmos": "nemochonk-flash", "osmos_min": "0.32.1", "osmos_gb": 266, "ctx": 1048576, "download_gb": 266, "min_ram_gb": 64 },
+    "muse-glimmer-1.5": { "label": "Muse-Glimmer-1.5-30B (Meta dense 30B INT4-QAT, Apache 2.0, 1M ctx, DFlash-2 B=16, ViT-G/14 --vision; osmos 0.33.0+: muse-glimmer-1.5, 17.6 GB + optional 1.7 GB vision, 25.0 GiB all-resident at 1M ctx, ~99.2 t/s greedy / 88.0 t/s sampled session, 137.0 t/s S=8, 98.0% GSM8K)", "tags": {"osmos": "30B dense, 1M, DFlash2"}, "engines": ["osmos"], "osmos": "muse-glimmer-1.5", "osmos_min": "0.33.0", "osmos_gb": 18, "ctx": 1048576, "download_gb": 18, "min_ram_gb": 32 },
     "minimax-m3.1-flash": { "label": "MiniMax-M3.1-Flash (428B MoE; Maya-XS 93 GB, ~128 GB memory, 1M ctx, vision)", "tags": {"maya": "1M, vision"}, "engines": ["maya"], "served": ["maya-minimax-maya-xs", "maya-minimax-maya-s"], "maya": "minimax-maya-xs", "maya_cfg": "maya-minimax-maya-xs.json", "maya_opts": [{"id": "minimax-maya-xs", "cfg": "maya-minimax-maya-xs.json", "label": "Maya-XS", "gb": 93, "min_gb": 0}, {"id": "minimax-maya-s", "cfg": "maya-minimax-maya-s.json", "label": "Maya-S", "gb": 122, "min_gb": 160}], "ctx": 1048576, "download_gb": 93 },
     "ling-3.2-air-maya-s": { "label": "Ling-3.2-air (128B MoE; Maya-S 36.9 GB, 262K ctx, vision; Maya v1.2.19+)", "tags": {"maya": "262K, vision"}, "engines": ["maya"], "served": ["maya-ling-3.2-air-maya-s", "maya-ling-3.2-air-maya-m", "maya-ling-3.2-air-maya-l"], "maya": "ling-3.2-air-maya-s", "maya_cfg": "maya-ling-3.2-air-maya-s.json", "maya_opts": [{"id": "ling-3.2-air-maya-s", "cfg": "maya-ling-3.2-air-maya-s.json", "label": "Maya-S", "gb": 37, "min_gb": 0}, {"id": "ling-3.2-air-maya-m", "cfg": "maya-ling-3.2-air-maya-m.json", "label": "Maya-M", "gb": 46, "min_gb": 56}, {"id": "ling-3.2-air-maya-l", "cfg": "maya-ling-3.2-air-maya-l.json", "label": "Maya-L", "gb": 59, "min_gb": 68}], "ctx": 262144, "download_gb": 37 },
     "qwen38-27b": { "label": "Qwen3.8 27B dense, UD-Q4_K_XL (+ DFlash2 draft; gufo, Strix Halo; 16.4 GiB target, the faster one)", "engines": ["gufo"], "download_gb": 20 },
@@ -349,6 +357,13 @@
       "compat": { "thinkingFormat": "openai" },
       "thinkingLevelMap": { "off": "none", "minimal": null, "low": "low", "medium": null, "high": "high", "xhigh": null, "max": "max" },
       "samplingParams": { "temperature": 1.0, "top_p": 1.0, "min_p": 0.005 }
+    },
+    "muse-glimmer": {
+      "match": "muse-glimmer",
+      "reasoning": true,
+      "compat": { "thinkingFormat": "openai" },
+      "thinkingLevelMap": { "off": null, "minimal": null, "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": null },
+      "samplingParams": { "temperature": 1.0, "top_p": 0.95, "top_k": 64 }
     },
     "osmos-deepseek": {
    "match": "osmos-",
