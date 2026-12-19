@@ -3,6 +3,13 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## 2.18.1 - 2026-12-19
+
+Fix the pinned Qwen4-35B-A3B HT4 Hugging Face revision in `server/start-halogen.sh`.
+
+### Fixed
+- `server/start-halogen.sh`: updated `QWEN4_REV` from the truncated 39-character SHA (`fd1c9c83f45e645564ea18b8c51ad33f199d89d`) to `56e6986268e809345f2cb909233c228f3062c40a` for `peonist-ai/halogen-qwen4-35b-a3b-ht4`.
+
 ## 2.18.0 - 2026-12-19
 
 osmos v0.32.0 Mistral 5 Nano, taint-gate bwrap containment, Maya desktop GPU sizing, and engine bumps.
