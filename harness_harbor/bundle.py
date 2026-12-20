@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shlex
+import tomllib
 from pathlib import Path, PurePosixPath
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -51,6 +52,15 @@ PASSTHROUGH_ENV: tuple[str, ...] = (
 
 def build_extension_flags(remote_root: PurePosixPath = REMOTE_ROOT) -> str:
     return " ".join(f"--extension {shlex.quote((remote_root / ep).as_posix())}" for ep in EXTENSION_ENTRYPOINTS)
+
+
+def task_agent_timeout(task_toml: Path) -> float | None:
+    """[agent].timeout_sec from a Harbor task.toml: Harbor (0.30) keeps the trial timeout to itself."""
+    try:
+        value = tomllib.loads(task_toml.read_text(encoding="utf-8")).get("agent", {}).get("timeout_sec")
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+    return float(value) if isinstance(value, (int, float)) and value > 0 else None
 
 
 def merge_agent_env(overrides: dict[str, str | None], trial_timeout_s: float | int | None = None) -> dict[str, str]:

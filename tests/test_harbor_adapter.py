@@ -39,6 +39,18 @@ def test_flags_and_env_merging() -> None:
     env_override = bundle.merge_agent_env({"HARNESS_TRIAL_TIMEOUT_S": "600"}, trial_timeout_s=900)
     assert env_override["HARNESS_TRIAL_TIMEOUT_S"] == "600"
 
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        toml = Path(tmp) / "task.toml"
+        toml.write_text('[verifier]\ntimeout_sec = 60.0\n[agent]\ntimeout_sec = 1800.0\n')
+        assert bundle.task_agent_timeout(toml) == 1800.0
+        toml.write_text("[agent]\n")
+        assert bundle.task_agent_timeout(toml) is None
+        toml.write_text("not = = toml")
+        assert bundle.task_agent_timeout(toml) is None
+        assert bundle.task_agent_timeout(Path(tmp) / "missing.toml") is None
+
 
 def test_mixin_with_mocked_harbor() -> None:
     # Install minimal stub `harbor` modules so agent.py can be imported without the harbor package.
@@ -48,7 +60,6 @@ def test_mixin_with_mocked_harbor() -> None:
             self.uploaded: list[str] = []
             self.root_cmds: list[str] = []
             self.agent_calls: list[tuple[str, dict | None]] = []
-            self.timeout_sec = 1200
 
         def _get_env(self, k: str) -> str | None:
             return self._env.get(k)
@@ -108,7 +119,12 @@ def test_mixin_with_mocked_harbor() -> None:
         assert a.name() == "local-ai-harness"
         asyncio.run(a.install(object()))
         assert any("semble" in cmd for cmd, _ in a.agent_calls)
-        asyncio.run(a.run("fix bug", object(), object()))
+        import tempfile
+
+        # real Harbor sets no timeout on the agent: it must come from <task>/task.toml next to environment/
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "task.toml").write_text("[agent]\ntimeout_sec = 1200.0\n")
+            asyncio.run(a.run("fix bug", types.SimpleNamespace(environment_dir=Path(tmp) / "environment"), object()))
         assert len(a.uploaded) == len(bundle.BUNDLE_FILES)
         pi_call = [c for c in a.agent_calls if "pi --print" in c[0]][0]
         assert "--extension /tmp/local-ai-harness/harbor-mode/index.ts" in pi_call[0]
@@ -140,7 +156,7 @@ def test_make_config() -> None:
         attempts=2,
         concurrent=4,
         timeout_multiplier=1.0,
-        trial_timeout=900,
+        trial_timeout=None,
         jobs_dir="jobs",
         finish_gate=False,
         host_network=False,
@@ -149,7 +165,9 @@ def test_make_config() -> None:
     cfg = make_config.build_config(ns)
     assert len(cfg["agents"]) == 2
     assert cfg["agents"][1]["import_path"] == "harness_harbor:LocalAiHarness"
-    assert cfg["agents"][1]["env"]["HARNESS_TRIAL_TIMEOUT_S"] == "900"
+    assert "HARNESS_TRIAL_TIMEOUT_S" not in cfg["agents"][1]["env"]  # read per task by the agent
+    ns.trial_timeout = 900
+    assert make_config.build_config(ns)["agents"][1]["env"]["HARNESS_TRIAL_TIMEOUT_S"] == "900"
     assert "HARNESS_FINISH_GATE" not in cfg["agents"][1]["env"]
     assert cfg["agents"][0]["kwargs"]["context_window"] == 131072  # plain pi gets the window too
     assert cfg["environment"] == {"type": "docker"}

@@ -90,7 +90,8 @@ def main() -> None:
     p.add_argument("--attempts", type=int, default=1)
     p.add_argument("--concurrent", type=int, default=4)
     p.add_argument("--timeout-multiplier", type=float, default=1.0)
-    p.add_argument("--trial-timeout", type=int, default=900, help="HARNESS_TRIAL_TIMEOUT_S for 75%%/90%% budget notices")
+    p.add_argument("--trial-timeout", type=int, default=None,
+                   help="HARNESS_TRIAL_TIMEOUT_S for the 75%%/90%% budget notices (default: each task's [agent].timeout_sec)")
     p.add_argument("--jobs-dir", default="harness_harbor/jobs")
     p.add_argument("--finish-gate", action="store_true", help="local-ai-harness: HARNESS_FINISH_GATE=1 (one requirement check before it ends)")
     p.add_argument("--host-network", action="store_true", help="run task containers on the host network (use --base-url http://127.0.0.1:PORT/v1)")

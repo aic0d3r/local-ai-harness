@@ -11,6 +11,7 @@ and best-effort pre-installs `semble` + caches its 1.1 MB model2vec embedding ta
 from __future__ import annotations
 
 import shlex
+from pathlib import Path
 from typing import Any
 
 from harbor.agents.installed.pi import Pi
@@ -24,6 +25,7 @@ from .bundle import (
     build_extension_flags,
     merge_agent_env,
     semble_install_command,
+    task_agent_timeout,
 )
 
 
@@ -32,6 +34,10 @@ class LocalAiHarnessMixin:
     and prepends `--extension` flags before any `--`."""
 
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
+        # Harbor never gives the agent its timeout; the task's environment/ dir sits next to task.toml.
+        # shortcut: ignores a job's agent_timeout_multiplier/override, set HARNESS_TRIAL_TIMEOUT_S when those differ
+        env_dir = getattr(environment, "environment_dir", None)
+        self._harness_trial_timeout = task_agent_timeout(Path(env_dir).parent / "task.toml") if env_dir else None
         dirs = sorted({(REMOTE_ROOT / rel).parent.as_posix() for _, rel in BUNDLE_FILES})
         mkdir_cmd = "mkdir -p " + " ".join(shlex.quote(d) for d in dirs) + f" && chmod -R a+rX {shlex.quote(REMOTE_ROOT.as_posix())}"
         await self.exec_as_root(environment, command=mkdir_cmd)  # type: ignore[attr-defined]
@@ -51,8 +57,7 @@ class LocalAiHarnessMixin:
 
     def harness_env(self) -> dict[str, str]:
         overrides = {k: self._get_env(k) for k in PASSTHROUGH_ENV}  # type: ignore[attr-defined]
-        trial_timeout = getattr(self, "timeout_sec", None) or getattr(self, "_timeout_sec", None)
-        return merge_agent_env(overrides, trial_timeout_s=trial_timeout)
+        return merge_agent_env(overrides, trial_timeout_s=getattr(self, "_harness_trial_timeout", None))
 
     async def exec_as_agent(
         self,

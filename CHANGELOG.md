@@ -3,6 +3,11 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## Unreleased
+
+### Fixed
+- Harbor adapter: the 75% and 90% time-budget warnings never fired. Harbor 0.30 does not hand the trial timeout to the agent, so `HARNESS_TRIAL_TIMEOUT_S` was never set and the model ran into the task timeout without a warning (5 of 17 trials in a TB2.1 check against oppi v2, 3 of them failed). The agent now reads `[agent].timeout_sec` from the task's `task.toml`. `make_config.py --trial-timeout` no longer defaults to 900 seconds for every task; set it, or `HARNESS_TRIAL_TIMEOUT_S`, only when a job changes the timeout with a multiplier or override.
+
 ## 2.21.0 - 2026-12-19
 
 osmos v0.33.0 Muse-Glimmer-1.5-30B support, Strata v0.2.35, and Maya v1.2.32.
