@@ -1650,7 +1650,7 @@ assert h.catalog_id("qwen3.8-27b-q8") == "qwen38-27b-q8" and h.catalog_id("qwen3
 r = subprocess.run(["bash", gl], capture_output=True, text=True, env=ge)
 assert r.returncode == 1 and "download-qwen38-27b.sh" in r.stderr, r
 # Inkling 2 Mini on gufo: a too-old pin is refused clearly (not a failed load); --check asks gufo's own model list;
-# default 0.43.0 (or a newer GUFO_IMAGE) serves it by its installed id from GUFO_MODELS_DIR
+# default 0.44.0 (or a newer GUFO_IMAGE) serves it by its installed id from GUFO_MODELS_DIR
 gb = os.path.join(gd, "bin"); os.makedirs(gb)
 open(f"{gb}/docker", "w").write('#!/bin/sh\ncase "$*" in *"model list --json"*) echo \'{"models": [{"id": "inkling-2-mini", "components": '
                                  '[{"install": "required", "installed": true}, {"install": "default", "installed": \'"$GUFO_TEST_DFLASH"\'}]}]}\' ;; *) echo "$@" ;; esac\n')

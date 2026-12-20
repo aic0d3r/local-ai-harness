@@ -564,14 +564,17 @@ RAM), but only at 8K context and ~5-16 t/s, which does not fit a pi agent sessio
 Halo Linux yet. Use it in Strata's own app or terminal (`strata launch --family deepseek41`) if you want it. gufo's
 DeepSeek V4 Flash is the older 0731 release and is not wired in either.
 
-**NemoChonk-Nano-95B-A7B on Strata `0.2.35+` is not wired into the Strata catalog yet.** Strata `0.2.35` ships a new
+**NemoChonk-Nano-95B-A7B on Strata `0.2.35+` and gufo `0.44.0+` is not wired into their catalogs yet.** Strata `0.2.35` ships a new
 `strata-nemochonk` engine (Ultra 47.22 GiB / Compact 35.53 GiB + optional DMTP-5 1.00 GiB and Vision 1.62 GiB) for
 NVIDIA (Windows/Linux CUDA 12/13, DGX Spark), Apple Silicon (macOS 27+), AMD Windows (RX 6000/7000, Strix Halo, R9700),
 AMD Linux (RX 6000/7000 only — not Strix Halo or RX 9000), and Intel Arc Pro B70 on Windows. However, Strata's Docker
 images (`tools/docker/fetch-engines.py`) do not bundle `strata-nemochonk` yet. If you run Strata natively on supported
 hardware (`strata launch --family nemochonk`), connect pi with `./setup.sh --strata`: `models.nemochonk` already
 matches `nemochonk-ultra` and `nemochonk-compact` with the model card's sampling (`temperature: 1.0`, `top_p: 1.0`,
-`min_p: 0.005`) and thinking levels (`none` / `low` / `high` / `max`).
+`min_p: 0.005`) and thinking levels (`none` / `low` / `high` / `max`). gufo `0.44.0+` also ships a native
+`nemochonk-nano-95b-a7b-q4` extension (Unsloth `UD-Q4_K_XL` ~54 GB + Q8_0 MTP sidecar + Pixtral `mmproj-BF16.gguf`,
+reported 62 t/s code decode with MTP and ~2,260 t/s prefill on Strix Halo); install and serve it directly with
+`gufo model install nemochonk-nano-95b-a7b-q4` and connect pi with `./setup.sh --endpoint`.
 
 ## Stock weights: one download for gufo and Strata
 
