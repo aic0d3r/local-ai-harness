@@ -6,6 +6,19 @@ import { join } from "node:path";
 
 export const DEFAULT_TIMEOUT_S = positiveNum("HARNESS_BASH_TIMEOUT", positiveNum("PI_BASH_TIMEOUT", 300));
 export const MAX_TIMEOUT_S = 24 * 3600;
+
+/**
+ * Cap a bash call's timeout against the remaining trial budget (when HARNESS_TRIAL_TIMEOUT_S is set)
+ * so a late sleep/build wakes the agent with a wrap-up margin instead of letting Harbor kill the container.
+ */
+export function clampToTrialBudget(timeoutS: number, trialTimeoutS: number, elapsedS: number): number {
+	if (!(trialTimeoutS > 0)) return timeoutS;
+	const remainingS = trialTimeoutS - Math.max(0, elapsedS);
+	if (remainingS <= 0) return Math.min(timeoutS, 15);
+	const reserveS = Math.min(120, Math.max(45, Math.round(trialTimeoutS * 0.15)));
+	const cap = remainingS > reserveS + 15 ? Math.floor(remainingS - reserveS) : Math.max(15, Math.floor(remainingS * 0.5));
+	return Math.min(timeoutS, cap);
+}
 export const EDIT_SNIPPET_CHARS = 3_000;
 export const KILL_GRACE_MS = 2_000;
 const MAX_READ_BYTES = 2 * 1024 * 1024; // cap in-memory read so a runaway command cannot OOM the session

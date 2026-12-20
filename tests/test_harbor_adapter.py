@@ -34,7 +34,10 @@ def test_flags_and_env_merging() -> None:
     assert env["HARNESS_BASH_TIMEOUT"] == "120"
     assert env["HARNESS_TRIAL_TIMEOUT_S"] == "900"
     assert env["TOOL_TRIM_MAX_CHARS"] == "12000"
+    assert env["TOOL_TRIM_MAX_READ_CHARS"] == "20000"
     assert env["TOOL_TRIM_NO_SERENA_NUDGE"] == "1"
+    assert bundle.lock_pi_version() == "1.2.0"
+    assert "-lt 100" in bundle.semble_install_command()
 
     env_override = bundle.merge_agent_env({"HARNESS_TRIAL_TIMEOUT_S": "600"}, trial_timeout_s=900)
     assert env_override["HARNESS_TRIAL_TIMEOUT_S"] == "600"
@@ -80,6 +83,9 @@ def test_mixin_with_mocked_harbor() -> None:
         async def install(self, env) -> None:
             pass
 
+        async def ensure_system_dependencies(self, env, deps) -> None:
+            self.root_cmds.append("deps:" + ",".join(deps))
+
         def build_cli_flags(self) -> str:
             return "--model openai/test"
 
@@ -91,6 +97,8 @@ def test_mixin_with_mocked_harbor() -> None:
     mod_installed = types.ModuleType("harbor.agents.installed")
     mod_pi = types.ModuleType("harbor.agents.installed.pi")
     mod_pi.Pi = FakePi  # type: ignore[attr-defined]
+    mod_node = types.ModuleType("harbor.agents.installed.node_install")
+    mod_node.nvm_node_install_snippet = lambda: "echo nvm"  # type: ignore[attr-defined]
     mod_envs = types.ModuleType("harbor.environments")
     mod_env_base = types.ModuleType("harbor.environments.base")
     mod_env_base.BaseEnvironment = object  # type: ignore[attr-defined]
@@ -104,6 +112,7 @@ def test_mixin_with_mocked_harbor() -> None:
         "harbor.agents": mod_agents,
         "harbor.agents.installed": mod_installed,
         "harbor.agents.installed.pi": mod_pi,
+        "harbor.agents.installed.node_install": mod_node,
         "harbor.environments": mod_envs,
         "harbor.environments.base": mod_env_base,
         "harbor.models": mod_models,
@@ -117,8 +126,13 @@ def test_mixin_with_mocked_harbor() -> None:
         agent_mod = importlib.import_module("harness_harbor.agent")
         a = agent_mod.LocalAiHarness()
         assert a.name() == "local-ai-harness"
+        # Matching locked Pi version uses fast npm ci lockfile path
+        a._version = bundle.lock_pi_version()
         asyncio.run(a.install(object()))
+        assert any("npm ci --ignore-scripts --no-audit --no-fund" in cmd for cmd, _ in a.agent_calls)
         assert any("semble" in cmd for cmd, _ in a.agent_calls)
+        assert any(p.endswith("/package-lock.json") for p in a.uploaded)
+        a.uploaded.clear()
         import tempfile
 
         # real Harbor sets no timeout on the agent: it must come from <task>/task.toml next to environment/

@@ -7,7 +7,7 @@ const SKIP_DIRS = new Set([".git", "node_modules", "dist", "build", "vendor", "_
 const CODE_EXT = /\.(py|ts|tsx|mts|js|jsx|mjs|cjs|go|rs|java|kt|c|cc|cpp|h|hpp|cs|rb|php|swift|ml|mli|scala|ex|exs|sh)$/i;
 
 /** Fast capped walk: true as soon as `minFiles` source files are found under `root` (skips vendored/build dirs). */
-export function hasEnoughSourceFiles(root: string, minFiles = 20, maxEntries = 2_000): boolean {
+export function hasEnoughSourceFiles(root: string, minFiles = 100, maxEntries = 4_000): boolean {
 	let found = 0;
 	let visited = 0;
 	const stack = [root];
@@ -57,7 +57,7 @@ export function buildHarborPrompt(cwd: string, opts: HarborPromptOptions): strin
 	}
 	lines.push(
 		"",
-		"Use the facts the task and its files give you (dates, versions, paths, data) over your own assumptions. Before you finish, reread the task and check that every requirement it states (names, signatures, files, formats, outputs) is met. Do not copy or diff against another copy of the project's code (pip download, site-packages, upstream repos, git history): solve the task from the code in front of you.",
+		"Use the facts the task and its files give you (dates, versions, paths, data) over your own assumptions. Before you finish, reread the task and check that every requirement it states (names, signatures, files, formats, outputs) is met. Do not copy or diff against another copy of the project's code (pip download, site-packages, upstream repos, git history): solve the task from the code in front of you. Files you leave behind are checked later by a separate test run that may not see packages you installed: prefer the standard library and tools already on the system unless the task asks for a package.",
 	);
 
 	const parts = [lines.join("\n")];
@@ -77,18 +77,26 @@ function fmtDuration(seconds: number): string {
 }
 
 /**
- * Append-only wall-clock budget warnings at 75% and 90% of a trial timeout.
+ * Append-only wall-clock budget notes at 50%, 75% and 90% of a trial timeout.
+ * The 50% note targets runaways: in a 30-task TB2.1 A/B our two long losses (largest-eigenval, gcode-to-text)
+ * were deep in a hard approach by half time while oppi solved both with a simple one in under 3 minutes.
  * Never mutates the system prompt or prior turns, preserving KV prefix cache.
  */
 export class BudgetTracker {
 	private readonly timeoutMs: number;
 	private readonly startedMs: number;
+	private warned50 = false;
 	private warned75 = false;
 	private warned90 = false;
 
 	constructor(timeoutS: number, startedMs = Date.now()) {
 		this.timeoutMs = Number.isFinite(timeoutS) && timeoutS > 0 ? timeoutS * 1000 : 0;
 		this.startedMs = startedMs;
+	}
+
+	remainingRatio(nowMs = Date.now()): number {
+		if (this.timeoutMs <= 0) return 1;
+		return Math.max(0, (this.timeoutMs - (nowMs - this.startedMs)) / this.timeoutMs);
 	}
 
 	check(nowMs = Date.now()): string | null {
@@ -98,13 +106,16 @@ export class BudgetTracker {
 		const leftS = Math.max(0, (this.timeoutMs - elapsed) / 1000);
 		const totalS = this.timeoutMs / 1000;
 		if (ratio >= 0.9 && !this.warned90) {
-			this.warned90 = true;
-			this.warned75 = true;
+			this.warned90 = this.warned75 = this.warned50 = true;
 			return `[time budget: ~${fmtDuration(leftS)} left of ${fmtDuration(totalS)} — stop exploring and leave your verified solution in a clean state immediately]`;
 		}
 		if (ratio >= 0.75 && !this.warned75) {
-			this.warned75 = true;
+			this.warned75 = this.warned50 = true;
 			return `[time budget: ~${fmtDuration(leftS)} left of ${fmtDuration(totalS)} — wrap up exploration, apply final fixes, and verify your solution now]`;
+		}
+		if (ratio >= 0.5 && !this.warned50) {
+			this.warned50 = true;
+			return `[time budget: half of ${fmtDuration(totalS)} used — if the current approach is not clearly converging, switch to the simplest approach that meets the task's requirements]`;
 		}
 		return null;
 	}
@@ -147,13 +158,34 @@ export function prepareSearchCodeArgs(args: unknown): { query: string; path?: st
 	return src as { query: string; path?: string; top_k?: number };
 }
 
+export const LENGTH_RECOVERY_MESSAGE =
+	"Your previous response hit the output token limit before emitting a tool call or finishing. Keep your reasoning brief and take the next concrete action now (write a file, edit, or run a command).";
+
+export function shouldRecoverLength(
+	event: { outcome?: string; message?: { stopReason?: string }; toolResults?: unknown[] },
+	recoveriesSoFar: number,
+	maxRecoveries = 2,
+): boolean {
+	if (recoveriesSoFar >= maxRecoveries) return false;
+	if (event.outcome !== "completed" || event.message?.stopReason !== "length") return false;
+	return !Array.isArray(event.toolResults) || event.toolResults.length === 0;
+}
+
 export class LoopTracker {
 	private lastKey = "";
 	private streak = 0;
+	private recent: boolean[] = [];
 
-	constructor(private readonly threshold = 3) {}
+	constructor(
+		private readonly threshold = 3,
+		private readonly windowSize = 8,
+		private readonly windowFailThreshold = 5,
+	) {}
 
 	observe(toolName: string, input: unknown, isError: boolean, errorText = ""): string | null {
+		this.recent.push(isError);
+		if (this.recent.length > this.windowSize) this.recent.shift();
+
 		if (!isError) {
 			this.lastKey = "";
 			this.streak = 0;
@@ -168,7 +200,13 @@ export class LoopTracker {
 			this.streak = 1;
 		}
 		if (this.streak >= this.threshold) {
+			this.recent = [];
 			return `[loop notice: this identical ${toolName} call failed ${this.streak} times in a row — stop repeating it, inspect the error closely, and try a different approach]`;
+		}
+		const fails = this.recent.filter(Boolean).length;
+		if (fails >= this.windowFailThreshold) {
+			this.recent = [];
+			return `[loop notice: ${fails} of the last ${this.windowSize} tool calls failed — step back, re-read the error and task requirements, and switch to a simpler approach]`;
 		}
 		return null;
 	}

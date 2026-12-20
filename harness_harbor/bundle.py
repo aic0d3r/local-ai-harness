@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import shlex
 import tomllib
 from pathlib import Path, PurePosixPath
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+LOCK_DIR = Path(__file__).resolve().parent / "lock"
 REMOTE_ROOT = PurePosixPath("/tmp/local-ai-harness")
+REMOTE_LOCK = PurePosixPath("/tmp/local-ai-harness-lock")
 
 # Exact repo files uploaded into each Harbor task container.
 # Relative layout mirrors extensions/ so every `../harness-profile/index.ts` import works verbatim.
@@ -34,6 +37,7 @@ EXTENSION_ENTRYPOINTS: tuple[str, ...] = (
 DEFAULT_ENV: dict[str, str] = {
     "HARNESS_BASH_TIMEOUT": "300",
     "TOOL_TRIM_MAX_CHARS": "12000",
+    "TOOL_TRIM_MAX_READ_CHARS": "20000",
     "TOOL_TRIM_NO_SERENA_NUDGE": "1",
     "PI_MAX_HISTORY_IMAGES": "4",
 }
@@ -45,9 +49,24 @@ PASSTHROUGH_ENV: tuple[str, ...] = (
     "HARNESS_HARBOR_NO_SEMBLE",
     "HARNESS_HARBOR_FORCE_SEMBLE",
     "TOOL_TRIM_MAX_CHARS",
+    "TOOL_TRIM_MAX_READ_CHARS",
     "TOOL_TRIM_NO_SERENA_NUDGE",
     "PI_MAX_HISTORY_IMAGES",
+    "PI_IMAGE_PRUNE_AT",
 )
+
+
+def lock_pi_version(lock_dir: Path = LOCK_DIR) -> str | None:
+    """Return the pinned Pi version in harness_harbor/lock/package.json, or None if absent."""
+    pkg = lock_dir / "package.json"
+    if not pkg.is_file() or not (lock_dir / "package-lock.json").is_file():
+        return None
+    try:
+        deps = json.loads(pkg.read_text(encoding="utf-8")).get("dependencies", {})
+        val = deps.get("@earendil-works/pi-coding-agent")
+        return str(val) if isinstance(val, str) and val else None
+    except (OSError, ValueError):
+        return None
 
 
 def build_extension_flags(remote_root: PurePosixPath = REMOTE_ROOT) -> str:
@@ -76,16 +95,16 @@ def merge_agent_env(overrides: dict[str, str | None], trial_timeout_s: float | i
 
 def semble_install_command() -> str:
     """Best-effort install + offline model pre-warm for `semble` during Harbor container setup.
-    Skips tiny non-repo workspaces (<20 source files, e.g. most TB tasks) so container setup stays fast,
-    and never fails the install if a container lacks Python 3.10+ or wheel build tools."""
+    Skips small non-repo workspaces (<100 source files, e.g. Terminal-Bench tasks where search_code
+    is unused and install adds ~50s), and never fails if a container lacks Python 3.10+ or wheel tools."""
     return (
         "set +e; "
         'if [ "${HARNESS_HARBOR_FORCE_SEMBLE:-0}" != "1" ]; then '
         '  n=$(find . /app -maxdepth 4 -type f \\( '
         '-name "*.py" -o -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.jsx" '
         '-o -name "*.go" -o -name "*.rs" -o -name "*.java" -o -name "*.c" -o -name "*.cpp" -o -name "*.h" '
-        '\\) -not -path "*/.git/*" -not -path "*/node_modules/*" -not -path "*/.venv/*" 2>/dev/null | head -n 20 | wc -l); '
-        '  if [ "${n:-0}" -lt 20 ]; then exit 0; fi; '
+        '\\) -not -path "*/.git/*" -not -path "*/node_modules/*" -not -path "*/.venv/*" 2>/dev/null | head -n 100 | wc -l); '
+        '  if [ "${n:-0}" -lt 100 ]; then exit 0; fi; '
         "fi; "
         "if ! command -v semble >/dev/null 2>&1; then "
         "  if command -v uv >/dev/null 2>&1; then uv tool install --quiet semble==0.9.2 || true; "

@@ -53,3 +53,46 @@ export function trim(text: string, savedTo: string): { text: string; cut: boolea
 
 // Commands whose output the agent already bounded itself, or that read a saved full output back.
 export const BOUNDED = /\|\s*(head|tail)\b|^\s*(head|tail)\b|^\s*sed\s+-n\b|pi-out\//;
+
+/** Head+tail trim for unbounded `read` calls that exceed `maxChars` (file is already on disk, so no copy needed). */
+export function trimRead(text: string, maxChars: number, filePath: string): { text: string; cut: boolean } {
+	if (maxChars < 2_000 || text.length <= maxChars) return { text, cut: false };
+	const lines = text.split("\n");
+	const markerFor = (omitted: number) =>
+		`[tool-trim: ${omitted} middle lines omitted of ${lines.length} from ${filePath}; use read with offset/limit to view specific sections]`;
+	const reserve = markerFor(lines.length).length + 2;
+	const budget = maxChars - reserve;
+	if (lines.length <= 2 || budget < 200) {
+		const half = Math.max(100, Math.floor(budget / 2));
+		return {
+			text: `${text.slice(0, half)}\n[tool-trim: truncated ${text.length} chars from ${filePath}; use read with offset/limit]\n${text.slice(-half)}`,
+			cut: true,
+		};
+	}
+	const headBudget = Math.floor(budget * 0.4);
+	const tailBudget = budget - headBudget;
+	let h = 0;
+	let hLen = 0;
+	while (h < lines.length && hLen + lines[h].length + 1 <= headBudget) {
+		hLen += lines[h].length + 1;
+		h++;
+	}
+	let t = 0;
+	let tLen = 0;
+	while (t < lines.length - h && tLen + lines[lines.length - 1 - t].length + 1 <= tailBudget) {
+		tLen += lines[lines.length - 1 - t].length + 1;
+		t++;
+	}
+	const omitted = lines.length - h - t;
+	if (omitted <= 0) {
+		const half = Math.max(100, Math.floor(budget / 2));
+		return {
+			text: `${text.slice(0, half)}\n[tool-trim: truncated ${text.length} chars from ${filePath}; use read with offset/limit]\n${text.slice(-half)}`,
+			cut: true,
+		};
+	}
+	return {
+		text: [...lines.slice(0, h), markerFor(omitted), ...lines.slice(lines.length - t)].join("\n"),
+		cut: true,
+	};
+}

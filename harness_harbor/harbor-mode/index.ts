@@ -8,7 +8,15 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { BudgetTracker, buildHarborPrompt, hasEnoughSourceFiles, LoopTracker, prepareSearchCodeArgs } from "./core.ts";
+import {
+	BudgetTracker,
+	buildHarborPrompt,
+	hasEnoughSourceFiles,
+	LENGTH_RECOVERY_MESSAGE,
+	LoopTracker,
+	prepareSearchCodeArgs,
+	shouldRecoverLength,
+} from "./core.ts";
 
 // Ported from ompi's OMPI_FINISH_GATE. Board data: 19 of 29 sampled Qwen4 pi DeepSWE fails passed >=90% of tests.
 export const FINISH_GATE_MESSAGE =
@@ -134,14 +142,31 @@ export default function harborMode(pi: ExtensionAPI) {
 		};
 	});
 
+	// Recover when a response hits max_tokens mid-thinking/writing with no tool call (otherwise Pi stops the trial).
+	let lengthRecoveries = 0;
+	pi.on("turn_end", (event: any) => {
+		if (!shouldRecoverLength(event, lengthRecoveries)) return;
+		lengthRecoveries++;
+		return {
+			entries: [
+				...(event.entries ?? []),
+				{ type: "custom_message", customType: "length-recovery", content: LENGTH_RECOVERY_MESSAGE, display: false },
+			],
+			continue: true,
+		};
+	});
+
 	// Optional finish gate (HARNESS_FINISH_GATE=1): the first time the run would settle normally, ask once for a requirement check.
 	if (/^(1|true|yes|on)$/i.test(process.env.HARNESS_FINISH_GATE ?? "")) {
 		let gated = false; // one pi process = one Harbor trial
 		pi.on("agent_before_settle", (event: any) => {
-			if (gated || event.outcome !== "completed") return;
+			if (gated || event.outcome !== "completed" || budget.remainingRatio() < 0.15) return;
 			gated = true;
 			return {
-				entries: [{ type: "custom_message", customType: "finish-gate", content: FINISH_GATE_MESSAGE, display: true }],
+				entries: [
+					...(event.entries ?? []),
+					{ type: "custom_message", customType: "finish-gate", content: FINISH_GATE_MESSAGE, display: true },
+				],
 				continue: true,
 			};
 		});

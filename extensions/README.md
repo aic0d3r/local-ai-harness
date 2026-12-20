@@ -95,9 +95,11 @@ Optional / situational:
   stopped with it on.
 - `image-prune.ts` - a guardrail, not a saving: every turn re-sends the whole transcript, so
   each screenshot ever read stays in the request (providers cap the count: DeepInfra at 30) and keeps
-  costing prefill. Only the newest 4 images go out; older or duplicate ones become a one-line
-  re-read hint. Request-local: session files keep every image. No-op for the default text-only
-  models, where pi never sends an image. `PI_MAX_HISTORY_IMAGES` (default 4, 0 disables). Resolution is capped separately by `scripts/set-image-limits.py` (run by `setup.sh`).
+  costing prefill. Images prune in stepped sticky batches: once live images pass `PI_IMAGE_PRUNE_AT`
+  (default 12 for a cap of 4), older or duplicate ones drop down to `PI_MAX_HISTORY_IMAGES` (default 4,
+  0 disables) and stay dropped so turns between batches keep their KV prefix cache. Request-local:
+  session files keep every image. No-op for text-only models, where pi never sends an image. Resolution
+  is capped separately by `scripts/set-image-limits.py` (run by `setup.sh`).
 - `media-read.ts` - native video and audio input without waiting for pi core support (`#3200`).
   Registers `read_media` for `.mp4`/`.webm`/`.mov`/`.mkv`/`.avi` and `.wav`/`.mp3`/`.ogg`/`.flac`/`.m4a`/`.aac`,
   blocks `read` from dumping binary for those extensions, and injects `video_url` / `input_audio` (OpenAI Chat Completions)

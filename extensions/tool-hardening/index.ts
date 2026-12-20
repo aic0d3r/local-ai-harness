@@ -20,6 +20,7 @@ import {
 	getAgentDir,
 } from "@earendil-works/pi-coding-agent";
 import {
+	clampToTrialBudget,
 	countLines,
 	DEFAULT_TIMEOUT_S,
 	editFailureNote,
@@ -40,6 +41,11 @@ export default function toolHardening(pi: ExtensionAPI) {
 
 	const initCwd = process.cwd();
 	const outDir = path.join(getAgentDir(), "pi-out");
+	const trialTimeoutS = (() => {
+		const v = Number(process.env.HARNESS_TRIAL_TIMEOUT_S);
+		return Number.isFinite(v) && v > 0 ? v : 0;
+	})();
+	const startedMs = Date.now();
 
 	const originalRead = createReadToolDefinition(initCwd);
 	pi.registerTool({
@@ -127,7 +133,8 @@ export default function toolHardening(pi: ExtensionAPI) {
 			if (requested !== undefined && (!Number.isFinite(requested) || requested <= 0)) {
 				throw new Error(`Invalid timeout ${requested}: give a positive number of seconds (default ${DEFAULT_TIMEOUT_S}, max ${MAX_TIMEOUT_S}).`);
 			}
-			const timeoutS = Math.min(requested ?? DEFAULT_TIMEOUT_S, MAX_TIMEOUT_S);
+			const rawTimeoutS = Math.min(requested ?? DEFAULT_TIMEOUT_S, MAX_TIMEOUT_S);
+			const timeoutS = clampToTrialBudget(rawTimeoutS, trialTimeoutS, (Date.now() - startedMs) / 1000);
 			// On native Windows, delegate to Pi's Git Bash backend with the default timeout applied.
 			if (process.platform === "win32") {
 				return originalBash.execute(id, { ...params, timeout: timeoutS }, signal, onUpdate, ctx);

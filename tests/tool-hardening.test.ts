@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import {
+	clampToTrialBudget,
 	closestMatch,
 	EDIT_SNIPPET_CHARS,
 	editFailureNote,
@@ -25,6 +26,20 @@ const isAlive = (pid: number) => {
 		return false;
 	}
 };
+
+test("clampToTrialBudget leaves normal sessions alone and reserves wrap-up margin late in a trial", () => {
+	expect(clampToTrialBudget(300, 0, 500)).toBe(300); // daily mode: disabled
+	// overfull-hbox case: 750s trial, command launched at 514s with default 300s timeout -> capped to 123s (113s reserve)
+	expect(clampToTrialBudget(300, 750, 514)).toBe(123);
+	// early in a 750s trial: 300s default untouched
+	expect(clampToTrialBudget(300, 750, 0)).toBe(300);
+	// short 240s trial: 300s default capped to 195s (45s reserve)
+	expect(clampToTrialBudget(300, 240, 0)).toBe(195);
+	// inside reserve window: halved down to min 15s
+	expect(clampToTrialBudget(300, 750, 650)).toBe(50);
+	expect(clampToTrialBudget(300, 750, 740)).toBe(15);
+	expect(clampToTrialBudget(10, 750, 740)).toBe(10);
+});
 
 test("edit failure names every missing edit with its closest lines", () => {
 	const file = "def f(x):\n\treturn x + 1\n\ndef g(y):\n    return y * 2\n";

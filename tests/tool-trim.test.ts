@@ -1,6 +1,6 @@
 // run: bun test tests/   (tool-trim core: short output untouched, head and tail always kept, noise collapsed)
 import { expect, mock, test } from "bun:test";
-import { BOUNDED, clean, LIMITS, trim } from "../extensions/tool-trim/core.ts";
+import { BOUNDED, clean, LIMITS, trim, trimRead } from "../extensions/tool-trim/core.ts";
 
 const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i}`).join("\n");
 
@@ -59,4 +59,47 @@ test("a codemode script's own read is left alone: its result goes to the script,
 test("commands that bound their own output are skipped", () => {
 	expect(BOUNDED.test("cat big.log | tail -50")).toBe(true);
 	expect(BOUNDED.test("go test ./...")).toBe(false);
+});
+
+test("trimRead caps huge unbounded reads while keeping head, tail, and offset/limit hint", () => {
+	const big = Array.from({ length: 1000 }, (_, i) => `G1 X${i}.0 Y${i}.0 E${i}.12345`).join("\n");
+	const r = trimRead(big, 4_000, "/app/model.gcode");
+	expect(r.cut).toBe(true);
+	expect(r.text.length).toBeLessThanOrEqual(4_000);
+	expect(r.text).toContain("G1 X0.0");
+	expect(r.text).toContain("G1 X999.0");
+	expect(r.text).toContain("/app/model.gcode");
+	expect(r.text).toContain("offset/limit");
+	expect(trimRead("short", 4_000, "a.txt").cut).toBe(false);
+});
+
+test("TOOL_TRIM_NO_SERENA_NUDGE suppresses whole-file nudge and TOOL_TRIM_MAX_READ_CHARS caps unbounded reads", async () => {
+	mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => "/tmp" }));
+	const { default: toolTrim } = await import("../extensions/tool-trim/index.ts");
+	const on: Record<string, Function> = {};
+	toolTrim({ on: (e: string, f: Function) => (on[e] = f) } as any);
+
+	const prevNudge = process.env.TOOL_TRIM_NO_SERENA_NUDGE;
+	const prevCap = process.env.TOOL_TRIM_MAX_READ_CHARS;
+	try {
+		process.env.TOOL_TRIM_NO_SERENA_NUDGE = "1";
+		process.env.TOOL_TRIM_MAX_READ_CHARS = "4000";
+		// 7k source file without exceeding cap -> no nudge when TOOL_TRIM_NO_SERENA_NUDGE=1
+		process.env.TOOL_TRIM_MAX_READ_CHARS = "10000";
+		expect(await on.tool_result({ toolName: "read", input: { path: "big.py" }, content: [{ type: "text", text: "a = 1\n".repeat(1200) }] })).toBeUndefined();
+
+		// 12k unbounded data file -> trimmed down to cap
+		process.env.TOOL_TRIM_MAX_READ_CHARS = "4000";
+		const res = await on.tool_result({ toolName: "read", input: { path: "data.gcode" }, content: [{ type: "text", text: "G1 X1 Y2\n".repeat(1500) }] });
+		expect(res?.content[0].text).toContain("middle lines omitted");
+		expect(res?.content[0].text.length).toBeLessThanOrEqual(4000);
+
+		// Explicit offset/limit slice is never trimmed
+		expect(await on.tool_result({ toolName: "read", input: { path: "data.gcode", offset: 1, limit: 500 }, content: [{ type: "text", text: "G1 X1 Y2\n".repeat(1500) }] })).toBeUndefined();
+	} finally {
+		if (prevNudge === undefined) delete process.env.TOOL_TRIM_NO_SERENA_NUDGE;
+		else process.env.TOOL_TRIM_NO_SERENA_NUDGE = prevNudge;
+		if (prevCap === undefined) delete process.env.TOOL_TRIM_MAX_READ_CHARS;
+		else process.env.TOOL_TRIM_MAX_READ_CHARS = prevCap;
+	}
 });

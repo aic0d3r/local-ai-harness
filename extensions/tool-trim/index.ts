@@ -8,7 +8,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { BOUNDED, trim } from "./core.ts";
+import { BOUNDED, trim, trimRead } from "./core.ts";
 import { ev } from "../harness-profile/index.ts";
 
 const NUDGE_CHARS = 6000;
@@ -48,14 +48,22 @@ export default function toolTrim(pi: ExtensionAPI) {
 			const seen = reads.get(key) === h;
 			reads.set(key, h);
 			if (!seen) {
-				// logged sessions: median read 2.6k chars, a serena symbol lookup ~0.2k; nudge once per big whole-file source read
 				const p = String(event.input?.path ?? "");
-				if (before.length > NUDGE_CHARS && event.input?.offset == null && event.input?.limit == null && SOURCE.test(p) && !nudged.has(p)) {
+				const unbounded = event.input?.offset == null && event.input?.limit == null;
+				const maxReadChars = Number(process.env.TOOL_TRIM_MAX_READ_CHARS) || 0;
+				if (unbounded && maxReadChars >= 2_000 && before.length > maxReadChars) {
+					const r = trimRead(before, maxReadChars, p || "file");
+					if (r.cut) {
+						ev({ c: "tool-trim", k: "read", saved: before.length - r.text.length });
+						return { content: [{ type: "text" as const, text: r.text }] };
+					}
+				}
+				// logged sessions: median read 2.6k chars, a serena symbol lookup ~0.2k; nudge once per big whole-file source read
+				// skip completely when TOOL_TRIM_NO_SERENA_NUDGE is set (Harbor prompt asks for whole-section reads)
+				if (!process.env.TOOL_TRIM_NO_SERENA_NUDGE && before.length > NUDGE_CHARS && unbounded && SOURCE.test(p) && !nudged.has(p)) {
 					nudged.add(p);
 					ev({ c: "tool-trim", k: "nudge", chars: before.length });
-					const hint = process.env.TOOL_TRIM_NO_SERENA_NUDGE
-						? "For specific sections next time, read with offset/limit."
-						: "For one function or class next time use mcp__serena__find_symbol / get_symbols_overview, or read with offset/limit.";
+					const hint = "For one function or class next time use mcp__serena__find_symbol / get_symbols_overview, or read with offset/limit.";
 					return { content: [{ type: "text" as const, text: `${before}\n\n[tool-trim: whole-file read of ${before.length} chars. ${hint}]` }] };
 				}
 				return;
