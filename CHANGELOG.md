@@ -3,9 +3,14 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
-## Unreleased
+## 2.22.0 - 2026-12-20
+
+halogen 0.23.10, gufo 0.44.0, osmos v0.34.3, Maya v1.2.33, Harbor adapter fixes, and setup hardening.
 
 ### Changed
+- Bumped defaults: halogen Qwen4 to `0.23.10` (via `0.23.9`), gufo to `0.44.0` (native `nemochonk-nano-95b-a7b-q4` noted in `docs/ENGINES.md`, not wired yet), and Maya to `v1.2.33`.
+- osmos v0.34.0 to v0.34.3: W4A4 (`--int4`) support, multi-stream `auto_kv` scaling notes, and new-install deprecation of `flash-next-ud-iq3_xxs` and `hy4-flash` packs upstream. Existing installs keep serving.
+- Community benchmark rows from `#37`, `#38` and `#39` synced to `data/community-bench.jsonl`, `docs/COMMUNITY-RESULTS.md` and `docs/FACTS.md`.
 - Harbor prompt (`harness_harbor/harbor-mode`): a 50% time-budget note asks the model to switch to the simplest approach if the current one is not converging, and the prompt says the files it leaves are checked by a separate test run that may not see packages it installed. In a 30-task TB2.1 A/B against oppi v2 (24 vs 23 passed), two of our three losses ran past half time on a hard approach that oppi skipped, and the third wrote a check script that needed a package only the agent had installed.
 - Harbor setup and guardrails (`harness_harbor/`, `extensions/tool-hardening/`, `extensions/tool-trim/`):
   - Bundled a Pi 1.2.0 npm lockfile (`harness_harbor/lock/`) for `npm ci --ignore-scripts --no-audit --no-fund`, parallelized extension uploads, and raised the `semble` auto-install and `search_code` gate from 20 to 100 source files (in the 30-task TB2.1 run `search_code` was called 0 times while `semble` and cold npm installs added +26s/task average setup time).
@@ -13,6 +18,17 @@
   - Extended `LoopTracker` to nudge on thrashing (5 failures in the last 8 tool calls) in addition to 3 identical failures, guarded `HARNESS_FINISH_GATE` so it skips when under 15% time remains, added `TOOL_TRIM_MAX_READ_CHARS=20000` for unbounded `read` calls (keeping head and tail), and suppressed the contradicting whole-file `tool-trim` nudge when `TOOL_TRIM_NO_SERENA_NUDGE=1`.
 
 ### Fixed
+- `scripts/watch-engines.py --install-timer`: the engine watcher timer starts 5 minutes after login (`OnStartupSec`) instead of after boot. On a login more than 5 minutes after boot it never fired, so no engine-update workspaces appeared. Re-run `--install-timer` to pick up the change.
+- `./setup.sh --pi` after `--no-pi`, and `setup.ps1 -Pi`, re-enable pi for the saved engine and URL instead of falling back to halogen or local Strata. On Windows the auto-update passes remote Strata, Maya and gufo profiles to `setup.ps1`, and `setup.ps1` sends Strata's key when it probes the engine.
+- Engine switches and `./harness endpoint` read `settings.json` and the saved profile before writing `models.json`, so a broken file can no longer leave the config half-changed. `adopt.py provider` updates a stale `baseUrl`.
+- `server/start-strata.sh`: a rollback to a pinned digest keeps the detected GPU flavor, so a CUDA or Intel box no longer gets the AMD device flags.
+- Switching an installed Strata to abliterated weights asks to download gufo's GGUF first instead of stopping on a missing file. The download scripts now verify the shared MTP head against the repo.
+- `./harness verify <engine>` checks the model that engine serves, not the saved model of another engine.
+- `scripts/install-maya.sh` logs to `~/.cache/local-ai-harness/maya-setup.log` instead of a fixed `/tmp` name that another user could plant as a symlink.
+- Skipping the sidecar download in setup turns the sidecar off, so commit messages and summaries stop waiting on it.
+- `tool-trim` no longer marks a trimmed read as seen, so a later full read of the same file is not replaced with "unchanged". A malformed subagent file is skipped instead of disabling every agent, and `ling-tiny-repomap` hashes every cache key so two folders cannot share a map.
+- `bench/refusal-canary.py` no longer counts "is going to", "is able to" or "is comfortable" in a normal answer as a refusal.
+- `tests/test_strata_doctor.py` ignores a random port that contains `404`.
 - `extensions/image-prune.ts`: switched from a sliding 4-image window to stepped sticky batch pruning (`PI_IMAGE_PRUNE_AT`, default 12 -> keep 4). The sliding window mutated an earlier turn on every image read past #4, resetting KV prefix cache to 0% on each turn (on `gcode-to-text`, six consecutive turns re-prefilled 131k-138k tokens for ~351s total).
 - `harness_harbor/harbor-mode`: added `turn_end` recovery (up to 2 retries) when an assistant turn ends with `stopReason="length"` and no tool calls. Previously Pi ended the trial cleanly on output-limit hits (`adaptive-rejection-sampler` exited on turn 4 with 0 files written).
 - Harbor adapter: the 75% and 90% time-budget warnings never fired. Harbor 0.30 does not hand the trial timeout to the agent, so `HARNESS_TRIAL_TIMEOUT_S` was never set and the model ran into the task timeout without a warning (5 of 17 trials in a TB2.1 check against oppi v2, 3 of them failed). The agent now reads `[agent].timeout_sec` from the task's `task.toml`. `make_config.py --trial-timeout` no longer defaults to 900 seconds for every task; set it, or `HARNESS_TRIAL_TIMEOUT_S`, only when a job changes the timeout with a multiplier or override.
