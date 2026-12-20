@@ -91,7 +91,7 @@ assert launch("--print-dir").stdout.strip() == MDIR
 assert launch("--print-config").stdout.strip().endswith("maya-maya-s-v2-iq2_xxs.json")
 assert launch("--print-run").stdout.strip().endswith("run-maya-maya-s-v2-iq2_xxs.sh")
 assert launch("--print-model").stdout.strip() == "/x/m.gguf"
-assert launch("--print-tag").stdout.strip() == "1.2.33"
+assert launch("--print-tag").stdout.strip() == "1.2.34"
 assert launch("--check").returncode == 0
 assert h._hw.has_weights("maya", "glm-5.3-flash")
 assert launch("--print-run", MAYA_MODEL="minimax-m3.1-flash").stdout.strip() == ""
@@ -110,7 +110,7 @@ assert subprocess.run(["python3", os.path.join(ROOT, "setup/harness.py"), "model
 class Mock(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
-        o = {"status": "ok", "max_context": 131072, "version": "1.2.33"} if self.path == "/health" else \
+        o = {"status": "ok", "max_context": 131072, "version": "1.2.34"} if self.path == "/health" else \
             {"data": [{"id": "maya-maya-s-v2-iq2_xxs", "meta": {"n_ctx": 131072}, "context_length": 131072,
                        "architecture": {"input_modalities": ["text", "image"]}}]}
         b = json.dumps(o).encode(); self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
