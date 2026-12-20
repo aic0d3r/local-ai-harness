@@ -4,6 +4,7 @@
 # abliterated = huihui-ai's UD-IQ1_M patch as an overlay (0.6 GB, the pack's own files untouched; docs/ENGINES.md#abliterated-models).
 # On DeepSeek-1214 packs (libosmos 0.30.2+), --q5k-dense (4.25 GB Q5_K dense overlay) defaults on for new osmos-evo-1214-s / ud-iq1_m-1214 / ud-q2_k_xl-1214 installs (opt-in on osmos-evo-1214) and can be toggled in ./harness config or via OSMOS_Q5K_DENSE=1|0.
 # On Mistral 5 nemochonk-nano (libosmos 0.32.0+), --q8-dense (3.10 GB Q8_0 dense overlay) defaults on for new installs; on nemochonk-flash (0.32.1+), --q5k-dense (10.3 GB Q5_KR dense overlay) defaults on (or opt-in --q8-dense 15.9 GB via OSMOS_Q8_DENSE=1). Both can be toggled in ./harness config or via OSMOS_Q5K_DENSE / OSMOS_Q8_DENSE=1|0.
+# On libosmos 0.34.0+, OSMOS_INT4=1|dense|0 toggles opt-in whole-engine W4A4 (--int4 or --int4-dense, GPU-only; incompatible with --npu).
 # osmos holds ~91 GiB of the GPU heap: one big engine at a time, stop halogen/gufo first (the wizard does).
 # The pack is laid out by libosmos's own installer, which is also what fetches, verifies and (un)sets the overlay, so
 # this launcher calls it rather than repeating that logic: `osmos_install.py <pack> --serve` builds nothing that is
@@ -84,6 +85,26 @@ PY
 npu_flags() {
   ldd "$OSMOS_DIR/bin/osmos-serve" 2>/dev/null | grep -q xrt && echo --npu
 }
+# explicit W4A4 preference (libosmos 0.34.0+): OSMOS_INT4=1|on|true|yes -> full, dense -> dense, 0|off|false|no -> no; empty = unset
+int4_pref() {
+  local raw="${OSMOS_INT4:-}"
+  case "${raw,,}" in
+    1|on|true|yes) echo full ;;
+    dense) echo dense ;;
+    0|off|false|no) echo no ;;
+  esac
+}
+# existing int4 setting in osmos.json ("full", "dense", or empty), so a re-layout preserves it unless OSMOS_INT4 overrides
+cfg_int4() {
+  [ -f "$CFG" ] && python3 - "$CFG" <<'PY' 2>/dev/null
+import json, sys
+v = json.load(open(sys.argv[1])).get("int4")
+if v is True:
+    print("full")
+elif v == "dense":
+    print("dense")
+PY
+}
 
 # the file the engine will load in place of the model's own tensors, or "stock"
 print_weights() {
@@ -120,7 +141,14 @@ serve_if_complete() {
 # --install: lay the pack out (fetch, verify; the engine is built already) without serving it - the wizard's download step
 if [ "${1:-}" = --install ]; then
   iflags=(--models "$OSMOS_MODELS" --no-build)
-  [ -n "$(npu_flags)" ] && iflags+=(--npu)
+  i4_p=$(int4_pref)
+  if [ "$i4_p" = full ]; then
+    iflags+=(--int4)
+  elif [ "$i4_p" = dense ]; then
+    iflags+=(--int4-dense)
+  elif [ -n "$(npu_flags)" ]; then
+    iflags+=(--npu)  # libosmos v0.34.0+: --int4/--int4-dense cannot be combined with --npu
+  fi
   # new 1214-s / ud-iq1_m-1214 / ud-q2_k_xl-1214 (v0.30.2+) and nemochonk-flash (v0.32.1+) installs default --q5k-dense on;
   # new nemochonk-nano (v0.32.0+) installs default --q8-dense on. osmos_install.py accepts at most one dense overlay flag.
   q5k_p=$(q5k_dense_pref)
@@ -289,7 +317,14 @@ fi
 cd "$OSMOS_DIR" || exit 1
 flags=(--models "$OSMOS_MODELS" --serve --port "$PORT")  # without --port the installer takes the first free one from 8091
 [ "$WANT_OVERLAY" = yes ] && flags+=("$OVERLAY_FLAG")
-[ -n "$(npu_flags)" ] && flags+=(--npu)
+i4_eff=$(int4_pref); [ -z "$i4_eff" ] && i4_eff=$(cfg_int4)
+if [ "$i4_eff" = full ]; then
+  flags+=(--int4)
+elif [ "$i4_eff" = dense ]; then
+  flags+=(--int4-dense)
+elif [ -n "$(npu_flags)" ]; then
+  flags+=(--npu)
+fi
 # --have the models tree so the disk preflight counts what is already on disk instead of the whole pack
 watch_budget  # the installer execs osmos-api in this pid at budget auto: its sizing is remembered too
 exec python3 tools/install/osmos_install.py "$PACK" "${flags[@]}" --trust-size --have "$OSMOS_MODELS"

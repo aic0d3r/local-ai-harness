@@ -264,12 +264,15 @@ For **Mistral 5** (`mistral5` architecture, inline MoE MTP drafter, Tekken v15 t
 native Pixtral 30L `--vision` projector), libosmos ships two SHA-256-pinned packs:
 - **Mistral 5 Nano / NemoChonk-Nano-95B-A7B-Preview** (`nemochonk-nano`, libosmos v0.32.0+, 95B total / 7B active): the 4
   lossless `MXFP4`+`MXFP8`+`BF16` shards (58.5 GB) fit 100% all-resident at 1M context on a 128 GB Strix Halo in 62.35 GiB
-  lossless or 59.81 GiB with the 3.10 GB `--q8-dense` (`Q8_0`, KLD 0.0033) overlay (`gpu_gib: 22` streamed floor). Libosmos
-  v0.32.1's 0-ULP WMMA Flash-Attention, single-wave GDP, and fused GEMM optimizations lift `--q8-dense` prefill +48.3% to
-  2,018 / 1,898 / 1,093 / 707 t/s (4K / 32K / 512K / 1M) and coding session decode to 64.8 t/s (130.0 t/s at S=8, 97.6%
-  HumanEval-164, 97.0% GSM8K-100) vs 48.8 t/s session (110.6 t/s S=8) lossless, while cutting `-1.63 GiB` VRAM vs v0.32.0.
-  `start-osmos.sh --install` enables `--q8-dense` by default on `nemochonk-nano`; toggle `q8-dense` in `./harness config` or
-  via `OSMOS_Q8_DENSE=0|1`.
+  lossless, 59.81 GiB with the 3.10 GB `--q8-dense` (`Q8_0`, KLD 0.0033) overlay, or 64.2 GiB with opt-in `--int4` (`W4H32`,
+  KLD 0.117; `gpu_gib: 22` streamed floor). Libosmos v0.34.2 adds fused W4A4 `crelu2` + 4-bucket MoE dispatch, vectorized
+  `MXFP8`, sequence-aligned DSA long-context indexing, coalesced multi-lane sampling, and 8 audited 1M-context / MTP /
+  Tekken v15 fixes — lifting drafted throughput to 154.0 / 198.8 t/s (`S=8/S=16`) on `--int4`, 140.0 / 169.6 t/s on
+  `--q8-dense`, and 123.3 / 148.5 t/s lossless, cutting 4K→128K decode drop nearly in half (`-3.9%` `--q8-dense`, `-2.7%`
+  lossless), reaching 2,067 / 1,794 / 800 t/s prefill (`--int4`, 4K / 128K / 1M; 2,007 / 1,722 / 721 t/s `--q8-dense`), and
+  validating 10/10 planted + 1/1 unplanted multi-needle recall at 256K, 512K, and 1,015K tokens (`--int4` and lossless;
+  97.6% HumanEval-164 / 97.0% GSM8K-100 on `--q8-dense`). `start-osmos.sh --install` enables `--q8-dense` by default on
+  `nemochonk-nano`; toggle `q8-dense` in `./harness config` or via `OSMOS_Q8_DENSE=0|1`.
 - **Mistral 5 Flash / NemoChonk-Flash-422B-A24B-Preview** (`nemochonk-flash`, `mistral-5-flash`, libosmos v0.32.1+, 422.1B
   total / 24.1B active, 52 blocks, 512 experts × 10 active): 8 lossless `MXFP4`+`BF16` shards (254.9 GB) + `osmos-picks.bin`
   streamed over NVMe at 1M context with exact Shortcut MoE prefetch and prefill router read-ahead (`gpu_gib: 59`). Opt-in
@@ -286,12 +289,22 @@ TheRock clang as well as ROCm 7.x, and accepts loopback `Host` headers (`localho
 For **Meta Muse-Glimmer-1.5-30B** (libosmos v0.33.0+, `muse-glimmer` architecture, `muse-glimmer-1.5` pack, Apache 2.0),
 libosmos pins Meta's official GGUFs directly by SHA-256 (`15.7 GB` INT4-QAT `Q4_K` trunk repacked in-place to tiled `FQ4`
 for native `gfx1151` `W4A8` with `--no-int8` fallback + `1.88 GB` DFlash-2 `B=16` drafter + opt-in `1.66 GB` `--vision`
-ViT-G/14 `mmproj`), paired with hybrid 39× SWA-2048 `F16` + 13× Global NoPE paged `Q4_1` KV (`4.06 GiB` at 1M context). It
-fits 100% all-resident at 1M context in `25.0 GiB` drafted (`21.8 GiB` plain); libosmos v0.33.0 reports `99.2 t/s` greedy /
-`88.0 t/s` sampled session decode (`137.0 t/s` S=8, `614 / 366 / 271 t/s` prefill at 4K / 128K / 256K, `98.0%` GSM8K-100,
-`92.1%` HumanEval-164). Stock weights only; `muse-glimmer-1.5` always reasons under its Harmony ATEM dialect (`low`, `medium`,
-`high`, `xhigh` — `none` is rejected), so `config/profiles.json` (`models.muse-glimmer`) maps those four levels (`off`/`max`
-null) and sends `temperature 1.0`, `top_p 0.95`, `top_k 64`.
+ViT-G/14 `mmproj`), paired with hybrid 39× SWA-2048 `F16` + 13× Global NoPE paged `Q4_1` KV (`4.06 GiB` at 1M context).
+Libosmos v0.34.1 repacks all 36 DFlash-2 drafter layers to `FQ4` (`W4A8`) as well and adds coalesced double-buffered `Q4_1`
+global attention, cutting 1M-context all-resident VRAM to `23.1 GiB` drafted (`19.9 GiB` plain) and lifting reported speed
+to `106.0 t/s` greedy / `90.4 t/s` sampled session decode (`167.1 t/s` S=8, `613 / 413 / 329 / 291 t/s` prefill at 4K / 128K
+/ 256K / 340K, `-5.4%` decode drop 4K→128K, `98.0%` GSM8K-100, `92.1%` HumanEval-164). Stock weights only;
+`muse-glimmer-1.5` always reasons under its Harmony ATEM dialect (`low`, `medium`, `high`, `xhigh` — `none` is rejected), so
+`config/profiles.json` (`models.muse-glimmer`) maps those four levels (`off`/`max` null) and sends `temperature 1.0`,
+`top_p 0.95`, `top_k 64`.
+
+**Opt-in whole-engine W4A4 (`--int4` / `--int4-dense`, libosmos v0.34.0+).** Set `OSMOS_INT4=1` (full W4A4, `"int4": true`)
+or `OSMOS_INT4=dense` (dense projections W4A4, routed MoE experts kept in source precision, `"int4": "dense"`) to repack
+eligible weights in-place on GPU to `W4H32` (`RHT32` + `gs=32` signed INT4, native `gfx1151` `iu4` WMMA, zero extra download)
+across all 8 families while preserving state-boundary projections (`K`/`V`, post-mixer outputs, residual/indexer/control
+gates) in source precision. Full `--int4` refuses oversized MoEs whose W4H32 experts do not fit in RAM (use `OSMOS_INT4=dense`
+instead) and skips auto-sizing; both modes are GPU-only and automatically omit `--npu` / strip `"int8": false`. Set
+`OSMOS_INT4=0` to disable an `"int4"` key already written to `osmos.json`.
 
 **Measuring.** `./harness tune` is the quick subset of `bench` (same prompts and code path): 3 short-code decodes and one 8K cold prefill,
 medians, `protocol: bench-v1`. It is still short-code decode at near-zero context, so compare it only with `bench` cells, not with the battery or other projects'. `./harness bench` is the fixed protocol (`bench-v1`: warm-up, 3 runs, median and spread; cold prefill

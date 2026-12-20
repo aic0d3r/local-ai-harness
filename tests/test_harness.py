@@ -626,6 +626,17 @@ _cfgmg = f"{d1214_root}/models/muse-glimmer-1.5/osmos.json"
 open(_cfgmg, "w").write(json.dumps({"model": f"{d1214_root}/models/muse-glimmer-1.5/m.gguf", "drafter": f"{d1214_root}/models/muse-glimmer-1.5/d.gguf"}))
 _rmg = subprocess.run(["bash", so], capture_output=True, text=True, env=dict(_envm5, OSMOS_PACK="muse-glimmer-1.5"))
 assert _rmg.returncode == 0 and _rmg.stdout.startswith("served:--config ") and "overlay" not in json.load(open(_cfgmg)), (_rmg.stdout, _rmg.stderr)
+# libosmos v0.34.0+: OSMOS_INT4=1|dense|0 forwards --int4/--int4-dense on --install (omitting --npu) and injects into osmos-run.json on serve
+_ri4inst = subprocess.run(["bash", so, "--install"], capture_output=True, text=True, env=dict(_envm5, OSMOS_PACK="muse-glimmer-1.5", OSMOS_INT4="1"))
+assert _ri4inst.returncode == 0 and "--int4" in _ri4inst.stdout and "--int4-dense" not in _ri4inst.stdout and "--npu" not in _ri4inst.stdout, (_ri4inst.stdout, _ri4inst.stderr)
+_ri4dinst = subprocess.run(["bash", so, "--install"], capture_output=True, text=True, env=dict(_envm5, OSMOS_PACK="muse-glimmer-1.5", OSMOS_INT4="dense"))
+assert _ri4dinst.returncode == 0 and "--int4-dense" in _ri4dinst.stdout and "--npu" not in _ri4dinst.stdout, (_ri4dinst.stdout, _ri4dinst.stderr)
+_ri4srv = subprocess.run(["bash", so], capture_output=True, text=True, env=dict(_envm5, OSMOS_PACK="muse-glimmer-1.5", OSMOS_INT4="1"))
+assert _ri4srv.returncode == 0 and _ri4srv.stdout.startswith("served:--config "), (_ri4srv.stdout, _ri4srv.stderr)
+_ri4cfg = json.load(open(f"{d1214_root}/local-ai-harness/osmos-run.json"))
+assert _ri4cfg.get("int4") is True and "sizing (~3 min, once)" not in _ri4srv.stderr, (_ri4cfg, _ri4srv.stderr)
+_ri4dsrv = subprocess.run(["bash", so], capture_output=True, text=True, env=dict(_envm5, OSMOS_PACK="muse-glimmer-1.5", OSMOS_INT4="dense"))
+assert _ri4dsrv.returncode == 0 and json.load(open(f"{d1214_root}/local-ai-harness/osmos-run.json")).get("int4") == "dense", (_ri4dsrv.stdout, _ri4dsrv.stderr)
 # config_menu.osmos_q5k_dense_on and ask_osmos_q5k: reads installed osmos.json when unset, prompts once on 0.30.2+ (or upgrading to it)
 import config_menu as _cm
 _old_om, _old_ex = os.environ.get("OSMOS_MODELS"), h.common.EXTRAS

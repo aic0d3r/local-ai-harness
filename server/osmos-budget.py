@@ -68,6 +68,18 @@ def parallel_default():
     return int(raw) if raw.isdigit() and 1 <= int(raw) <= 64 else PARALLEL_DEFAULT
 
 
+def int4_override():
+    """opt-in W4A4 override (libosmos v0.34.0+): OSMOS_INT4=1|on|true|yes -> True, dense -> 'dense', 0|off|false|no -> False, else None."""
+    raw = os.environ.get("OSMOS_INT4", "").strip().lower()
+    if raw in ("1", "on", "true", "yes"):
+        return True
+    if raw == "dense":
+        return "dense"
+    if raw in ("0", "off", "false", "no"):
+        return False
+    return None
+
+
 def room(cfg):
     """What a sizing can fill, measured the way fit_room bounds it: GPU memory free, or RAM available past the kept."""
     gpu = 0
@@ -91,6 +103,9 @@ def key(cfg_path, osmos_dir):
         h.update(f"fill{fill_default()}".encode())  # the injected fill sizes differently: its own remembered budget
     if "parallel" not in cfg:
         h.update(f"par{parallel_default()}".encode())  # lane count changes scratch/pool sizing: its own remembered budget
+    i4 = int4_override()
+    if i4 is not None:
+        h.update(f"int4{i4}".encode())  # W4A4 mode changes dense/expert VRAM footprint: its own remembered budget
     for b in ("osmos-serve", "osmos-api"):
         try:
             st = os.stat(os.path.join(osmos_dir, "bin", b))
@@ -129,8 +144,17 @@ def decide(saved, now):
 def pick(cfg_path, osmos_dir):
     cfg = json.load(open(cfg_path))
     run = {**cfg, "fill_gib": cfg.get("fill_gib", fill_default()), "parallel": cfg.get("parallel", parallel_default())}  # user keys in osmos.json win
+    i4 = int4_override()
+    if i4 is True or i4 == "dense":
+        run["int4"] = i4
+        if run.get("int8") is False:
+            run.pop("int8", None)  # osmos-api refuses int4 when int8 is false
+        run.pop("npu", None)       # W4A4 runs on the GPU alone; osmos-api refuses int4 + npu
+    elif i4 is False:
+        run.pop("int4", None)
     why = None
-    if not (mode() == "auto" or cfg.get("budget_gib") or cfg.get("drafted_budget_gib")):  # else sizing asked for, or the user's budget
+    # libosmos v0.34.0+: --int4 (full, not "dense") takes all routed experts as W4H32 or refuses, skipping auto-sizing
+    if not (mode() == "auto" or cfg.get("budget_gib") or cfg.get("drafted_budget_gib") or run.get("int4") is True):  # else sizing asked for, or the user's budget
         budget, why = decide(load().get(key(cfg_path, osmos_dir)), room(run))
         if budget is not None:
             run["drafted_budget_gib" if cfg.get("drafter") else "budget_gib"] = budget
@@ -196,6 +220,7 @@ if __name__ == "__main__":
         SIDECAR, RUN, STATE, MODE, EXTRAS = (os.path.join(d, n) for n in ("sidecar", "run.json", "state.json", "mode", "extras.json"))
         old_par = os.environ.pop("OSMOS_PARALLEL", None)
         old_fill = os.environ.pop("OSMOS_FILL_GIB", None)
+        old_int4 = os.environ.pop("OSMOS_INT4", None)
         try:
             assert fill_default() == 14  # sidecar never asked: it may wake (~6 GiB over the 8 GiB desktop reserve)
             open(SIDECAR, "w").write("0")
@@ -222,9 +247,27 @@ if __name__ == "__main__":
             assert key(c, d) != k8 and json.load(open(pick(c, d)[0]))["fill_gib"] == 14  # sidecar on: its own budget, 14
             json.dump({"model": "m", "fill_gib": 6, "parallel": 2}, open(c, "w"))
             assert pick(c, d)[0] == c  # the user's own fill_gib and parallel, nothing to add: their file as it is
+            # OSMOS_INT4 (libosmos v0.34.0+): 1 -> True (skips sizing message, strips int8:false and npu), dense -> "dense", 0 -> pops int4
+            json.dump({"model": "m", "fill_gib": 6, "parallel": 2, "int8": False, "npu": "/x"}, open(c, "w"))
+            os.environ["OSMOS_INT4"] = "1"
+            p_i4, why_i4 = pick(c, d)
+            r_i4 = json.load(open(p_i4))
+            assert p_i4 == RUN and why_i4 is None and r_i4.get("int4") is True and "int8" not in r_i4 and "npu" not in r_i4
+            os.environ["OSMOS_INT4"] = "dense"
+            p_i4d, why_i4d = pick(c, d)
+            assert p_i4d == RUN and why_i4d is not None and json.load(open(p_i4d)).get("int4") == "dense"
+            assert key(c, d) != k8
+            json.dump({"model": "m", "fill_gib": 6, "parallel": 2, "int4": True}, open(c, "w"))
+            os.environ["OSMOS_INT4"] = "0"
+            p_i4off, _ = pick(c, d)
+            assert p_i4off == RUN and "int4" not in json.load(open(p_i4off))
+            os.environ.pop("OSMOS_INT4", None)
+            assert pick(c, d) == (c, None)  # int4: true in osmos.json skips sizing message too
         finally:
             if old_par is not None:
                 os.environ["OSMOS_PARALLEL"] = old_par
             if old_fill is not None:
                 os.environ["OSMOS_FILL_GIB"] = old_fill
+            if old_int4 is not None:
+                os.environ["OSMOS_INT4"] = old_int4
         print("ok")
