@@ -46,7 +46,7 @@ assert any("'local'" in t and "404" in t for _, t in r), r  # #5574: provider id
 # an older id kept after the served one (setup keeps them on purpose) is no 404: pi uses the first
 json.dump({"providers": {"strata": {"models": [{"id": "real-model"}, {"id": "old-model"}]}}}, open(os.path.join(AGENT, "models.json"), "w"))
 r = d.check(url)
-assert not any("404" in t for _, t in r), r
+assert not any("404" in t.replace(url, "") for _, t in r), r  # the random port can contain 404
 OWNER["v"] = "gufo"
 r = d.check(url)
 assert r[0][0] == "warn" and "gufo answers" in r[0][1] and len(r) == 1, r  # no model-id complaint about another engine's list
