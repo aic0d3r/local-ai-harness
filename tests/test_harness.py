@@ -1150,7 +1150,8 @@ for n, f in saved2.items(): setattr(h, n, f)
 h.sys.stdin = real_stdin
 for n, f in saved.items(): setattr(h, n, f)
 
-# model-first routes: the best engine this box can run, first usable wins
+# model-first routes: the best engine this box can run, first usable wins (on a Strix Halo: CI runners have no GPU)
+real_hw_cap, h._hw.capacity = h._hw.capacity, lambda: {"gpu_name": "Strix Halo", "vram_gb": 0, "fast_gb": 121, "disk_free_gb": 500}
 R = h.PROFILES["routes"]
 npu, plain = {"npu": True, "ram_gb": 121}, {"npu": False, "ram_gb": 121}
 assert h.best_engine(R["flash-next"], npu)["engine"] == "halogen" and h.best_engine(R["flash-next"], plain)["engine"] == "gufo"
@@ -1167,6 +1168,7 @@ assert all(e["engine"] in h.PROFILES["engines"] for r in R.values() if isinstanc
 saved_m, h.measured = h.measured, lambda e, m: {"ciru": ("stock", {"decode_tps": 114.5}), "halogen": ("stock", {"decode_tps": 110.5})}.get(e)
 assert h.best_engine(R["qwen4"], npu)["engine"] == "ciru" and h.best_engine(R["flash-next"], plain)["engine"] == "gufo"
 h.measured = saved_m
+h._hw.capacity = real_hw_cap
 assert h.speed_num("~27.4-36.8 t/s") == 27.4 and h.speed_num("") == 0
 # prefill: the first figure of a why, k-rounded; none named -> blank
 assert [h.published_pp(w) for w in ("65 t/s decode, ~1,500 t/s prefill", "1,811 / 1,667 / 1,486 t/s prefill at 4K", "2,117 t/s pp512", "863 t/s prefill", "~59 t/s decode", "506.9 t/s prefill")] == ["~1.5k pp", "~1.8k pp", "~2.1k pp", "~863 pp", "", "~507 pp"]
@@ -1465,7 +1467,7 @@ assert r["engine"] == "halogen" and r["tested"], r
 # 96 GB set aside as VRAM in the BIOS: MemTotal says ~30 GB, but the carve-out holds weights too
 r = h.recommend({"gpu": "amd", "ram_gb": 30, "mem_gb": 126, "npu": True}, {"fast_gb": 124.5, "vram_gb": 96, "gpu_name": "Strix Halo"})
 assert r["engine"] == "halogen", r
-assert h.best_engine(h.PROFILES["routes"]["flash-next"], {"ram_gb": 30, "mem_gb": 126, "npu": True})["engine"] == "halogen"
+assert h.best_engine(h.PROFILES["routes"]["flash-next"], {"ram_gb": 30, "mem_gb": 126, "npu": True}, {"gpu_name": "Strix Halo"})["engine"] == "halogen"
 r = rec("amd", 124, 124.5)          # same box without the NPU: gufo at the shipped default quant and context
 assert (r["engine"], r["quant"], r["ctx"], r["tested"]) == ("gufo", "UD-Q4_K_XL", 262144, False), r
 assert (rec("amd", 120, 102)["quant"], rec("amd", 120, 102)["ctx"]) == ("UD-Q3_K_XL", 262144)
@@ -2784,10 +2786,11 @@ assert h.benchmarks.quant_in("glm-5.3-exl3") == "EXL3"
 r_map = h.PROFILES["routes"]
 h_halo = {"ram_gb": 128, "gpu_name": "AMD Radeon 8060S (Strix Halo)", "gpu_vram_gb": 0, "npu": True}
 h_desk = {"ram_gb": 64, "gpu_name": "NVIDIA RTX 4090", "gpu_vram_gb": 24, "npu": False}
-assert h.best_engine(r_map["hy4-flash"], h_halo)["engine"] == "osmos"
+halo_cap = {"gpu_name": h_halo["gpu_name"]}  # best_engine reads the GPU from cap, not from hw
+assert h.best_engine(r_map["hy4-flash"], h_halo, halo_cap)["engine"] == "osmos"
 assert h.best_engine(r_map["hy4-flash"], h_desk)["engine"] == "strata"
 assert h.best_engine(r_map["hy4-flash"], h_desk)["model"] == "hy4-flash-sq64"
-assert h.best_engine(r_map["glm53-flash"], h_halo)["engine"] == "kyojin"
+assert h.best_engine(r_map["glm53-flash"], h_halo, halo_cap)["engine"] == "kyojin"
 assert h.best_engine(r_map["glm53-flash"], {"ram_gb": 64, "gpu": "nvidia", "npu": False}, {"gpu_name": "NVIDIA RTX 4090", "vram_gb": 24})["engine"] == "maya"
 assert not h.best_engine(r_map["glm53-flash"], {"ram_gb": 32, "gpu": "nvidia", "npu": False}, {"gpu_name": "NVIDIA RTX 4090", "vram_gb": 24})
 hy_asked = []
