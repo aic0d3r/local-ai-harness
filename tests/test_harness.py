@@ -2794,7 +2794,9 @@ assert h.best_engine(r_map["glm53-flash"], h_halo, halo_cap)["engine"] == "kyoji
 assert h.best_engine(r_map["glm53-flash"], {"ram_gb": 64, "gpu": "nvidia", "npu": False}, {"gpu_name": "NVIDIA RTX 4090", "vram_gb": 24})["engine"] == "maya"
 assert not h.best_engine(r_map["glm53-flash"], {"ram_gb": 32, "gpu": "nvidia", "npu": False}, {"gpu_name": "NVIDIA RTX 4090", "vram_gb": 24})
 hy_asked = []
-real_ch_hy, real_hy_stdin = h.choose, h._hw.sys.stdin
+real_ch_hy, real_hy_stdin, real_hy_hw, real_hy_cap = h.choose, h._hw.sys.stdin, h._hw.hardware, h._hw.capacity
+h._hw.hardware = lambda: {"gpu": "amd", "ram_gb": 128, "mem_gb": 128, "npu": True, "cpus": 32}  # CI runners: no GPU, 15 GB
+h._hw.capacity = lambda: {"gpu_name": "Strix Halo", "vram_gb": 0, "fast_gb": 124, "disk_free_gb": 500}
 h.choose = lambda q, o, y, esc=None, notes=(), start=None: hy_asked.append((q, o)) or next(x for x in o if x.startswith("Hy4-Flash") or x.startswith("SQ-96"))
 h._hw.sys.stdin = types.SimpleNamespace(isatty=lambda: True)
 try:
@@ -2802,7 +2804,7 @@ try:
     assert [q for q, _ in hy_asked] == ["Which model for strata?", "Which Hy4-Flash for strata?"], hy_asked
     assert [o.split()[0] for o in hy_asked[1][1]] == ["SQ-64", "SQ-96", "SQ-128"], hy_asked[1][1]
 finally:
-    h.choose, h._hw.sys.stdin = real_ch_hy, real_hy_stdin
+    h.choose, h._hw.sys.stdin, h._hw.hardware, h._hw.capacity = real_ch_hy, real_hy_stdin, real_hy_hw, real_hy_cap
 
 # osmos hy4-flash ignores abliterated weights setting
 hy_env = dict(os.environ, HOME=se_dir, PI_CODING_AGENT_DIR=f"{se_dir}/agent", OSMOS_PACK="hy4-flash", OSMOS_WEIGHTS="abliterated")
