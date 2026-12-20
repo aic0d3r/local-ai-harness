@@ -123,9 +123,15 @@ def cmd_endpoint(a):
         ctx = 32768
     inputs = mdl.get("architecture", {}).get("input_modalities") or ["text"]
     mj = os.path.join(common.AGENT, "models.json")
+    sj = os.path.join(common.AGENT, "settings.json")
+    # validate/read every file before the first write: a broken settings.json or profile must not leave models.json half-changed
     m = common.jget(mj, {})
+    s = common.jget(sj, {})
+    old_prof = common.active() or {}
     if os.path.exists(mj) and not os.path.exists(mj + ".pre-harness"):
         shutil.copy(mj, mj + ".pre-harness")
+    if os.path.exists(sj) and not os.path.exists(sj + ".pre-harness"):
+        shutil.copy(sj, sj + ".pre-harness")
     prov = entries.build_provider(url + "/v1", name, mid, ctx, inputs, common.PROFILES, name=f"{mid} ({name})")
     prov["apiKey"] = key or "dummy"  # pi sends this as the bearer token
     m.setdefault("providers", {})[name] = prov  # an explicit command replaces an earlier entry of the same name
@@ -133,17 +139,13 @@ def cmd_endpoint(a):
     common.jput(mj, m)
     if key:
         os.chmod(mj, 0o600)  # the key is a secret: owner only, like pi's auth.json
-    sj = os.path.join(common.AGENT, "settings.json")
-    if os.path.exists(sj) and not os.path.exists(sj + ".pre-harness"):
-        shutil.copy(sj, sj + ".pre-harness")
-    s = common.jget(sj, {})
     s["defaultProvider"], s["defaultModel"] = name, mid
     comp = s.setdefault("compaction", {})
     comp.setdefault("enabled", True)  # the rule apply() and sync_ctx follow: off stays off, a /tune reserve that fits stays
     prof = {"engine": common.CUSTOM, "provider": name, "model": mid, "url": url, "npu": False,
             "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090"}
     # the reserve we wrote last is ours to move; the profile remembers it, so the next switch moves it again (apply() does the same)
-    if _hw.reserve_is_ours(comp.get("reserveTokens"), ctx, (common.active() or {}).get("reserveTokens")):
+    if _hw.reserve_is_ours(comp.get("reserveTokens"), ctx, old_prof.get("reserveTokens")):
         comp["reserveTokens"] = prof["reserveTokens"] = _hw.reserve_for(ctx)
     common.jput(sj, s)
     common.jput(os.path.join(common.AGENT, "harness-profile.json"), prof)

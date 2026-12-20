@@ -152,6 +152,20 @@ test("Windows re-installs with setup.ps1 -Yes (preserving engine/url), everythin
 	expect(savedArgs).toContain("-Engine");
 	expect(savedArgs[savedArgs.indexOf("-Engine") + 1]).toBe("gufo");
 	expect(savedArgs[savedArgs.indexOf("-Url") + 1]).toBe("http://192.168.1.20:8080");
+
+	const mayaAgent = fs.mkdtempSync(path.join(tmp, "win-maya-"));
+	fs.writeFileSync(path.join(mayaAgent, "harness-profile.json"), JSON.stringify({ engine: "maya", provider: "maya" }));
+	fs.writeFileSync(path.join(mayaAgent, "models.json"), JSON.stringify({ providers: { maya: { baseUrl: "http://10.0.0.5:8080/v1" } } }));
+	const [, mayaArgs] = installer("/r", "win32", mayaAgent);
+	expect(mayaArgs[mayaArgs.indexOf("-Engine") + 1]).toBe("maya");
+	expect(mayaArgs[mayaArgs.indexOf("-Url") + 1]).toBe("http://10.0.0.5:8080");
+
+	const remoteAgent = fs.mkdtempSync(path.join(tmp, "win-remote-"));
+	fs.writeFileSync(path.join(remoteAgent, "harness-profile.json"), JSON.stringify({ engine: "custom", provider: "strata", url: "http://172.16.1.9:8080" }));
+	fs.writeFileSync(path.join(remoteAgent, "models.json"), JSON.stringify({ providers: { strata: { baseUrl: "http://172.16.1.9:8080/v1" } } }));
+	const [, remoteArgs] = installer("/r", "win32", remoteAgent);
+	expect(remoteArgs[remoteArgs.indexOf("-Engine") + 1]).toBe("strata");
+	expect(remoteArgs[remoteArgs.indexOf("-Url") + 1]).toBe("http://172.16.1.9:8080");
 });
 
 test("star nudge fires once on the 3rd completed session and honors HARNESS_NO_STAR", async () => {

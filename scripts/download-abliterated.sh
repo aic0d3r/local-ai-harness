@@ -96,10 +96,15 @@ fi
 have_shards=1
 for s in "${SHARDS[@]}"; do [ -f "$s" ] || { have_shards=0; break; }; done
 verify_there(){ hf_verify "${ARGS[0]}" "$VR" "$DIR" ${VF[@]:+--require "${VF[@]}"} 2>&1; }
+verify_sidecars(){  # the shared MTP head came from the stock repo, not the abliterated repo
+  mkdir -p "$ROOT/MTP" && ln -f "$ROOT/$MTP" "$ROOT/MTP/$MTP" && \
+    hf_verify unsloth/Qwen3.8-Flash-Next-GGUF "${UNSLOTH_REV:-$UNSLOTH_FN_REV}" "$ROOT" --require "MTP/$MTP" 2>&1
+}
+verify_all(){ verify_there || return 1; [ "$ENG" != gufo ] || verify_sidecars; }
 if [ "$have_shards" = 1 ] && { [ "$ENG" != gufo ] || [ -f "$ROOT/$MTP" ]; }; then
   # whole as well as there: a file a killed download or a bad disk left short used to pass as complete, and the engine then
   # failed to load without exiting. An untouched file is not hashed again (.hf-verified.json); offline the check passes
-  if OUT=$(verify_there); then echo "  already there: $WANT (verified)"; exit 0; fi
+  if OUT=$(verify_all); then echo "  already there: $WANT (verified)"; exit 0; fi
   echo "  $WANT is there but does not match the repo - delete the file named and re-run:" >&2; echo "$OUT" | sed 's/^/  /' >&2; exit 1
 fi
 [ "$ENG" = gufo ] && [ "$have_shards" = 1 ] && GB=5  # weights there, only the gufo sidecars left
@@ -127,9 +132,11 @@ hf_verify "${ARGS[0]}" "$VR" "$DIR" ${VF[@]:+--require "${VF[@]}"} \
 # gufo sidecars from the stock repo when this box never had the stock gufo setup: MTP head + vision projector
 if [ "$ENG" = gufo ]; then
   if [ ! -f "$ROOT/$MTP" ]; then
-    hf_dl unsloth/Qwen3.8-Flash-Next-GGUF "MTP/$MTP" --revision "${UNSLOTH_REV:-$UNSLOTH_FN_REV}" --local-dir "$ROOT" && mv "$ROOT/MTP/$MTP" "$ROOT/$MTP" \
+    hf_dl unsloth/Qwen3.8-Flash-Next-GGUF "MTP/$MTP" --revision "${UNSLOTH_REV:-$UNSLOTH_FN_REV}" --local-dir "$ROOT" \
+      && { mkdir -p "$ROOT/MTP"; ln -f "$ROOT/MTP/$MTP" "$ROOT/$MTP" 2>/dev/null || cp -f "$ROOT/MTP/$MTP" "$ROOT/$MTP"; } \
       || { echo "  MTP head download failed - re-run to resume" >&2; exit 1; }
   fi
+  verify_sidecars || { echo "  the shared MTP head does not match the repo - delete $ROOT/$MTP and re-run" >&2; exit 1; }
   [ -f "$ROOT/mmproj-BF16.gguf" ] || hf_dl unsloth/Qwen3.8-Flash-Next-GGUF mmproj-BF16.gguf --revision "${UNSLOTH_REV:-$UNSLOTH_FN_REV}" --local-dir "$ROOT" \
     || echo "  vision projector download failed (text still works) - re-run to retry" >&2
 fi

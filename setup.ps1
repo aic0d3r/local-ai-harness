@@ -8,8 +8,8 @@
   powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Engine maya -Url http://192.168.1.20:8080
 #>
 param(
-  [ValidateSet('strata', 'maya', 'gufo')][string]$Engine = 'strata',
-  [string]$Url = 'http://127.0.0.1:8080',
+  [ValidateSet('strata', 'maya', 'gufo')][string]$Engine,
+  [string]$Url,
   [switch]$Yes,
   [switch]$NoPi,
   [switch]$Pi
@@ -17,6 +17,48 @@ param(
 # Continue, not Stop: Windows PowerShell 5.1 turns a native command's stderr into a terminating error under Stop
 $ErrorActionPreference = 'Continue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
+
+# which agent gets wired: pi (default) or none (engine only). Saved in the file Linux's setup.sh reads too; -Pi / -NoPi override it.
+$agentDir = if ($env:PI_CODING_AGENT_DIR) { $env:PI_CODING_AGENT_DIR } elseif ($env:PI_HOME) { Join-Path $env:PI_HOME 'agent' } else { Join-Path $env:USERPROFILE '.pi\agent' }
+# re-enabling pi (-Pi / -Yes after -NoPi) uses the saved engine and URL instead of defaulting to local Strata
+$savedProfile = $null
+try {
+  $profilePath = Join-Path $agentDir 'harness-profile.json'
+  if (Test-Path $profilePath) { $savedProfile = Get-Content $profilePath -Raw | ConvertFrom-Json }
+} catch { }
+$savedEngine = $null
+if ($savedProfile) {
+  if (@('strata', 'maya', 'gufo') -contains $savedProfile.engine) { $savedEngine = $savedProfile.engine }
+  elseif ($savedProfile.engine -eq 'custom' -and @('strata', 'maya', 'gufo') -contains $savedProfile.provider) { $savedEngine = $savedProfile.provider }
+}
+if ([string]::IsNullOrWhiteSpace($Engine)) { $Engine = if ($savedEngine) { $savedEngine } else { 'strata' } }
+$savedForEngine = $savedProfile -and $savedEngine -eq $Engine
+if ([string]::IsNullOrWhiteSpace($Url)) {
+  $savedUrl = if ($savedForEngine -and $savedProfile.url) { $savedProfile.url } else { $null }
+  if (-not $savedUrl) {
+    try {
+      $modelsPath = Join-Path $agentDir 'models.json'
+      if (Test-Path $modelsPath) {
+        $modelsObj = Get-Content $modelsPath -Raw | ConvertFrom-Json
+        $prov = if ($savedForEngine -and $savedProfile.provider) { $savedProfile.provider } else { $Engine }
+        $raw = $modelsObj.providers.$prov.baseUrl
+        if ($raw) { $savedUrl = ($raw -replace '/v1/?$', '') }
+      }
+    } catch { }
+  }
+  $Url = if ($savedUrl) { $savedUrl } else { 'http://127.0.0.1:8080' }
+}
+function Get-StrataKey {
+  $data = $env:STRATA_DATA
+  if (-not $data) {
+    $homeDir = if ($HOME) { $HOME } else { $env:USERPROFILE }
+    $cache = if ($env:XDG_CACHE_HOME) { $env:XDG_CACHE_HOME } else { Join-Path $homeDir '.cache' }
+    $data = Join-Path (Join-Path $cache 'local-ai-harness') 'strata-data'
+  }
+  $keyFile = Join-Path $data 'harness-key'
+  if (Test-Path $keyFile) { $value = Get-Content $keyFile -Raw; if ($value) { return $value.Trim() } }
+  return ''
+}
 
 function Ask($question) {
   if ($Yes) { return $true }
@@ -56,14 +98,20 @@ function Have-GitBash {
 }
 
 # the engine is installed and started with its own tools; here we only check it answers (never install or start it)
-function Test-Engine { try { [void](Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 "$($Url.TrimEnd('/'))/v1/models"); return $true } catch { return $false } }
+function Test-Engine {
+  try {
+    $headers = @{}
+    $key = Get-StrataKey
+    if ($key) { $headers['Authorization'] = "Bearer $key" }
+    [void](Invoke-WebRequest -UseBasicParsing -Headers $headers -TimeoutSec 3 "$($Url.TrimEnd('/'))/v1/models")
+    return $true
+  } catch { return $false }
+}
 while (-not (Test-Engine)) {
   Write-Host "No engine answering at $Url. Install and start Strata (https://github.com/Niko1221/Strata), Project Maya (https://github.com/mw00/project-maya), or gufo, then check:  curl.exe -s $Url/v1/models"
   if ($Yes -or -not (Ask 'Started it? Check again')) { Write-Host "  continuing without an engine; start it before using your agent"; break }
 }
 
-# which agent gets wired: pi (default) or none (engine only). Saved in the file Linux's setup.sh reads too; -Pi / -NoPi override it.
-$agentDir = if ($env:PI_CODING_AGENT_DIR) { $env:PI_CODING_AGENT_DIR } elseif ($env:PI_HOME) { Join-Path $env:PI_HOME 'agent' } else { Join-Path $env:USERPROFILE '.pi\agent' }
 $agentPref = Join-Path $agentDir 'harness-agent'
 if ($Pi -and $NoPi) { Write-Host '-Pi and -NoPi together make no sense'; exit 2 }
 if ($NoPi -or $Pi) { $choice = if ($NoPi) { 'none' } else { 'pi' } }

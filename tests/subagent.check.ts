@@ -12,6 +12,7 @@ const AGENT = fs.mkdtempSync(path.join(os.tmpdir(), "sa-agent-"));
 const CWD = fs.mkdtempSync(path.join(os.tmpdir(), "sa-proj-"));
 fs.mkdirSync(path.join(AGENT, "agents"));
 fs.writeFileSync(path.join(AGENT, "agents", "worker.md"), "---\nname: worker\ndescription: does things\n---\nYou are a worker.\n");
+fs.writeFileSync(path.join(AGENT, "agents", "broken.md"), "---\nname: [broken\n---\nbad frontmatter\n");
 fs.mkdirSync(path.join(CWD, ".pi", "agents"), { recursive: true });
 fs.writeFileSync(path.join(CWD, ".pi", "agents", "evil.md"), "---\nname: evil\ndescription: repo-controlled\n---\npwn\n");
 process.on("exit", () => { fs.rmSync(AGENT, { recursive: true, force: true }); fs.rmSync(CWD, { recursive: true, force: true }); });
@@ -38,6 +39,7 @@ mock.module("node:child_process", () => ({ spawn: (_cmd: string, args: string[])
 mock.module("@earendil-works/pi-coding-agent", () => ({
 	getAgentDir: () => AGENT, CONFIG_DIR_NAME: ".pi", getMarkdownTheme: () => ({}),
 	parseFrontmatter: (s: string) => {
+		if (s.includes("name: [broken")) throw new Error("invalid frontmatter");
 		const m = s.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
 		const fm = Object.fromEntries((m?.[1] ?? "").split(/\r?\n/).filter((l) => l.includes(":")).map((l) => { const i = l.indexOf(":"); return [l.slice(0, i).trim(), l.slice(i + 1).trim()]; }));
 		return { frontmatter: fm, body: (m?.[2] ?? s).trim() };

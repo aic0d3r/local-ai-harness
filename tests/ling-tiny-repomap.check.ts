@@ -80,7 +80,7 @@ test("resumed session keeps cached repo_map even when new files changed git ls-f
 	}
 });
 
-test("long repo paths past 64 chars do not collide in cache", async () => {
+test("long repo paths past 64 chars and punctuation-only differences do not collide in cache", async () => {
 	const parent = path.join(fakeHome, "very-long-organization-parent-folder-that-exceeds-sixty-four-chars");
 	const r1 = path.join(parent, "repo-one"), r2 = path.join(parent, "repo-two");
 	fs.mkdirSync(r1, { recursive: true });
@@ -110,6 +110,23 @@ test("long repo paths past 64 chars do not collide in cache", async () => {
 			ui: { notify: () => {} },
 		});
 		expect(opts1b.sections.repo_map).toContain("map one");
+
+		// short paths that differ only in punctuation (foo-bar vs foo_bar) must also get separate cache entries
+		const c1 = path.join(fakeHome, "foo-bar"), c2 = path.join(fakeHome, "foo_bar");
+		fs.mkdirSync(c1, { recursive: true });
+		fs.mkdirSync(c2, { recursive: true });
+		for (const [repo, text] of [[c1, "dash map"], [c2, "underscore map"]] as const) {
+			process.chdir(repo);
+			const before = setupHandler(() => "x.ts\n");
+			const opts: any = { sections: {} };
+			await before({ systemPromptOptions: opts }, {
+				model: { provider: "halogen" },
+				sessionManager: { getBranch: () => [] },
+				modelRegistry: { find: () => ({ id: "ling3.0-tiny" }), complete: async () => ({ content: [{ type: "text", text }], usage: {} }) },
+				ui: { notify: () => {} },
+			});
+			expect(opts.sections.repo_map).toContain(text);
+		}
 	} finally {
 		process.chdir(origCwd);
 	}

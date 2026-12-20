@@ -131,16 +131,24 @@ def provider(url, eng):
         # nothing is written: a guessed provider would stay, a re-run skips existing entries
         print(f"  {eng} not answering - provider not added; re-run once it is up")
         return False
+    base = url.rstrip("/") + "/v1"
     P = m.setdefault("providers", {})
     if eng in P and any(x.get("id") == mid for x in P[eng].get("models", [])):
+        changed = False
+        if P[eng].get("baseUrl") != base:
+            P[eng]["baseUrl"] = base
+            changed = True
         if key and P[eng].get("apiKey") != key:
             P[eng]["apiKey"] = key
             print(f"  updated {eng} provider apiKey")
+        elif changed:
+            print(f"  updated {eng} provider baseUrl")
         else:
             print(f"  {eng} provider exists - left untouched")
     elif eng in P:
         # Strata/gufo switched models: prepend the served model id while keeping the user's apiKey and other entries
-        fresh = entries.build_provider(url + "/v1", eng, mid, int(ctx), inp)["models"]
+        fresh = entries.build_provider(base, eng, mid, int(ctx), inp)["models"]
+        P[eng]["baseUrl"] = base
         P[eng]["models"] = fresh + [x for x in P[eng].get("models", []) if x.get("id") != mid]
         if key:
             P[eng]["apiKey"] = key
@@ -149,7 +157,7 @@ def provider(url, eng):
             st["defaultModel"] = mid
     else:
         # the same builder as the wizard: reasoning, chat-template, sampling and thinking levels come from config/profiles.json
-        P[eng] = entries.build_provider(url + "/v1", eng, mid, int(ctx), inp)  # set the apiKey by hand if the engine runs with one
+        P[eng] = entries.build_provider(base, eng, mid, int(ctx), inp)  # set the apiKey by hand if the engine runs with one
         if key:
             P[eng]["apiKey"] = key
         print(f"  added provider: {eng}")
@@ -158,16 +166,29 @@ def provider(url, eng):
     # and --doctor reads it. Without it every flag install fell back to main-model summaries and failed its own health check.
     P.setdefault("llamacpp-tiny", entries.tiny_provider())
     write_json(path, m, 1)
+    if key:
+        os.chmod(path, 0o600)  # the key is a secret: owner only, like pi's auth.json
     for k, v in (("defaultProvider", eng), ("defaultModel", mid)):
         st.setdefault(k, v)
     write_json(sp, st, 2)
-    # the wizard's record of the active engine; a CLI install had none, so uninstall could not tell which provider
-    # to remove and the doctor reported halogen. Written only when absent: never clobber a wizard profile.
+    local_base = f"http://127.0.0.1:{entries.load_profiles()['engines'].get(eng, {}).get('port')}"
     if not have_prof:
         p = {"engine": eng, "provider": eng, "model": mid, "npu": False, "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090"}
-        if url.rstrip("/") != f"http://127.0.0.1:{entries.load_profiles()['engines'].get(eng, {}).get('port')}":
-            p.update(engine="custom", url=url)  # another port or machine: status, start.sh and the doctor use the URL and never start a local engine
+        if url.rstrip("/") != local_base:
+            p.update(engine="custom", url=url.rstrip("/"))  # another port or machine: status, start.sh and the doctor use the URL and never start a local engine
         write_json(prof, p, 2)
+    elif isinstance(have_prof, dict):
+        managed = have_prof.get("engine") == eng or (have_prof.get("engine") == common.CUSTOM and have_prof.get("provider") == eng)
+        if managed:
+            old = dict(have_prof)
+            have_prof["model"] = mid
+            have_prof.setdefault("provider", eng)
+            if have_prof.get("engine") == common.CUSTOM:
+                have_prof["url"] = url.rstrip("/")
+            elif url.rstrip("/") != local_base:
+                have_prof.update(engine=common.CUSTOM, url=url.rstrip("/"))
+            if have_prof != old:
+                write_json(prof, have_prof, 2)
     return True
 
 
@@ -176,6 +197,8 @@ def halogen_providers():
     startup defaults (only keys the user has not set). Entries come from entries.py, the same builder the wizard uses."""
     path = os.path.join(AGENT, "models.json")
     m = read_json(path, {})  # only a missing file starts empty: a parse error stops here, the user's providers are never overwritten
+    sp = os.path.join(AGENT, "settings.json")
+    s = read_json(sp, {})  # read both before the first write: a broken settings.json must not leave models.json half-changed
     P = m.setdefault("providers", {})
     for name, build in (("halogen", entries.halogen_provider), ("llamacpp-tiny", entries.tiny_provider)):
         if "baseUrl" not in P.get(name, {}):
@@ -207,8 +230,6 @@ def halogen_providers():
         print(f"  capped maxTokens->8192 on {fixed} model entries (prevents 400 'does not fit' past ~32.7k ctx)")
     write_json(path, m, 1)
     # startup defaults so plain `pi` opens the TUI on halogen (only if the user hasn't chosen)
-    sp = os.path.join(AGENT, "settings.json")
-    s = read_json(sp, {})
     changed = False
     for k, v in (("defaultProvider", "halogen"), ("defaultModel", entries.HALOGEN_MODEL), ("defaultThinkingLevel", "medium")):
         if k not in s:

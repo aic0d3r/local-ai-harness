@@ -92,7 +92,13 @@ function loadAgentsFromDir(dir: string, source: "user" | "project"): AgentConfig
 			continue;
 		}
 
-		const { frontmatter, body } = parseFrontmatter<AgentFrontmatter>(content);
+		let parsed: { frontmatter: AgentFrontmatter; body: string };
+		try {
+			parsed = parseFrontmatter<AgentFrontmatter>(content);
+		} catch {
+			continue; // one malformed agent file must not disable the others
+		}
+		const { frontmatter, body } = parsed;
 
 		if (typeof frontmatter.name !== "string" || typeof frontmatter.description !== "string") {
 			continue;

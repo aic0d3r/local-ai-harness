@@ -1387,6 +1387,11 @@ h.subprocess.run = real_run
 h.ask_yn = lambda q, d=False, notes=(): "orca-uncensored" not in q
 assert h.plan_start("strata", {}) is None
 h.ask_yn = lambda q, d=False, notes=(): True
+old_si = h.strata_installed
+h.strata_installed = lambda: True
+plan = h.plan_start("strata", {})
+assert "install" not in plan and plan["weights"] == "gufo" and plan["weights_gb"] == 112, plan
+h.strata_installed = old_si
 for n, f in saved_w.items(): setattr(h, n, f)
 # stock weights missing: gufo and Strata both download the one shared UD-Q4_K_XL first (before any Strata install); declining stops it
 h.stock_ready = lambda *a: False
@@ -2368,7 +2373,7 @@ try:
     assert cli("refresh", saved_engine=lambda: "gufo", install_extensions=lambda *a, **k: True)[0] == 0
     assert cli("refresh", saved_engine=lambda: "gufo", install_extensions=lambda *a, **k: False)[0] == 1
     code, out = cli("status", mem_line=lambda *a: "gufo :8080 1 GiB", speed_text=lambda *a: "fast", custom_endpoint=lambda: None)
-    assert code == 0 and re.search(r"^engine gufo .*:.* UP", out, re.M) and "speed: fast" in out and "memory: gufo :8080 1 GiB)" in out, out
+    assert code == 0 and re.search(r"^engine gufo .*:.* UP", out, re.M) and "speed: fast" in out and re.search(r"^memory: gufo :8080 1 GiB$", out, re.M), out
     GUFO = False  # the mock answers without owned_by=gufo: detect names it strata, and status says DOWN for gufo though the port answers
     code, out = cli("status", mem_line=lambda *a: "strata :8080 1 GiB", speed_text=lambda *a: "fast", custom_endpoint=lambda: None)
     assert code == 0 and re.search(r"^engine gufo .*:.* DOWN", out, re.M), out

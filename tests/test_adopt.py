@@ -230,4 +230,36 @@ adopt.OLD_SUBAGENTS.add(hashlib.sha256(old_scout).hexdigest())
 open(scout_dst, "wb").write(old_scout)
 assert "updated agents/scout.md" in run(adopt.agents) and open(scout_dst).read() == open(scout_src).read()
 
+# provider(): existing world-readable models.json gets chmod 600 with Strata's key, existing baseUrl and profile model update,
+# and a broken settings.json stops before models.json is changed
+models_p, settings_p, profile_p = (os.path.join(AGENT, f) for f in ("models.json", "settings.json", "harness-profile.json"))
+real_open, real_skey = adopt.urllib.request.urlopen, adopt.common.strata_key
+adopt.urllib.request.urlopen = lambda req, timeout=3: io.BytesIO(json.dumps({"data": [{"id": "m2", "context_length": 32768}]}).encode())
+adopt.common.strata_key = lambda: "sk"
+try:
+    old_models = {"providers": {"strata": {"baseUrl": "http://old:8080/v1", "apiKey": "old", "models": [{"id": "m2"}]}}}
+    json.dump(old_models, open(models_p, "w")); os.chmod(models_p, 0o644)
+    json.dump({"engine": "strata", "provider": "strata", "model": "old-served"}, open(profile_p, "w"))
+    open(settings_p, "w").write("{broken")
+    try:
+        adopt.provider("http://new:8080", "strata"); assert False
+    except ValueError:
+        assert json.load(open(models_p)) == old_models and (os.stat(models_p).st_mode & 0o777) == 0o644
+    json.dump({"defaultProvider": "other"}, open(settings_p, "w"))
+    assert adopt.provider("http://new:8080", "strata") is True
+    m2 = json.load(open(models_p))["providers"]["strata"]
+    assert m2["baseUrl"] == "http://new:8080/v1" and m2["apiKey"] == "sk", m2
+    assert (os.stat(models_p).st_mode & 0o777) == 0o600
+    prof2 = json.load(open(profile_p))
+    assert prof2["engine"] == "custom" and prof2["provider"] == "strata" and prof2["model"] == "m2" and prof2["url"] == "http://new:8080", prof2
+    # halogen_providers() reads settings before its first write too
+    open(settings_p, "w").write("{broken")
+    before = open(models_p).read()
+    try:
+        adopt.halogen_providers(); assert False
+    except ValueError:
+        assert open(models_p).read() == before
+finally:
+    adopt.urllib.request.urlopen, adopt.common.strata_key = real_open, real_skey
+
 print("ok")

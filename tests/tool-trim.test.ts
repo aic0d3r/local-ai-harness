@@ -93,6 +93,10 @@ test("TOOL_TRIM_NO_SERENA_NUDGE suppresses whole-file nudge and TOOL_TRIM_MAX_RE
 		const res = await on.tool_result({ toolName: "read", input: { path: "data.gcode" }, content: [{ type: "text", text: "G1 X1 Y2\n".repeat(1500) }] });
 		expect(res?.content[0].text).toContain("middle lines omitted");
 		expect(res?.content[0].text.length).toBeLessThanOrEqual(4000);
+		// a trimmed read was not fully seen: an identical reread must not claim the whole content is already in context
+		const again = await on.tool_result({ toolName: "read", input: { path: "data.gcode" }, content: [{ type: "text", text: "G1 X1 Y2\n".repeat(1500) }] });
+		expect(again?.content[0].text).not.toContain("unchanged since your earlier read");
+		expect(again?.content[0].text).toContain("middle lines omitted");
 
 		// Explicit offset/limit slice is never trimmed
 		expect(await on.tool_result({ toolName: "read", input: { path: "data.gcode", offset: 1, limit: 500 }, content: [{ type: "text", text: "G1 X1 Y2\n".repeat(1500) }] })).toBeUndefined();

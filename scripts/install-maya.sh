@@ -73,7 +73,8 @@ esac
 if [ "${1:-}" != --yes ] && [ "$FRESH" = 0 ]; then
   prompt_yn "run Maya's setup for $MODEL_ID${GB:+ (~$GB GB download)}?" n || { echo "  aborted" >&2; exit 1; }
 fi
-LOG="${TMPDIR:-/tmp}/harness-maya-setup.log"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/local-ai-harness"
+mkdir -p "$CACHE"; LOG="$CACHE/maya-setup.log"  # per-user dir: a fixed /tmp name can be a planted symlink
 echo "  (full Maya output: $LOG)"
 BROWSER=true MAYA_NO_OPEN=1 bash "$DIR/setup.sh" --yes --no-start --model "$ID" --download-model "${EXTRA[@]}" < /dev/null 2>&1 \
   | tee "$LOG" | python3 "$REPO/scripts/quiet-maya.py"

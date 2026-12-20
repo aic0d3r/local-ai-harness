@@ -24,8 +24,9 @@ const HEAD_CHARS = 1500;
 // cache lives under <agent dir>/repomaps/<cwd-key>, not in the repo: writing .pi/ into
 // every mapped project showed up as untracked noise in git status and checkpoints
 const mapDir = () => {
-	const clean = process.cwd().replace(/[^A-Za-z0-9]+/g, "-");
-	const key = clean.length > 64 ? `${clean.slice(0, 51)}-${crypto.createHash("sha1").update(process.cwd()).digest("hex").slice(0, 12)}` : clean;
+	const cwd = process.cwd();
+	const clean = cwd.replace(/[^A-Za-z0-9]+/g, "-");
+	const key = `${clean.slice(0, 51)}-${crypto.createHash("sha1").update(cwd).digest("hex").slice(0, 12)}`;
 	return nodePath.join(getAgentDir(), "repomaps", key);
 };
 

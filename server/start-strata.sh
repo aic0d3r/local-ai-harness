@@ -59,11 +59,15 @@ flavor() {
   done
 }
 IMAGE=${STRATA_IMAGE:-}
-if [ -z "$IMAGE" ] && command -v docker >/dev/null 2>&1; then
-  F=$(flavor) && [ -n "$F" ] && IMAGE="ghcr.io/niko1221/strata:${STRATA_TAG:-latest-$F}"
-  # a ./harness config rollback pins the old digest on top of this tag; scripts/upgrade-strata.sh reads the tag (STRATA_FLOAT=1)
-  . "$HERE/../scripts/lib-pins.sh"
-  [ -n "$IMAGE" ] && [ "${STRATA_FLOAT:-0}" != 1 ] && IMAGE=$(pin_value STRATA_IMAGE "$IMAGE")
+F=""
+if command -v docker >/dev/null 2>&1; then
+  F=$(flavor) || true  # needed even for an explicit rollback digest: it has no tag text to infer the GPU flavor from
+  if [ -z "$IMAGE" ]; then
+    [ -n "$F" ] && IMAGE="ghcr.io/niko1221/strata:${STRATA_TAG:-latest-$F}"
+    # a ./harness config rollback pins the old digest on top of this tag; scripts/upgrade-strata.sh reads the tag (STRATA_FLOAT=1)
+    . "$HERE/../scripts/lib-pins.sh"
+    [ -n "$IMAGE" ] && [ "${STRATA_FLOAT:-0}" != 1 ] && IMAGE=$(pin_value STRATA_IMAGE "$IMAGE")
+  fi
 fi
 NO_ROUTE=0; [ -z "${DIR:-}" ] && [ -z "$IMAGE" ] && NO_ROUTE=1
 [ -n "${DIR:-}" ] || [ "${STRATA_SOURCE:-0}" = 1 ] && IMAGE=""  # a source install wins over the image
@@ -149,9 +153,13 @@ RENDER=${RENDER_GID:-$(stat -c %g /dev/dri/renderD128 2>/dev/null || echo 44)}
 case "$IMAGE" in
   *cuda*) ARGS+=(--gpus all) ;;
   *sycl*) ARGS+=(--device /dev/dri --group-add "$RENDER") ;;  # Intel Arc, only via STRATA_IMAGE (see flavor)
-  *) ARGS+=(--device /dev/kfd --device /dev/dri --group-add "$RENDER"
-    --group-add "${VIDEO_GID:-$(stat -c %g /dev/dri/card0 2>/dev/null || echo 44)}"
-    --security-opt seccomp=unconfined --ipc=host) ;;
+  *) case "$F" in  # a pinned rollback digest has no tag text: keep the flavor detected above the pin lookup
+       cuda*) ARGS+=(--gpus all) ;;
+       sycl*) ARGS+=(--device /dev/dri --group-add "$RENDER") ;;
+       *) ARGS+=(--device /dev/kfd --device /dev/dri --group-add "$RENDER"
+         --group-add "${VIDEO_GID:-$(stat -c %g /dev/dri/card0 2>/dev/null || echo 44)}"
+         --security-opt seccomp=unconfined --ipc=host) ;;
+     esac ;;
 esac
 if [ "$OWN" = 1 ]; then  # a catalog model Strata can download itself; reuse compatible GGUFs already on disk first
   read -r FAM SIZE <<< "$(python3 "$HERE/../setup/harness.py" model-info "$MODEL" strata)" || exit 1

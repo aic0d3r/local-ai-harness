@@ -41,10 +41,12 @@ export const installer = (repo: string, platform: string = process.platform, age
 	const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(repo, "setup.ps1"), "-Yes"];
 	try {
 		const prof = JSON.parse(fs.readFileSync(path.join(agentDir, "harness-profile.json"), "utf8"));
-		if (prof?.engine === "strata" || prof?.engine === "gufo") {
-			args.push("-Engine", prof.engine);
+		// remote Strata/Maya/gufo profiles are saved as engine "custom" with the real provider in prof.provider
+		const engine = prof?.engine === "custom" ? prof?.provider : prof?.engine;
+		if (["strata", "maya", "gufo"].includes(engine)) {
+			args.push("-Engine", engine);
 			const models = JSON.parse(fs.readFileSync(path.join(agentDir, "models.json"), "utf8"));
-			const raw = models?.providers?.[prof.provider || prof.engine]?.baseUrl;
+			const raw = models?.providers?.[prof.provider || engine]?.baseUrl;
 			if (typeof raw === "string" && raw) args.push("-Url", raw.replace(/\/v1\/?$/, ""));
 		}
 	} catch {}

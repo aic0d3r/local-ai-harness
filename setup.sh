@@ -48,15 +48,15 @@ if [ $# -eq 0 ] && [ -z "${HARNESS_ENGINE:-}" ]; then  # the wizard sets HARNESS
     "${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}/harness-profile.json" 2>/dev/null)
   [ -n "$SAVED_ENG" ] && [ "$SAVED_ENG" != halogen ] && exec python3 -u "$(dirname "$(readlink -f "$0")")/setup/harness.py" refresh
 fi
-INSTALL_TOOLS=0; HALOGEN_CKPT=""; SIDECAR_SET=""; AGENT_SET=""; DOCTOR=0; REFUSALS=0; REFRESH_MCP=0; VOICE=0; NO_HALOGEN=0; STRATA=0; GUFO=0; MAYA=0; ENG=strata; ENG_URL=http://127.0.0.1:8080
+INSTALL_TOOLS=0; HALOGEN_CKPT=""; SIDECAR_SET=""; AGENT_SET=""; DOCTOR=0; REFUSALS=0; REFRESH_MCP=0; VOICE=0; NO_HALOGEN=0; STRATA=0; GUFO=0; MAYA=0; ENG=strata; ENG_URL=http://127.0.0.1:8080; ENG_PICKED=0; SAVED_PI=0
 STRATA_KEY=$(cat "${STRATA_DATA:-${XDG_CACHE_HOME:-$HOME/.cache}/local-ai-harness/strata-data}/harness-key" 2>/dev/null)  # Strata in Docker serves only with a key
 while [ $# -gt 0 ]; do
   case "$1" in
     --endpoint)    shift; exec python3 -u "$(dirname "$(readlink -f "$0")")/setup/harness.py" endpoint "$@" ;;  # any OpenAI-compatible server: see ./harness endpoint --help
     --no-halogen)  NO_HALOGEN=1; shift ;;
-    --halogen) case "${2:-}" in ""|-*) HALOGEN_CKPT=auto; shift ;; *) HALOGEN_CKPT="$2"; shift 2 ;; esac ;;  # a following flag is not a checkpoint path
+    --halogen) ENG_PICKED=1; case "${2:-}" in ""|-*) HALOGEN_CKPT=auto; shift ;; *) HALOGEN_CKPT="$2"; shift 2 ;; esac ;;  # a following flag is not a checkpoint path
     --strata|--gufo|--maya)
-               case "$1" in --gufo) GUFO=1; ENG=gufo ;; --maya) MAYA=1; ENG=maya ;; *) STRATA=1; ENG=strata ;; esac; NO_HALOGEN=1
+               ENG_PICKED=1; case "$1" in --gufo) GUFO=1; ENG=gufo ;; --maya) MAYA=1; ENG=maya ;; *) STRATA=1; ENG=strata ;; esac; NO_HALOGEN=1
                case "${2:-}" in http*) ENG_URL="${2%/}"; shift 2 ;; *) shift ;; esac ;;
     --doctor)  DOCTOR=1; shift ;;
     --refusals) REFUSALS=1; DOCTOR=1; shift ;;
@@ -78,6 +78,29 @@ REPO="$(cd "$(dirname "$0")" && pwd)"
 AGENT_DIR="${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}"
 export PI_CODING_AGENT_DIR="$AGENT_DIR"
 PI_HOME="$(dirname "$AGENT_DIR")"
+# ./setup.sh --pi after --no-pi: re-enable pi for the saved engine, not the halogen/default-strata path
+if [ "$AGENT_SET" = pi ] && [ "$ENG_PICKED" = 0 ] && [ "$NO_HALOGEN" = 0 ] && [ -f "$AGENT_DIR/harness-profile.json" ]; then
+  SAVED_INFO=$(python3 - "$AGENT_DIR/harness-profile.json" "$REPO/config/profiles.json" <<'PY' 2>/dev/null
+import json, sys
+p = json.load(open(sys.argv[1]))
+prof = json.load(open(sys.argv[2]))["engines"]
+eng, prov = p.get("engine", ""), p.get("provider", "")
+url = p.get("url", "")
+if not url and prof.get(eng, {}).get("port"):
+    url = f"http://127.0.0.1:{prof[eng]['port']}"
+print(f"{eng}\t{prov}\t{url.rstrip('/')}")
+PY
+)
+  SAVED_ENG=""; SAVED_PROV=""; SAVED_URL=""
+  IFS=$'\t' read -r SAVED_ENG SAVED_PROV SAVED_URL <<< "$SAVED_INFO"
+  if [ -n "$SAVED_ENG" ] && [ "$SAVED_ENG" != halogen ]; then
+    NO_HALOGEN=1
+    case "$SAVED_ENG" in
+      custom) case "$SAVED_PROV" in strata|gufo|maya|osmos|ciru|kyojin|llamacpp) SAVED_PI=1; ENG="$SAVED_PROV"; ENG_URL="${SAVED_URL:-http://127.0.0.1:8080}";; esac ;;
+      *) SAVED_PI=1; ENG="$SAVED_ENG"; ENG_URL="${SAVED_URL:-http://127.0.0.1:8080}" ;;
+    esac
+  fi
+fi
 EXT_DIR="$AGENT_DIR/extensions"
 MODELS_JSON="$AGENT_DIR/models.json"
 TINY_PORT=8090; HAL_PORT=8731
@@ -335,7 +358,7 @@ echo "== 2. pi providers (models.json) =="
 if [ "$NO_HALOGEN" = 1 ]; then
   ok "pi-only install: halogen provider, NPU extensions and container management skipped"
   ok "point pi at your own provider, or at a remote halogen appliance by setting its baseUrl in models.json"
-  if [ "$STRATA" = 1 ] || [ "$GUFO" = 1 ] || [ "$MAYA" = 1 ]; then
+  if [ "$SAVED_PI" = 1 ] || [ "$STRATA" = 1 ] || [ "$GUFO" = 1 ] || [ "$MAYA" = 1 ]; then
     python3 "$REPO/setup/adopt.py" provider "$ENG_URL" "$ENG" && ok "$ENG provider configured in $MODELS_JSON" || fail "$ENG provider not added (reason above); $MODELS_JSON left untouched"
     eng_up && ok "$ENG up ($ENG_URL)" || warn "$ENG not answering at $ENG_URL - start it before using pi"
   fi
@@ -428,7 +451,9 @@ else
     prompt_yn "download Ling-3.0-tiny for the sidecar? (~4.5 GB)" y "n = skip; ./setup.sh --no-sidecar turns the sidecar off" || GGUF=skip
   fi
   if [ "${GGUF:-}" = skip ]; then
-    GGUF=""; warn "sidecar download skipped - commits/summaries fall back to the main model until it runs"
+    GGUF=""
+    [ "${SIDECAR_SET:-}" = 1 ] || { mkdir -p "$(dirname "$SC_PREF")"; echo 0 > "$SC_PREF"; }
+    warn "sidecar download skipped - commits/summaries fall back to the main model until it runs"
   elif [ -z "${GGUF:-}" ]; then
     warn "model not found locally - downloading Ling-3.0-tiny-Q4_K_M.gguf (~4.5 GB, resumable) to ~/.models/ling3.0-tiny/"
     mkdir -p "$HOME/.models/ling3.0-tiny"
@@ -457,6 +482,7 @@ else
     for i in $(seq 1 24); do sleep 5; tiny_up && break; done  # first run may pull the 1.3 GB image
     tiny_up && ok "sidecar started (log: $REPO/ling-tiny.log)" || fail "started but not healthy yet — check $REPO/ling-tiny.log"
   else
+    [ "${SIDECAR_SET:-}" = 1 ] || { mkdir -p "$(dirname "$SC_PREF")"; echo 0 > "$SC_PREF"; }
     warn "fix: get Ling-3.0-tiny-Q4_K_M.gguf (Hugging Face) and docker (or LLAMA_SERVER=<llama-server>), then:"
     warn "  LING_GGUF=<gguf> server/start-ling-tiny.sh"
     [ -z "${GGUF:-}" ] && warn "  (looked in ~/.models/ling3.0-tiny/ and ./models/ling3.0-tiny/)"

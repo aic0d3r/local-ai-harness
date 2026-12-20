@@ -65,9 +65,15 @@ def apply(engine, model_id, tuned=None):
     tuned = tuned or {}
     e = common.PROFILES["engines"][engine]
     mj = os.path.join(common.AGENT, "models.json")
+    sj = os.path.join(common.AGENT, "settings.json")
+    # validate/read every file before the first write: a broken settings.json or profile must not leave models.json half-changed
     m = common.jget(mj, {})
+    s = common.jget(sj, {})
+    old_prof = common.active() or {}
     if os.path.exists(mj) and not os.path.exists(mj + ".pre-harness"):
         shutil.copy(mj, mj + ".pre-harness")  # one-time backup before we first touch it
+    if os.path.exists(sj) and not os.path.exists(sj + ".pre-harness"):
+        shutil.copy(sj, sj + ".pre-harness")  # same one-time backup as models.json
     prov = e["provider"]
     old = m.get("providers", {}).get(prov)
     ctx = _hw.engine_ctx(engine) or _hw.known_ctx(engine, model_id, old)
@@ -87,10 +93,6 @@ def apply(engine, model_id, tuned=None):
     if new.get("apiKey") not in (None, "", "dummy"):
         os.chmod(mj, 0o600)  # the key is a secret: owner only, the rule ./harness endpoint applies
     ctx = new["models"][0]["contextWindow"]
-    sj = os.path.join(common.AGENT, "settings.json")
-    if os.path.exists(sj) and not os.path.exists(sj + ".pre-harness"):
-        shutil.copy(sj, sj + ".pre-harness")  # same one-time backup as models.json
-    s = common.jget(sj, {})
     s["defaultProvider"], s["defaultModel"] = prov, new["models"][0]["id"]
     reserve = _hw.reserve_for(ctx)  # not tuned["reserveTokens"]: a cached probe may be from another window (gufo moved 65k -> 262k)
     comp = s.setdefault("compaction", {})
@@ -99,7 +101,7 @@ def apply(engine, model_id, tuned=None):
     prof = {"engine": engine, "provider": prov, "model": new["models"][0]["id"], "npu": bool(e["npu"]) and common.engine_model(engine) == common.DEFAULT_MODEL if engine == "halogen" else bool(e["npu"]),
             "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090",
             **({"streams": tuned["streams"]} if tuned.get("streams") else {})}  # the subagent extension sizes its parallel runs by it
-    if _hw.reserve_is_ours(comp.get("reserveTokens"), ctx, (common.active() or {}).get("reserveTokens")):
+    if _hw.reserve_is_ours(comp.get("reserveTokens"), ctx, old_prof.get("reserveTokens")):
         comp["reserveTokens"] = reserve
         prof["reserveTokens"] = reserve
     common.jput(sj, s)
@@ -550,12 +552,17 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
                    False, [f"the install {strata_how()}; no weights download"]):
             return None
         plan["install"] = "strata"
-        # abliterated Strata runs gufo's orca-uncensored shards in place: say so now, not when the install fails
-        if common.weights_pref() == "abliterated" and not os.path.isfile(common.weights_file("gufo")):
-            if not yes(f"Download gufo's abliterated GGUF? the abliterated Strata model; ~{common.WEIGHTS_ENGINES['gufo'][1]} GB, {free} GB free, resumable",
+    # abliterated Strata (stock default model) runs gufo's orca-uncensored shards in place, installed or not:
+    # check the download here so switching weights on an existing Strata asks first instead of stopping it on a missing file
+    if engine == "strata" and not own and common.weights_pref() == "abliterated":
+        gb_w = weights_download_gb("gufo")
+        if gb_w:
+            free = common.free_gb(os.path.expanduser("~"))
+            if not yes(f"Download gufo's abliterated GGUF? the abliterated Strata model; ~{gb_w} GB, {free} GB free, resumable"
+                       + (" (or their MTP head)" if gb_w <= 5 else ""),
                        False, ["gated: accept its terms on Hugging Face and run `hf auth login` first"]):
                 return None
-            plan["weights"], plan["weights_gb"] = "gufo", common.WEIGHTS_ENGINES["gufo"][1]
+            plan["weights"], plan["weights_gb"] = "gufo", gb_w
     if engine == "maya" and not maya_installed():
         m = common.engine_model("maya")
         tgt = _hw.maya_target(m)
@@ -1220,7 +1227,11 @@ def launch_offer(eng, prov, mid):
 def cmd_verify(a):
     """./harness verify [engine] [model]: a live reply from the engine; exit 0 only if it answered."""
     p = common.active() or {}
-    eng, mod = a.engine or p.get("engine"), a.model or p.get("model")
+    eng = a.engine or p.get("engine")
+    mod = a.model or (p.get("model") if not a.engine or eng == p.get("engine") else None)
+    if mod is None and eng in common.PROFILES["engines"]:
+        ids = _hw.served_models(common.PROFILES["engines"][eng]["port"], eng)
+        mod = ids[0] if ids else ""
     if not eng or (eng not in common.PROFILES["engines"] and eng != common.CUSTOM) or not mod:
         sys.exit("fail: nothing configured to check (run ./harness setup)")
     ok, msg = benchmarks.live_reply(eng, mod)
@@ -1642,7 +1653,7 @@ def cmd_status(_):
     if head := _hw.mtp_head(p["engine"], p["model"]):
         print(f"draft:   {_hw.mtp_label(head)} ({'Qwen\'s 2026-12-07 update' if head == '1207' else 'from before Qwen\'s 2026-12-07 update'}), "
               f"in the files gufo, strix-llama.cpp and Strata share")
-    print(f"memory: {_hw.mem_line(live, _hw.sidecar_up())})")
+    print(f"memory: {_hw.mem_line(live, _hw.sidecar_up())}")
     if not common.sidecar_on(p["engine"]):
         return print("sidecar: off (./harness config turns it on)")
     try:

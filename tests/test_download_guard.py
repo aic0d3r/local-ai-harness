@@ -84,6 +84,7 @@ open(os.path.join(root, proj), "w").write("p")
 repo_prefix = os.path.relpath(sdir, root)
 SIZES = {f"{repo_prefix}/{os.path.basename(f)}": 3 for f in shards}  # what the "repo" says: whole at first
 SIZES[proj] = 1
+SIZES[f"MTP/{mtp}"] = 1
 
 
 class Listing(http.server.BaseHTTPRequestHandler):
@@ -106,6 +107,11 @@ SIZES[f"{repo_prefix}/{os.path.basename(shards[1])}"] = 3000  # the repo's real 
 r = subprocess.run(["bash", f"{REPO}/scripts/download-stock.sh", "--yes"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
 assert r.returncode == 1 and "cut short" in r.stderr and os.path.basename(shards[1]) in r.stderr and "already there" not in r.stdout, (r.returncode, r.stdout, r.stderr)
 assert not os.path.exists(f"{home}/hf-calls"), "a bad file is deleted by hand, never re-fetched over (hf skips present files)"
+SIZES[f"MTP/{mtp}"] = 2  # the shared MTP head is verified too, not just checked for existence
+r = subprocess.run(["bash", f"{REPO}/scripts/download-stock.sh", "--yes"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+assert r.returncode == 1 and mtp in r.stderr and "already there" not in r.stdout, (r.returncode, r.stdout, r.stderr)
+assert not os.path.exists(f"{home}/hf-calls")
+SIZES[f"MTP/{mtp}"] = 1
 
 # 6. download-abliterated.sh gufo: shard 1 + MTP alone must NOT claim "already there" when shards 2..5 are missing
 abl_first = subprocess.run(["bash", f"{REPO}/server/start-gufo-flashnext.sh", "--print-model"], env=dict(env, GUFO_WEIGHTS="abliterated"), capture_output=True, text=True).stdout.strip()
