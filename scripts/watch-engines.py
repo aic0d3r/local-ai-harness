@@ -516,10 +516,9 @@ def install_timer() -> None:
         "[Unit]\n"
         "Description=Run local-ai-harness engine watcher every 2 hours\n\n"
         "[Timer]\n"
-        "OnBootSec=5m\n"
+        "OnStartupSec=5m\n"  # user manager start: OnBootSec is kernel boot, already past on a late login, so it never fired
         "OnUnitActiveSec=2h\n"
-        "RandomizedDelaySec=5m\n"
-        "Persistent=true\n\n"
+        "RandomizedDelaySec=5m\n\n"
         "[Install]\n"
         "WantedBy=timers.target\n"
     )
