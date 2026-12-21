@@ -3,6 +3,22 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## 2.23.0 - 2026-12-21
+
+Mistral 5 Nano on Strata v0.2.36, halogen 0.23.11, Maya v1.2.35, new CIRU Qwen4 pins, and CI fixed.
+
+### Added
+- Mistral 5 Nano (NemoChonk-Nano) on Strata v0.2.36+: the `mistral-5-nano` route gets a Strata engine (Ultra build, 47.22 GiB, from 48 GB), and `mistral-5-nano-compact` adds the Compact build (35.53 GiB, fits 40 GB VRAM + RAM). Both have DMTP-5 drafting and vision, with 128K default and 1M max context.
+- `STRATA_VISION` (`off`, `on`, `gpu` or `cpu`) passes Strata's vision placement to the container.
+
+### Changed
+- Bumped defaults: halogen Qwen4 to `0.23.11` and Maya to `v1.2.35` (via `v1.2.34`).
+- CIRU Qwen4 MASTERCLASS and CROWN pins moved to the 2026-12-21 Hugging Face revisions, which add a guard against tool-call loops where the model skips its thinking block.
+- `docs/ENGINES.md` notes osmos v0.34.4's Pixtral vision overflow fix.
+
+### Fixed
+- CI passes again. It had failed on every push since 2.18.0 because the tests job checked out only the latest commit (`test_adopt.py` reads an older one) and four route checks in `test_harness.py` assumed the runner was a Strix Halo.
+
 ## 2.22.0 - 2026-12-20
 
 halogen 0.23.10, gufo 0.44.0, osmos v0.34.3, Maya v1.2.33, Harbor adapter fixes, and setup hardening.
