@@ -93,4 +93,18 @@ mg = entries.build_provider("http://x/v1", "osmos", "osmos-muse-glimmer-1.5", 10
 assert mg["name"] == "muse-glimmer-1.5 (osmos)" and mg["reasoning"] is True and mg["maxTokens"] == 32768, mg
 assert mg["compat"] == {"thinkingFormat": "openai"} and mg["samplingParams"] == {"temperature": 1.0, "top_p": 0.95, "top_k": 64}, mg
 assert mg["thinkingLevelMap"] == {"off": None, "minimal": None, "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": None}, mg
+# Newly wired models: gufo DeepSeek-1214 (deepseek41*), osmos MiniCPM5 & osmos35b, Kyojin MiMo, Strata Ling 3.2 Air, CIRU Mistral 5 Nano
+for gid in ("deepseek41", "deepseek41-q2", "deepseek41-q4"):
+    gd = entries.build_provider("http://x/v1", "gufo", gid, 262144, ["text", "image"])["models"][0]
+    assert gd["reasoning"] is True and gd["samplingParams"] == {"temperature": 1.0, "top_p": 1.0} and gd["compat"] == {"thinkingFormat": "openai"}, gd
+mc = entries.build_provider("http://x/v1", "osmos", "osmos-minicpm5", 524288, ["text"])["models"][0]
+assert mc["name"] == "minicpm5 (osmos)" and mc["reasoning"] is True and mc["samplingParams"] == {"temperature": 1.0, "top_p": 0.95}, mc
+o35 = entries.build_provider("http://x/v1", "osmos", "osmos-osmos35b", 1048576, ["text"])["models"][0]
+assert o35["name"] == "osmos35b (osmos)" and o35["samplingParams"] == {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0}, o35
+mm = entries.build_provider("http://x/v1", "kyojin", "mimo-v2.6-exl3", 131072, ["text"])["models"][0]
+assert mm["reasoning"] is True and mm["samplingParams"] == {"temperature": 1.0, "top_p": 0.95}, mm
+lg = entries.build_provider("http://x/v1", "strata", "ling-3.2-air-sq-96", 262144, ["text", "image"])["models"][0]
+assert lg["reasoning"] is True and lg["samplingParams"] == {"temperature": 1.0, "top_p": 0.95}, lg
+cm5 = entries.build_provider("http://x/v1", "ciru", "Mistral-5-Nano-Ciru-MASTERCLASS", 1048576, ["text", "image"])["models"][0]
+assert cm5["reasoning"] is True and cm5["samplingParams"] == {"temperature": 1.0, "top_p": 1.0, "min_p": 0.005}, cm5
 print("ok")

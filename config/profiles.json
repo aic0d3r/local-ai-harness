@@ -1,38 +1,135 @@
 {
   "_doc": "Engine + model-family defaults used by ./harness. Engines are probed in order; name = what menus and messages call one (default: its id); models.* are regexes on the served model id (first match wins), merged over `default`.",
   "engines": {
-    "halogen":  { "port": 8731,  "probe": "/v1/models",  "provider": "halogen", "npu": true,  "managed": true,  "note": "Strix Halo NPU+GPU engine; provisioned by setup.sh --halogen",
-                 "hide": "^(decider|qwen3-embedding|qwen3guard|qwen3-reranker)",
-                 "script": "server/start-halogen.sh", "loses": "nothing", "model_label": "Qwen3.8-Flash-Next (halogen .hgn)",
-                 "update": { "have": "pin server/start-halogen.sh DEFAULT_TAG HALOGEN_IMAGE_TAG", "latest": "ghcr:peonist-ai/halogen-flash-server", "notes": "https://github.com/peonist-ai/halogen-flash-server/blob/main/CHANGELOG.md",
-                             "how": "./setup.sh --halogen-upgrade (restarts halogen, checks it, pins on success, rolls back on failure)" } },
-    "strata":   { "port": 8080,  "probe": "/v1/models",  "provider": "strata",  "npu": false, "managed": false, "loses": "NPU tools (guard, triage, dedup)", "note": "NVIDIA/AMD desktop GPUs",
-                 "start": "./setup.sh installs and starts it (or run scripts/install-strata.sh, then server/start-strata.sh)",
-                 "script": "server/start-strata.sh",
-                 "update": { "have": "image server/start-strata.sh | dir server/start-strata.sh", "latest": "gh:Niko1221/Strata", "image": "server/start-strata.sh", "how": "scripts/upgrade-strata.sh (source: runs Strata's update.sh; Docker: pulls the newest image tag, restarts, checks, rolls back to the old digest)" } },
-    "maya":     { "port": 8080,  "probe": "/health",     "provider": "maya",   "npu": false, "managed": false, "loses": "NPU tools (guard, triage, dedup)",
-                 "note": "Project Maya (github.com/mw00/project-maya), NVIDIA/AMD desktop GPUs and multi-GPU, big models (GLM-5.3-Flash, DeepSeek-V4.1-Flash-1214, MiniMax-M3.1-Flash, Hy4-Flash, Inkling 2 Small); shares :8080 with strata/gufo/llama.cpp, told apart by its /health",
-                 "model": "glm-5.3-flash", "start": "server/start-maya.sh (MAYA_DIR, MAYA_PORT, MAYA_MODEL, MAYA_TAG); scripts/install-maya.sh first",
-                 "script": "server/start-maya.sh",
-                 "update": { "have": "dir server/start-maya.sh", "latest": "gh:mw00/project-maya", "notes": "https://github.com/mw00/project-maya/releases/tag/v{new}",
-                             "how": "scripts/upgrade-maya.sh (checks out the release, restarts Maya, checks it, pins on success, rolls back on failure)" } },
-    "gufo":     { "port": 8080,  "probe": "/v1/models",  "provider": "gufo",    "npu": false, "managed": false,
-                 "note": "shares :8080 with strata/strix-llama.cpp/llama.cpp; told apart by owned_by=gufo in /v1/models",
-                 "start": "stop halogen first, then run server/start-gufo-flashnext.sh",
-                 "script": "server/start-gufo-flashnext.sh", "loses": "NPU tools (guard, triage, dedup)",
-                 "update": { "have": "pin server/start-gufo-flashnext.sh DEFAULT_VERSION GUFO_VERSION", "latest": "ghcr:gufo-org/toolboxes/gufo-runtime", "notes": "https://github.com/gufo-org/gufo/releases/tag/v{new}",
-                             "how": "scripts/upgrade-gufo.sh (restarts gufo, checks it, pins on success, rolls back on failure)" } },
-    "llamacpp": { "port": 8080,  "model": "qwen36-q4", "probe": "/health",     "provider": "llamacpp","npu": false, "managed": false, "name": "strix-llama.cpp", "loses": "NPU tools (guard, triage, dedup)", "note": "halo-box's strix-llama.cpp fork in Docker (Strix Halo only, Vulkan), told apart from a plain llama-server by its llamacpp-<port> container; server/start-qwen36.sh serves Qwen3.6-35B-A3B with its MTP draft, or Flash-Next (stock GGUF + its MTP head, abliterated = + LoRA) when that is the saved model; LLAMACPP_BACKEND=rocm runs the ROCm image. Pinned by image digest; scripts/upgrade-llamacpp.sh moves the pin to a newer build after checking it. See docs/LLAMACPP.md", "script": "server/start-qwen36.sh",
-                 "update": { "have": "image server/start-qwen36.sh", "latest": "ghrev:halo-box/strix-llama.cpp",
-                             "how": "scripts/upgrade-llamacpp.sh (newest image build that contains the release; restarts strix-llama.cpp, checks it, pins on success, rolls back on failure)" } },
-    "llama-server": { "port": 8080, "probe": "/health", "provider": "llama-server", "npu": false, "managed": false, "name": "llama.cpp", "loses": "NPU tools (guard, triage, dedup)",
-                 "note": "a llama-server you run yourself (upstream llama.cpp, any GPU); detected, never started by this harness",
-                 "start": "start llama-server yourself (default port 8080), then pick it again",
-                 "update": { "have": "/props build_info", "latest": "gh:ggml-org/llama.cpp", "how": "rebuild or download llama.cpp {new}" } },
-    "vllm":     { "port": 8000,  "probe": "/v1/models",  "provider": "vllm",    "npu": false, "managed": false, "loses": "NPU tools (guard, triage, dedup)",
-                 "update": { "have": "/version version", "latest": "gh:vllm-project/vllm", "how": "pip install -U vllm (or pull the new vllm image)" } },
-    "ollama":   { "port": 11434, "probe": "/v1/models",  "provider": "ollama",  "npu": false, "managed": false, "loses": "NPU tools (guard, triage, dedup)",
-                 "update": { "have": "/api/version version", "latest": "gh:ollama/ollama", "how": "re-run the ollama installer or update it with your package manager" } },
+    "halogen": {
+      "port": 8731,
+      "probe": "/v1/models",
+      "provider": "halogen",
+      "npu": true,
+      "managed": true,
+      "note": "Strix Halo NPU+GPU engine; provisioned by setup.sh --halogen",
+      "hide": "^(decider|qwen3-embedding|qwen3guard|qwen3-reranker)",
+      "script": "server/start-halogen.sh",
+      "loses": "nothing",
+      "model_label": "Qwen3.8-Flash-Next (halogen .hgn)",
+      "update": {
+        "have": "pin server/start-halogen.sh DEFAULT_TAG HALOGEN_IMAGE_TAG",
+        "latest": "ghcr:peonist-ai/halogen-flash-server",
+        "notes": "https://github.com/peonist-ai/halogen-flash-server/blob/main/CHANGELOG.md",
+        "how": "./setup.sh --halogen-upgrade (restarts halogen, checks it, pins on success, rolls back on failure)"
+      }
+    },
+    "strata": {
+      "port": 8080,
+      "probe": "/v1/models",
+      "provider": "strata",
+      "npu": false,
+      "managed": false,
+      "loses": "NPU tools (guard, triage, dedup)",
+      "note": "NVIDIA/AMD desktop GPUs",
+      "start": "./setup.sh installs and starts it (or run scripts/install-strata.sh, then server/start-strata.sh)",
+      "script": "server/start-strata.sh",
+      "update": {
+        "have": "image server/start-strata.sh | dir server/start-strata.sh",
+        "latest": "gh:Niko1221/Strata",
+        "image": "server/start-strata.sh",
+        "how": "scripts/upgrade-strata.sh (source: runs Strata's update.sh; Docker: pulls the newest image tag, restarts, checks, rolls back to the old digest)"
+      }
+    },
+    "maya": {
+      "port": 8080,
+      "probe": "/health",
+      "provider": "maya",
+      "npu": false,
+      "managed": false,
+      "loses": "NPU tools (guard, triage, dedup)",
+      "note": "Project Maya (github.com/mw00/project-maya), NVIDIA/AMD desktop GPUs and multi-GPU, big models (GLM-5.3-Flash, DeepSeek-V4.1-Flash-1214, MiniMax-M3.1-Flash, Hy4-Flash, Inkling 2 Small); shares :8080 with strata/gufo/llama.cpp, told apart by its /health",
+      "model": "glm-5.3-flash",
+      "start": "server/start-maya.sh (MAYA_DIR, MAYA_PORT, MAYA_MODEL, MAYA_TAG); scripts/install-maya.sh first",
+      "script": "server/start-maya.sh",
+      "update": {
+        "have": "dir server/start-maya.sh",
+        "latest": "gh:mw00/project-maya",
+        "notes": "https://github.com/mw00/project-maya/releases/tag/v{new}",
+        "how": "scripts/upgrade-maya.sh (checks out the release, restarts Maya, checks it, pins on success, rolls back on failure)"
+      }
+    },
+    "gufo": {
+      "port": 8080,
+      "probe": "/v1/models",
+      "provider": "gufo",
+      "npu": false,
+      "managed": false,
+      "note": "shares :8080 with strata/strix-llama.cpp/llama.cpp; told apart by owned_by=gufo in /v1/models",
+      "start": "stop halogen first, then run server/start-gufo-flashnext.sh",
+      "script": "server/start-gufo-flashnext.sh",
+      "loses": "NPU tools (guard, triage, dedup)",
+      "update": {
+        "have": "pin server/start-gufo-flashnext.sh DEFAULT_VERSION GUFO_VERSION",
+        "latest": "ghcr:gufo-org/toolboxes/gufo-runtime",
+        "notes": "https://github.com/gufo-org/gufo/releases/tag/v{new}",
+        "how": "scripts/upgrade-gufo.sh (restarts gufo, checks it, pins on success, rolls back on failure)"
+      }
+    },
+    "llamacpp": {
+      "port": 8080,
+      "model": "qwen36-q4",
+      "probe": "/health",
+      "provider": "llamacpp",
+      "npu": false,
+      "managed": false,
+      "name": "strix-llama.cpp",
+      "loses": "NPU tools (guard, triage, dedup)",
+      "note": "halo-box's strix-llama.cpp fork in Docker (Strix Halo only, Vulkan), told apart from a plain llama-server by its llamacpp-<port> container; server/start-qwen36.sh serves Qwen3.6-35B-A3B with its MTP draft, or Flash-Next (stock GGUF + its MTP head, abliterated = + LoRA) when that is the saved model; LLAMACPP_BACKEND=rocm runs the ROCm image. Pinned by image digest; scripts/upgrade-llamacpp.sh moves the pin to a newer build after checking it. See docs/LLAMACPP.md",
+      "script": "server/start-qwen36.sh",
+      "update": {
+        "have": "image server/start-qwen36.sh",
+        "latest": "ghrev:halo-box/strix-llama.cpp",
+        "how": "scripts/upgrade-llamacpp.sh (newest image build that contains the release; restarts strix-llama.cpp, checks it, pins on success, rolls back on failure)"
+      }
+    },
+    "llama-server": {
+      "port": 8080,
+      "probe": "/health",
+      "provider": "llama-server",
+      "npu": false,
+      "managed": false,
+      "name": "llama.cpp",
+      "loses": "NPU tools (guard, triage, dedup)",
+      "note": "a llama-server you run yourself (upstream llama.cpp, any GPU); detected, never started by this harness",
+      "start": "start llama-server yourself (default port 8080), then pick it again",
+      "update": {
+        "have": "/props build_info",
+        "latest": "gh:ggml-org/llama.cpp",
+        "how": "rebuild or download llama.cpp {new}"
+      }
+    },
+    "vllm": {
+      "port": 8000,
+      "probe": "/v1/models",
+      "provider": "vllm",
+      "npu": false,
+      "managed": false,
+      "loses": "NPU tools (guard, triage, dedup)",
+      "update": {
+        "have": "/version version",
+        "latest": "gh:vllm-project/vllm",
+        "how": "pip install -U vllm (or pull the new vllm image)"
+      }
+    },
+    "ollama": {
+      "port": 11434,
+      "probe": "/v1/models",
+      "provider": "ollama",
+      "npu": false,
+      "managed": false,
+      "loses": "NPU tools (guard, triage, dedup)",
+      "update": {
+        "have": "/api/version version",
+        "latest": "gh:ollama/ollama",
+        "how": "re-run the ollama installer or update it with your package manager"
+      }
+    },
     "osmos": {
       "port": 8091,
       "probe": "/v1/models",
@@ -41,8 +138,8 @@
       "managed": false,
       "ctx": 1048576,
       "loses": "NPU tools (guard, triage, dedup)",
-      "model_label": "DeepSeek-V4.1-Flash (osmos-evo)",
-      "note": "osmos-api (libosmos), used for DeepSeek-V4.1-Flash (osmos-evo pack) and Inkling 2 Mini (inkling-2-mini pack, when that is the saved model), both 1M context; the Qwen models run on halogen, gufo or Strata. It does not report its context window, so `ctx` is the pack's max_context in osmos.json - edit both together",
+      "model_label": "DeepSeek-V4.1-Flash-1214 (osmos-evo-1214-s)",
+      "note": "osmos-api (libosmos), used for DeepSeek-V4.1-Flash-1214, Mistral 5 Nano/Flash, Muse-Glimmer-1.5, Qwen4-35B-A3B, Inkling 2 Mini/Small, and MiniCPM5 (1M context on most packs; deprecated pre-v0.34.3 packs stay launchable via OSMOS_PACK if already on disk). It does not report its context window, so `ctx` is the pack's max_context in osmos.json - edit both together",
       "script": "server/start-osmos.sh",
       "ready": "/health",
       "weights_labels": {
@@ -54,23 +151,68 @@
         "have": "dir server/start-osmos.sh",
         "latest": "gh:mrsirg97-rgb/libosmos",
         "how": "scripts/upgrade-osmos.sh (checks out the release, rebuilds, restarts osmos, checks it, rolls back on failure)"
+      },
+      "model": "deepseek-1214-s"
+    },
+    "ciru": {
+      "port": 18753,
+      "probe": "/v1/models",
+      "provider": "ciru",
+      "npu": false,
+      "managed": false,
+      "name": "CIRU",
+      "loses": "NPU tools (guard, triage, dedup)",
+      "note": "CIRU Strix Halo builds: Inkling 2 Mini and Tess 4.5 on vLLM 0.34 ROCm + native gfx1151 HIP kernels + DFlash 2 (1M ctx, ~20 GB uv venv + ~23 GB weights), and Qwen4-35B-A3B Ciru MASTERCLASS / CiruHaloUltra on hrx-loom 0.3.0 (separate small venv, 262K ctx, MTP-3 + vision). Installed by server/start-ciru.sh --install, no sudo",
+      "script": "server/start-ciru.sh",
+      "model_label": "Inkling 2 Mini",
+      "model": "inkling2-mini",
+      "input": [
+        "text",
+        "image"
+      ],
+      "weights_labels": {
+        "stock": "stock Inkling 2 Mini (CIRU's release weights, default)",
+        "abliterated": "abliterated (SC117's attention edit patched into CIRU's weights; vision and drafter kept)"
+      },
+      "start": "server/start-ciru.sh (CIRU_TAG, CIRU_CTX, CIRU_KV_MIB); server/start-ciru.sh --install first",
+      "update": {
+        "have": "dir server/start-ciru.sh",
+        "latest": "ghtag:ciru-ai/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151",
+        "how": "scripts/upgrade-ciru.sh (reinstalls the new release or hrx-loom, restarts CIRU, checks it, pins on success, rolls back on failure)"
       }
     },
-    "ciru": { "port": 18753, "probe": "/v1/models", "provider": "ciru", "npu": false, "managed": false, "name": "CIRU", "loses": "NPU tools (guard, triage, dedup)",
-                 "note": "CIRU Strix Halo builds: Inkling 2 Mini and Tess 4.5 on vLLM 0.34 ROCm + native gfx1151 HIP kernels + DFlash 2 (1M ctx, ~20 GB uv venv + ~23 GB weights), and Qwen4-35B-A3B Ciru MASTERCLASS / CiruHaloUltra on hrx-loom 0.3.0 (separate small venv, 262K ctx, MTP-3 + vision). Installed by server/start-ciru.sh --install, no sudo",
-                 "script": "server/start-ciru.sh", "model_label": "Inkling 2 Mini", "model": "inkling2-mini", "input": ["text", "image"],
-                 "weights_labels": { "stock": "stock Inkling 2 Mini (CIRU's release weights, default)",
-                                     "abliterated": "abliterated (SC117's attention edit patched into CIRU's weights; vision and drafter kept)" },
-                 "start": "server/start-ciru.sh (CIRU_TAG, CIRU_CTX, CIRU_KV_MIB); server/start-ciru.sh --install first",
-                 "update": { "have": "dir server/start-ciru.sh", "latest": "ghtag:ciru-ai/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151",
-                             "how": "scripts/upgrade-ciru.sh (reinstalls the new release or hrx-loom, restarts CIRU, checks it, pins on success, rolls back on failure)" } },
-    "kyojin": { "port": 8092, "probe": "/v1/models", "provider": "kyojin", "npu": false, "managed": false, "name": "Kyojin", "loses": "NPU tools (guard, triage, dedup)",
-                 "note": "Yamz-Labs' Kyojin GLM runtime (EXL3 + DFlash2 + ROCm gfx1151 container, Strix Halo 128 GB only); serves GLM-5.3-Flash (131K default, up to 512K via KYOJIN_CTX). Container pulled and ~100 GB EXL3 weights fetched by server/start-kyojin.sh --install",
-                 "script": "server/start-kyojin.sh", "model_label": "GLM-5.3-Flash (EXL3)", "model": "glm-5.3-flash", "ctx": 131072, "input": ["text", "image"],
-                 "start": "server/start-kyojin.sh (KYOJIN_CTX, KYOJIN_PORT); server/start-kyojin.sh --install first",
-                 "update": { "have": "image server/start-kyojin.sh | pin server/start-kyojin.sh DEFAULT_VERSION KYOJIN_VERSION", "latest": "gh:Yamz-Labs/kyojin",
-                             "how": "scripts/upgrade-kyojin.sh (pulls the release image, restarts Kyojin, checks it, pins on success, rolls back on failure)" } },
-    "lmstudio": { "port": 1234,  "probe": "/v1/models",  "provider": "lmstudio","npu": false, "managed": false, "loses": "NPU tools (guard, triage, dedup)" }
+    "kyojin": {
+      "port": 8092,
+      "probe": "/v1/models",
+      "provider": "kyojin",
+      "npu": false,
+      "managed": false,
+      "name": "Kyojin",
+      "loses": "NPU tools (guard, triage, dedup)",
+      "note": "Yamz-Labs' Kyojin runtime (EXL3 + DFlash2 + ROCm gfx1151 container, Strix Halo 128 GB only); serves GLM-5.3-Flash, Qwen3.8-Flash-Next, or MiMo-V2.6-Flash (131K default, up to 512K via KYOJIN_CTX). Container pulled and EXL3 weights fetched by server/start-kyojin.sh --install",
+      "script": "server/start-kyojin.sh",
+      "model_label": "GLM-5.3-Flash (EXL3)",
+      "model": "glm-5.3-flash",
+      "ctx": 131072,
+      "input": [
+        "text",
+        "image"
+      ],
+      "start": "server/start-kyojin.sh (KYOJIN_CTX, KYOJIN_PORT); server/start-kyojin.sh --install first",
+      "update": {
+        "have": "image server/start-kyojin.sh | pin server/start-kyojin.sh DEFAULT_VERSION KYOJIN_VERSION",
+        "latest": "gh:Yamz-Labs/kyojin",
+        "how": "scripts/upgrade-kyojin.sh (pulls the release image, restarts Kyojin, checks it, pins on success, rolls back on failure)"
+      }
+    },
+    "lmstudio": {
+      "port": 1234,
+      "probe": "/v1/models",
+      "provider": "lmstudio",
+      "npu": false,
+      "managed": false,
+      "loses": "NPU tools (guard, triage, dedup)"
+    }
   },
   "routes": {
     "_doc": "Strix Halo only: which engine runs which model best (the wizard asks the model first): the fastest one ./harness tune measured on this box wins, else the first usable one. Order: engines measured here first, then reported ones, so an unmeasured number never outranks a measured one (tests/test_harness.py checks it). The qwen4 route lists every usable engine as its own row (hw.EVERY_ENGINE). No engine whose first start takes more than ~15 minutes after the download (the wizard waits that long): CIRU's Ornith 1.5 runtime was dropped for 3-5 hours of Triton autotuning on its first start (measured here 2026-11-30). needs=npu: an NPU and halogen_min_ram_gb of RAM; min_ram_gb: at least that much RAM. model = catalog id the launchers read (null: the engine has one model); an engine's own model = the catalog id it runs for this route instead (osmos: its Flash-Next pack). why = the numbers behind the order; 'measured' = on this box (docs/ENGINES.md), 'reported' = someone else's run, not yet reproduced here.",
@@ -78,326 +220,1957 @@
       "label": "Qwen3.8-Flash-Next (125B MoE, 262k context)",
       "model": "flash-next",
       "engines": [
-        {"engine": "halogen", "needs": "npu", "why": "65 t/s decode, ~1,500 t/s prefill, keeps the NPU guard/triage/dedup tools (measured)"},
-        {"engine": "gufo", "why": "40 t/s decode, ~1,265 t/s prefill on UD-Q4_K_XL, the only quant gufo qualifies (measured); the smaller quants the hardware pick can choose are untested"},
-        {"engine": "strata", "why": "43 t/s decode, ~990 t/s prefill, open source (measured)"},
-        {"engine": "osmos", "model": "flash-next-ud-iq3_xxs", "min_ram_gb": 110, "why": "~51.5 t/s decode on code (44.2 prose) with the MTP head, 963 t/s prefill, 512K context: its qwen38-ud-iq3_xxs pack, fully in GPU memory (libosmos README, osmos 0.20.0; reported, not measured here)"},
-        {"engine": "maya", "reported": true, "why": "CYBER-FROST-3.8-PS Q5_K_M on NVIDIA/AMD desktop GPUs (reported)"}
+        {
+          "engine": "halogen",
+          "needs": "npu",
+          "why": "65 t/s decode, ~1,500 t/s prefill, keeps the NPU guard/triage/dedup tools (measured)"
+        },
+        {
+          "engine": "gufo",
+          "why": "40 t/s decode, ~1,265 t/s prefill on UD-Q4_K_XL, the only quant gufo qualifies (measured); the smaller quants the hardware pick can choose are untested"
+        },
+        {
+          "engine": "strata",
+          "why": "43 t/s decode, ~990 t/s prefill, open source (measured)"
+        },
+        {
+          "engine": "maya",
+          "reported": true,
+          "why": "CYBER-FROST-3.8-PS Q5_K_M on NVIDIA/AMD desktop GPUs (reported)"
+        },
+        {
+          "engine": "kyojin",
+          "min_ram_gb": 110,
+          "reported": true,
+          "why": "~47.5-73.2 t/s speculative decode, 1,576 t/s prefill at 8K, 131K ctx on Qwen3.8-Flash-Next-EXL3-Yamz (95.4 GB, Kyojin 1.8.10+, Strix Halo 128 GB; reported, not measured here)"
+        }
       ]
     },
     "qwen4": {
       "label": "Qwen4-35B-A3B (35B MoE, 3B active, vision)",
       "model": "qwen4-q4",
       "engines": [
-        {"engine": "halogen", "needs": "npu", "reported": true, "why": "~134 t/s sampled decode (161 greedy) with draft head, ~3,400 t/s prefill at 8K / 3,300 at 32K, vision (halogen 0.22.3; 0.22.4's drafter-v2 adds ~4% greedy / ~5% sampled; 0.23.5 adds up to 10% faster prefill and 64-stream drafting; 0.23.6 adds the dflash2-mixed block drafter beside drafter-v2; 0.23.7 fixes a concurrent sampled strict-tools crash; 0.23.8 speeds up long-prompt prefill; 0.23.9 speeds up prose/long-prompt drafting and fixes a short-reply thinking exit; 0.23.10 speeds up long prompts and fixes draft acceptance reporting; 0.23.11 updates Loom programs with optional on-disk prompt cache and chat/image/reasoning/tool-call fixes, Qwen4 unchanged; Strix Halo 128 GB; reported, not measured here)"},
-        {"engine": "ciru", "min_ram_gb": 56, "reported": true, "why": "~153 t/s decode (4-prompt mean with the 1207 MTP draft; 163 on code), ~3,890 t/s prefill, 320 t/s at 8 streams, 94.0% BF16 top-1, 262K ctx, vision, MTP-3 on Ciru MASTERCLASS v5.2 (hrx-loom 0.3.0, Strix Halo 128 GB; v6.1 adds vision-dflash-64gb for 64 GB boxes; Ultra Q8_0: ~77.7 t/s, 94.5% BF16 top-1; reported, not measured here)"},
-        {"engine": "gufo", "reported": true, "why": "~82.1 t/s decode with built-in MTP (75.9 with MTP sidecar, 58.2 AR), 3,336 t/s prefill at 0 / 3,280 at 8K / 3,123 at 32K on UD-Q4_K_XL (gufo v0.40.0 docs, Strix Halo 128 GB; reported, not measured here)"},
-        {"engine": "osmos", "reported": true, "why": "~73.1 t/s drafted decode (1 stream; 235 t/s at 8 streams), 1,811 / 1,667 / 1,486 t/s prefill at 4K / 32K / 128K, 1M context on qwen4-35b-a3b-q4 (osmos v0.25.1, Strix Halo 128 GB; reported, not measured here)"},
-        {"engine": "strata", "reported": true, "why": "Strata 0.2.26+ (--family qwen4-35b-a3b, UD-Q4_K_XL, vision, 1M native context; 0.2.34+ unified main strata engine on AMD/NVIDIA/Intel/Mac with WMMA prefill, Loop on AMD, MTP-4 and opt-in DFlash2; 0.2.35+ adds page-locked RAM-spilled experts, cost-based draft window on RX 6000/7000, and partial on-card K/V cache for 1M ctx on 12 GB AMD cards; reported, not measured here)"},
-        {"engine": "llamacpp", "reported": true, "why": "~55-58 t/s code decode with MTP sidecar (48-50 without), 2,117 t/s pp512 / 1,850 at 8K on UD-Q4_K_XL (Halobox v1.2.0, Strix Halo 128 GB Vulkan; reported, not measured here)"},
-        {"engine": "maya", "reported": true, "why": "~139 t/s decode on RX 7900 XTX, FITQ 4.0 bpw / UD-Q4_K_XL MTP, vision (desktop GPU; reported)"}
+        {
+          "engine": "halogen",
+          "needs": "npu",
+          "reported": true,
+          "why": "~134 t/s sampled decode (161 greedy) with draft head, ~3,400 t/s prefill at 8K / 3,300 at 32K, vision (halogen 0.22.3; 0.22.4's drafter-v2 adds ~4% greedy / ~5% sampled; 0.23.5 adds up to 10% faster prefill and 64-stream drafting; 0.23.6 adds the dflash2-mixed block drafter beside drafter-v2; 0.23.7 fixes a concurrent sampled strict-tools crash; 0.23.8 speeds up long-prompt prefill; 0.23.9 speeds up prose/long-prompt drafting and fixes a short-reply thinking exit; 0.23.10 speeds up long prompts and fixes draft acceptance reporting; 0.23.11 updates Loom programs with optional on-disk prompt cache and chat/image/reasoning/tool-call fixes, Qwen4 unchanged; Strix Halo 128 GB; reported, not measured here)"
+        },
+        {
+          "engine": "ciru",
+          "min_ram_gb": 56,
+          "reported": true,
+          "why": "~153 t/s decode (4-prompt mean with the 1207 MTP draft; 163 on code), ~3,890 t/s prefill, 320 t/s at 8 streams, 94.0% BF16 top-1, 262K ctx, vision, MTP-3 on Ciru MASTERCLASS v5.2 (hrx-loom 0.3.0, Strix Halo 128 GB; v6.1 adds vision-dflash-64gb for 64 GB boxes; Ultra Q8_0: ~77.7 t/s, 94.5% BF16 top-1; reported, not measured here)"
+        },
+        {
+          "engine": "gufo",
+          "reported": true,
+          "why": "~82.1 t/s decode with built-in MTP (75.9 with MTP sidecar, 58.2 AR), 3,336 t/s prefill at 0 / 3,280 at 8K / 3,123 at 32K on UD-Q4_K_XL (gufo v0.40.0 docs, Strix Halo 128 GB; reported, not measured here)"
+        },
+        {
+          "engine": "osmos",
+          "reported": true,
+          "why": "~73.1 t/s drafted decode (1 stream; 235 t/s at 8 streams), 1,811 / 1,667 / 1,486 t/s prefill at 4K / 32K / 128K, 1M context on qwen4-35b-a3b-q4 (osmos v0.25.1, Strix Halo 128 GB; reported, not measured here)"
+        },
+        {
+          "engine": "strata",
+          "reported": true,
+          "why": "Strata 0.2.26+ (--family qwen4-35b-a3b, UD-Q4_K_XL, vision, 1M native context; 0.2.34+ unified main strata engine on AMD/NVIDIA/Intel/Mac with WMMA prefill, Loop on AMD, MTP-4 and opt-in DFlash2; 0.2.35+ adds page-locked RAM-spilled experts, cost-based draft window on RX 6000/7000, and partial on-card K/V cache for 1M ctx on 12 GB AMD cards; reported, not measured here)"
+        },
+        {
+          "engine": "llamacpp",
+          "reported": true,
+          "why": "~55-58 t/s code decode with MTP sidecar (48-50 without), 2,117 t/s pp512 / 1,850 at 8K on UD-Q4_K_XL (Halobox v1.2.0, Strix Halo 128 GB Vulkan; reported, not measured here)"
+        },
+        {
+          "engine": "maya",
+          "reported": true,
+          "why": "~139 t/s decode on RX 7900 XTX, FITQ 4.0 bpw / UD-Q4_K_XL MTP, vision (desktop GPU; reported)"
+        }
       ]
     },
     "ornith": {
-    "label": "Ornith-1.5-35B-A3B (35B MoE, 3B active, Qwen3.6 tuned for coding)",
-    "model": "ornith-q4",
-    "engines": [
-      {"engine": "llamacpp", "why": "~59 t/s decode at 8K depth on a Strix Halo, llama-bench without a draft (kingy.ai, 2026-11-12; reported, not measured here); Qwen3.6's architecture and MTP head (in the publisher's GGUF), so the same launcher and draft as Qwen3.6"},
-      {"engine": "strata", "why": "Strata 0.2.23+ catalog (--family ornith), the same engine path as Qwen3.6; no Strix Halo speed published (reported)"}
-    ]
-  },
+      "label": "Ornith-1.5-35B-A3B (35B MoE, 3B active, Qwen3.6 tuned for coding)",
+      "model": "ornith-q4",
+      "engines": [
+        {
+          "engine": "llamacpp",
+          "why": "~59 t/s decode at 8K depth on a Strix Halo, llama-bench without a draft (kingy.ai, 2026-11-12; reported, not measured here); Qwen3.6's architecture and MTP head (in the publisher's GGUF), so the same launcher and draft as Qwen3.6"
+        },
+        {
+          "engine": "strata",
+          "why": "Strata 0.2.23+ catalog (--family ornith), the same engine path as Qwen3.6; no Strix Halo speed published (reported)"
+        }
+      ]
+    },
     "qwen36": {
-    "label": "Qwen3.6-35B-A3B (35B MoE, 3B active)",
-    "model": "qwen36-q4",
-    "engines": [
-      {"engine": "llamacpp", "why": "85.3 t/s decode and 2,048 t/s prefill with the model's MTP head (measured here, 131072 ctx); one docker image, nothing to build"},
-      {"engine": "strata", "why": "51.7 t/s decode, 601 t/s prefill (measured): its image starts 4 slots, which caps the MoE prompt chunk at 1024; its MTP loads but proposes no drafts on this file"}
-    ]
-  },
+      "label": "Qwen3.6-35B-A3B (35B MoE, 3B active)",
+      "model": "qwen36-q4",
+      "engines": [
+        {
+          "engine": "llamacpp",
+          "why": "85.3 t/s decode and 2,048 t/s prefill with the model's MTP head (measured here, 131072 ctx); one docker image, nothing to build"
+        },
+        {
+          "engine": "strata",
+          "why": "51.7 t/s decode, 601 t/s prefill (measured): its image starts 4 slots, which caps the MoE prompt chunk at 1024; its MTP loads but proposes no drafts on this file"
+        }
+      ]
+    },
     "flint": {
       "label": "Flint 40B A2.5B (40B MoE, 2.5B active, built for coding agents)",
       "model": "flint-q4",
       "engines": [
-        {"engine": "llamacpp", "why": "~53.6 t/s decode on real jobs, ggml-org's Q4_K_M on upstream llama.cpp b12458 (kingy.ai, Nov 14-24 2026; reported, not measured here); no draft model"},
-        {"engine": "halogen", "why": "~110 t/s decode at 1-2K context, ~75 at 32K, 3,700 t/s prefill: its preview image (0.18.14-flint-preview, RecursiveSI's int4 weights; halogen's docs; reported). Second only because its wiring is untested here: no NPU tools on it"}
+        {
+          "engine": "llamacpp",
+          "why": "~53.6 t/s decode on real jobs, ggml-org's Q4_K_M on upstream llama.cpp b12458 (kingy.ai, Nov 14-24 2026; reported, not measured here); no draft model"
+        },
+        {
+          "engine": "halogen",
+          "why": "~110 t/s decode at 1-2K context, ~75 at 32K, 3,700 t/s prefill: its preview image (0.21.0-flint-preview, RecursiveSI's Flint 1.1 int4 weights; halogen's docs; reported). Second only because its wiring is untested here: no NPU tools on it"
+        }
       ]
     },
-  "inkling2": {
+    "inkling2": {
       "label": "Inkling 2 Mini (26B looped MoE, vision)",
       "model": "inkling2-mini",
       "engines": [
-        {"engine": "ciru", "why": "95.6 t/s decode, 2,168 t/s prefill at 8K (64.8 / 1,904 at 32K), 1M context, vision: CIRU v1.7.0 with DFlash 2 (bench-v1, measured here 2026-11-28; osmos v0.19.0 46.8 / 1,107, v0.18.2 45.0 / 1,067, same day)"},
-        {"engine": "osmos", "why": "48.2 t/s decode, 1,157 t/s prefill at 8K (1,081 at 32K), 1M context, the release's own weights (bench-v1, osmos 0.22.1, 70 W, measured here 2026-12-02; 0.15.0 measured 47.3 / 1,038); strix-llama.cpp measured 20 t/s / 324 and fell back to the CPU"},
-        {"engine": "strata", "why": "36.4 t/s decode, 863 t/s prefill at 8K, 128K context: its SQ-20 native pack, 19.4 GB (measured 2026-11-24 on Strata 0.2.20; decode 26.6 at 8K and 18 at 32K depth)"},
-        {"engine": "gufo", "why": "~47.4 t/s decode plain, 59.4 on prose with its drafter (gufo 0.40.0+ replaced DSpark with DFlash2, +14-26%), 2,296 t/s prefill at 2K, 1M context: Unsloth's UD-Q4_K_XL, gufo 0.37.0+ (gufo's model page; reported, not measured here)"},
-        {"engine": "maya", "reported": true, "why": "Maya-L 17.6 GB, 1M ctx, vision on NVIDIA/AMD/Intel desktop GPUs (reported)"}
+        {
+          "engine": "ciru",
+          "why": "95.6 t/s decode, 2,168 t/s prefill at 8K (64.8 / 1,904 at 32K), 1M context, vision: CIRU v1.7.0 with DFlash 2 (bench-v1, measured here 2026-11-28; osmos v0.19.0 46.8 / 1,107, v0.18.2 45.0 / 1,067, same day)"
+        },
+        {
+          "engine": "osmos",
+          "why": "48.2 t/s decode, 1,157 t/s prefill at 8K (1,081 at 32K), 1M context, the release's own weights (bench-v1, osmos 0.22.1, 70 W, measured here 2026-12-02; 0.15.0 measured 47.3 / 1,038); strix-llama.cpp measured 20 t/s / 324 and fell back to the CPU"
+        },
+        {
+          "engine": "strata",
+          "why": "36.4 t/s decode, 863 t/s prefill at 8K, 128K context: its SQ-20 native pack, 19.4 GB (measured 2026-11-24 on Strata 0.2.20; decode 26.6 at 8K and 18 at 32K depth)"
+        },
+        {
+          "engine": "gufo",
+          "why": "~47.4 t/s decode plain, 59.4 on prose with its drafter (gufo 0.40.0+ replaced DSpark with DFlash2, +14-26%), 2,296 t/s prefill at 2K, 1M context: Unsloth's UD-Q4_K_XL, gufo 0.37.0+ (gufo's model page; reported, not measured here)"
+        },
+        {
+          "engine": "maya",
+          "reported": true,
+          "why": "Maya-L 17.6 GB, 1M ctx, vision on NVIDIA/AMD/Intel desktop GPUs (reported)"
+        },
+        {
+          "engine": "halogen",
+          "reported": true,
+          "why": "halogen 0.20.7-inkling-preview (peonist-ai/halogen-inkling-2-mini, ~19 GB, 1M ctx, vision, MTP; reported, not measured here)"
+        }
       ]
     },
-  "tess": {
+    "tess": {
       "label": "Tess 4.5 26B-A3B (an Inkling 2 Mini fine-tune, vision)",
       "model": "tess-4.5",
       "engines": [
-        {"engine": "ciru", "why": "96.6 t/s decode on code (61.8 prose), 2,149 t/s prefill at 8K (decode 70.6 / prefill 1,877 at 32K), 1M context, vision and tool calls checked: CIRU's v1.6.0 runtime bundled with the weights, DFlash 2 (bench-v1, measured here 2026-11-30; CIRU's README: 52.9 at T=1.0)"}
+        {
+          "engine": "ciru",
+          "why": "96.6 t/s decode on code (61.8 prose), 2,149 t/s prefill at 8K (decode 70.6 / prefill 1,877 at 32K), 1M context, vision and tool calls checked: CIRU's v1.6.0 runtime bundled with the weights, DFlash 2 (bench-v1, measured here 2026-11-30; CIRU's README: 52.9 at T=1.0)"
+        }
       ]
     },
-  "inkling2-small": {
+    "inkling2-small": {
       "label": "Inkling 2 Small (384 experts a layer, streams from the SSD)",
       "model": "inkling2-small",
       "engines": [
-        {"engine": "osmos", "min_ram_gb": 110, "why": "~30 t/s decode, ~400 t/s prefill, 256K context: osmos's osmos-evo-inkling pack, ~84 GB resident beside SSD-streamed experts (the maintainer's report, 2026-11-30, not a ./harness tune run; osmos 0.21.0 README: 22.5 t/s drafted, 370 prefill)"},
-        {"engine": "maya", "min_ram_gb": 128, "reported": true, "why": "594B IQ1_S-mix 129.7 GB or IQ2_XXS-mix 150 GB on NVIDIA/AMD desktop GPUs, 1M ctx (reported)"}
+        {
+          "engine": "osmos",
+          "min_ram_gb": 110,
+          "why": "~30 t/s decode, ~400 t/s prefill, 256K context: osmos's osmos-evo-inkling pack, ~84 GB resident beside SSD-streamed experts (the maintainer's report, 2026-11-30, not a ./harness tune run; osmos 0.21.0 README: 22.5 t/s drafted, 370 prefill)"
+        },
+        {
+          "engine": "maya",
+          "min_ram_gb": 128,
+          "reported": true,
+          "why": "594B IQ1_S-mix 129.7 GB or IQ2_XXS-mix 150 GB on NVIDIA/AMD desktop GPUs, 1M ctx (reported)"
+        }
       ]
     },
-  "qwen38-27b": {
+    "qwen38-27b": {
       "label": "Qwen3.8-27B (dense, vision)",
       "model": "qwen38-27b",
       "engines": [
-        {"engine": "gufo", "why": "40 t/s decode on code, ~460 t/s prefill at 8K on UD-Q4_K_XL with its DFlash2 draft (measured); Q8 31 t/s / 380"}
+        {
+          "engine": "gufo",
+          "why": "40 t/s decode on code, ~460 t/s prefill at 8K on UD-Q4_K_XL with its DFlash2 draft (measured); Q8 31 t/s / 380"
+        },
+        {
+          "engine": "llamacpp",
+          "why": "34.0 t/s decode on code (27.9 prose, 27.0 at 8K, 23.0 at 32K), 408-413 t/s prefill on UD-Q4_K_XL + DFlash2 (measured here 2026-11-18, bench-v1)"
+        },
+        {
+          "engine": "halogen",
+          "reported": true,
+          "why": "halogen 0.21.0+ built-in Qwen3.8-27B ht4 (peonist-ai/halogen-qwen3.8-27b-ht4, 12.8 GiB + vision + draft head; reported, not measured here)"
+        }
       ]
     },
     "deepseek-1214": {
       "label": "DeepSeek-V4.1-1214 (DeepSeek-V4.1-Flash-1214, 768B, 1M context, streams from the SSD)",
       "model": "deepseek-1214-s",
       "engines": [
-        {"engine": "osmos", "min_ram_gb": 110, "reported": true, "why": "~48.1 t/s greedy / 38.8 sampled session decode (68.9-71.6 t/s at S=8, 95.1% HumanEval) with --q5k-dense on osmos-evo-1214-s (also ud-iq1_m-1214 at 97.0% HumanEval, zero-1-bit ud-q2_k_xl-1214 at 2.89 bpw, and osmos-evo-1214), 1M context (libosmos v0.30.2+/v0.31.2+, Strix Halo 128 GB; reported, not measured here)"},
-        {"engine": "maya", "model": "deepseek-1214-maya-xs", "min_ram_gb": 110, "reported": true, "why": "Maya-XS 283 GB (~121 GB memory) to Maya-M 338 GB on NVIDIA/AMD desktop GPUs, 1M ctx (reported)"}
+        {
+          "engine": "osmos",
+          "min_ram_gb": 110,
+          "reported": true,
+          "why": "~48.1 t/s greedy / 38.8 sampled session decode (68.9-71.6 t/s at S=8, 95.1% HumanEval) with --q5k-dense on osmos-evo-1214-s (also ud-iq1_m-1214 at 97.0% HumanEval, zero-1-bit ud-q2_k_xl-1214 at 2.89 bpw, and osmos-evo-1214), 1M context (libosmos v0.30.2+/v0.31.2+, Strix Halo 128 GB; reported, not measured here)"
+        },
+        {
+          "engine": "gufo",
+          "model": "deepseek-1214-gufo",
+          "min_ram_gb": 110,
+          "reported": true,
+          "why": "gufo 0.43.0+ native deepseek41 (1214 UD-IQ2_XXS 300.5 GB + DSpark 4.9 GB + vision 1.0 GB, streamed experts from SSD with 92 GiB cache on 128 GB Strix Halo; also deepseek41-q2 / deepseek41-q4 for 192 GB+; reported, not measured here)"
+        },
+        {
+          "engine": "maya",
+          "model": "deepseek-1214-maya-xs",
+          "min_ram_gb": 110,
+          "reported": true,
+          "why": "Maya-XS 283 GB (~121 GB memory) to Maya-M 338 GB on NVIDIA/AMD desktop GPUs, 1M ctx (reported)"
+        }
       ]
     },
     "deepseek": {
       "label": "DeepSeek-V4.1-Flash (1M context, streams from the SSD)",
       "model": "deepseek",
       "engines": [
-        {"engine": "osmos", "why": "36-42 t/s decode, 430-490 t/s prefill, 1M context (measured at 70 W, osmos-evo)"},
-        {"engine": "maya", "min_ram_gb": 110, "reported": true, "why": "Maya-S 340 GB on NVIDIA/AMD desktop GPUs (reported)"}
+        {
+          "engine": "maya",
+          "min_ram_gb": 110,
+          "reported": true,
+          "why": "Maya-S 340 GB on NVIDIA/AMD desktop GPUs (reported)"
+        }
       ]
     },
     "hy4-flash": {
-      "label": "Hy4-Flash (1M ctx on osmos, or desktop GPU via Strata)",
+      "label": "Hy4-Flash (desktop GPU via Strata or Maya)",
       "model": "hy4-flash",
       "engines": [
-        {"engine": "osmos", "min_ram_gb": 110, "why": "29.5 t/s decode, 506.9 t/s prefill at 2K, 1M context (measured here, osmos hy4-flash)"},
-        {"engine": "strata", "model": "hy4-flash-sq64", "reported": true, "why": "64-128 GB RAM + 8+ GB GPU, 128K ctx, DFly2 + vision (SQ-64/96/128, reported)"},
-        {"engine": "maya", "min_ram_gb": 110, "reported": true, "why": "Maya-XS 108 GB to Maya-L 153 GB on NVIDIA/AMD desktop GPUs, 1M ctx, vision (reported)"}
+        {
+          "engine": "strata",
+          "model": "hy4-flash-sq64",
+          "reported": true,
+          "why": "64-128 GB RAM + 8+ GB GPU, 128K ctx, DFly2 + vision (SQ-64/96/128, reported)"
+        },
+        {
+          "engine": "maya",
+          "min_ram_gb": 110,
+          "reported": true,
+          "why": "Maya-XS 108 GB to Maya-L 153 GB on NVIDIA/AMD desktop GPUs, 1M ctx, vision (reported)"
+        }
       ]
     },
     "glm53-flash": {
       "label": "GLM-5.3-Flash (EXL3, 320B MoE on 128 GB Strix Halo)",
       "model": "glm-5.3-flash",
       "engines": [
-        {"engine": "kyojin", "min_ram_gb": 110, "reported": true, "why": "~27.4-36.8 t/s decode, 567-633 t/s prefill, 131K-512K ctx, vision (reported)"},
-        {"engine": "maya", "min_ram_gb": 76, "reported": true, "why": "Maya-XS 73 GB to Maya-L 156 GB on NVIDIA/AMD desktop GPUs, 1M ctx, vision (reported)"}
+        {
+          "engine": "kyojin",
+          "min_ram_gb": 110,
+          "reported": true,
+          "why": "~27.4-36.8 t/s decode, 567-633 t/s prefill, 131K-512K ctx, vision (reported)"
+        },
+        {
+          "engine": "maya",
+          "min_ram_gb": 76,
+          "reported": true,
+          "why": "Maya-XS 73 GB to Maya-L 156 GB on NVIDIA/AMD desktop GPUs, 1M ctx, vision (reported)"
+        }
       ]
     },
     "mistral-5-nano": {
       "label": "Mistral 5 Nano (95B MoE, 7B active, 1M context, MTP)",
       "model": "mistral-5-nano",
       "engines": [
-        {"engine": "osmos", "min_ram_gb": 64, "reported": true, "why": "~63.2 t/s greedy session decode (140.0 t/s at S=8, 169.6 at S=16, 97.6% HumanEval) and 2,007 / 1,890 / 721 t/s prefill (4K / 32K / 1M) with --q8-dense (59.8 GiB all-resident at 1M ctx; opt-in --int4 63.8 t/s sampled / 154.0 S=8 / 198.8 S=16 / 2,067-800 prefill, 10/10 1M needle recall), nemochonk-nano (libosmos v0.34.2+, Strix Halo 128 GB; reported, not measured here)"},
-        {"engine": "maya", "min_ram_gb": 42, "reported": true, "why": "Maya-S 42 GB (IQ2_M), Maya-M 49 GB (IQ3_S from 56 GB), or lossless Maya-L 63 GB (MXFP4 from 72 GB VRAM+RAM), 1M ctx, vision; desktop GPU pick (reported)"},
-        {"engine": "strata", "min_ram_gb": 48, "reported": true, "why": "Strata 0.2.36+ (--family nemochonk, Ultra 47.22 GiB / Compact 35.53 GiB, DMTP-5 + vision, 128K default / 1M max ctx; bundled in Docker images from 0.2.36; reported 53.1 / 55.8 t/s DMTP-5 on Strix Halo Windows HIP UMA, 344.0 / 353.1 t/s on RTX PRO 6000, 326.5 / 367.8 t/s on RTX 5090; reported, not measured here)"}
+        {
+          "engine": "osmos",
+          "min_ram_gb": 64,
+          "reported": true,
+          "why": "~63.2 t/s greedy session decode (140.0 t/s at S=8, 169.6 at S=16, 97.6% HumanEval) and 2,007 / 1,890 / 721 t/s prefill (4K / 32K / 1M) with --q8-dense (59.8 GiB all-resident at 1M ctx; opt-in --int4 63.8 t/s sampled / 154.0 S=8 / 198.8 S=16 / 2,067-800 prefill, 10/10 1M needle recall), nemochonk-nano (libosmos v0.34.2+, Strix Halo 128 GB; reported, not measured here)"
+        },
+        {
+          "engine": "ciru",
+          "min_ram_gb": 96,
+          "reported": true,
+          "why": "CIRU hrx-loom 0.3.0 Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS (53.7 GiB, lossless MXFP4 experts + G4/G6U trunk + 128K MTP-2 + BF16 Pixtral vision, 1M ctx; also Ciru-CROWN all-G7U 55.1 GiB; reported, not measured here)"
+        },
+        {
+          "engine": "gufo",
+          "min_ram_gb": 64,
+          "reported": true,
+          "why": "gufo 0.44.0+ native nemochonk-nano-95b-a7b-q4 (Unsloth UD-Q4_K_XL ~54 GB + Q8_0 MTP + Pixtral vision 3.4 GB; reported ~62 t/s code decode with MTP and ~2,260 t/s prefill on Strix Halo, not measured here)"
+        },
+        {
+          "engine": "maya",
+          "min_ram_gb": 42,
+          "reported": true,
+          "why": "Maya-S 42 GB (IQ2_M), Maya-M 49 GB (IQ3_S from 56 GB), or lossless Maya-L 63 GB (MXFP4 from 72 GB VRAM+RAM), 1M ctx, vision; desktop GPU pick (reported)"
+        },
+        {
+          "engine": "strata",
+          "min_ram_gb": 48,
+          "reported": true,
+          "why": "Strata 0.2.36+ (--family nemochonk, Ultra 47.22 GiB / Compact 35.53 GiB, DMTP-5 + vision, 128K default / 1M max ctx; bundled in Docker images from 0.2.36; reported 53.1 / 55.8 t/s DMTP-5 on Strix Halo Windows HIP UMA, 344.0 / 353.1 t/s on RTX PRO 6000, 326.5 / 367.8 t/s on RTX 5090; reported, not measured here)"
+        }
       ]
     },
     "mistral-5-flash": {
       "label": "Mistral 5 Flash (422B MoE, 24B active, 1M context, MTP, streams from SSD)",
       "model": "mistral-5-flash",
       "engines": [
-        {"engine": "osmos", "min_ram_gb": 64, "reported": true, "why": "~11.7 t/s session decode (12.7 t/s S=4 plain, 188.1 t/s 6K TTFT) with --q5k-dense Q5_KR (265 GB, 40.9 GiB min RAM, 42.4% resident at 108 GiB; --q8-dense 9.9 t/s; lossless 6.8 t/s), nemochonk-flash (libosmos v0.32.1+, Strix Halo 128 GB; reported, not measured here)"}
+        {
+          "engine": "osmos",
+          "min_ram_gb": 64,
+          "reported": true,
+          "why": "~11.7 t/s session decode (12.7 t/s S=4 plain, 188.1 t/s 6K TTFT) with --q5k-dense Q5_KR (265 GB, 40.9 GiB min RAM, 42.4% resident at 108 GiB; --q8-dense 9.9 t/s; lossless 6.8 t/s), nemochonk-flash (libosmos v0.32.1+, Strix Halo 128 GB; reported, not measured here)"
+        }
       ]
     },
     "muse-glimmer": {
       "label": "Muse-Glimmer-1.5-30B (Meta dense 30B INT4-QAT, W4A8, 1M context, DFlash-2, Apache 2.0)",
       "model": "muse-glimmer-1.5",
       "engines": [
-        {"engine": "osmos", "min_ram_gb": 32, "reported": true, "why": "~106.0 t/s greedy / 90.4 t/s sampled session decode (167.1 t/s at S=8, 98.0% GSM8K, 92.1% HumanEval) and 613 / 413 / 329 t/s prefill (4K / 128K / 256K) in 23.1 GiB all-resident at 1M ctx (FQ4 W4A8 trunk + DFlash-2 B=16, Q4_1 global KV), muse-glimmer-1.5 (libosmos v0.34.1+, Strix Halo 128 GB; reported, not measured here)"}
+        {
+          "engine": "osmos",
+          "min_ram_gb": 32,
+          "reported": true,
+          "why": "~106.0 t/s greedy / 90.4 t/s sampled session decode (167.1 t/s at S=8, 98.0% GSM8K, 92.1% HumanEval) and 613 / 413 / 329 t/s prefill (4K / 128K / 256K) in 23.1 GiB all-resident at 1M ctx (FQ4 W4A8 trunk + DFlash-2 B=16, Q4_1 global KV), muse-glimmer-1.5 (libosmos v0.34.1+, Strix Halo 128 GB; reported, not measured here)"
+        }
+      ]
+    },
+    "glm53": {
+      "label": "GLM-5.3 (744B MoE, 40B active, 1M context, text only)",
+      "model": "glm-5.3",
+      "engines": [
+        {
+          "engine": "maya",
+          "min_ram_gb": 192,
+          "reported": true,
+          "why": "Maya-XS 170 GB (~176 GB VRAM+RAM) or Unsloth UD-IQ2_M 239 GB on NVIDIA/AMD desktop GPUs, 1M ctx, MTP (reported)"
+        }
+      ]
+    },
+    "ling-3.2-air": {
+      "label": "Ling-3.2-air (104-128B MoE, 262K context, vision)",
+      "model": "ling-3.2-air-sq96",
+      "engines": [
+        {
+          "engine": "strata",
+          "model": "ling-3.2-air-sq96",
+          "min_ram_gb": 96,
+          "reported": true,
+          "why": "Strata SQ-96 native pack (80.88 GiB + optional MTP 0.92 GiB + Vision 0.81 GiB; 96 GiB+ RAM or 128 GiB unified memory; reported, not measured here)"
+        },
+        {
+          "engine": "maya",
+          "model": "ling-3.2-air-maya-s",
+          "min_ram_gb": 48,
+          "reported": true,
+          "why": "Maya-S 37 GB to Maya-L 59 GB on NVIDIA/AMD desktop GPUs, 262K ctx, vision (reported)"
+        }
+      ]
+    },
+    "mimo-v2.6-flash": {
+      "label": "MiMo-V2.6-Flash (EXL3 + DFlash, 128 GB Strix Halo)",
+      "model": "mimo-v2.6-flash",
+      "engines": [
+        {
+          "engine": "kyojin",
+          "min_ram_gb": 110,
+          "reported": true,
+          "why": "~28.9-37.0 t/s speculative decode (DFlash), 760 t/s prefill at 8K, 131K ctx on MiMo-V2.6-Flash-MOPD-EXL3-Yamz (105 GB, Kyojin 1.5+, Strix Halo 128 GB; reported, not measured here)"
+        }
+      ]
+    },
+    "minicpm5": {
+      "label": "MiniCPM5-15B-A2.5B (Q8_0 + DSpark, 512K context)",
+      "model": "minicpm5",
+      "engines": [
+        {
+          "engine": "osmos",
+          "min_ram_gb": 24,
+          "reported": true,
+          "why": "osmos minicpm5 pack (OpenBMB Q8_0 + DSpark drafter, ~17 GB, 14 GiB GPU, 512K context; libosmos, reported, not measured here)"
+        }
       ]
     }
   },
   "recommend": {
     "_doc": "Hardware -> engine/quant/context table behind ./harness recommend. gib = size of the shards on unsloth/Qwen3.8-Flash-Next-GGUF (best first); only gufo reads the quant (halogen and Strata ship one fixed weight set here). Anything not measured on a Strix Halo 124 GB box is marked untested. Flash-Next only on a 128 GB Strix Halo (it reports ~121 GB: halogen_min_ram_gb) or flash_next_min_vram_gb of VRAM; below that Inkling 2 Mini: CIRU on a Strix Halo (ciru: ~82 GiB measured at 1M context with a 48 GiB KV pool, so ~34 GiB besides the pool; CIRU's README: 48 GiB of KV holds ~1.27M tokens), Strata elsewhere.",
     "quants": [
-      { "name": "UD-Q5_K_XL", "gib": 147.4 },
-      { "name": "UD-Q4_K_XL", "gib": 103.7 },
-      { "name": "UD-Q3_K_XL", "gib": 83.3 },
-      { "name": "UD-IQ3_XXS", "gib": 77.9 }
+      {
+        "name": "UD-Q5_K_XL",
+        "gib": 147.4
+      },
+      {
+        "name": "UD-Q4_K_XL",
+        "gib": 103.7
+      },
+      {
+        "name": "UD-Q3_K_XL",
+        "gib": 83.3
+      },
+      {
+        "name": "UD-IQ3_XXS",
+        "gib": 77.9
+      }
     ],
     "extras_gb": 4,
-    "ctx_tiers": [ { "spare_gb": 14, "ctx": 262144 }, { "spare_gb": 11, "ctx": 131072 }, { "spare_gb": 8, "ctx": 65536 } ],
-    "halogen_min_ram_gb": 110, "strata_min_gb": 88, "strata_listed_vram_gb": 12, "strata_order": ["flash-next-iq3_s", "flash-next-iq3_xxs", "flash-next-iq2_xs", "flash-next-q2_0", "qwen36-q4"], "halogen_download_gb": 124,
-    "flash_next_min_vram_gb": 128, "inkling_order": ["inkling2-mini"],
-    "ciru": {"base_gib": 34, "headroom_gib": 8, "kv_min_gib": 8, "kv_max_gib": 48, "tokens_per_kv_gib": 26500, "download_gb": 43}
+    "ctx_tiers": [
+      {
+        "spare_gb": 14,
+        "ctx": 262144
+      },
+      {
+        "spare_gb": 11,
+        "ctx": 131072
+      },
+      {
+        "spare_gb": 8,
+        "ctx": 65536
+      }
+    ],
+    "halogen_min_ram_gb": 110,
+    "strata_min_gb": 88,
+    "strata_listed_vram_gb": 12,
+    "strata_order": [
+      "flash-next-iq3_s",
+      "flash-next-iq3_xxs",
+      "flash-next-iq2_xs",
+      "flash-next-q2_0",
+      "qwen36-q4"
+    ],
+    "halogen_download_gb": 124,
+    "flash_next_min_vram_gb": 128,
+    "inkling_order": [
+      "inkling2-mini"
+    ],
+    "ciru": {
+      "base_gib": 34,
+      "headroom_gib": 8,
+      "kv_min_gib": 8,
+      "kv_max_gib": 48,
+      "tokens_per_kv_gib": 26500,
+      "download_gb": 43
+    }
   },
   "catalog": {
     "_doc": "Models the wizard can set up, one saved answer (harness-model). engines = who can load it; tags = {engine: a few words for its model menu row}, what tells this row apart on that engine; halogen serves its own Flash-Next checkpoint, or Flint on its preview image (halogen_gb: those weights). osmos = the libosmos pack server/start-osmos.sh serves for it (served as osmos-<pack>); served = the id its engine serves it under when that id does not contain the catalog id; ctx = its window when the engine does not report one; gufo_min = the oldest gufo that loads it; osmos_min = the oldest osmos that loads it; strata_min = the oldest Strata that loads it. strata = [family, size] for Strata's `setup.sh --family F --model SIZE` (it downloads the files itself); maya = the default Maya setup id (maya_cfg its config); maya_opts = Maya size variants picked from VRAM + RAM (id, cfg, label, gb, min_gb); run = the start script that setup writes; ram_gb = RAM Strata's docs say to plan for (experts + ~10 GB); download_gb = what setup fetches. Sizes are Strata's MODELS.md / DETAILS.md and the Hugging Face repos; none of the non-default rows has run here.",
-    "flash-next": { "label": "Qwen3.8-Flash-Next, UD-Q4_K_XL (stock: Unsloth's; abliterated: brainnxdomain's Uncensored-Gufo build, unofficial on Strata; strix-llama.cpp: stock + huihui's v2 abliteration LoRA, 2.3 MB; halogen: its own .hgn checkpoint; Maya: CYBER-FROST-3.8-PS Q5_K_M)", "tags": {"halogen": "NPU tools", "maya": "vision, CYBER-FROST"}, "served": ["maya-cyber-frost", "maya-qwen-ud-iq2_xs"], "engines": ["halogen", "gufo", "strata", "llamacpp", "maya"], "maya": "cyber-frost", "maya_cfg": "maya-cyber-frost.json" },
-    "flash-next-iq3_s":   { "label": "Qwen3.8-Flash-Next, ISTA IQ3_S (matches the full model on Strata's tests)", "tags": {"strata": "full quality"}, "engines": ["strata"], "strata": ["qwen", "IQ3_S"],   "run": "run-iq3_s.sh",   "ram_gb": 60, "download_gb": 84 },
-    "flash-next-iq3_xxs": { "label": "Qwen3.8-Flash-Next, ISTA IQ3_XXS", "engines": ["strata"], "strata": ["qwen", "IQ3_XXS"], "run": "run-iq3_xxs.sh", "ram_gb": 53, "download_gb": 76 },
-    "flash-next-iq2_xs":  { "label": "Qwen3.8-Flash-Next, ISTA IQ2_XS", "engines": ["strata"], "strata": ["qwen", "IQ2_XS"],  "run": "run-iq2_xs.sh",  "ram_gb": 46, "download_gb": 68 },
-    "flash-next-q2_0":    { "label": "Qwen3.8-Flash-Next, ISTA Q2_0 (smallest, fastest)", "tags": {"strata": "smallest"}, "engines": ["strata"], "strata": ["qwen", "Q2_0"],    "run": "run-q2_0.sh",    "ram_gb": 44, "download_gb": 66 },
-    "flash-next-coder":   { "label": "Qwen3.8-Flash-Next, Coder IQ1_M (half the experts, the ones kept for code: 91% of the full model's SWE-bench Verified, weaker outside code)", "tags": {"strata": "coding only"}, "engines": ["strata"], "strata": ["coder", "IQ1_M"], "run": "run-coder-iq1_m.sh", "ram_gb": 33, "download_gb": 65 },
-    "flash-next-ud-iq4_xs": { "label": "Qwen3.8-Flash-Next, UD-IQ4_XS (Unsloth's smallest 4-bit, 88.9% top-token match with Q8_0; Strata downloads it and picks it on Strix Halo)", "engines": ["strata"], "strata": ["unsloth", "UD-IQ4_XS"], "run": "run-unsloth-ud-iq4_xs.sh", "ram_gb": 72, "download_gb": 94 },
-    "flash-next-ud-iq3_xxs": { "label": "Qwen3.8-Flash-Next, UD-IQ3_XXS (osmos's qwen38-ud-iq3_xxs pack: Unsloth's UD-IQ3_XXS fully in GPU memory + its MTP head, 512K context; deprecated for new installs in osmos v0.34.3+, existing installs still run)", "tags": {"osmos": "512K ctx"}, "engines": ["osmos"], "osmos": "qwen38-ud-iq3_xxs", "ctx": 524288, "download_gb": 87 },
-    "qwen4-q4": { "label": "Qwen4-35B-A3B, UD-Q4_K_XL (35B MoE, 3B active, 20B n-gram, vision, MTP; halogen 0.23.11: ht4 ~134 t/s + drafter-v2 + dflash2-mixed; CIRU hrx-loom 0.3.0: MASTERCLASS ~153 t/s; gufo 0.40+: built-in MTP ~82 t/s; osmos 0.25+: 1M ctx ~73 t/s; Strata 0.2.26+ (0.2.35+: unified main engine + AMD page-locked spill/1M KV + DFlash2); strix-llama.cpp v1.2.0+: Q8_0 MTP ~55-58 t/s; Maya: FITQ 4.0 bpw / UD-Q4_K_XL MTP 139 t/s on RX 7900 XTX)", "tags": {"halogen": "vision, draft", "ciru": "94.0% BF16, MTP", "gufo": "MTP, vision", "osmos": "1M ctx, MTP", "strata": "vision, 1M", "llamacpp": "MTP + vision", "maya": "FITQ, MTP, vision"}, "served": ["halogen-qwen4-35b-a3b", "Qwen4-35B-A3B-Ciru-MASTERCLASS", "maya-qwen4-ud-q4_k_xl", "maya-qwen4-fitq-4.0bpw"], "engines": ["halogen", "ciru", "gufo", "osmos", "strata", "llamacpp", "maya"], "gufo_min": "0.40.0", "osmos_min": "0.25.0", "strata_min": "0.2.26", "osmos": "qwen4-35b-a3b-q4", "osmos_label": "Qwen4-35B-A3B, UD-Q4_K_M + BF16 Engram", "osmos_gb": 65, "halogen_label": "Qwen4-35B-A3B, ht4", "ciru_label": "Qwen4-35B-A3B, Ciru MASTERCLASS", "ciru_gb": 44, "strata": ["qwen4-35b-a3b", "UD-Q4_K_XL"], "run": "run-qwen4-35b-a3b-ud-q4_k_xl.sh", "maya": "qwen4-ud-q4_k_xl", "maya_cfg": "maya-qwen4-ud-q4_k_xl.json", "halogen_gb": 40, "ram_gb": 42, "download_gb": 40 },
-    "qwen4-crown": { "label": "Qwen4-35B-A3B, Ciru CROWN Q8-class (35B MoE, 3B active, vision, DFlash2 + MTP-3; CIRU hrx-loom 0.3.0: Sovereign-78 31.55 GiB core, 1M ctx, 131K output)", "tags": {"ciru": "Q8-class, 1M, DFlash2"}, "served": "Qwen4-35B-A3B-Ciru-CROWN", "engines": ["ciru"], "ctx": 1048576, "download_gb": 55, "min_ram_gb": 96 },
-    "qwen4-ultra": { "label": "Qwen4-35B-A3B, CiruHaloUltra Q8_0 (35B MoE, 3B active, vision, MTP-3; CIRU hrx-loom 0.3.0: ~77.7 t/s decode, 3,667 t/s 32K prefill, 94.5% BF16 top-1 agreement, 262K ctx)", "tags": {"ciru": "94.5% BF16"}, "served": "Qwen4-35B-A3B-CiruHaloUltra", "engines": ["ciru"], "ctx": 262144, "download_gb": 62, "min_ram_gb": 96 },
-    "qwen36-q4": { "label": "Qwen3.6-35B-A3B, UD-Q4_K_XL (small MoE, runs on 32 GB RAM)", "tags": {"strata": "small MoE", "llamacpp": "small MoE"}, "engines": ["llamacpp", "strata"], "strata": ["qwen36", "UD-Q4_K_XL"], "run": "run-qwen36-ud-q4_k_xl.sh", "ram_gb": 32, "download_gb": 24 },
-    "qwen36-q6": { "label": "Qwen3.6-35B-A3B, UD-Q6_K_XL", "engines": ["strata"], "strata": ["qwen36", "UD-Q6_K_XL"], "run": "run-qwen36-ud-q6_k_xl.sh", "ram_gb": 44, "download_gb": 34 },
-    "qwen36-q8": { "label": "Qwen3.6-35B-A3B, Q8_0", "engines": ["strata"], "strata": ["qwen36", "Q8_0"], "run": "run-qwen36-q8_0.sh", "ram_gb": 52, "download_gb": 39 },
-    "ornith-q4": { "label": "Ornith-1.5-35B-A3B, Q4_K_M (the publisher's GGUF; beats Qwen3.6-35B-A3B on its coding tests: SWE-bench Verified 79 vs 73.4, Terminal-Bench 2.1 67.8 vs 52.5, vendor numbers)", "tags": {"strata": "coding MoE", "llamacpp": "coding MoE"}, "engines": ["llamacpp", "strata"], "strata": ["ornith", "Q4_K_M"], "run": "run-ornith-1.5-35b-a3b-q4_k_m.sh", "ram_gb": 22, "download_gb": 23 },
-    "inkling2-mini": { "label": "Inkling 2 Mini (CIRU: the release's weights + CIRU's fitted final layers + DFlash 2, ~23 GB, 1M context, the fastest; osmos: its inkling-2-mini pack, the release's weights + its drafter, 1M context; gufo 0.37+: Unsloth's UD-Q4_K_XL + its DFlash2 drafter, 1M context; Strata 0.2.20+: its SQ-20 native pack, 19.4 GB, 128K context, text only; Maya: its Maya-L GGUF 17.6 GB, 1M context, vision)", "tags": {"ciru": "fastest, 1M ctx", "osmos": "vision, 1M ctx", "gufo": "DFlash2, 1M ctx", "strata": "text, 128K", "maya": "Maya-L, vision"}, "served": ["maya-inkling-2-mini"], "engines": ["ciru", "osmos", "gufo", "strata", "maya"], "download_gb": 20, "ram_gb": 32, "strata": ["inkling-2-mini", "SQ-20"], "run": "run-inkling-2-mini-sq-20.sh", "osmos": "inkling-2-mini", "maya": "inkling-2-mini", "maya_cfg": "maya-inkling-2-mini.json", "gufo_min": "0.37.0", "strata_min": "0.2.20" },
-    "tess-4.5": { "label": "Tess 4.5 26B-A3B (migtissera's Inkling 2 Mini fine-tune; CIRU's v1.6.0 runtime bundled with the weights, DFlash 2, 1M context, vision)", "tags": {"ciru": "1M ctx, vision"}, "engines": ["ciru"], "download_gb": 23 },
-    "inkling2-small": { "label": "Inkling 2 Small, osmos-evo-inkling (osmos's pack: UD-IQ1_S + a 55.5 GB delta, ~84 GB resident beside SSD-streamed experts, 1.3 GB drafter, 256K context; Maya: 594B on maya-ik2, IQ1_S-mix 129.7 GB or IQ2_XXS-mix 150 GB, 1M context)", "tags": {"osmos": "256K, from SSD", "maya": "from RAM/SSD, vision"}, "served": ["maya-inkling-2-small"], "engines": ["osmos", "maya"], "osmos": "osmos-evo-inkling", "maya": "inkling-2-small", "maya_cfg": "maya-inkling-2-small.json", "ctx": 262144, "download_gb": 160 },
-    "inkling2-mini-sq15": { "label": "Inkling 2 Mini, SQ-15 (Strata's native pack, 14.3 GB: its flagship quality, beats UD-Q4_K_XL)", "engines": ["strata"], "strata": ["inkling-2-mini", "SQ-15"], "run": "run-inkling-2-mini-sq-15.sh", "ram_gb": 24, "download_gb": 16 },
-    "inkling2-mini-sq10": { "label": "Inkling 2 Mini, SQ-10 (Strata's native pack, 10.5 GB: compact, high speed)", "tags": {"strata": "smallest"}, "engines": ["strata"], "strata": ["inkling-2-mini", "SQ-10"], "run": "run-inkling-2-mini-sq-10.sh", "ram_gb": 16, "download_gb": 12 },
-    "inkling2-mini-iq3_s": { "label": "Inkling 2 Mini, GSQ-RCO IQ3_S (ISTA-DASLab's 3.5-bit GGUF, 11.4 GB: 99.2% of the base model's task average on its card; Strata 0.2.23+)", "engines": ["strata"], "strata": ["inkling-2-mini", "GSQ-RCO-IQ3_S"], "strata_min": "0.2.23", "run": "run-inkling-2-mini-gsq-rco-iq3_s.sh", "ram_gb": 16, "download_gb": 13 },
-    "inkling2-mini-liberated": { "label": "Inkling 2 Mini, liberated (osmos's inkling-2-mini-liberated pack: s3bo2a10's uncensored build, native NVFP4 / MXFP8 weights + its drafter, 19.6 GB resident, 1M context)", "tags": {"osmos": "uncensored, 1M ctx"}, "engines": ["osmos"], "osmos": "inkling-2-mini-liberated", "download_gb": 20 },
-    "inkling2-mini-liberated-s": { "label": "Inkling 2 Mini, liberated-S (osmos's inkling-2-mini-liberated-s pack: s3bo2a10's uncensored build, NVFP4 core + Q2_0 outer layers, 12.2 GB, 1M context)", "tags": {"osmos": "uncensored, smallest"}, "engines": ["osmos"], "osmos": "inkling-2-mini-liberated-s", "download_gb": 13 },
-    "flint-q4": { "label": "Flint 40B A2.5B, Q4_K_M (Recursive's coding-agent MoE, Apache-2.0: SWE-bench Verified 74.2, Terminal-Bench 2.1 54.9, vendor numbers; strix-llama.cpp: ggml-org's GGUF; halogen: its preview image with RecursiveSI's int4 weights, 23 GB)", "tags": {"llamacpp": "coding MoE", "halogen": "preview"}, "served": "halogen-flint", "engines": ["llamacpp", "halogen"], "halogen_label": "Flint 40B A2.5B, int4", "download_gb": 24, "halogen_gb": 23 },
-    "deepseek-1214-s": { "label": "DeepSeek-V4.1-1214, evo-s (DeepSeek-V4.1-Flash-1214 osmos-evo-1214-s, Strix Halo 128 GB edition: 124.7 GB shards + shared 203 GB MXFP8 Engram + 4.7 GB DSpark, all 384 experts, ~47.6 t/s greedy / 38.8 sampled with --q5k-dense, 95.1% HumanEval, 1M ctx; osmos 0.30+)", "tags": {"osmos": "128 GB, 1M ctx"}, "engines": ["osmos"], "osmos": "osmos-evo-1214-s", "osmos_min": "0.30.0", "ctx": 1048576, "download_gb": 332, "min_ram_gb": 110 },
-    "deepseek-1214-ud": { "label": "DeepSeek-V4.1-1214, UD-IQ1_M (Unsloth ud-iq1_m-1214: 139.8 GB shards + shared 203 GB MXFP8 Engram + 4.7 GB DSpark, 97.0% HumanEval #1, ~44.1 t/s greedy / 36.7 sampled with --q5k-dense, 1M ctx; osmos 0.30.2+)", "tags": {"osmos": "97% HumanEval, 1M ctx"}, "engines": ["osmos"], "osmos": "ud-iq1_m-1214", "osmos_min": "0.30.2", "ctx": 1048576, "download_gb": 347, "min_ram_gb": 110 },
-    "deepseek-1214-ud-q2": { "label": "DeepSeek-V4.1-1214, UD-Q2_K_XL (Unsloth ud-q2_k_xl-1214, zero 1-bit at 2.89 bpw: 199.6 GB shards + shared 203 GB MXFP8 Engram + 4.7 GB DSpark, ~34.3 t/s greedy / 32.1 sampled with --q5k-dense, 1M ctx; osmos 0.31.2+)", "tags": {"osmos": "2.89 bpw, 1M ctx"}, "engines": ["osmos"], "osmos": "ud-q2_k_xl-1214", "osmos_min": "0.31.2", "ctx": 1048576, "download_gb": 407, "min_ram_gb": 110 },
-    "deepseek-1214": { "label": "DeepSeek-V4.1-1214, evo (DeepSeek-V4.1-Flash-1214 osmos-evo-1214, zero 1-bit quality flagship: 154.8 GB shards + shared 203 GB MXFP8 Engram + 4.7 GB DSpark, ~41.3 t/s greedy, 92.1% HumanEval, 1M ctx; osmos 0.30+)", "tags": {"osmos": "Q2 floor, 1M ctx"}, "engines": ["osmos"], "osmos": "osmos-evo-1214", "osmos_min": "0.30.0", "ctx": 1048576, "download_gb": 362, "min_ram_gb": 110 },
-    "deepseek": { "label": "DeepSeek-V4.1-Flash (osmos's osmos-evo pack; Maya deepseek-maya-s quant)", "tags": {"osmos": "from SSD, 1M ctx", "maya": "Maya-S, 1M, vision"}, "served": ["maya-ds4", "maya-deepseek-maya-s"], "engines": ["osmos", "maya"], "maya": "deepseek-maya-s", "maya_cfg": "maya-ds4.json" },
-    "hy4-flash": { "label": "Hy4-Flash (osmos pack, 1M context, streams from SSD, deprecated for new installs in osmos v0.34.3+, existing installs still run; Maya hy4-flash-maya-s, 1M, vision)", "tags": {"osmos": "from SSD, 1M ctx", "maya": "1M, vision"}, "served": ["maya-hy4-flash-maya-xs", "maya-hy4-flash-maya-s", "maya-hy4-flash-maya-m", "maya-hy4-flash-maya-l"], "engines": ["osmos", "maya"], "osmos": "hy4-flash", "maya": "hy4-flash-maya-s", "maya_cfg": "maya-hy4-flash-maya-s.json", "maya_opts": [{"id": "hy4-flash-maya-xs", "cfg": "maya-hy4-flash-maya-xs.json", "label": "Maya-XS", "gb": 108, "min_gb": 0}, {"id": "hy4-flash-maya-s", "cfg": "maya-hy4-flash-maya-s.json", "label": "Maya-S", "gb": 116, "min_gb": 68}, {"id": "hy4-flash-maya-m", "cfg": "maya-hy4-flash-maya-m.json", "label": "Maya-M", "gb": 132, "min_gb": 80}, {"id": "hy4-flash-maya-l", "cfg": "maya-hy4-flash-maya-l.json", "label": "Maya-L", "gb": 153, "min_gb": 104}], "ctx": 1048576, "download_gb": 157 },
-    "hy4-flash-sq64": { "label": "Hy4-Flash, SQ-64 (64 GB RAM + 8+ GB GPU, 128K ctx, vision)", "tags": {"strata": "vision, 128K"}, "engines": ["strata"], "strata": ["hy4-flash", "SQ-64"], "run": "run-hy4-flash-sq-64.sh", "ram_gb": 64, "download_gb": 131 },
-    "hy4-flash-sq96": { "label": "Hy4-Flash, SQ-96 (96 GB RAM + GPU, 128K ctx, vision)", "tags": {"strata": "vision, 128K"}, "engines": ["strata"], "strata": ["hy4-flash", "SQ-96"], "run": "run-hy4-flash-sq-96.sh", "ram_gb": 96, "download_gb": 158 },
-    "hy4-flash-sq128": { "label": "Hy4-Flash, SQ-128 (128 GB RAM + GPU, 128K ctx, vision)", "tags": {"strata": "vision, 128K"}, "engines": ["strata"], "strata": ["hy4-flash", "SQ-128"], "run": "run-hy4-flash-sq-128.sh", "ram_gb": 128, "download_gb": 182 },
-    "glm-5.3-flash": { "label": "GLM-5.3-Flash (320B MoE; Kyojin EXL3 on Strix Halo 128 GB, 131K ctx, vision; Maya on NVIDIA/AMD desktop GPUs, Maya-XS to Maya-L)", "tags": {"kyojin": "EXL3, Strix Halo", "maya": "multi-GPU"}, "engines": ["kyojin", "maya"], "served": ["glm-5.3-exl3", "maya-maya-xs-iq1_s", "maya-maya-s24", "maya-maya-s-v2-iq2_xxs", "maya-maya-m", "maya-maya-l", "maya-glm-maya-s"], "maya": "glm-maya-s", "maya_cfg": "maya-maya-s-v2-iq2_xxs.json", "maya_opts": [{"id": "glm-maya-xs", "cfg": "maya-maya-xs-iq1_s.json", "label": "Maya-XS", "gb": 73, "min_gb": 0}, {"id": "glm-maya-s24", "cfg": "maya-maya-s24.json", "label": "Maya-S24", "gb": 95, "min_gb": 128}, {"id": "glm-maya-s", "cfg": "maya-maya-s-v2-iq2_xxs.json", "label": "Maya-S", "gb": 97, "min_gb": 128}, {"id": "glm-maya-m", "cfg": "maya-maya-m.json", "label": "Maya-M", "gb": 116, "min_gb": 160}, {"id": "glm-maya-l", "cfg": "maya-maya-l.json", "label": "Maya-L", "gb": 156, "min_gb": 192}], "ctx": 131072, "download_gb": 100 },
-    "deepseek-1214-maya-xs": { "label": "DeepSeek-V4.1-Flash-1214, Maya-XS / Maya-S / Maya-M (DeepSeek-V4.1-Flash-1214-Maya-GGUF: XS 283 GB / ~121 GB memory, S 316 GB / ~154 GB memory from 192 GB VRAM+RAM, M 338 GB / ~177 GB memory from 224 GB VRAM+RAM, n-gram tables on SSD, 1M ctx; Maya v1.2.23+ for M)", "tags": {"maya": "1214, ~121 GB, 1M"}, "engines": ["maya"], "served": ["maya-deepseek-1214-maya-xs", "maya-deepseek-1214-maya-s", "maya-deepseek-1214-maya-m"], "maya": "deepseek-1214-maya-xs", "maya_cfg": "maya-deepseek-1214-maya-xs.json", "maya_opts": [{"id": "deepseek-1214-maya-xs", "cfg": "maya-deepseek-1214-maya-xs.json", "label": "Maya-XS", "gb": 283, "min_gb": 0}, {"id": "deepseek-1214-maya-s", "cfg": "maya-deepseek-1214-maya-s.json", "label": "Maya-S", "gb": 316, "min_gb": 192}, {"id": "deepseek-1214-maya-m", "cfg": "maya-deepseek-1214-maya-m.json", "label": "Maya-M", "gb": 338, "min_gb": 224}], "ctx": 1048576, "download_gb": 283, "min_ram_gb": 110 },
-    "mistral-5-nano": { "label": "Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview, 95B MoE, 7B active, 1M ctx, MTP; osmos 0.32+: nemochonk-nano, 58.5 GB lossless + 3.1 GB --q8-dense, 59.8-64.2 GiB all-resident, ~63.2 t/s greedy / 140.0 t/s S=8 --q8-dense or 154.0 S=8 / 198.8 S=16 --int4, 97.6% HumanEval; Maya: Maya-S 42 GB, Maya-M 49 GB from 56 GB, or lossless Maya-L 63 GB from 72 GB VRAM+RAM, vision; Maya v1.2.26+ for S; Strata 0.2.36+: Ultra 47.22 GiB + DMTP-5 + vision, 128K-1M ctx)", "tags": {"maya": "95B, 1M, vision, MTP", "osmos": "95B, 1M, MTP", "strata": "vision, 1M"}, "engines": ["maya", "osmos", "strata"], "osmos": "nemochonk-nano", "osmos_min": "0.32.0", "osmos_gb": 62, "strata": ["nemochonk", "Ultra"], "strata_min": "0.2.36", "strata_gb": 50, "run": "run-nemochonk-ultra.sh", "ram_gb": 48, "served": ["maya-nemochonk-maya-l", "maya-nemochonk-maya-m", "maya-nemochonk-maya-s", "maya-nemochonk"], "maya": "nemochonk-maya-l", "maya_cfg": "maya-nemochonk-maya-l.json", "maya_opts": [{"id": "nemochonk-maya-s", "cfg": "maya-nemochonk-maya-s.json", "label": "Maya-S", "gb": 42, "min_gb": 0}, {"id": "nemochonk-maya-m", "cfg": "maya-nemochonk-maya-m.json", "label": "Maya-M", "gb": 49, "min_gb": 56}, {"id": "nemochonk-maya-l", "cfg": "maya-nemochonk-maya-l.json", "label": "Maya-L", "gb": 63, "min_gb": 72}], "ctx": 1048576, "download_gb": 63 },
-    "mistral-5-nano-compact": { "label": "Mistral 5 Nano, Compact (NemoChonk-Nano-95B-A7B Strata 0.2.36+ Compact build: 35.53 GiB + DMTP-5 + vision, fits 40 GB VRAM+RAM, 128K-1M ctx)", "tags": {"strata": "Compact, 1M"}, "engines": ["strata"], "strata": ["nemochonk", "Compact"], "strata_min": "0.2.36", "run": "run-nemochonk-compact.sh", "ctx": 1048576, "ram_gb": 40, "download_gb": 38 },
-    "mistral-5-flash": { "label": "Mistral 5 Flash (NemoChonk-Flash-422B-A24B-Preview, 422B MoE, 24B active, 1M ctx, MTP, streams from SSD; osmos 0.32.1+: nemochonk-flash, 255 GB lossless + 10.3 GB --q5k-dense Q5_KR or 15.9 GB --q8-dense, 40.9-58.9 GiB min RAM, ~11.7 t/s session / 188 t/s TTFT with --q5k-dense)", "tags": {"osmos": "422B, 1M, from SSD"}, "engines": ["osmos"], "osmos": "nemochonk-flash", "osmos_min": "0.32.1", "osmos_gb": 266, "ctx": 1048576, "download_gb": 266, "min_ram_gb": 64 },
-    "muse-glimmer-1.5": { "label": "Muse-Glimmer-1.5-30B (Meta dense 30B INT4-QAT, Apache 2.0, 1M ctx, DFlash-2 B=16, ViT-G/14 --vision; osmos 0.33.0+: muse-glimmer-1.5, 17.6 GB + optional 1.7 GB vision, 23.1 GiB all-resident at 1M ctx on v0.34.1+, ~106.0 t/s greedy / 90.4 t/s sampled session, 167.1 t/s S=8, 98.0% GSM8K)", "tags": {"osmos": "30B dense, 1M, DFlash2"}, "engines": ["osmos"], "osmos": "muse-glimmer-1.5", "osmos_min": "0.33.0", "osmos_gb": 18, "ctx": 1048576, "download_gb": 18, "min_ram_gb": 32 },
-    "minimax-m3.1-flash": { "label": "MiniMax-M3.1-Flash (428B MoE; Maya-XS 93 GB, ~128 GB memory, 1M ctx, vision)", "tags": {"maya": "1M, vision"}, "engines": ["maya"], "served": ["maya-minimax-maya-xs", "maya-minimax-maya-s"], "maya": "minimax-maya-xs", "maya_cfg": "maya-minimax-maya-xs.json", "maya_opts": [{"id": "minimax-maya-xs", "cfg": "maya-minimax-maya-xs.json", "label": "Maya-XS", "gb": 93, "min_gb": 0}, {"id": "minimax-maya-s", "cfg": "maya-minimax-maya-s.json", "label": "Maya-S", "gb": 122, "min_gb": 160}], "ctx": 1048576, "download_gb": 93 },
-    "ling-3.2-air-maya-s": { "label": "Ling-3.2-air (128B MoE; Maya-S 36.9 GB, 262K ctx, vision; Maya v1.2.19+)", "tags": {"maya": "262K, vision"}, "engines": ["maya"], "served": ["maya-ling-3.2-air-maya-s", "maya-ling-3.2-air-maya-m", "maya-ling-3.2-air-maya-l"], "maya": "ling-3.2-air-maya-s", "maya_cfg": "maya-ling-3.2-air-maya-s.json", "maya_opts": [{"id": "ling-3.2-air-maya-s", "cfg": "maya-ling-3.2-air-maya-s.json", "label": "Maya-S", "gb": 37, "min_gb": 0}, {"id": "ling-3.2-air-maya-m", "cfg": "maya-ling-3.2-air-maya-m.json", "label": "Maya-M", "gb": 46, "min_gb": 56}, {"id": "ling-3.2-air-maya-l", "cfg": "maya-ling-3.2-air-maya-l.json", "label": "Maya-L", "gb": 59, "min_gb": 68}], "ctx": 262144, "download_gb": 37 },
-    "qwen38-27b": { "label": "Qwen3.8 27B dense, UD-Q4_K_XL (+ DFlash2 draft; gufo, Strix Halo; 16.4 GiB target, the faster one)", "engines": ["gufo"], "download_gb": 20 },
-    "qwen38-27b-q8": { "tags": {"gufo": "closer to full"}, "label": "Qwen3.8 27B dense, UD-Q8_K_XL (+ DFlash2 draft; gufo, Strix Halo; 29.3 GiB target, closer to the full model, ~40% slower decode in gufo's benchmarks)", "engines": ["gufo"], "download_gb": 34 }
+    "flash-next": {
+      "label": "Qwen3.8-Flash-Next, UD-Q4_K_XL (stock: Unsloth's; abliterated: brainnxdomain's Uncensored-Gufo build, unofficial on Strata; strix-llama.cpp: stock + huihui's v2 abliteration LoRA, 2.3 MB; halogen: its own .hgn checkpoint; Maya: CYBER-FROST-3.8-PS Q5_K_M)",
+      "tags": {
+        "halogen": "NPU tools",
+        "maya": "vision, CYBER-FROST",
+        "kyojin": "EXL3, 131K"
+      },
+      "served": [
+        "maya-cyber-frost",
+        "maya-qwen-ud-iq2_xs",
+        "qwen3.8-flash-next-exl3"
+      ],
+      "engines": [
+        "halogen",
+        "gufo",
+        "strata",
+        "llamacpp",
+        "maya",
+        "kyojin"
+      ],
+      "maya": "cyber-frost",
+      "maya_cfg": "maya-cyber-frost.json",
+      "kyojin_gb": 96,
+      "kyojin_label": "Qwen3.8-Flash-Next, EXL3"
+    },
+    "flash-next-iq3_s": {
+      "label": "Qwen3.8-Flash-Next, ISTA IQ3_S (matches the full model on Strata's tests)",
+      "tags": {
+        "strata": "full quality"
+      },
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "qwen",
+        "IQ3_S"
+      ],
+      "run": "run-iq3_s.sh",
+      "ram_gb": 60,
+      "download_gb": 84
+    },
+    "flash-next-iq3_xxs": {
+      "label": "Qwen3.8-Flash-Next, ISTA IQ3_XXS",
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "qwen",
+        "IQ3_XXS"
+      ],
+      "run": "run-iq3_xxs.sh",
+      "ram_gb": 53,
+      "download_gb": 76
+    },
+    "flash-next-iq2_xs": {
+      "label": "Qwen3.8-Flash-Next, ISTA IQ2_XS",
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "qwen",
+        "IQ2_XS"
+      ],
+      "run": "run-iq2_xs.sh",
+      "ram_gb": 46,
+      "download_gb": 68
+    },
+    "flash-next-q2_0": {
+      "label": "Qwen3.8-Flash-Next, ISTA Q2_0 (smallest, fastest)",
+      "tags": {
+        "strata": "smallest"
+      },
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "qwen",
+        "Q2_0"
+      ],
+      "run": "run-q2_0.sh",
+      "ram_gb": 44,
+      "download_gb": 66
+    },
+    "flash-next-coder": {
+      "label": "Qwen3.8-Flash-Next, Coder IQ1_M (half the experts, the ones kept for code: 91% of the full model's SWE-bench Verified, weaker outside code)",
+      "tags": {
+        "strata": "coding only"
+      },
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "coder",
+        "IQ1_M"
+      ],
+      "run": "run-coder-iq1_m.sh",
+      "ram_gb": 33,
+      "download_gb": 65
+    },
+    "flash-next-ud-iq4_xs": {
+      "label": "Qwen3.8-Flash-Next, UD-IQ4_XS (Unsloth's smallest 4-bit, 88.9% top-token match with Q8_0; Strata downloads it and picks it on Strix Halo)",
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "unsloth",
+        "UD-IQ4_XS"
+      ],
+      "run": "run-unsloth-ud-iq4_xs.sh",
+      "ram_gb": 72,
+      "download_gb": 94
+    },
+    "qwen4-q4": {
+      "label": "Qwen4-35B-A3B, UD-Q4_K_XL (35B MoE, 3B active, 20B n-gram, vision, MTP; halogen 0.23.11: ht4 ~134 t/s + drafter-v2 + dflash2-mixed; CIRU hrx-loom 0.3.0: MASTERCLASS ~153 t/s; gufo 0.40+: built-in MTP ~82 t/s; osmos 0.25+: 1M ctx ~73 t/s; Strata 0.2.26+ (0.2.35+: unified main engine + AMD page-locked spill/1M KV + DFlash2); strix-llama.cpp v1.2.0+: Q8_0 MTP ~55-58 t/s; Maya: FITQ 4.0 bpw / UD-Q4_K_XL MTP 139 t/s on RX 7900 XTX)",
+      "tags": {
+        "halogen": "vision, draft",
+        "ciru": "94.0% BF16, MTP",
+        "gufo": "MTP, vision",
+        "osmos": "1M ctx, MTP",
+        "strata": "vision, 1M",
+        "llamacpp": "MTP + vision",
+        "maya": "FITQ, MTP, vision"
+      },
+      "served": [
+        "halogen-qwen4-35b-a3b",
+        "Qwen4-35B-A3B-Ciru-MASTERCLASS",
+        "maya-qwen4-ud-q4_k_xl",
+        "maya-qwen4-fitq-4.0bpw"
+      ],
+      "engines": [
+        "halogen",
+        "ciru",
+        "gufo",
+        "osmos",
+        "strata",
+        "llamacpp",
+        "maya"
+      ],
+      "gufo_min": "0.40.0",
+      "osmos_min": "0.25.0",
+      "strata_min": "0.2.26",
+      "osmos": "qwen4-35b-a3b-q4",
+      "osmos_label": "Qwen4-35B-A3B, UD-Q4_K_M + BF16 Engram",
+      "osmos_gb": 65,
+      "halogen_label": "Qwen4-35B-A3B, ht4",
+      "ciru_label": "Qwen4-35B-A3B, Ciru MASTERCLASS",
+      "ciru_gb": 44,
+      "strata": [
+        "qwen4-35b-a3b",
+        "UD-Q4_K_XL"
+      ],
+      "run": "run-qwen4-35b-a3b-ud-q4_k_xl.sh",
+      "maya": "qwen4-ud-q4_k_xl",
+      "maya_cfg": "maya-qwen4-ud-q4_k_xl.json",
+      "halogen_gb": 40,
+      "ram_gb": 42,
+      "download_gb": 40
+    },
+    "qwen4-crown": {
+      "label": "Qwen4-35B-A3B, Ciru CROWN Q8-class (35B MoE, 3B active, vision, DFlash2 + MTP-3; CIRU hrx-loom 0.3.0: Sovereign-78 31.55 GiB core, 1M ctx, 131K output)",
+      "tags": {
+        "ciru": "Q8-class, 1M, DFlash2"
+      },
+      "served": "Qwen4-35B-A3B-Ciru-CROWN",
+      "engines": [
+        "ciru"
+      ],
+      "ctx": 1048576,
+      "download_gb": 55,
+      "min_ram_gb": 96
+    },
+    "qwen4-ultra": {
+      "label": "Qwen4-35B-A3B, CiruHaloUltra Q8_0 (35B MoE, 3B active, vision, MTP-3; CIRU hrx-loom 0.3.0: ~77.7 t/s decode, 3,667 t/s 32K prefill, 94.5% BF16 top-1 agreement, 262K ctx)",
+      "tags": {
+        "ciru": "94.5% BF16"
+      },
+      "served": "Qwen4-35B-A3B-CiruHaloUltra",
+      "engines": [
+        "ciru"
+      ],
+      "ctx": 262144,
+      "download_gb": 62,
+      "min_ram_gb": 96
+    },
+    "qwen4-q8": {
+      "label": "Qwen4-35B-A3B, UD-Q8_K_XL (gufo 0.41.0+ qwen4-35b-a3b-q8 + DFlash2 drafter + vision, ~63 GB, ~51-56 GiB memory)",
+      "tags": {
+        "gufo": "Q8, DFlash2"
+      },
+      "served": [
+        "qwen4-q8",
+        "qwen4-35b-a3b-q8"
+      ],
+      "engines": [
+        "gufo"
+      ],
+      "gufo_min": "0.41.0",
+      "ctx": 262144,
+      "download_gb": 63,
+      "min_ram_gb": 64
+    },
+    "qwen4-fp8": {
+      "label": "Qwen4-35B-A3B, FP8 (osmos qwen4-35b-a3b-fp8: lossless FP8_128 experts + BF16 dense + BF16 Engram, 1M ctx, 30 GiB GPU)",
+      "tags": {
+        "osmos": "lossless FP8, 1M"
+      },
+      "engines": [
+        "osmos"
+      ],
+      "osmos": "qwen4-35b-a3b-fp8",
+      "osmos_min": "0.25.0",
+      "osmos_gb": 84,
+      "ctx": 1048576,
+      "download_gb": 84,
+      "min_ram_gb": 48
+    },
+    "qwen4-gsq-iq3xxs": {
+      "label": "Qwen4-35B-A3B, GSQ-RCO IQ3_XXS (osmos qwen4-35b-a3b-gsq-iq3xxs: ISTA-DASLab 3.25 bpw + BF16 Engram, 1M ctx, 22 GiB GPU)",
+      "tags": {
+        "osmos": "3.25 bpw, 1M"
+      },
+      "engines": [
+        "osmos"
+      ],
+      "osmos": "qwen4-35b-a3b-gsq-iq3xxs",
+      "osmos_min": "0.28.0",
+      "osmos_gb": 58,
+      "ctx": 1048576,
+      "download_gb": 58,
+      "min_ram_gb": 32
+    },
+    "osmos35b": {
+      "label": "Qwen4-35B-A3B, osmos35b (osmos liberated Q2_0-QAT experts + 6 FP8_128 layers + Q8_0 dense + BF16 Engram, 1M ctx)",
+      "tags": {
+        "osmos": "liberated, 1M"
+      },
+      "engines": [
+        "osmos"
+      ],
+      "osmos": "osmos35b",
+      "osmos_min": "0.31.0",
+      "osmos_gb": 59,
+      "ctx": 1048576,
+      "download_gb": 59,
+      "min_ram_gb": 32
+    },
+    "qwen4-compact": {
+      "label": "Qwen4-35B-A3B, Strata Compact (Strata 0.2.34+ native .strata build, 11.49 GB, fits 12 GiB GPU, 1M ctx, vision)",
+      "tags": {
+        "strata": "12 GB GPU"
+      },
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "qwen4-35b-a3b",
+        "Compact"
+      ],
+      "strata_min": "0.2.34",
+      "run": "run-qwen4-35b-a3b-compact.sh",
+      "ram_gb": 16,
+      "download_gb": 13
+    },
+    "qwen4-balanced": {
+      "label": "Qwen4-35B-A3B, Strata Balanced (Strata 0.2.34+ native .strata build, 22.64 GB, fits 24 GiB GPU, 1M ctx, vision)",
+      "tags": {
+        "strata": "24 GB GPU"
+      },
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "qwen4-35b-a3b",
+        "Balanced"
+      ],
+      "strata_min": "0.2.34",
+      "run": "run-qwen4-35b-a3b-balanced.sh",
+      "ram_gb": 28,
+      "download_gb": 24
+    },
+    "qwen4-ultra-strata": {
+      "label": "Qwen4-35B-A3B, Strata Ultra (Strata 0.2.34+ native .strata build, 28.08 GB, fits 32 GiB GPU, 1M ctx, vision)",
+      "tags": {
+        "strata": "32 GB GPU"
+      },
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "qwen4-35b-a3b",
+        "Ultra"
+      ],
+      "strata_min": "0.2.34",
+      "run": "run-qwen4-35b-a3b-ultra.sh",
+      "ram_gb": 36,
+      "download_gb": 30
+    },
+    "qwen36-q4": {
+      "label": "Qwen3.6-35B-A3B, UD-Q4_K_XL (small MoE, runs on 32 GB RAM)",
+      "tags": {
+        "strata": "small MoE",
+        "llamacpp": "small MoE"
+      },
+      "engines": [
+        "llamacpp",
+        "strata"
+      ],
+      "strata": [
+        "qwen36",
+        "UD-Q4_K_XL"
+      ],
+      "run": "run-qwen36-ud-q4_k_xl.sh",
+      "ram_gb": 32,
+      "download_gb": 24
+    },
+    "qwen36-q6": {
+      "label": "Qwen3.6-35B-A3B, UD-Q6_K_XL",
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "qwen36",
+        "UD-Q6_K_XL"
+      ],
+      "run": "run-qwen36-ud-q6_k_xl.sh",
+      "ram_gb": 44,
+      "download_gb": 34
+    },
+    "qwen36-q8": {
+      "label": "Qwen3.6-35B-A3B, Q8_0",
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "qwen36",
+        "Q8_0"
+      ],
+      "run": "run-qwen36-q8_0.sh",
+      "ram_gb": 52,
+      "download_gb": 39
+    },
+    "ornith-q4": {
+      "label": "Ornith-1.5-35B-A3B, Q4_K_M (the publisher's GGUF; beats Qwen3.6-35B-A3B on its coding tests: SWE-bench Verified 79 vs 73.4, Terminal-Bench 2.1 67.8 vs 52.5, vendor numbers)",
+      "tags": {
+        "strata": "coding MoE",
+        "llamacpp": "coding MoE"
+      },
+      "engines": [
+        "llamacpp",
+        "strata"
+      ],
+      "strata": [
+        "ornith",
+        "Q4_K_M"
+      ],
+      "run": "run-ornith-1.5-35b-a3b-q4_k_m.sh",
+      "ram_gb": 22,
+      "download_gb": 23
+    },
+    "inkling2-mini": {
+      "label": "Inkling 2 Mini (CIRU: the release's weights + CIRU's fitted final layers + DFlash 2, ~23 GB, 1M context, the fastest; osmos: its inkling-2-mini pack, the release's weights + its drafter, 1M context; gufo 0.37+: Unsloth's UD-Q4_K_XL + its DFlash2 drafter, 1M context; Strata 0.2.20+: its SQ-20 native pack, 19.4 GB, 128K context, text only; Maya: its Maya-L GGUF 17.6 GB, 1M context, vision)",
+      "tags": {
+        "ciru": "fastest, 1M ctx",
+        "osmos": "vision, 1M ctx",
+        "gufo": "DFlash2, 1M ctx",
+        "strata": "text, 128K",
+        "maya": "Maya-L, vision",
+        "halogen": "preview, 1M ctx"
+      },
+      "served": [
+        "maya-inkling-2-mini",
+        "halogen-inkling-2-mini"
+      ],
+      "engines": [
+        "ciru",
+        "osmos",
+        "gufo",
+        "strata",
+        "maya",
+        "halogen"
+      ],
+      "download_gb": 20,
+      "ram_gb": 32,
+      "strata": [
+        "inkling-2-mini",
+        "SQ-20"
+      ],
+      "run": "run-inkling-2-mini-sq-20.sh",
+      "osmos": "inkling-2-mini",
+      "maya": "inkling-2-mini",
+      "maya_cfg": "maya-inkling-2-mini.json",
+      "gufo_min": "0.37.0",
+      "strata_min": "0.2.20",
+      "halogen_gb": 19,
+      "halogen_label": "Inkling 2 Mini, preview"
+    },
+    "tess-4.5": {
+      "label": "Tess 4.5 26B-A3B (migtissera's Inkling 2 Mini fine-tune; CIRU's v1.6.0 runtime bundled with the weights, DFlash 2, 1M context, vision)",
+      "tags": {
+        "ciru": "1M ctx, vision"
+      },
+      "engines": [
+        "ciru"
+      ],
+      "download_gb": 23
+    },
+    "inkling2-small": {
+      "label": "Inkling 2 Small, osmos-evo-inkling (osmos's pack: UD-IQ1_S + a 55.5 GB delta, ~84 GB resident beside SSD-streamed experts, 1.3 GB drafter, 256K context; Maya: 594B on maya-ik2, IQ1_S-mix 129.7 GB or IQ2_XXS-mix 150 GB, 1M context)",
+      "tags": {
+        "osmos": "256K, from SSD",
+        "maya": "from RAM/SSD, vision"
+      },
+      "served": [
+        "maya-inkling-2-small"
+      ],
+      "engines": [
+        "osmos",
+        "maya"
+      ],
+      "osmos": "osmos-evo-inkling",
+      "maya": "inkling-2-small",
+      "maya_cfg": "maya-inkling-2-small.json",
+      "ctx": 262144,
+      "download_gb": 160
+    },
+    "inkling2-mini-sq15": {
+      "label": "Inkling 2 Mini, SQ-15 (Strata's native pack, 14.3 GB: its flagship quality, beats UD-Q4_K_XL)",
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "inkling-2-mini",
+        "SQ-15"
+      ],
+      "run": "run-inkling-2-mini-sq-15.sh",
+      "ram_gb": 24,
+      "download_gb": 16
+    },
+    "inkling2-mini-sq10": {
+      "label": "Inkling 2 Mini, SQ-10 (Strata's native pack, 10.5 GB: compact, high speed)",
+      "tags": {
+        "strata": "smallest"
+      },
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "inkling-2-mini",
+        "SQ-10"
+      ],
+      "run": "run-inkling-2-mini-sq-10.sh",
+      "ram_gb": 16,
+      "download_gb": 12
+    },
+    "inkling2-mini-iq3_s": {
+      "label": "Inkling 2 Mini, GSQ-RCO IQ3_S (ISTA-DASLab's 3.5-bit GGUF, 11.4 GB: 99.2% of the base model's task average on its card; Strata 0.2.23+)",
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "inkling-2-mini",
+        "GSQ-RCO-IQ3_S"
+      ],
+      "strata_min": "0.2.23",
+      "run": "run-inkling-2-mini-gsq-rco-iq3_s.sh",
+      "ram_gb": 16,
+      "download_gb": 13
+    },
+    "inkling2-mini-liberated": {
+      "label": "Inkling 2 Mini, liberated (osmos's inkling-2-mini-liberated pack: s3bo2a10's uncensored build, native NVFP4 / MXFP8 weights + its drafter, 19.6 GB resident, 1M context)",
+      "tags": {
+        "osmos": "uncensored, 1M ctx"
+      },
+      "engines": [
+        "osmos"
+      ],
+      "osmos": "inkling-2-mini-liberated",
+      "download_gb": 20
+    },
+    "inkling2-mini-liberated-s": {
+      "label": "Inkling 2 Mini, liberated-S (osmos's inkling-2-mini-liberated-s pack: s3bo2a10's uncensored build, NVFP4 core + Q2_0 outer layers, 12.2 GB, 1M context)",
+      "tags": {
+        "osmos": "uncensored, smallest"
+      },
+      "engines": [
+        "osmos"
+      ],
+      "osmos": "inkling-2-mini-liberated-s",
+      "download_gb": 13
+    },
+    "flint-q4": {
+      "label": "Flint 40B A2.5B, Q4_K_M (Recursive's coding-agent MoE, Apache-2.0: SWE-bench Verified 74.2, Terminal-Bench 2.1 54.9, vendor numbers; strix-llama.cpp: ggml-org's GGUF; halogen: 0.21.0-flint-preview with RecursiveSI's Flint 1.1 int4 weights, 25 GB)",
+      "tags": {
+        "llamacpp": "coding MoE",
+        "halogen": "preview"
+      },
+      "served": "halogen-flint",
+      "engines": [
+        "llamacpp",
+        "halogen"
+      ],
+      "halogen_label": "Flint 40B A2.5B, int4",
+      "download_gb": 24,
+      "halogen_gb": 25
+    },
+    "deepseek-1214-s": {
+      "label": "DeepSeek-V4.1-1214, evo-s (DeepSeek-V4.1-Flash-1214 osmos-evo-1214-s, Strix Halo 128 GB edition: 124.7 GB shards + shared 203 GB MXFP8 Engram + 4.7 GB DSpark, all 384 experts, ~47.6 t/s greedy / 38.8 sampled with --q5k-dense, 95.1% HumanEval, 1M ctx; osmos 0.30+)",
+      "tags": {
+        "osmos": "128 GB, 1M ctx"
+      },
+      "engines": [
+        "osmos"
+      ],
+      "osmos": "osmos-evo-1214-s",
+      "osmos_min": "0.30.0",
+      "ctx": 1048576,
+      "download_gb": 332,
+      "min_ram_gb": 110
+    },
+    "deepseek-1214-ud": {
+      "label": "DeepSeek-V4.1-1214, UD-IQ1_M (Unsloth ud-iq1_m-1214: 139.8 GB shards + shared 203 GB MXFP8 Engram + 4.7 GB DSpark, 97.0% HumanEval #1, ~44.1 t/s greedy / 36.7 sampled with --q5k-dense, 1M ctx; osmos 0.30.2+)",
+      "tags": {
+        "osmos": "97% HumanEval, 1M ctx"
+      },
+      "engines": [
+        "osmos"
+      ],
+      "osmos": "ud-iq1_m-1214",
+      "osmos_min": "0.30.2",
+      "ctx": 1048576,
+      "download_gb": 347,
+      "min_ram_gb": 110
+    },
+    "deepseek-1214-ud-q2": {
+      "label": "DeepSeek-V4.1-1214, UD-Q2_K_XL (Unsloth ud-q2_k_xl-1214, zero 1-bit at 2.89 bpw: 199.6 GB shards + shared 203 GB MXFP8 Engram + 4.7 GB DSpark, ~34.3 t/s greedy / 32.1 sampled with --q5k-dense, 1M ctx; osmos 0.31.2+)",
+      "tags": {
+        "osmos": "2.89 bpw, 1M ctx"
+      },
+      "engines": [
+        "osmos"
+      ],
+      "osmos": "ud-q2_k_xl-1214",
+      "osmos_min": "0.31.2",
+      "ctx": 1048576,
+      "download_gb": 407,
+      "min_ram_gb": 110
+    },
+    "deepseek-1214": {
+      "label": "DeepSeek-V4.1-1214, evo (DeepSeek-V4.1-Flash-1214 osmos-evo-1214, zero 1-bit quality flagship: 154.8 GB shards + shared 203 GB MXFP8 Engram + 4.7 GB DSpark, ~41.3 t/s greedy, 92.1% HumanEval, 1M ctx; osmos 0.30+)",
+      "tags": {
+        "osmos": "Q2 floor, 1M ctx"
+      },
+      "engines": [
+        "osmos"
+      ],
+      "osmos": "osmos-evo-1214",
+      "osmos_min": "0.30.0",
+      "ctx": 1048576,
+      "download_gb": 362,
+      "min_ram_gb": 110
+    },
+    "deepseek-1214-gufo": {
+      "label": "DeepSeek-V4.1-1214, gufo UD-IQ2_XXS (gufo 0.43.0+ deepseek41: 300.5 GB + DSpark 4.9 GB + vision 1.0 GB, streamed experts from SSD on 128 GB Strix Halo, 256K ctx)",
+      "tags": {
+        "gufo": "128 GB, DSpark"
+      },
+      "served": [
+        "deepseek41"
+      ],
+      "engines": [
+        "gufo"
+      ],
+      "gufo_min": "0.43.0",
+      "ctx": 262144,
+      "download_gb": 306,
+      "min_ram_gb": 110
+    },
+    "deepseek-1214-gufo-q2": {
+      "label": "DeepSeek-V4.1-1214, gufo UD-Q2_K_XL (gufo 0.43.0+ deepseek41-q2: 334.8 GB + DSpark + vision, 192 GB Gorgon Halo or 2-host Strix Halo)",
+      "tags": {
+        "gufo": "192 GB+, Q2_K_XL"
+      },
+      "served": [
+        "deepseek41-q2"
+      ],
+      "engines": [
+        "gufo"
+      ],
+      "gufo_min": "0.43.0",
+      "ctx": 262144,
+      "download_gb": 341,
+      "min_ram_gb": 160
+    },
+    "deepseek-1214-gufo-q4": {
+      "label": "DeepSeek-V4.1-1214, gufo UD-Q4_K_XL (gufo 0.43.0+ deepseek41-q4: 506.9 GB + DSpark + vision, 192 GB+)",
+      "tags": {
+        "gufo": "192 GB+, Q4_K_XL"
+      },
+      "served": [
+        "deepseek41-q4"
+      ],
+      "engines": [
+        "gufo"
+      ],
+      "gufo_min": "0.43.0",
+      "ctx": 262144,
+      "download_gb": 513,
+      "min_ram_gb": 180
+    },
+    "deepseek": {
+      "label": "DeepSeek-V4.1-Flash (1017 release; Maya deepseek-maya-s quant; osmos osmos-evo was deprecated for fresh installs in v0.34.3)",
+      "tags": {
+        "maya": "Maya-S, 1M, vision"
+      },
+      "served": [
+        "maya-ds4",
+        "maya-deepseek-maya-s"
+      ],
+      "engines": [
+        "maya"
+      ],
+      "maya": "deepseek-maya-s",
+      "maya_cfg": "maya-ds4.json"
+    },
+    "hy4-flash": {
+      "label": "Hy4-Flash (Maya Maya-XS 108 GB to Maya-L 153 GB on desktop GPUs, 1M ctx, vision; Strata uses hy4-flash-sq64/96/128; osmos hy4-flash pack deprecated in v0.34.3)",
+      "tags": {
+        "maya": "1M, vision"
+      },
+      "served": [
+        "maya-hy4-flash-maya-xs",
+        "maya-hy4-flash-maya-s",
+        "maya-hy4-flash-maya-m",
+        "maya-hy4-flash-maya-l"
+      ],
+      "engines": [
+        "maya"
+      ],
+      "maya": "hy4-flash-maya-s",
+      "maya_cfg": "maya-hy4-flash-maya-s.json",
+      "maya_opts": [
+        {
+          "id": "hy4-flash-maya-xs",
+          "cfg": "maya-hy4-flash-maya-xs.json",
+          "label": "Maya-XS",
+          "gb": 108,
+          "min_gb": 0
+        },
+        {
+          "id": "hy4-flash-maya-s",
+          "cfg": "maya-hy4-flash-maya-s.json",
+          "label": "Maya-S",
+          "gb": 116,
+          "min_gb": 68
+        },
+        {
+          "id": "hy4-flash-maya-m",
+          "cfg": "maya-hy4-flash-maya-m.json",
+          "label": "Maya-M",
+          "gb": 132,
+          "min_gb": 80
+        },
+        {
+          "id": "hy4-flash-maya-l",
+          "cfg": "maya-hy4-flash-maya-l.json",
+          "label": "Maya-L",
+          "gb": 153,
+          "min_gb": 104
+        }
+      ],
+      "ctx": 1048576,
+      "download_gb": 157
+    },
+    "hy4-flash-sq64": {
+      "label": "Hy4-Flash, SQ-64 (64 GB RAM + 8+ GB GPU, 128K ctx, vision)",
+      "tags": {
+        "strata": "vision, 128K"
+      },
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "hy4-flash",
+        "SQ-64"
+      ],
+      "run": "run-hy4-flash-sq-64.sh",
+      "ram_gb": 64,
+      "download_gb": 131
+    },
+    "hy4-flash-sq96": {
+      "label": "Hy4-Flash, SQ-96 (96 GB RAM + GPU, 128K ctx, vision)",
+      "tags": {
+        "strata": "vision, 128K"
+      },
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "hy4-flash",
+        "SQ-96"
+      ],
+      "run": "run-hy4-flash-sq-96.sh",
+      "ram_gb": 96,
+      "download_gb": 158
+    },
+    "hy4-flash-sq128": {
+      "label": "Hy4-Flash, SQ-128 (128 GB RAM + GPU, 128K ctx, vision)",
+      "tags": {
+        "strata": "vision, 128K"
+      },
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "hy4-flash",
+        "SQ-128"
+      ],
+      "run": "run-hy4-flash-sq-128.sh",
+      "ram_gb": 128,
+      "download_gb": 182
+    },
+    "glm-5.3-flash": {
+      "label": "GLM-5.3-Flash (320B MoE; Kyojin EXL3 on Strix Halo 128 GB, 131K ctx, vision; Maya on NVIDIA/AMD desktop GPUs, Maya-XS to Maya-L)",
+      "tags": {
+        "kyojin": "EXL3, Strix Halo",
+        "maya": "multi-GPU"
+      },
+      "engines": [
+        "kyojin",
+        "maya"
+      ],
+      "served": [
+        "glm-5.3-exl3",
+        "maya-maya-xs-iq1_s",
+        "maya-maya-s24",
+        "maya-maya-s-v2-iq2_xxs",
+        "maya-maya-m",
+        "maya-maya-l",
+        "maya-glm-maya-s"
+      ],
+      "maya": "glm-maya-s",
+      "maya_cfg": "maya-maya-s-v2-iq2_xxs.json",
+      "maya_opts": [
+        {
+          "id": "glm-maya-xs",
+          "cfg": "maya-maya-xs-iq1_s.json",
+          "label": "Maya-XS",
+          "gb": 73,
+          "min_gb": 0
+        },
+        {
+          "id": "glm-maya-s24",
+          "cfg": "maya-maya-s24.json",
+          "label": "Maya-S24",
+          "gb": 95,
+          "min_gb": 128
+        },
+        {
+          "id": "glm-maya-s",
+          "cfg": "maya-maya-s-v2-iq2_xxs.json",
+          "label": "Maya-S",
+          "gb": 97,
+          "min_gb": 128
+        },
+        {
+          "id": "glm-maya-m",
+          "cfg": "maya-maya-m.json",
+          "label": "Maya-M",
+          "gb": 116,
+          "min_gb": 160
+        },
+        {
+          "id": "glm-maya-l",
+          "cfg": "maya-maya-l.json",
+          "label": "Maya-L",
+          "gb": 156,
+          "min_gb": 192
+        }
+      ],
+      "ctx": 131072,
+      "download_gb": 100
+    },
+    "glm-5.3": {
+      "label": "GLM-5.3 (744B MoE, 40B active, text only, 1M ctx; Maya-XS 170 GB for 192 GB pool, or Unsloth UD-IQ2_M 239 GB for 256 GB+ pool)",
+      "tags": {
+        "maya": "744B, 1M, text"
+      },
+      "engines": [
+        "maya"
+      ],
+      "served": [
+        "maya-glm-5.3-maya-xs",
+        "maya-glm-5.3-ud-iq2_m"
+      ],
+      "maya": "glm-5.3-maya-xs",
+      "maya_cfg": "maya-glm-5.3-maya-xs.json",
+      "maya_opts": [
+        {
+          "id": "glm-5.3-maya-xs",
+          "cfg": "maya-glm-5.3-maya-xs.json",
+          "label": "Maya-XS",
+          "gb": 170,
+          "min_gb": 0
+        },
+        {
+          "id": "glm-5.3-ud-iq2_m",
+          "cfg": "maya-glm-5.3-ud-iq2_m.json",
+          "label": "UD-IQ2_M",
+          "gb": 239,
+          "min_gb": 256
+        }
+      ],
+      "ctx": 1048576,
+      "download_gb": 170,
+      "min_ram_gb": 192
+    },
+    "deepseek-1214-maya-xs": {
+      "label": "DeepSeek-V4.1-Flash-1214, Maya-XS / Maya-S / Maya-M (DeepSeek-V4.1-Flash-1214-Maya-GGUF: XS 283 GB / ~121 GB memory, S 316 GB / ~154 GB memory from 192 GB VRAM+RAM, M 338 GB / ~177 GB memory from 224 GB VRAM+RAM, n-gram tables on SSD, 1M ctx; Maya v1.2.23+ for M)",
+      "tags": {
+        "maya": "1214, ~121 GB, 1M"
+      },
+      "engines": [
+        "maya"
+      ],
+      "served": [
+        "maya-deepseek-1214-maya-xs",
+        "maya-deepseek-1214-maya-s",
+        "maya-deepseek-1214-maya-m"
+      ],
+      "maya": "deepseek-1214-maya-xs",
+      "maya_cfg": "maya-deepseek-1214-maya-xs.json",
+      "maya_opts": [
+        {
+          "id": "deepseek-1214-maya-xs",
+          "cfg": "maya-deepseek-1214-maya-xs.json",
+          "label": "Maya-XS",
+          "gb": 283,
+          "min_gb": 0
+        },
+        {
+          "id": "deepseek-1214-maya-s",
+          "cfg": "maya-deepseek-1214-maya-s.json",
+          "label": "Maya-S",
+          "gb": 316,
+          "min_gb": 192
+        },
+        {
+          "id": "deepseek-1214-maya-m",
+          "cfg": "maya-deepseek-1214-maya-m.json",
+          "label": "Maya-M",
+          "gb": 338,
+          "min_gb": 224
+        }
+      ],
+      "ctx": 1048576,
+      "download_gb": 283,
+      "min_ram_gb": 110
+    },
+    "mistral-5-nano": {
+      "label": "Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview, 95B MoE, 7B active, 1M ctx, MTP; osmos 0.32+: nemochonk-nano, 58.5 GB lossless + 3.1 GB --q8-dense, 59.8-64.2 GiB all-resident, ~63.2 t/s greedy / 140.0 t/s S=8 --q8-dense or 154.0 S=8 / 198.8 S=16 --int4, 97.6% HumanEval; Maya: Maya-S 42 GB, Maya-M 49 GB from 56 GB, or lossless Maya-L 63 GB from 72 GB VRAM+RAM, vision; Maya v1.2.26+ for S; Strata 0.2.36+: Ultra 47.22 GiB + DMTP-5 + vision, 128K-1M ctx)",
+      "tags": {
+        "maya": "95B, 1M, vision, MTP",
+        "osmos": "95B, 1M, MTP",
+        "strata": "vision, 1M",
+        "ciru": "1M, vision",
+        "gufo": "MTP, vision"
+      },
+      "engines": [
+        "maya",
+        "osmos",
+        "strata",
+        "ciru",
+        "gufo"
+      ],
+      "osmos": "nemochonk-nano",
+      "osmos_min": "0.32.0",
+      "osmos_gb": 62,
+      "strata": [
+        "nemochonk",
+        "Ultra"
+      ],
+      "strata_min": "0.2.36",
+      "strata_gb": 50,
+      "run": "run-nemochonk-ultra.sh",
+      "ram_gb": 48,
+      "served": [
+        "maya-nemochonk-maya-l",
+        "maya-nemochonk-maya-m",
+        "maya-nemochonk-maya-s",
+        "maya-nemochonk",
+        "Mistral-5-Nano-Ciru-MASTERCLASS",
+        "nemochonk-nano-95b-a7b-q4"
+      ],
+      "maya": "nemochonk-maya-l",
+      "maya_cfg": "maya-nemochonk-maya-l.json",
+      "maya_opts": [
+        {
+          "id": "nemochonk-maya-s",
+          "cfg": "maya-nemochonk-maya-s.json",
+          "label": "Maya-S",
+          "gb": 42,
+          "min_gb": 0
+        },
+        {
+          "id": "nemochonk-maya-m",
+          "cfg": "maya-nemochonk-maya-m.json",
+          "label": "Maya-M",
+          "gb": 49,
+          "min_gb": 56
+        },
+        {
+          "id": "nemochonk-maya-l",
+          "cfg": "maya-nemochonk-maya-l.json",
+          "label": "Maya-L",
+          "gb": 63,
+          "min_gb": 72
+        }
+      ],
+      "ctx": 1048576,
+      "download_gb": 63,
+      "ciru_label": "Mistral 5 Nano, Ciru MASTERCLASS",
+      "ciru_gb": 58,
+      "gufo_min": "0.44.0",
+      "gufo_label": "Mistral 5 Nano, UD-Q4_K_XL + MTP",
+      "gufo_gb": 58
+    },
+    "mistral-5-nano-compact": {
+      "label": "Mistral 5 Nano, Compact (NemoChonk-Nano-95B-A7B Strata 0.2.36+ Compact build: 35.53 GiB + DMTP-5 + vision, fits 40 GB VRAM+RAM, 128K-1M ctx)",
+      "tags": {
+        "strata": "Compact, 1M"
+      },
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "nemochonk",
+        "Compact"
+      ],
+      "strata_min": "0.2.36",
+      "run": "run-nemochonk-compact.sh",
+      "ctx": 1048576,
+      "ram_gb": 40,
+      "download_gb": 38
+    },
+    "mistral-5-nano-crown": {
+      "label": "Mistral 5 Nano, Ciru CROWN (CIRU hrx-loom 0.3.0 Mistral-5-Nano-95B-A7B-Ciru-CROWN: 55.1 GiB all-G7U trunk + lossless MXFP4 experts + MTP-2 + BF16 Pixtral vision, 1M ctx)",
+      "tags": {
+        "ciru": "G7U, 1M"
+      },
+      "served": "Mistral-5-Nano-Ciru-CROWN",
+      "engines": [
+        "ciru"
+      ],
+      "ctx": 1048576,
+      "download_gb": 59,
+      "min_ram_gb": 96
+    },
+    "mistral-5-flash": {
+      "label": "Mistral 5 Flash (NemoChonk-Flash-422B-A24B-Preview, 422B MoE, 24B active, 1M ctx, MTP, streams from SSD; osmos 0.32.1+: nemochonk-flash, 255 GB lossless + 10.3 GB --q5k-dense Q5_KR or 15.9 GB --q8-dense, 40.9-58.9 GiB min RAM, ~11.7 t/s session / 188 t/s TTFT with --q5k-dense)",
+      "tags": {
+        "osmos": "422B, 1M, from SSD"
+      },
+      "engines": [
+        "osmos"
+      ],
+      "osmos": "nemochonk-flash",
+      "osmos_min": "0.32.1",
+      "osmos_gb": 266,
+      "ctx": 1048576,
+      "download_gb": 266,
+      "min_ram_gb": 64
+    },
+    "muse-glimmer-1.5": {
+      "label": "Muse-Glimmer-1.5-30B (Meta dense 30B INT4-QAT, Apache 2.0, 1M ctx, DFlash-2 B=16, ViT-G/14 --vision; osmos 0.33.0+: muse-glimmer-1.5, 17.6 GB + optional 1.7 GB vision, 23.1 GiB all-resident at 1M ctx on v0.34.1+, ~106.0 t/s greedy / 90.4 t/s sampled session, 167.1 t/s S=8, 98.0% GSM8K)",
+      "tags": {
+        "osmos": "30B dense, 1M, DFlash2"
+      },
+      "engines": [
+        "osmos"
+      ],
+      "osmos": "muse-glimmer-1.5",
+      "osmos_min": "0.33.0",
+      "osmos_gb": 18,
+      "ctx": 1048576,
+      "download_gb": 18,
+      "min_ram_gb": 32
+    },
+    "minimax-m3.1-flash": {
+      "label": "MiniMax-M3.1-Flash (428B MoE; Maya-XS 93 GB, ~128 GB memory, 1M ctx, vision)",
+      "tags": {
+        "maya": "1M, vision"
+      },
+      "engines": [
+        "maya"
+      ],
+      "served": [
+        "maya-minimax-maya-xs",
+        "maya-minimax-maya-s"
+      ],
+      "maya": "minimax-maya-xs",
+      "maya_cfg": "maya-minimax-maya-xs.json",
+      "maya_opts": [
+        {
+          "id": "minimax-maya-xs",
+          "cfg": "maya-minimax-maya-xs.json",
+          "label": "Maya-XS",
+          "gb": 93,
+          "min_gb": 0
+        },
+        {
+          "id": "minimax-maya-s",
+          "cfg": "maya-minimax-maya-s.json",
+          "label": "Maya-S",
+          "gb": 122,
+          "min_gb": 160
+        }
+      ],
+      "ctx": 1048576,
+      "download_gb": 93
+    },
+    "ling-3.2-air-maya-s": {
+      "label": "Ling-3.2-air (128B MoE; Maya-S 36.9 GB, 262K ctx, vision; Maya v1.2.19+)",
+      "tags": {
+        "maya": "262K, vision"
+      },
+      "engines": [
+        "maya"
+      ],
+      "served": [
+        "maya-ling-3.2-air-maya-s",
+        "maya-ling-3.2-air-maya-m",
+        "maya-ling-3.2-air-maya-l"
+      ],
+      "maya": "ling-3.2-air-maya-s",
+      "maya_cfg": "maya-ling-3.2-air-maya-s.json",
+      "maya_opts": [
+        {
+          "id": "ling-3.2-air-maya-s",
+          "cfg": "maya-ling-3.2-air-maya-s.json",
+          "label": "Maya-S",
+          "gb": 37,
+          "min_gb": 0
+        },
+        {
+          "id": "ling-3.2-air-maya-m",
+          "cfg": "maya-ling-3.2-air-maya-m.json",
+          "label": "Maya-M",
+          "gb": 46,
+          "min_gb": 56
+        },
+        {
+          "id": "ling-3.2-air-maya-l",
+          "cfg": "maya-ling-3.2-air-maya-l.json",
+          "label": "Maya-L",
+          "gb": 59,
+          "min_gb": 68
+        }
+      ],
+      "ctx": 262144,
+      "download_gb": 37
+    },
+    "ling-3.2-air-sq96": {
+      "label": "Ling-3.2-air, SQ-96 (Strata native .strata pack, 80.88 GiB + optional MTP 0.92 GiB + Vision 0.81 GiB; 96 GiB+ RAM or 128 GiB unified memory)",
+      "tags": {
+        "strata": "SQ-96, vision"
+      },
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "ling-3.2-air",
+        "SQ-96"
+      ],
+      "run": "run-ling-3.2-air-sq-96.sh",
+      "ctx": 262144,
+      "ram_gb": 96,
+      "download_gb": 82
+    },
+    "mimo-v2.6-flash": {
+      "label": "MiMo-V2.6-Flash (Kyojin EXL3 + DFlash on Strix Halo 128 GB, 105 GB, 131K default ctx)",
+      "tags": {
+        "kyojin": "EXL3, DFlash"
+      },
+      "served": [
+        "mimo-v2.6-exl3",
+        "mimo-v2.6-flash"
+      ],
+      "engines": [
+        "kyojin"
+      ],
+      "ctx": 131072,
+      "download_gb": 105,
+      "min_ram_gb": 110
+    },
+    "minicpm5": {
+      "label": "MiniCPM5-15B-A2.5B (osmos minicpm5 pack: OpenBMB Q8_0 + DSpark drafter, ~17 GB, 14 GiB GPU, 512K ctx)",
+      "tags": {
+        "osmos": "Q8_0, 512K, DSpark"
+      },
+      "engines": [
+        "osmos"
+      ],
+      "osmos": "minicpm5",
+      "osmos_min": "0.28.0",
+      "osmos_gb": 17,
+      "ctx": 524288,
+      "download_gb": 17,
+      "min_ram_gb": 24
+    },
+    "qwen38-27b": {
+      "label": "Qwen3.8 27B dense, UD-Q4_K_XL (gufo: + DFlash2 draft, 16.4 GiB target, fastest measured; halogen 0.21+: ht4 12.8 GiB + vision + draft; strix-llama.cpp: UD-Q4_K_XL + DFlash2)",
+      "engines": [
+        "gufo",
+        "halogen",
+        "llamacpp"
+      ],
+      "download_gb": 20,
+      "tags": {
+        "gufo": "DFlash2, fastest",
+        "halogen": "ht4, vision",
+        "llamacpp": "DFlash2 GGUF"
+      },
+      "served": [
+        "halogen-qwen3.8-27b",
+        "qwen3.8-27b"
+      ],
+      "halogen_gb": 15,
+      "halogen_label": "Qwen3.8-27B, ht4"
+    },
+    "qwen38-27b-q8": {
+      "tags": {
+        "gufo": "closer to full"
+      },
+      "label": "Qwen3.8 27B dense, UD-Q8_K_XL (+ DFlash2 draft; gufo, Strix Halo; 29.3 GiB target, closer to the full model, ~40% slower decode in gufo's benchmarks)",
+      "engines": [
+        "gufo"
+      ],
+      "download_gb": 34
+    }
   },
   "models": {
     "default": {
-      "reasoning": false, "maxTokens": 8192,
-      "samplingParams": { "temperature": 0.7, "top_p": 0.95 }
+      "reasoning": false,
+      "maxTokens": 8192,
+      "samplingParams": {
+        "temperature": 0.7,
+        "top_p": 0.95
+      }
     },
     "flint": {
       "match": "flint",
       "reasoning": true,
-      "samplingParams": { "temperature": 1.0, "top_p": 0.95, "top_k": 20 }
+      "samplingParams": {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 20
+      }
     },
     "ornith": {
       "match": "ornith",
       "reasoning": true,
-      "compat": { "thinkingFormat": "chat-template",
-                  "chatTemplateKwargs": { "reasoning_effort": { "$var": "thinking.effort" }, "enable_thinking": { "$var": "thinking.enabled" } } },
-      "thinkingLevelMap": { "minimal": null, "low": "low", "medium": "medium", "high": "xhigh", "xhigh": null, "max": null },
-      "samplingParams": { "temperature": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0.0 }
+      "compat": {
+        "thinkingFormat": "chat-template",
+        "chatTemplateKwargs": {
+          "reasoning_effort": {
+            "$var": "thinking.effort"
+          },
+          "enable_thinking": {
+            "$var": "thinking.enabled"
+          }
+        }
+      },
+      "thinkingLevelMap": {
+        "minimal": null,
+        "low": "low",
+        "medium": "medium",
+        "high": "xhigh",
+        "xhigh": null,
+        "max": null
+      },
+      "samplingParams": {
+        "temperature": 0.6,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0.0
+      }
     },
     "qwen4": {
-      "match": "qwen4|qwen-4",
+      "match": "qwen4|qwen-4|osmos35b",
       "reasoning": true,
-      "compat": { "thinkingFormat": "openai" },
-      "thinkingLevelMap": { "off": "off", "minimal": null, "low": "low", "medium": null, "high": "high", "xhigh": "xhigh", "max": null },
-      "samplingParams": { "temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0 }
+      "compat": {
+        "thinkingFormat": "openai"
+      },
+      "thinkingLevelMap": {
+        "off": "off",
+        "minimal": null,
+        "low": "low",
+        "medium": null,
+        "high": "high",
+        "xhigh": "xhigh",
+        "max": null
+      },
+      "samplingParams": {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0.0
+      }
     },
     "qwen3": {
       "match": "qwen3|qwen-3|cyber-frost|qwen-ud",
       "reasoning": true,
-      "compat": { "thinkingFormat": "chat-template",
-                  "chatTemplateKwargs": { "reasoning_effort": { "$var": "thinking.effort" }, "enable_thinking": { "$var": "thinking.enabled" } } },
-      "thinkingLevelMap": { "minimal": null, "low": "low", "medium": "medium", "high": "xhigh", "xhigh": null, "max": null },
-      "samplingParams": { "temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0 }
+      "compat": {
+        "thinkingFormat": "chat-template",
+        "chatTemplateKwargs": {
+          "reasoning_effort": {
+            "$var": "thinking.effort"
+          },
+          "enable_thinking": {
+            "$var": "thinking.enabled"
+          }
+        }
+      },
+      "thinkingLevelMap": {
+        "minimal": null,
+        "low": "low",
+        "medium": "medium",
+        "high": "xhigh",
+        "xhigh": null,
+        "max": null
+      },
+      "samplingParams": {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0.0
+      }
     },
     "inkling2-strata": {
       "match": "^inkling-2-mini-",
       "reasoning": false,
       "maxTokens": 4096,
-      "samplingParams": { "temperature": 1.0 }
+      "samplingParams": {
+        "temperature": 1.0
+      }
     },
     "inkling2": {
       "match": "inkling|tess",
       "reasoning": true,
-      "compat": { "thinkingFormat": "openai" },
-      "thinkingLevelMap": { "off": "none", "minimal": "minimal", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max" },
-      "samplingParams": { "temperature": 1.0 }
+      "compat": {
+        "thinkingFormat": "openai"
+      },
+      "thinkingLevelMap": {
+        "off": "none",
+        "minimal": "minimal",
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": "xhigh",
+        "max": "max"
+      },
+      "samplingParams": {
+        "temperature": 1.0
+      }
     },
     "hy4": {
       "match": "hy4|hy_v4",
       "reasoning": true,
-      "compat": { "thinkingFormat": "openai" },
-      "thinkingLevelMap": { "off": "none", "minimal": null, "low": "low", "medium": null, "high": "high", "xhigh": null, "max": "max" },
-      "samplingParams": { "temperature": 0.9, "top_p": 1.0 }
+      "compat": {
+        "thinkingFormat": "openai"
+      },
+      "thinkingLevelMap": {
+        "off": "none",
+        "minimal": null,
+        "low": "low",
+        "medium": null,
+        "high": "high",
+        "xhigh": null,
+        "max": "max"
+      },
+      "samplingParams": {
+        "temperature": 0.9,
+        "top_p": 1.0
+      }
     },
     "glm-5.3": {
       "match": "glm-5\\.3|glm_5\\.3|glm53|glm-maya|maya-glm|maya-maya",
       "reasoning": true,
-      "compat": { "thinkingFormat": "openai" },
-      "thinkingLevelMap": { "off": null, "minimal": null, "low": "low", "medium": "medium", "high": "high", "xhigh": null, "max": "max" },
-      "samplingParams": { "temperature": 1.0, "top_p": 0.95 }
+      "compat": {
+        "thinkingFormat": "openai"
+      },
+      "thinkingLevelMap": {
+        "off": null,
+        "minimal": null,
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": null,
+        "max": "max"
+      },
+      "samplingParams": {
+        "temperature": 1.0,
+        "top_p": 0.95
+      }
     },
     "osmos-deepseek-1214": {
-      "match": "osmos-evo-1214|ud-iq1_m-1214|ud-q2_k_xl-1214",
+      "match": "osmos-evo-1214|ud-iq1_m-1214|ud-q2_k_xl-1214|deepseek41",
       "reasoning": true,
-      "compat": { "thinkingFormat": "openai" },
-      "thinkingLevelMap": { "off": "none", "minimal": null, "low": "low", "medium": null, "high": "high", "xhigh": null, "max": "max" },
-      "samplingParams": { "temperature": 1.0, "top_p": 1.0 }
+      "compat": {
+        "thinkingFormat": "openai"
+      },
+      "thinkingLevelMap": {
+        "off": "none",
+        "minimal": null,
+        "low": "low",
+        "medium": null,
+        "high": "high",
+        "xhigh": null,
+        "max": "max"
+      },
+      "samplingParams": {
+        "temperature": 1.0,
+        "top_p": 1.0
+      }
     },
     "maya-deepseek": {
       "match": "maya-deepseek|maya-ds4|deepseek-v4",
       "reasoning": true,
-      "compat": { "thinkingFormat": "openai" },
-      "thinkingLevelMap": { "off": "none", "minimal": null, "low": "low", "medium": null, "high": "high", "xhigh": null, "max": "max" },
-      "samplingParams": { "temperature": 0.9, "top_p": 0.95 }
+      "compat": {
+        "thinkingFormat": "openai"
+      },
+      "thinkingLevelMap": {
+        "off": "none",
+        "minimal": null,
+        "low": "low",
+        "medium": null,
+        "high": "high",
+        "xhigh": null,
+        "max": "max"
+      },
+      "samplingParams": {
+        "temperature": 0.9,
+        "top_p": 0.95
+      }
     },
     "minimax": {
       "match": "minimax",
       "reasoning": true,
-      "compat": { "thinkingFormat": "openai" },
-      "thinkingLevelMap": { "off": "none", "minimal": null, "low": "low", "medium": null, "high": "high", "xhigh": null, "max": "max" },
-      "samplingParams": { "temperature": 1.0, "top_p": 0.95 }
+      "compat": {
+        "thinkingFormat": "openai"
+      },
+      "thinkingLevelMap": {
+        "off": "none",
+        "minimal": null,
+        "low": "low",
+        "medium": null,
+        "high": "high",
+        "xhigh": null,
+        "max": "max"
+      },
+      "samplingParams": {
+        "temperature": 1.0,
+        "top_p": 0.95
+      }
     },
     "nemochonk": {
       "match": "nemochonk|mistral-5-(nano|flash)",
       "reasoning": true,
-      "compat": { "thinkingFormat": "openai" },
-      "thinkingLevelMap": { "off": "none", "minimal": null, "low": "low", "medium": null, "high": "high", "xhigh": null, "max": "max" },
-      "samplingParams": { "temperature": 1.0, "top_p": 1.0, "min_p": 0.005 }
+      "compat": {
+        "thinkingFormat": "openai"
+      },
+      "thinkingLevelMap": {
+        "off": "none",
+        "minimal": null,
+        "low": "low",
+        "medium": null,
+        "high": "high",
+        "xhigh": null,
+        "max": "max"
+      },
+      "samplingParams": {
+        "temperature": 1.0,
+        "top_p": 1.0,
+        "min_p": 0.005
+      }
     },
     "muse-glimmer": {
       "match": "muse-glimmer",
       "reasoning": true,
-      "compat": { "thinkingFormat": "openai" },
-      "thinkingLevelMap": { "off": null, "minimal": null, "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": null },
-      "samplingParams": { "temperature": 1.0, "top_p": 0.95, "top_k": 64 }
+      "compat": {
+        "thinkingFormat": "openai"
+      },
+      "thinkingLevelMap": {
+        "off": null,
+        "minimal": null,
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": "xhigh",
+        "max": null
+      },
+      "samplingParams": {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 64
+      }
+    },
+    "minicpm5": {
+      "match": "minicpm5",
+      "reasoning": true,
+      "compat": {
+        "thinkingFormat": "openai"
+      },
+      "thinkingLevelMap": {
+        "off": "none",
+        "minimal": null,
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": null,
+        "max": "max"
+      },
+      "samplingParams": {
+        "temperature": 1.0,
+        "top_p": 0.95
+      }
+    },
+    "mimo": {
+      "match": "mimo",
+      "reasoning": true,
+      "compat": {
+        "thinkingFormat": "openai"
+      },
+      "thinkingLevelMap": {
+        "off": "none",
+        "minimal": null,
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": null,
+        "max": "max"
+      },
+      "samplingParams": {
+        "temperature": 1.0,
+        "top_p": 0.95
+      }
+    },
+    "ling-3.2": {
+      "match": "ling-3\\.2",
+      "reasoning": true,
+      "compat": {
+        "thinkingFormat": "openai"
+      },
+      "thinkingLevelMap": {
+        "off": "none",
+        "minimal": null,
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": null,
+        "max": "max"
+      },
+      "samplingParams": {
+        "temperature": 1.0,
+        "top_p": 0.95
+      }
     },
     "osmos-deepseek": {
-   "match": "osmos-",
-   "name": "DeepSeek-V4.1-Flash (osmos-evo)",
-   "reasoning": true,
-   "samplingParams": {
-    "temperature": 1.0,
-    "top_p": 0.95
-   },
-   "compat": {
-    "thinkingFormat": "openai"
-   },
-   "thinkingLevelMap": {
-    "off": "none",
-    "minimal": null,
-    "low": "low",
-    "medium": null,
-    "high": "high",
-    "xhigh": null,
-    "max": "max"
-   }
-  },
-  "deepseek-r1": {
+      "match": "osmos-",
+      "name": "DeepSeek-V4.1-Flash (osmos-evo)",
+      "reasoning": true,
+      "samplingParams": {
+        "temperature": 1.0,
+        "top_p": 0.95
+      },
+      "compat": {
+        "thinkingFormat": "openai"
+      },
+      "thinkingLevelMap": {
+        "off": "none",
+        "minimal": null,
+        "low": "low",
+        "medium": null,
+        "high": "high",
+        "xhigh": null,
+        "max": "max"
+      }
+    },
+    "deepseek-r1": {
       "match": "deepseek.*r1|r1-distill",
       "reasoning": true,
-      "samplingParams": { "temperature": 0.6, "top_p": 0.95 }
+      "samplingParams": {
+        "temperature": 0.6,
+        "top_p": 0.95
+      }
     },
     "gpt-oss": {
       "match": "gpt-oss",
       "reasoning": true,
-      "samplingParams": { "temperature": 1.0, "top_p": 1.0 }
+      "samplingParams": {
+        "temperature": 1.0,
+        "top_p": 1.0
+      }
     },
-    "llama": { "match": "llama|mistral|gemma|phi", "samplingParams": { "temperature": 0.6, "top_p": 0.9 } }
+    "llama": {
+      "match": "llama|mistral|gemma|phi",
+      "samplingParams": {
+        "temperature": 0.6,
+        "top_p": 0.9
+      }
+    }
   }
 }

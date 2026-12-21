@@ -20,7 +20,7 @@ FAMILY="${CIRU_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}"
 LOOM=0
 case "$FAMILY" in
   tess-4.5) echo "FAIL: tess-4.5 uses its bundled runtime (v1.6.0) - nothing to upgrade"; exit 1 ;;
-  qwen4-q4|qwen4|qwen4-crown|qwen4-ultra) LOOM=1 ;;
+  qwen4-q4|qwen4|qwen4-crown|qwen4-ultra|mistral-5-nano|mistral-5-nano-crown) LOOM=1 ;;
 esac
 
 ciru_pids(){ ps -eo pid=,args= | awk -v me=$$ -v pp=$PPID '$1!=me && $1!=pp && ($0 ~ /\/loom-serve([[:space:]]|$)/ || $0 ~ /fake_loom\.py/ || $0 ~ /inkling-halo-.*serve\.sh/) && !/awk/ {print $1}'; }
@@ -42,6 +42,10 @@ if [ "$LOOM" = 1 ]; then
     REV_PIN=CIRU_ULTRA_REV; DEF_REV=$(grep -oE '^DEFAULT_ULTRA_REV=[0-9a-f]+' "$START" | cut -d= -f2)
   elif [ "$FAMILY" = qwen4-crown ]; then
     REV_PIN=CIRU_CROWN_REV; DEF_REV=$(grep -oE '^DEFAULT_CROWN_REV=[0-9a-f]+' "$START" | cut -d= -f2)
+  elif [ "$FAMILY" = mistral-5-nano ]; then
+    REV_PIN=CIRU_M5N_REV; DEF_REV=$(grep -oE '^DEFAULT_M5N_REV=[0-9a-f]+' "$START" | cut -d= -f2)
+  elif [ "$FAMILY" = mistral-5-nano-crown ]; then
+    REV_PIN=CIRU_M5N_CROWN_REV; DEF_REV=$(grep -oE '^DEFAULT_M5N_CROWN_REV=[0-9a-f]+' "$START" | cut -d= -f2)
   else
     REV_PIN=CIRU_QWEN4_REV; DEF_REV=$(grep -oE '^DEFAULT_QWEN4_REV=[0-9a-f]+' "$START" | cut -d= -f2)
   fi

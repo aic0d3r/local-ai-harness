@@ -479,7 +479,8 @@ def _model_env(engine, model):
         pack = common.catalog().get(model, {}).get("osmos") or ("osmos-evo" if model == "deepseek" else "")
         return {"OSMOS_PACK": pack} if pack else {}
     var = {"ciru": "CIRU_FAMILY", "gufo": "GUFO_FAMILY", "strata": "STRATA_MODEL",
-           "maya": "MAYA_MODEL", "halogen": "HALOGEN_FAMILY", "llamacpp": "LLAMACPP_FAMILY"}.get(engine)
+           "maya": "MAYA_MODEL", "halogen": "HALOGEN_FAMILY", "llamacpp": "LLAMACPP_FAMILY",
+           "kyojin": "KYOJIN_FAMILY"}.get(engine)
     return {var: model} if var else {}
 
 
@@ -610,7 +611,7 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
             free = common.free_gb(os.path.expanduser("~"))
             note = _hw.other_weights_note("gufo", m)
             desc = "Unsloth's UD-Q4_K_XL + MTP + vision projector, ~{gb} GB, {free} GB free, resumable" if m == "qwen4-q4" \
-                else "Unsloth's UD-Q4_K_XL + its DSpark drafter, ~{gb} GB, {free} GB free, fetched and checked by `gufo model install`"
+                else "weights + drafter/vision sidecars, ~{gb} GB, {free} GB free, fetched and checked by `gufo model install`"
             if not yes(f"Download {common.engine_model_label('gufo', m)} for gufo? " + desc.format(gb=common.engine_download_gb("gufo", m), free=free) + (f" ({note})" if note else "")):
                 return None
             plan["gufo_model"] = True
@@ -631,8 +632,8 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
     if engine == "ciru" and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True,
                                            env=dict(os.environ, CIRU_WEIGHTS="stock")).returncode:  # the abliterated folder is asked below
         free = common.free_gb(os.path.expanduser("~"))
-        if m in ("qwen4-q4", "qwen4-crown", "qwen4-ultra"):
-            what = f"its hrx-loom 0.3.0 venv and {common.engine_model_label('ciru', m)} (~{common.engine_download_gb('ciru', m)} GB, weights + MTP-3 draft + vision)"
+        if m in ("qwen4-q4", "qwen4-crown", "qwen4-ultra", "mistral-5-nano", "mistral-5-nano-crown"):
+            what = f"its hrx-loom 0.3.0 venv and {common.engine_model_label('ciru', m)} (~{common.engine_download_gb('ciru', m)} GB, weights + draft + vision)"
             if not yes(f"Install CIRU for {common.engine_model_label('ciru', m)}? {what}, {free} GB free, no sudo, resumable"):
                 return None
         else:
@@ -640,11 +641,12 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
             if not yes(f"Install CIRU for {common.model_name(m)}? {what}, {free} GB free, no sudo; CIRU's installer checks every checksum"):
                 return None
         plan["ciru_install"] = True
-    if engine == "kyojin" and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True).returncode:
-        if subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check-space"]).returncode:  # before the question, like halogen's
+    if engine == "kyojin" and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True,
+                                             env=dict(os.environ, KYOJIN_FAMILY=m)).returncode:
+        if subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check-space"], env=dict(os.environ, KYOJIN_FAMILY=m)).returncode:  # before the question, like halogen's
             return None
         free = common.free_gb(os.path.expanduser("~"))
-        if not yes(f"Download Kyojin's {common.model_name(m)} EXL3 pack (~{common.catalog()[m]['download_gb']} GB) and pull its ROCm container (~11 GB on disk)? "
+        if not yes(f"Download Kyojin's {common.engine_model_label('kyojin', m)} EXL3 pack (~{common.engine_download_gb('kyojin', m)} GB) and pull its ROCm container (~11 GB on disk)? "
                       f"{free} GB free, resumable"):
             return None
         plan["kyojin_install"] = True
@@ -702,7 +704,7 @@ def prepare_start(plan, running, say=lambda key: None):
         return False
     if plan.pop("ciru_install", False) and failed("ciru_install", ["bash", os.path.join(common.REPO, common.PROFILES["engines"]["ciru"]["script"]), "--install"], **with_env()):
         return False  # before the weights: abliterated CIRU is patched from the stock folder
-    if plan.pop("kyojin_install", False) and failed("kyojin_install", ["bash", os.path.join(common.REPO, common.PROFILES["engines"]["kyojin"]["script"]), "--install"]):
+    if plan.pop("kyojin_install", False) and failed("kyojin_install", ["bash", os.path.join(common.REPO, common.PROFILES["engines"]["kyojin"]["script"]), "--install"], **with_env()):
         return False
     g27 = plan.pop("g27", False)
     plan.pop("g27_gb", None)
@@ -1141,12 +1143,13 @@ def rollback_engine(eng):
     if eng == "ciru":  # loom venv, HF package/.hf-rev, and Inkling's git tag live on disk: start-ciru.sh --install restores them
         loom_ver = pins["CIRU_LOOM_VERSION"][1] if "CIRU_LOOM_VERSION" in pins else None
         jobs = []
-        for k, fam in (("CIRU_QWEN4_REV", "qwen4-q4"), ("CIRU_CROWN_REV", "qwen4-crown"), ("CIRU_ULTRA_REV", "qwen4-ultra")):
+        for k, fam in (("CIRU_QWEN4_REV", "qwen4-q4"), ("CIRU_CROWN_REV", "qwen4-crown"), ("CIRU_ULTRA_REV", "qwen4-ultra"),
+                       ("CIRU_M5N_REV", "mistral-5-nano"), ("CIRU_M5N_CROWN_REV", "mistral-5-nano-crown")):
             if k in pins:
                 jobs.append({"CIRU_FAMILY": fam, "CIRU_HF_REV": pins[k][1], **({"CIRU_LOOM_VERSION": loom_ver} if loom_ver else {})})
                 loom_ver = None
         if loom_ver:
-            jobs.append({"CIRU_FAMILY": m if m.startswith("qwen4") else "qwen4-q4", "CIRU_LOOM_VERSION": loom_ver})
+            jobs.append({"CIRU_FAMILY": m if m.startswith(("qwen4", "mistral-5-nano")) else "qwen4-q4", "CIRU_LOOM_VERSION": loom_ver})
         if "CIRU_TAG" in pins:
             jobs.append({"CIRU_FAMILY": "inkling2-mini", "CIRU_TAG": pins["CIRU_TAG"][1]})
         script = os.path.join(common.REPO, common.PROFILES["engines"]["ciru"]["script"])

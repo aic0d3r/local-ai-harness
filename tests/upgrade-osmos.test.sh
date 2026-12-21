@@ -51,7 +51,7 @@ rel 0.1.0; sed -i 's/^top$/top-0.2/' host.txt; rel 0.2.0;  # 0.2.0 edits host.tx
  git checkout -q -b broken; rel 0.3.0 1; git checkout -q main; git checkout -q -b conflict; rel 0.4.0 "" "release-edit"; git checkout -q main
 git clone -q --bare "$T/src" "$T/origin.git"
 git clone -q "$T/origin.git" "$T/libosmos"; cd "$T/libosmos" && git checkout -q v0.1.0 && git checkout -q -B main v0.1.0
-mkdir -p "$T/models/osmos-evo"; echo '{}' > "$T/models/osmos-evo/osmos.json"
+mkdir -p "$T/models/osmos-evo-1214-s"; echo '{}' > "$T/models/osmos-evo-1214-s/osmos.json"
 export OSMOS_DIR="$T/libosmos" OSMOS_MODELS="$T/models" OSMOS_PORT=$PORT OSMOS_POLL_S=1
 export FAKE="$T/fake_api.py"
 up() { (cd "$OSMOS_DIR" && make -s serve api >/dev/null) && setsid nohup bash "$REPO/server/start-osmos.sh" > "$T/start.log" 2>&1 < /dev/null & for _ in $(seq 1 30); do curl -sf -m1 "localhost:$PORT/health" >/dev/null && return 0; sleep 0.3; done; return 1; }
@@ -94,7 +94,7 @@ check "exit 0, serving 0.1.0" '[ "$RC" = 0 ] && [ "$(ver)" = "osmos 0.1.0" ] && 
 OUT=$(run v0.2.0); check "and forward again" '[ "$(ver)" = "osmos 0.2.0" ]'
 
 echo "== a pack with a file gone is refused before anything is stopped"
-P="$T/models/osmos-evo"; touch "$P/m-00001-of-00003.gguf" "$P/m-00002-of-00003.gguf"; ln -s "$T/nowhere" "$P/patch.gguf"
+P="$T/models/osmos-evo-1214-s"; touch "$P/m-00001-of-00003.gguf" "$P/m-00002-of-00003.gguf"; ln -s "$T/nowhere" "$P/patch.gguf"
 echo "{\"model\": \"$P/m-00001-of-00003.gguf\", \"overlay\": \"$P/patch.gguf\"}" > "$P/osmos.json"
 OUT=$(bash "$REPO/server/start-osmos.sh" --check); RC=$?; WANT=$(printf '%s\n%s' "$P/patch.gguf" "$P/m-00003-of-00003.gguf")
 check "--check lists the dangling overlay and the missing shard, not the present ones" '[ "$RC" = 1 ] && [ "$OUT" = "$WANT" ]'

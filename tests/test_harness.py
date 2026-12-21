@@ -43,7 +43,7 @@ assert [e["engine"] for e in d["engines"] if e["port"] == srv.server_port] == ["
 h.strix_container = real_strix
 t = h.tune("llamacpp", "Qwen3-8B")
 assert t["prefill_tps"] > 0 and t["decode_tps"] > 0 and t["protocol"] == h.BENCH_ID and t["samples"] == 5, t
-assert h.engine_title("osmos", "osmos-osmos-evo") == "osmos · DeepSeek-V4.1-Flash (osmos-evo)" and h.engine_title("llamacpp", "Qwen3-8B") == "strix-llama.cpp · Qwen3-8B" and h.engine_title("halogen", "flash-next") == "halogen · Qwen3.8-Flash-Next (halogen .hgn)"
+assert h.engine_title("osmos", "osmos-osmos-evo") == "osmos · DeepSeek-V4.1-Flash-1214 (osmos-evo-1214-s)" and h.engine_title("llamacpp", "Qwen3-8B") == "strix-llama.cpp · Qwen3-8B" and h.engine_title("halogen", "flash-next") == "halogen · Qwen3.8-Flash-Next (halogen .hgn)"
 # setup shows the installed version beside the engine: 'v'-prefixed, blank when it cannot be told (a down HTTP engine raises)
 _have = h.engine_have
 for got, want in (("0.34.0", "v0.34.0"), ("v0.11.3", "v0.11.3"), ("", ""), ("llama.cpp b5432", "b5432")):
@@ -340,9 +340,9 @@ h.http = real_http
 if real_od is None: os.environ.pop("OSMOS_DIR")
 else: os.environ["OSMOS_DIR"] = real_od
 assert h.upgrader("osmos") and h.upgrader("osmos").endswith("upgrade-osmos.sh")
-# osmos serves DeepSeek-V4.1-Flash only: the summary names that, never the saved Qwen preference; other engines still show the preference
+# osmos serves its default DeepSeek-1214 pack when the saved preference is a non-osmos model
 open(h.MODEL_FILE, "w").write("qwen38-27b\n")
-assert "DeepSeek-V4.1-Flash" in h.choices_line("osmos") and "qwen38-27b" not in h.choices_line("osmos")
+assert "DeepSeek-V4.1-1214" in h.choices_line("osmos") and "qwen38-27b" not in h.choices_line("osmos")
 assert "model qwen38-27b" in h.choices_line("gufo") and "model qwen38-27b" in h.choices_line()
 # Strata serves its own ids (qwen3.6-35b-a3b-ud-q4_k_xl): the ready screen used to call that Qwen3.8-Flash-Next
 assert h.catalog_id("qwen3.6-35b-a3b-ud-q4_k_xl") == "qwen36-q4" and "Qwen3.6-35B-A3B" in h.model_name(h.catalog_id("qwen3.6-35b-a3b-ud-q4_k_xl"))
@@ -390,8 +390,8 @@ assert "-m /models/Ornith-1.5-35B-Q4_K_M.gguf --alias ornith-q4" in args and "dr
 assert h.catalog_id("ornith-q4") == "ornith-q4" and h.catalog_id("ornith-1.5-35b-a3b-q4_k_m") == "ornith-q4"
 assert h.entries.model_profile("ornith-q4", h.PROFILES)["reasoning"] and [e["engine"] for e in h.PROFILES["routes"]["ornith"]["engines"]] == ["llamacpp", "strata"]
 # osmos serves osmos-<pack>: each pack is its own row, not the stock Inkling or Flash-Next one (their tune results stay apart)
-assert [h.catalog_id(f"osmos-{p}") for p in ("inkling-2-mini", "inkling-2-mini-liberated", "inkling-2-mini-liberated-s", "qwen38-ud-iq3_xxs", "osmos-evo-inkling", "osmos-evo")] == \
-    ["inkling2-mini", "inkling2-mini-liberated", "inkling2-mini-liberated-s", "flash-next-ud-iq3_xxs", "inkling2-small", "flash-next"]  # osmos-evo: DeepSeek's results stay under the default id
+assert [h.catalog_id(f"osmos-{p}") for p in ("inkling-2-mini", "inkling-2-mini-liberated", "inkling-2-mini-liberated-s", "minicpm5", "osmos35b", "qwen4-35b-a3b-fp8", "osmos-evo-inkling", "osmos-evo")] == \
+    ["inkling2-mini", "inkling2-mini-liberated", "inkling2-mini-liberated-s", "minicpm5", "osmos35b", "qwen4-fp8", "inkling2-small", "flash-next"]
 assert h.catalog_id("ciru-tess-4.5") == "tess-4.5"
 # Strata's copy of Ornith sits in its run tag's folder (ornith-1.5-35b-a3b-<size>), and the launcher reuses it
 orn_strata = os.path.join(fn_dir, ".cache", "local-ai-harness", "strata-data", "Strata-data", "models", "ornith-1.5-35b-a3b-Q4_K_M")
@@ -504,15 +504,15 @@ assert h.engine_update("ciru") == "CIRU v1.7.0 → v1.8.0 · notes: https://gith
 h.http, h.engine_have = _c_http, _c_eh
 os.remove(h.MODEL_FILE) if _q4m is None else open(h.MODEL_FILE, "w").write(_q4m)
 shutil.rmtree(fn_dir)
-# Inkling 2 Mini runs on osmos: the saved model picks its inkling-2-mini pack, anything else DeepSeek's osmos-evo, OSMOS_PACK wins
+# Inkling 2 Mini runs on osmos: the saved model picks its inkling-2-mini pack, anything else DeepSeek-1214 (osmos-evo-1214-s), OSMOS_PACK wins
 so = os.path.join(h.REPO, "server", "start-osmos.sh")
 ink_agent = tempfile.mkdtemp()
 pack = lambda **e: subprocess.run(["bash", so, "--print-pack"], capture_output=True, text=True, env=dict(os.environ, PI_CODING_AGENT_DIR=ink_agent, **e)).stdout.strip()  # noqa: E731
-assert pack() == "osmos-evo"
+assert pack() == "osmos-evo-1214-s"
 open(f"{ink_agent}/harness-model", "w").write("inkling2-mini\n")
 assert pack() == "inkling-2-mini" and pack(OSMOS_PACK="osmos-evo-1017") == "osmos-evo-1017"
-# the other packs the catalog names: Flash-Next fully in GPU memory, the small liberated Inkling
-for mid, want in (("flash-next-ud-iq3_xxs", "qwen38-ud-iq3_xxs"), ("qwen4-q4", "qwen4-35b-a3b-q4"), ("deepseek-1214-s", "osmos-evo-1214-s"), ("deepseek-1214-ud", "ud-iq1_m-1214"), ("deepseek-1214-ud-q2", "ud-q2_k_xl-1214"), ("deepseek-1214", "osmos-evo-1214"), ("mistral-5-nano", "nemochonk-nano"), ("mistral-5-flash", "nemochonk-flash"), ("muse-glimmer-1.5", "muse-glimmer-1.5"), ("inkling2-mini-liberated", "inkling-2-mini-liberated"), ("inkling2-mini-liberated-s", "inkling-2-mini-liberated-s"), ("inkling2-small", "osmos-evo-inkling"), ("qwen36-q4", "osmos-evo")):
+# the other active packs the catalog names
+for mid, want in (("qwen4-q4", "qwen4-35b-a3b-q4"), ("qwen4-fp8", "qwen4-35b-a3b-fp8"), ("qwen4-gsq-iq3xxs", "qwen4-35b-a3b-gsq-iq3xxs"), ("osmos35b", "osmos35b"), ("minicpm5", "minicpm5"), ("deepseek-1214-s", "osmos-evo-1214-s"), ("deepseek-1214-ud", "ud-iq1_m-1214"), ("deepseek-1214-ud-q2", "ud-q2_k_xl-1214"), ("deepseek-1214", "osmos-evo-1214"), ("mistral-5-nano", "nemochonk-nano"), ("mistral-5-flash", "nemochonk-flash"), ("muse-glimmer-1.5", "muse-glimmer-1.5"), ("inkling2-mini-liberated", "inkling-2-mini-liberated"), ("inkling2-mini-liberated-s", "inkling-2-mini-liberated-s"), ("inkling2-small", "osmos-evo-inkling"), ("qwen36-q4", "osmos-evo-1214-s")):
     open(f"{ink_agent}/harness-model", "w").write(mid + "\n")
     assert pack() == want, (mid, pack())
 # DeepSeek-1214 packs have no abliterated overlay: start-osmos.sh preserves an existing --q5k-dense overlay even when
@@ -701,7 +701,7 @@ assert h.catalog_id("osmos-osmos-evo-1214") == "deepseek-1214" and h.engine_titl
 assert h.catalog_id("osmos-nemochonk-nano") == "mistral-5-nano" and h.engine_title("osmos", "osmos-nemochonk-nano") == "osmos · Mistral 5 Nano"
 assert h.catalog_id("osmos-nemochonk-flash") == "mistral-5-flash" and h.engine_title("osmos", "osmos-nemochonk-flash") == "osmos · Mistral 5 Flash"
 assert h.catalog_id("osmos-muse-glimmer-1.5") == "muse-glimmer-1.5" and h.engine_title("osmos", "osmos-muse-glimmer-1.5") == "osmos · Muse-Glimmer-1.5-30B"
-assert h.engine_title("osmos", "osmos-osmos-evo") == "osmos · DeepSeek-V4.1-Flash (osmos-evo)"
+assert h.engine_title("osmos", "osmos-osmos-evo") == "osmos · DeepSeek-V4.1-Flash-1214 (osmos-evo-1214-s)"
 assert h.entries.model_profile("osmos-inkling-2-mini", h.PROFILES)["compat"] == {"thinkingFormat": "openai"}  # not DeepSeek's profile
 real_model = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else "qwen38-27b\n"
 open(h.MODEL_FILE, "w").write("deepseek-1214-s\n")
@@ -711,20 +711,23 @@ assert h.engine_ctx("osmos") == 1048576
 h.server_ctx = saved_sc
 open(h.MODEL_FILE, "w").write("inkling2-mini\n")
 assert h.osmos_own() and "Inkling 2 Mini" in h.choices_line("osmos") and "weights" not in h.choices_line("osmos")
-open(h.MODEL_FILE, "w").write("flash-next-ud-iq3_xxs\n")  # osmos's Flash-Next pack: its own name, stock only, its 512K window
-assert h.osmos_own() and "Qwen3.8-Flash-Next" in h.choices_line("osmos") and "weights" not in h.choices_line("osmos")
+open(h.MODEL_FILE, "w").write("minicpm5\n")  # osmos's MiniCPM5 pack: its own name, stock only, 512K window
+assert h.osmos_own() and "MiniCPM5" in h.choices_line("osmos") and "weights" not in h.choices_line("osmos")
 saved_sc, h.server_ctx = h.server_ctx, lambda port: 0
 assert h.engine_ctx("osmos") == 524288 and h.engine_ctx("ciru") == h.PROFILES["engines"]["ciru"].get("ctx", 0)
 h.server_ctx = saved_sc
-open(h.MODEL_FILE, "w").write("deepseek\n")
-assert not h.osmos_own() and "DeepSeek-V4.1-Flash" in h.choices_line("osmos") and "weights" in h.choices_line("osmos")
+open(h.MODEL_FILE, "w").write("deepseek\n")  # deepseek (1017) was dropped from osmos in v0.34.3: osmos falls back to its default deepseek-1214-s
+assert h.osmos_own() and "DeepSeek-V4.1-1214" in h.choices_line("osmos") and "weights" not in h.choices_line("osmos")
 # ...and on Strata (0.2.20: its SQ-20 native pack): the same saved answer, Strata's own [family, size] and run script, still no weights answer
 ink = h.catalog()["inkling2-mini"]
 assert "strata" in ink["engines"] and ink["strata"] == ["inkling-2-mini", "SQ-20"] and ink["run"] == "run-inkling-2-mini-sq-20.sh", ink
 assert h.catalog_id("inkling-2-mini-sq-20") == "inkling2-mini" and h.engine_title("strata", "inkling-2-mini-sq-20") == "strata · Inkling 2 Mini"
 open(h.MODEL_FILE, "w").write("inkling2-mini\n")
 assert h.engine_model("strata") == "inkling2-mini" and "model inkling2-mini" in h.choices_line("strata") and "weights" not in h.choices_line("strata")
+assert h.engine_model("halogen") == "inkling2-mini"  # halogen 0.20.7-inkling-preview loads it
+open(h.MODEL_FILE, "w").write("qwen36-q4\n")
 assert h.engine_model("halogen") == "flash-next"  # an engine that cannot load it keeps Flash-Next
+open(h.MODEL_FILE, "w").write("inkling2-mini\n")
 assert h.engine_model("gufo") == "inkling2-mini" and "weights" not in h.choices_line("gufo")  # gufo 0.37+ loads it, stock only
 sp = h.entries.model_profile("inkling-2-mini-sq-20", h.PROFILES)  # Strata's build does not think: no effort is sent, the release's temperature stays
 assert sp["reasoning"] is False and "compat" not in sp and "thinkingLevelMap" not in sp and sp["samplingParams"] == {"temperature": 1.0} and sp["maxTokens"] == 4096, sp
@@ -954,8 +957,8 @@ assert "sidecar off" in h.choices_line()
 assert h.weights_pref() == "stock" and h.ask_weights("halogen") is False and "weights stock" in h.choices_line()
 # tune results: stock and abliterated apart, old ones (no "weights" field) told apart by their key; another model left out
 r = lambda d, p, **kw: {"engine": "osmos", "model": "osmos-osmos-evo", "when": "2026-11-15", "protocol": h.BENCH_ID, "decode_tps": d, "prefill_tps": p, **kw}  # noqa: E731
-h.jput(os.path.join(AGENT, "harness-tuned.json"), {h.hw_key("osmos", "osmos-osmos-evo", "stock"): r(33.5, 469),
-                                                  h.hw_key("osmos", "osmos-osmos-evo", "abliterated"): r(34.3, 475),
+h.jput(os.path.join(AGENT, "harness-tuned.json"), {h.hw_key("osmos", "osmos-osmos-evo", "stock", "deepseek"): r(33.5, 469),
+                                                  h.hw_key("osmos", "osmos-osmos-evo", "abliterated", "deepseek"): r(34.3, 475),
                                                   "x": {**r(36.0, 405), "engine": "gufo", "model": "qwen3.8-27b", "weights": "stock"},
                                                   "y": {**r(35.0, 400), "engine": "gufo", "model": "qwen3.8-27b", "weights": "abliterated", "when": "2026-11-14"},
                                                   "z": {**r(16.0, 300), "engine": "gufo", "model": "qwen3.8-27b-q8"},
@@ -1119,7 +1122,7 @@ assert [x.strip() for x in next(o for o in rows["gufo"] if o.startswith("engine 
 assert [x.strip() for x in next(o for o in rows["halogen"] if o.startswith("engine ")).split("  ") if x.strip()][1] == "halogen v1"  # its model row names it, as gufo's does
 # what runs, then extras, then upkeep; the running row has no ports (./harness status keeps them)
 keys = [o.split("  ")[0] for o in rows["osmos"]]
-assert keys[:4] == ["engine", "model", "weights", "running"] and keys.index("update check") < keys.index("osmos memory"), keys
+assert keys[:3] == ["engine", "model", "running"] and "q5k-dense" in keys and keys.index("update check") < keys.index("osmos memory"), keys
 assert ":8091" not in next(o for o in rows["osmos"] if o.startswith("running"))
 # a change is confirmed by one line above the redrawn menu: the row's new value, without its help
 import contextlib, io
@@ -1158,11 +1161,12 @@ assert h.best_engine(R["flash-next"], npu)["engine"] == "halogen" and h.best_eng
 assert h.best_engine(R["flash-next"], {"npu": True, "ram_gb": 64})["engine"] == "gufo"  # halogen needs halogen_min_ram_gb
 assert "ciru" in [e["engine"] for e in h._hw.runnable(R["qwen4"], {"npu": False, "ram_gb": 60})]
 assert "ciru" not in [e["engine"] for e in h._hw.runnable(R["qwen4"], {"npu": False, "ram_gb": 32})]
-osm = next(e for e in R["flash-next"]["engines"] if e["engine"] == "osmos")  # osmos's pack: reported only; needs ~110 GB and runs its own catalog id
-assert osm["engine"] == "osmos" and not h.best_engine({"engines": [osm]}, {"npu": False, "ram_gb": 64})
-assert osm["model"] == "flash-next-ud-iq3_xxs" and h.model_speed("osmos", "flash-next-ud-iq3_xxs") == "~51.5 t/s"
-assert h.best_engine(R["qwen38-27b"], npu)["engine"] == "gufo" and h.best_engine(R["deepseek"], plain)["engine"] == "osmos"
-assert [e["engine"] for e in R["inkling2"]["engines"]] == ["ciru", "osmos", "strata", "gufo", "maya"] and h.best_engine(R["inkling2"], plain)["engine"] == "ciru"  # measured here: CIRU 95.6 t/s, osmos 45-47, Strata 36.4
+assert "osmos" not in [e["engine"] for e in R["flash-next"]["engines"]]  # deprecated in libosmos v0.34.3
+ky_fn = next(e for e in R["flash-next"]["engines"] if e["engine"] == "kyojin")
+assert ky_fn["min_ram_gb"] == 110 and not h.best_engine({"engines": [ky_fn]}, {"npu": False, "ram_gb": 64})
+assert h.best_engine(R["qwen38-27b"], npu)["engine"] == "gufo" and h.best_engine(R["deepseek-1214"], plain)["engine"] == "osmos"
+assert "gufo" in [e["engine"] for e in R["deepseek-1214"]["engines"]]
+assert [e["engine"] for e in R["inkling2"]["engines"]] == ["ciru", "osmos", "strata", "gufo", "maya", "halogen"] and h.best_engine(R["inkling2"], plain)["engine"] == "ciru"  # measured here: CIRU 95.6 t/s, osmos 45-47, Strata 36.4
 assert all(e["engine"] in h.PROFILES["engines"] for r in R.values() if isinstance(r, dict) for e in r.get("engines", []))
 # measured here beats route order: CIRU's 114.5 t/s outranks halogen's 110.5, an unmeasured engine never wins over a measured one
 saved_m, h.measured = h.measured, lambda e, m: {"ciru": ("stock", {"decode_tps": 114.5}), "halogen": ("stock", {"decode_tps": 110.5})}.get(e)
@@ -1194,8 +1198,8 @@ h.choose = lambda q, o, y, esc=None, notes=(), **kw: routes_seen.extend(o) or ne
 assert h.ask_route() == ("gufo", "qwen38-27b-q8") and h.model_pref() == "qwen38-27b-q8"
 h.choose = lambda q, o, y, esc=None, notes=(), **kw: o[0]
 assert h.ask_variant("qwen38-27b", "gufo") == "qwen38-27b-q8"  # saved one listed first
-open(h.MODEL_FILE, "w").write("hy4-flash-sq64\n")  # Strata's variant saved, then Hy4-Flash picked for osmos: osmos's own id is saved
-assert h.ask_variant("hy4-flash", "osmos") == "hy4-flash" and h.model_pref() == "hy4-flash"
+open(h.MODEL_FILE, "w").write("hy4-flash-sq64\n")  # Strata's variant saved, then Hy4-Flash picked for maya: maya's own id is saved
+assert h.ask_variant("hy4-flash", "maya") == "hy4-flash" and h.model_pref() == "hy4-flash"
 open(h.MODEL_FILE, "w").write("hy4-flash-sq96\n")  # Strata's route names SQ-64: a saved SQ-96 is listed (first), not overwritten
 assert h.ask_variant("hy4-flash-sq64", "strata") == "hy4-flash-sq96" and h.model_pref() == "hy4-flash-sq96"
 open(h.MODEL_FILE, "w").write("qwen38-27b-q8\n")
@@ -1209,7 +1213,9 @@ def pick_q8(q, o, y, esc=None, notes=(), start=None):
 h.choose = pick_q8
 assert h.ask_model("strata") is True and h.model_pref() == "qwen36-q8", asked
 models = asked[0][1]
-assert len(models) == 7 and not any("UD-Q" in r for r in models), models  # Flash-Next, Qwen4, Qwen3.6, Ornith, Inkling, Hy4-Flash, Mistral 5 Nano: one row each
+assert len(models) == 8 and not any("UD-Q" in r for r in models), models  # Flash-Next, Qwen4, Qwen3.6, Ornith, Inkling, Hy4-Flash, Mistral 5 Nano, Ling-3.2-air: one row each
+assert "~13-40 GB" in next(r for r in models if r.startswith("Qwen4")), models
+assert "~82 GB" in next(r for r in models if r.startswith("Ling-3.2-air")), models
 assert "~38-50 GB" in next(r for r in models if r.startswith("Mistral 5 Nano")), models
 assert h.catalog_id("nemochonk-ultra") == "mistral-5-nano" and h.catalog_id("nemochonk-compact") == "mistral-5-nano-compact"
 assert "~24-39 GB" in next(r for r in models if r.startswith("Qwen3.6")), models
@@ -1231,27 +1237,30 @@ h.choose = lambda q, o, y, esc=None, notes=(), start=None: asked.append(q) or ne
 assert h.ask_model("strata") is True and h.model_pref() == "ornith-q4" and len(asked) == 1, asked
 h.choose = first
 h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if "Flash-Next" in x)
-# an engine that runs its own catalog id for a route (osmos's Flash-Next pack) saves that id, which start-osmos.sh reads
-fn_engines, R["flash-next"]["engines"] = R["flash-next"]["engines"], [osm]
-assert h.ask_route() == ("osmos", "flash-next-ud-iq3_xxs") and h.model_pref() == "flash-next-ud-iq3_xxs" and h.osmos_own()
-R["flash-next"]["engines"] = fn_engines
-h.hardware = lambda: {"npu": False, "ram_gb": 100}  # too little for osmos's resident pack: gufo (a saved quant of the family stays)
-assert h.ask_route() == ("gufo", "flash-next") and h.model_pref() == "flash-next-ud-iq3_xxs"
+# an engine that runs its own catalog id for a route (gufo's DeepSeek-1214 pack) saves that id
+ds_gufo = next(e for e in R["deepseek-1214"]["engines"] if e["engine"] == "gufo")
+ds_engines, R["deepseek-1214"]["engines"] = R["deepseek-1214"]["engines"], [ds_gufo]
+h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if "DeepSeek-V4.1-1214" in x) if q.startswith("Which model") else o[0]
+assert h.ask_route() == ("gufo", "deepseek-1214-gufo") and h.model_pref() == "deepseek-1214-gufo"
+R["deepseek-1214"]["engines"] = ds_engines
+h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if "Flash-Next" in x)
+h.hardware = lambda: {"npu": False, "ram_gb": 100}
+assert h.ask_route() == ("gufo", "flash-next") and h.model_pref() == "flash-next"
 open(h.MODEL_FILE, "w").write("flash-next\n")
 assert h.ask_route() == ("gufo", "flash-next") and h.model_pref() == "flash-next"
 open(h.MODEL_FILE, "w").write("flash-next-iq3_s\n")
 assert h.ask_route() == ("gufo", "flash-next") and h.model_pref() == "flash-next-iq3_s"
 h.hardware = lambda: plain
 h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if x.startswith("DeepSeek-V4.1-Flash "))
-# osmos serves multiple DeepSeek packs now: the 1017 route saves deepseek, and 1214 picks between evo-s and evo without colliding
-assert h.ask_route() == ("osmos", "deepseek") and h.model_pref() == "deepseek" and not h.osmos_own()
+# 1017 runs on Maya (osmos dropped osmos-evo in v0.34.3), and 1214 picks between evo-s and evo on osmos without colliding
+assert h.ask_route() == ("maya", "deepseek") and h.model_pref() == "deepseek"
 h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if ("evo-s" in x if "1214" in q else x.startswith("DeepSeek-V4.1-1214")))
 assert h.ask_route() == ("osmos", "deepseek-1214-s") and h.model_pref() == "deepseek-1214-s" and h.osmos_own()
 h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if (x.startswith("evo ") if "1214" in q else x.startswith("DeepSeek-V4.1-1214")))
 assert h.ask_route() == ("osmos", "deepseek-1214") and h.model_pref() == "deepseek-1214" and h.osmos_own()
 # with deepseek-1214 saved, picking the 1017 route still switches back to deepseek (no prefix collision)
 h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if x.startswith("DeepSeek-V4.1-Flash "))
-assert h.ask_route() == ("osmos", "deepseek") and h.model_pref() == "deepseek" and not h.osmos_own()
+assert h.ask_route() == ("maya", "deepseek") and h.model_pref() == "deepseek"
 h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if "Inkling" in x)
 assert h.ask_route() == ("ciru", "inkling2-mini") and h.osmos_own()  # CIRU first; osmos would serve the same answer
 h.choose = lambda q, o, y, esc=None, notes=(), **kw: next(x for x in o if x.startswith("Pick an engine"))
@@ -1521,7 +1530,7 @@ assert h.hw_key("gufo", "m") != h.hw_key("strata", "m")
 h.hardware, h.capacity = (lambda: {"gpu": "nvidia", "ram_gb": 64, "npu": False, "cpus": 8}), (lambda: {"gpu_name": "RTX 4090", "vram_gb": 24, "fast_gb": 24, "disk_free_gb": 500})
 k_before = h.hw_key("strata", "m")
 assert h.offer_recommendation("strata") is True and h.model_pref() == "inkling2-mini" and h.engine_model("strata") == "inkling2-mini"
-assert h.engine_model("halogen") == "flash-next" and h.hw_key("strata", "m") != k_before and h.hw_key("gufo", "m") == h.hw_key("gufo", "m")
+assert h.engine_model("halogen") == "inkling2-mini" and h.engine_model("llamacpp") == "qwen36-q4" and h.hw_key("strata", "m") != k_before and h.hw_key("gufo", "m") == h.hw_key("gufo", "m")
 n_asked = len(asked); assert h.offer_recommendation("strata") is True and len(asked) == n_asked  # same answer: not asked again
 sys.stdin = real_stdin
 for n, f in saved.items(): setattr(h, n, f)
@@ -1697,20 +1706,20 @@ hf_args = open(f"{gd}/hf-args").read().splitlines()
 assert len(hf_args) == 2 and "--include" not in hf_args[0] and "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf mmproj-BF16.gguf --revision" in hf_args[0], hf_args
 assert "MTP/" not in hf_args[0] and "mmproj-BF16.gguf MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf --revision" in hf_args[1], hf_args
 assert "--mtp-model /models/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf" in subprocess.run(["bash", gl], capture_output=True, text=True, env=dict(gq4_env, GUFO_IMAGE="gufo:0.40", GUFO_CTX="65536", GUFO_QWEN4_MTP_SIDECAR="1")).stdout
-# Flint on halogen: the saved answer switches start-halogen.sh to the pinned preview image with RecursiveSI's int4 weights,
+# Flint 1.1 on halogen: the saved answer switches start-halogen.sh to the pinned preview image with RecursiveSI's int4 weights,
 # GPU only (no NPU device, no XRT mounts), its own model id; an upgrade's HALOGEN_IMAGE_TAG is refused there
 hd = tempfile.mkdtemp(); open(f"{hd}/harness-model", "w").write("flint-q4\n")
 hl = os.path.join(h.REPO, "server", "start-halogen.sh")
-he = dict(os.environ, PI_CODING_AGENT_DIR=hd, HALOGEN_FLINT_DIR=f"{hd}/flint-int4", PATH=f"{gb}:{os.environ['PATH']}")
-assert "0.18.14-flint-preview@sha256:4539ce3b" in subprocess.run(["bash", hl, "--print-image"], capture_output=True, text=True, env=he).stdout
+he = dict(os.environ, PI_CODING_AGENT_DIR=hd, HALOGEN_FLINT_DIR=f"{hd}/flint-v1.1-int4", PATH=f"{gb}:{os.environ['PATH']}")
+assert "0.21.0-flint-preview@sha256:51d0bc7e" in subprocess.run(["bash", hl, "--print-image"], capture_output=True, text=True, env=he).stdout
 r = subprocess.run(["bash", hl, "--check"], capture_output=True, text=True, env=he)
 assert r.returncode == 1 and r.stdout.strip().endswith("model-00000.safetensors"), r
-os.makedirs(f"{hd}/flint-int4")
+os.makedirs(f"{hd}/flint-v1.1-int4")
 for i in range(5):
-    open(f"{hd}/flint-int4/model-0000{i}.safetensors", "w").close()
+    open(f"{hd}/flint-v1.1-int4/model-0000{i}.safetensors", "w").close()
 assert subprocess.run(["bash", hl, "--check"], capture_output=True, text=True, env=he).returncode == 0
 args = subprocess.run(["bash", hl], capture_output=True, text=True, env=he).stdout
-assert "HALOGEN_SERVE_MODEL=flint" in args and "HALOGEN_MODEL_ID=halogen-flint" in args and f"-v {hd}/flint-int4:/models/flint-int4" in args, args
+assert "HALOGEN_SERVE_MODEL=flint" in args and "HALOGEN_MODEL_ID=halogen-flint" in args and f"-v {hd}/flint-v1.1-int4:/models/flint-v1.1-int4" in args, args
 assert "/dev/accel" not in args and "xrt" not in args, args
 assert subprocess.run(["bash", hl], capture_output=True, text=True, env=dict(he, HALOGEN_IMAGE_TAG="0.22.0")).returncode == 1
 r = subprocess.run(["bash", hl, "--check"], capture_output=True, text=True, env=dict(he, HALOGEN_CHECKPOINT="/x.gguf"))
@@ -2028,7 +2037,7 @@ assert labels(h.weight_plan(["gufo"], live={"gufo"})) == [("gufo", "Flash-Next a
 os.remove(h.MODEL_FILE) if had_model is None else open(h.MODEL_FILE, "w").write(had_model)
 open(h.WEIGHTS, "w").write("abliterated\n")  # gufo, the saved engine, on the abliterated build; the sidecar is off
 p1 = h.weight_plan(h.PRUNE_ENGINES)
-assert labels(p1) == [("gufo", "Flash-Next stock UD-Q4_K_XL"), ("gufo", "Flash-Next stock UD-Q5_K_XL"), ("gufo", "Inkling 2 Mini"), ("halogen", "Flash-Next weights"),
+assert labels(p1) == [("gufo", "Flash-Next stock UD-Q4_K_XL"), ("gufo", "Flash-Next stock UD-Q5_K_XL"), ("gufo", "gufo-managed models"), ("halogen", "Flash-Next weights"),
                       ("llamacpp", "Flash-Next abliterated LoRA"), ("osmos", "pack osmos-evo"), ("sidecar", "Ling-3.0-tiny GGUF"), ("strata", "pack unsloth-ud-q4_k_xl")], labels(p1)
 assert all(x[2] != f"{W}/models" for x in p1)  # never the models folder itself (a missing Kyojin folder, a QWEN36_GGUF override)
 assert [x[3] for x in p1] == [1000] * 8 and labels(h.weight_plan(["halogen"], live={"gufo"})) == [("halogen", "Flash-Next weights")] and h.weight_plan(["ciru"], live={"gufo"}) == []
@@ -2036,7 +2045,7 @@ assert next(x[4] for x in p1 if x[1] == "Flash-Next stock UD-Q4_K_XL") == ("gufo
 open(h.WEIGHTS, "w").write("stock\n")
 h.in_use_engines, h.sidecar_pref = (lambda: {"halogen", "strata"}), (lambda: "1")  # Strata reads gufo's Q4 shards and keeps its packs
 p2 = h.weight_plan(h.PRUNE_ENGINES)
-assert labels(p2) == [("gufo", "Flash-Next abliterated"), ("gufo", "Flash-Next stock UD-Q5_K_XL"), ("gufo", "Inkling 2 Mini"), ("halogen", "Flash-Next abliterated .hgn"), ("llamacpp", "Flash-Next abliterated LoRA"), ("osmos", "pack osmos-evo")], labels(p2)
+assert labels(p2) == [("gufo", "Flash-Next abliterated"), ("gufo", "Flash-Next stock UD-Q5_K_XL"), ("gufo", "gufo-managed models"), ("halogen", "Flash-Next abliterated .hgn"), ("llamacpp", "Flash-Next abliterated LoRA"), ("osmos", "pack osmos-evo")], labels(p2)
 # interactive (the numbered fallback here): Enter on nothing deletes nothing, Esc backs out of ./harness config, numbers pick rows,
 # a typo asks again, all (or 0) takes the rest. Menu: 0 everything, 1 halogen .hgn, 2 gufo Q5, 3 gufo abliterated, 4 Inkling, 5 LoRA, 6 osmos
 real_stdin, real_fits, real_menu, real_input = h.sys.stdin, h.fits, h.IN_MENU, builtins.input
@@ -2096,23 +2105,23 @@ assert h.pin_value("STRATA_IMAGE", fl) == od and h.rollback_pins("strata") == {}
 os.environ.clear(); os.environ.update(saved_env)
 # osmos: the tag upgrade-osmos.sh left and the one before; the rollback runs the upgrader on it, then drops PREV (one step)
 od = tempfile.mkdtemp()
-for c in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "1"], ["tag", "v0.1.0"],
-          ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "2"], ["tag", "v0.2.0"]):
+for c in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "1"], ["tag", "v0.30.0"],
+          ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "2"], ["tag", "v0.31.0"]):
     subprocess.run(["git", "-C", od, *c], check=True)
 saved_env = dict(os.environ)
 os.environ.update(OSMOS_DIR=od, PI_CODING_AGENT_DIR=h.AGENT)  # the upgrader writes the same pins file the wizard reads
-subprocess.run(["bash", "-c", f'. "{lib}"; pin_set OSMOS_TAG "" v0.2.0 v0.1.0'], env=pins_env, check=True)
-assert h.rollback_pins("osmos") == {"OSMOS_TAG": ("v0.2.0", "v0.1.0", "")} and h.pin_images("osmos", {}) == (None, None)
+subprocess.run(["bash", "-c", f'. "{lib}"; pin_set OSMOS_TAG "" v0.31.0 v0.30.0'], env=pins_env, check=True)
+assert h.rollback_pins("osmos") == {"OSMOS_TAG": ("v0.31.0", "v0.30.0", "")} and h.pin_images("osmos", {}) == (None, None)
 up = f"{od}.up.sh"  # a stand-in upgrade-osmos.sh that succeeds: checks out the tag, records it as the real one does
-open(up, "w").write(f'git -C "{od}" checkout -q "$1"; . "{lib}"; pin_set OSMOS_TAG "" "$1" v0.2.0\n')
+open(up, "w").write(f'git -C "{od}" checkout -q "$1"; . "{lib}"; pin_set OSMOS_TAG "" "$1" v0.31.0\n')
 real_choose, real_up = h.choose, h.upgrader
 h.choose, h.upgrader = (lambda q, opts, *a, **k: opts[0]), (lambda e: up)
 h.rollback_engine("osmos")
 h.choose, h.upgrader = real_choose, real_up
 pins_txt = open(f"{h.AGENT}/harness-pins").read()
-assert "OSMOS_TAG=v0.1.0\n" in pins_txt and "PREV_OSMOS_TAG" not in pins_txt and h.rollback_pins("osmos") == {}, pins_txt
-subprocess.run(["bash", "-c", f'. "{lib}"; pin_set OSMOS_TAG "" v0.1.0 v0.0.9'], env=pins_env, check=True)
-subprocess.run(["git", "-C", od, "checkout", "-q", "v0.2.0"], check=True)
+assert "OSMOS_TAG=v0.30.0\n" in pins_txt and "PREV_OSMOS_TAG" not in pins_txt and h.rollback_pins("osmos") == {}, pins_txt
+subprocess.run(["bash", "-c", f'. "{lib}"; pin_set OSMOS_TAG "" v0.30.0 v0.29.0'], env=pins_env, check=True)
+subprocess.run(["git", "-C", od, "checkout", "-q", "v0.31.0"], check=True)
 assert h.rollback_pins("osmos") == {}  # checked out by hand since: the saved tags no longer describe it
 os.environ.clear(); os.environ.update(saved_env)
 # ciru: rollback runs start-ciru.sh --install to restore venv/HF rev/tag on disk, aborts without moving pins on failure, and clears update caches
@@ -2615,20 +2624,20 @@ os.remove(f"{h.AGENT}/harness-agent")
 np_out = no_pi_buf.getvalue()
 assert "{ename(" not in np_out and f"gufo: http://127.0.0.1:{h.PROFILES['engines']['gufo']['port']}/v1" in np_out, np_out
 
-# 3. plan_start("osmos", {}) stores the picked non-inkling model id and cmd_setup formats its real size (87 GB)
+# 3. plan_start("osmos", {}) stores the picked non-inkling-mini model id and cmd_setup formats its real size (160 GB)
 saved_pm = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
-open(h.MODEL_FILE, "w").write("flash-next-ud-iq3_xxs\n")
+open(h.MODEL_FILE, "w").write("inkling2-small\n")
 real_sr = h.subprocess.run
 h.subprocess.run = lambda a, **k: types.SimpleNamespace(returncode=1, stdout="")
 plan = h.plan_start("osmos", {}, ask=False)
-assert plan["osmos_pack"] == "flash-next-ud-iq3_xxs", plan
+assert plan["osmos_pack"] == "inkling2-small", plan
 setup_buf = io.StringIO()
 real_cap, real_hw, real_det, real_up = h.capacity, h.hardware, h.detect, h.harness_update_offer
 real_pick, real_sc, real_ag, real_once, real_yn, real_tty = h.pick_engine, h.ask_sidecar, h.ask_agent, h.ask_once, h.ask_yn, h.sys.stdin
 h.detect = lambda: {"hardware": {"ram_gb": 128, "gpu": "amd", "npu": False}, "engines": [], "docker": True, "pi": True}
 h.capacity = lambda: {"fast_gb": 120, "vram_gb": 4, "gpu_name": "Strix Halo", "disk_free_gb": 500}
 h.harness_update_offer = lambda: None; h.ask_sidecar = lambda *a: None; h.ask_agent = lambda r=False: None; h.ask_once = lambda *a: False
-h.pick_engine = lambda *a, **k: ("osmos", {"stop": [], "download": False, "weights": None, "osmos_pack": "flash-next-ud-iq3_xxs"})
+h.pick_engine = lambda *a, **k: ("osmos", {"stop": [], "download": False, "weights": None, "osmos_pack": "inkling2-small"})
 h.sys.stdin = types.SimpleNamespace(isatty=lambda: True)
 answers = iter([False, True])  # Continue? = no goes back to the menus, then yes runs
 h.ask_yn = lambda q, *a, **k: next(answers, True)
@@ -2638,7 +2647,7 @@ with contextlib.redirect_stdout(setup_buf):
 h.subprocess.run, h.capacity, h.detect, h.harness_update_offer, h.ask_sidecar, h.ask_agent, h.ask_once, h.pick_engine, h.ask_yn, h.sys.stdin = (
     real_sr, real_cap, real_det, real_up, real_sc, real_ag, real_once, real_pick, real_yn, real_tty)
 os.remove(h.MODEL_FILE) if saved_pm is None else open(h.MODEL_FILE, "w").write(saved_pm)
-assert "87 GB" in setup_buf.getvalue() and "Inkling 2 Mini" not in setup_buf.getvalue() and "back to the menu" in setup_buf.getvalue(), setup_buf.getvalue()
+assert "160 GB" in setup_buf.getvalue() and "Inkling 2 Mini" not in setup_buf.getvalue() and "back to the menu" in setup_buf.getvalue(), setup_buf.getvalue()
 
 # 3b. cmd_setup with osmos upgrade + osmos_pack runs --build-only upgrade before prepare_start (pack download)
 order = []
@@ -2777,8 +2786,7 @@ open(f"{us_dir}/.pi/agent/sessions/s1/a.jsonl", "w").write(json.dumps({"timestam
 ur = subprocess.run([sys.executable, f"{repo}/scripts/usage-stats.py", "--json"], env=dict(os.environ, HOME=us_dir, PI_CODING_AGENT_DIR=f"{us_dir}/.pi/agent"), capture_output=True, text=True)
 assert ur.returncode == 0 and {"extensions_silent", "tool_calls_per_day"}.issubset(json.loads(ur.stdout)), (ur.returncode, ur.stdout, ur.stderr)
 
-# 7. Hy4-Flash (osmos + Strata) and GLM-5.3-Flash (Kyojin) wiring
-assert h.catalog_id("osmos-hy4-flash") == "hy4-flash"
+# 7. Hy4-Flash (Strata + Maya; osmos deprecated in v0.34.3) and GLM-5.3-Flash (Kyojin) wiring
 assert h.catalog_id("hy4-flash-sq-64") == "hy4-flash-sq64"
 assert h.catalog_id("hy4-flash-sq-128") == "hy4-flash-sq128"
 assert h.catalog_id("glm-5.3-exl3") == "glm-5.3-flash"
@@ -2789,7 +2797,7 @@ r_map = h.PROFILES["routes"]
 h_halo = {"ram_gb": 128, "gpu_name": "AMD Radeon 8060S (Strix Halo)", "gpu_vram_gb": 0, "npu": True}
 h_desk = {"ram_gb": 64, "gpu_name": "NVIDIA RTX 4090", "gpu_vram_gb": 24, "npu": False}
 halo_cap = {"gpu_name": h_halo["gpu_name"]}  # best_engine reads the GPU from cap, not from hw
-assert h.best_engine(r_map["hy4-flash"], h_halo, halo_cap)["engine"] == "osmos"
+assert h.best_engine(r_map["hy4-flash"], h_halo, halo_cap)["engine"] == "strata"
 assert h.best_engine(r_map["hy4-flash"], h_desk)["engine"] == "strata"
 assert h.best_engine(r_map["hy4-flash"], h_desk)["model"] == "hy4-flash-sq64"
 assert h.best_engine(r_map["glm53-flash"], h_halo, halo_cap)["engine"] == "kyojin"
@@ -2893,11 +2901,11 @@ try:
     os.makedirs(ink)
     open(f"{ink}/Inkling-2-Mini-SQ-20.strata.done", "w").close()
     assert h._hw.has_weights("strata", "inkling2-mini") and not h._hw.has_weights("strata", "inkling2-mini-sq15")
-    # Flint on halogen: the launcher's flint-int4/ folder and its five files
-    os.makedirs(f"{sw}/models/flint-int4")
+    # Flint 1.1 on halogen: the launcher's flint-v1.1-int4/ folder and its five files
+    os.makedirs(f"{sw}/models/flint-v1.1-int4")
     assert not h._hw.has_weights("halogen", "flint-q4")
     for i in range(5):
-        open(f"{sw}/models/flint-int4/model-0000{i}.safetensors", "w").close()
+        open(f"{sw}/models/flint-v1.1-int4/model-0000{i}.safetensors", "w").close()
     assert h._hw.has_weights("halogen", "flint-q4")
     # complete shards in HF cache snapshot: detected across strata, gufo, llamacpp
     snap = f"{sw}/hf-hub/models--unsloth--Qwen4-35B-A3B-GGUF/snapshots/abc123/UD-Q4_K_XL"
@@ -2932,7 +2940,7 @@ assert h.common.engine_model_label("gufo", "qwen4-q4") == "Qwen4-35B-A3B, UD-Q4_
 assert h.common.engine_download_gb("gufo", "qwen4-q4") == 40
 assert h.common.engine_model_label("halogen", "qwen4-q4") == "Qwen4-35B-A3B, ht4"
 assert h.common.engine_model_label("halogen", "flint-q4") == "Flint 40B A2.5B, int4"
-assert h.common.engine_download_gb("halogen", "flint-q4") == 23
+assert h.common.engine_download_gb("halogen", "flint-q4") == 25
 # when UD-Q4_K_XL is on disk, osmos/halogen note it cannot be reused; gufo/strata/llamacpp reuse it
 saved_env2 = {k: os.environ.get(k) for k in sw_env}
 try:
@@ -3136,6 +3144,87 @@ try:
     r_mtp = subprocess.run(["bash", os.path.join(h.REPO, "scripts", "update-qwen4-mtp.sh"), mtp_dir],
                            env=env_mtp, capture_output=True, text=True)
     assert "/usr/bin/env python3: No such file or directory" not in r_mtp.stderr, r_mtp.stderr
+
+    # Newly wired models + dropped deprecated osmos packs: launchers, catalog_id, has_weights
+    assert "flash-next-ud-iq3_xxs" not in h.catalog()
+    assert "osmos" not in h.catalog()["deepseek"]["engines"] and "osmos" not in h.catalog()["hy4-flash"]["engines"]
+    assert h.catalog_id("deepseek41") == "deepseek-1214-gufo" and h.catalog_id("deepseek41-q2") == "deepseek-1214-gufo-q2"
+    assert h.catalog_id("nemochonk-nano-95b-a7b-q4") == "mistral-5-nano" and h.catalog_id("qwen4-q8") == "qwen4-q8"
+    assert h.catalog_id("halogen-qwen3.8-27b") == "qwen38-27b" and h.catalog_id("halogen-inkling-2-mini") == "inkling2-mini"
+    assert h.catalog_id("Mistral-5-Nano-Ciru-MASTERCLASS") == "mistral-5-nano" and h.catalog_id("Mistral-5-Nano-Ciru-CROWN") == "mistral-5-nano-crown"
+    assert h.catalog_id("maya-glm-5.3-maya-xs") == "glm-5.3" and h.catalog_id("maya-glm-5.3-ud-iq2_m") == "glm-5.3"
+    assert h.catalog_id("ling-3.2-air-sq-96") == "ling-3.2-air-sq96" and h.catalog_id("mimo-v2.6-exl3") == "mimo-v2.6-flash"
+    assert h.catalog_id("qwen4-35b-a3b-compact") == "qwen4-compact" and h.catalog_id("qwen4-35b-a3b-balanced") == "qwen4-balanced"
+    # gufo-managed models: DeepSeek-1214 (streamed + DSpark + mmproj + -j 1), NemoChonk-Nano (MTP + mmproj), Qwen4 Q8 (DFlash2 + mmproj)
+    gd_new = os.path.join(hw_tmp, "gufo-new")
+    os.makedirs(os.path.join(gd_new, "deepseek41"), exist_ok=True)
+    open(os.path.join(gd_new, "deepseek41", "DeepSeek-V4.1-Flash-1214-DSpark-draft-Q2K-Q4K.gguf"), "wb").write(b"x")
+    open(os.path.join(gd_new, "deepseek41", "mmproj-BF16.gguf"), "wb").write(b"x")
+    os.makedirs(os.path.join(gd_new, "nemochonk-nano-95b-a7b-q4"), exist_ok=True)
+    open(os.path.join(gd_new, "nemochonk-nano-95b-a7b-q4", "mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf"), "wb").write(b"x")
+    open(os.path.join(gd_new, "nemochonk-nano-95b-a7b-q4", "mmproj-BF16.gguf"), "wb").write(b"x")
+    fake_gbin = os.path.join(hw_tmp, "gbin")
+    os.makedirs(fake_gbin, exist_ok=True)
+    open(os.path.join(fake_gbin, "docker"), "w").write('#!/bin/sh\n[ "$1" = ps ] || echo "$*"\n')
+    os.chmod(os.path.join(fake_gbin, "docker"), 0o755)
+    g_env = dict(os.environ, GUFO_MODELS_DIR=gd_new, GUFO_CTX="65536", PATH=fake_gbin + ":" + os.environ["PATH"])
+    g_ds = subprocess.run(["bash", os.path.join(h.REPO, "server", "start-gufo-flashnext.sh")],
+                          env=dict(g_env, GUFO_FAMILY="deepseek-1214-gufo"), capture_output=True, text=True).stdout
+    assert "-m deepseek41" in g_ds and "--stream-experts" in g_ds and "--speculative dspark" in g_ds and "-j 1" in g_ds and "--mmproj /models/deepseek41/mmproj-BF16.gguf" in g_ds, g_ds
+    g_m5 = subprocess.run(["bash", os.path.join(h.REPO, "server", "start-gufo-flashnext.sh")],
+                          env=dict(g_env, GUFO_FAMILY="mistral-5-nano"), capture_output=True, text=True).stdout
+    assert "-m nemochonk-nano-95b-a7b-q4" in g_m5 and "--speculative mtp" in g_m5 and "--mmproj /models/nemochonk-nano-95b-a7b-q4/mmproj-BF16.gguf" in g_m5, g_m5
+    # halogen Qwen3.8-27B and Inkling 2 Mini preview
+    h27_dir = os.path.join(hw_tmp, "hal27"); os.makedirs(h27_dir, exist_ok=True)
+    open(os.path.join(h27_dir, "qwen38-27b-ht4.hgn"), "wb").write(b"x")
+    open(os.path.join(h27_dir, "qwen38-27b-vision.hgn"), "wb").write(b"x")
+    h27_out = subprocess.run(["bash", os.path.join(h.REPO, "server", "start-halogen.sh")],
+                             env=dict(os.environ, HALOGEN_FAMILY="qwen38-27b", HALOGEN_27B_DIR=h27_dir, PATH=fake_gbin + ":" + os.environ["PATH"]),
+                             capture_output=True, text=True).stdout
+    assert "HALOGEN_CHECKPOINT=/models/qwen38-27b-ht4.hgn" in h27_out and "HALOGEN_VISION_TOWER=1" in h27_out, h27_out
+    hink_dir = os.path.join(hw_tmp, "halink"); os.makedirs(hink_dir, exist_ok=True)
+    for fn in ("inkling2-mini.hgn", "inkling2-mini-mtp.hgn", "inkling2-mini-mtp-vmap.bin", "inkling2-mini-vision.hgn"):
+        open(os.path.join(hink_dir, fn), "wb").write(b"x")
+    hink_out = subprocess.run(["bash", os.path.join(h.REPO, "server", "start-halogen.sh")],
+                              env=dict(os.environ, HALOGEN_FAMILY="inkling2-mini", HALOGEN_INKLING_DIR=hink_dir, PATH=fake_gbin + ":" + os.environ["PATH"]),
+                              capture_output=True, text=True).stdout
+    assert "0.20.7-inkling-preview@sha256:89fea1e2" in hink_out and "HALOGEN_VISION_TOWER=1" in hink_out, hink_out
+    # Kyojin multi-model dispatch (Flash-Next -> qwen, MiMo -> mimo)
+    for kfam, kdir, kmod in (("flash-next", "qwen38-flash-next-exl3", "qwen"), ("mimo-v2.6-flash", "mimo-v2.6-flash", "mimo")):
+        kp = os.path.join(hw_tmp, "ky", kdir); os.makedirs(kp, exist_ok=True)
+        open(os.path.join(kp, "config.json"), "w").write("{}")
+        open(os.path.join(kp, "model.safetensors.index.json"), "w").write('{"weight_map":{"a":"w.safetensors"}}')
+        open(os.path.join(kp, "w.safetensors"), "wb").write(b"x")
+        ko = subprocess.run(["bash", os.path.join(h.REPO, "server", "start-kyojin.sh")],
+                            env=dict(os.environ, KYOJIN_FAMILY=kfam, KYOJIN_MODELS=os.path.join(hw_tmp, "ky"), KYOJIN_CACHE_DIR=os.path.join(hw_tmp, "kc"), PATH=fake_gbin + ":" + os.environ["PATH"]),
+                            capture_output=True, text=True).stdout
+        assert f"KYOJIN_MODEL={kmod}" in ko and f"-v {kp}:/models:ro" in ko, ko
+    # CIRU Mistral 5 Nano MASTERCLASS & CROWN
+    cm5_dir = os.path.join(hw_tmp, "ciru_m5")
+    for fam, pkg, files, preset in (
+        ("mistral-5-nano", "Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS", ("nemochonk-base.safetensors", "nemochonk-masterclass-v2-dense.safetensors", "nemochonk-mx.safetensors", "nemochonk-phead128k-g4.safetensors", "nemochonk-vision.safetensors"), "masterclass-dsa-mtp2-1m-c8"),
+        ("mistral-5-nano-crown", "Mistral-5-Nano-95B-A7B-Ciru-CROWN", ("nemochonk-base.safetensors", "nemochonk-crown-dense.safetensors", "nemochonk-mx.safetensors", "nemochonk-blk40-g4.safetensors", "nemochonk-phead128k-g4.safetensors", "nemochonk-vision.safetensors"), "crown-dsa-mtp2-1m-c8"),
+    ):
+        mp = os.path.join(cm5_dir, pkg, "parameter"); os.makedirs(mp, exist_ok=True)
+        open(os.path.join(cm5_dir, pkg, "model.json"), "w").write("{}")
+        for fn in files:
+            open(os.path.join(mp, fn), "wb").write(b"x")
+        lv = os.path.join(hw_tmp, "lv5"); os.makedirs(os.path.join(lv, "bin"), exist_ok=True)
+        open(os.path.join(lv, "bin", "loom-serve"), "w").write('#!/bin/sh\necho "$*"\n')
+        os.chmod(os.path.join(lv, "bin", "loom-serve"), 0o755)
+        co = subprocess.run(["bash", os.path.join(h.REPO, "server", "start-ciru.sh")],
+                            env=dict(os.environ, CIRU_FAMILY=fam, CIRU_MODELS=cm5_dir, CIRU_LOOM_VENV=lv),
+                            capture_output=True, text=True).stdout
+        assert f"--preset={preset}" in co and "--model=./model.json" in co, co
+    # strix-llama.cpp Qwen3.8-27B
+    l27 = os.path.join(hw_tmp, "LLMBench", "models", "qwen38-27b"); os.makedirs(l27, exist_ok=True)
+    open(os.path.join(l27, "Qwen3.8-27B-UD-Q4_K_XL.gguf"), "wb").write(b"x")
+    open(os.path.join(l27, "Qwen3.8-27B-DFlash2-Q4_K_M.gguf"), "wb").write(b"x")
+    open(os.path.join(l27, "mmproj-BF16.gguf"), "wb").write(b"x")
+    l27_out = subprocess.run(["bash", os.path.join(h.REPO, "server", "start-qwen36.sh")],
+                             env=dict(os.environ, LLAMACPP_FAMILY="qwen38-27b", HOME=hw_tmp, QWEN36_GGUF="", PATH=fake_gbin + ":" + os.environ["PATH"]),
+                             capture_output=True, text=True).stdout
+    assert "-m /models/Qwen3.8-27B-UD-Q4_K_XL.gguf --alias qwen3.8-27b" in l27_out and "--spec-type dflash" in l27_out and "-mm /models/mmproj-BF16.gguf" in l27_out, l27_out
 finally:
     shutil.rmtree(hw_tmp, ignore_errors=True)
 print("ok: audit regression checks")

@@ -22,6 +22,8 @@ DEFAULT_LOOM_VERSION=0.3.0
 DEFAULT_QWEN4_REV=4a1c17d9dc1abdb8dfab3c21a995ac3c4a4dcf12
 DEFAULT_CROWN_REV=a03f6caff59baa9383578cf8fdc6f760dc9409a4
 DEFAULT_ULTRA_REV=002ba3a5f30a005f9593dc684dfde2412f4fc68f
+DEFAULT_M5N_REV=94fa47376656c785587e147fdfe5fa96195c3417
+DEFAULT_M5N_CROWN_REV=0c0145a9626902454a06b4b7e601c9599814c706
 SCRIPT_DIR=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 . "$SCRIPT_DIR/../scripts/lib-pins.sh"
 TAG="${CIRU_TAG:-$(pin_value CIRU_TAG "$DEFAULT_TAG")}"
@@ -39,7 +41,7 @@ DRAFT=$MODELS/Inkling-2-Mini-DFlash2
 PORT=${CIRU_PORT:-18753}
 REPO=https://github.com/ciru-ai/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151.git
 # third-party repos, pinned to the commits installed and measured here (2026-11-28 / 11-24): a later push must not change what runs
-HF_REPO=jcbtc/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151 HF_REV=${CIRU_HF_REV:-48e65d56df9dcddd0de4b8500b67dfe81fe664b3} NAME=ciru-inkling-2-mini BUNDLED= LOOM= GGUF= MTP= PRESET=
+HF_REPO=jcbtc/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151 HF_REV=${CIRU_HF_REV:-48e65d56df9dcddd0de4b8500b67dfe81fe664b3} NAME=ciru-inkling-2-mini BUNDLED= LOOM= GGUF= MTP= MMPROJ= PRESET=
 DRAFT_REPO=incoai/Inkling-2-Mini-DFlash2 DRAFT_REV=${CIRU_DRAFT_REV:-4f9088ea66c21f2b99ed657d1941c306b03e84d2}
 FAMILY=${CIRU_FAMILY:-$(cat "$PI_DIR/harness-model" 2>/dev/null)}
 case "$FAMILY" in
@@ -65,11 +67,26 @@ case "$FAMILY" in
         64gb)        [ "$FAMILY" != qwen4-crown ] && DEF_PRESET=vision-dflash-64gb ;;
       esac
     fi
-    SERVE=$MODEL MTP='parameter/mtp-foundry-g4.gguf parameter/dflash2-qwen4-q4_k.gguf' PRESET=${CIRU_LOOM_PRESET:-$DEF_PRESET} LOOM=1 ;;
+    SERVE=$MODEL MTP='parameter/mtp-foundry-g4.gguf parameter/dflash2-qwen4-q4_k.gguf' MMPROJ=parameter/mmproj-Qwen4-35B-A3B-BF16.gguf PRESET=${CIRU_LOOM_PRESET:-$DEF_PRESET} LOOM=1 ;;
   qwen4-ultra)  # CiruHaloUltra Q8_0 on hrx-loom 0.3.0 (59.1 GB target + 2.0 GB MTP-3 draft + 0.9 GB vision)
     HF_REPO=ciruai/Qwen4-35B-A3B-CiruHaloUltra HF_REV="${CIRU_HF_REV:-$(pin_value CIRU_ULTRA_REV "$DEFAULT_ULTRA_REV")}"  # 2026-12-14
     MODEL=$MODELS/Qwen4-35B-A3B-CiruHaloUltra
-    SERVE=$MODEL GGUF=parameter/Qwen4-35B-A3B-CiruHaloUltra.gguf MTP=parameter/mtp-Qwen4-35B-A3B-Q8_0.gguf LOOM=1 ;;
+    SERVE=$MODEL GGUF=parameter/Qwen4-35B-A3B-CiruHaloUltra.gguf MTP=parameter/mtp-Qwen4-35B-A3B-Q8_0.gguf MMPROJ=parameter/mmproj-Qwen4-35B-A3B-BF16.gguf LOOM=1 ;;
+  mistral-5-nano|mistral-5-nano-crown)  # Mistral 5 Nano 95B-A7B Ciru MASTERCLASS (~58 GB) or CROWN (~59 GB) on hrx-loom 0.3.0
+    if [ "$FAMILY" = mistral-5-nano-crown ]; then
+      HF_REPO=ciruai/Mistral-5-Nano-95B-A7B-Ciru-CROWN HF_REV="${CIRU_HF_REV:-$(pin_value CIRU_M5N_CROWN_REV "$DEFAULT_M5N_CROWN_REV")}"
+      MODEL=$MODELS/Mistral-5-Nano-95B-A7B-Ciru-CROWN
+      GGUF='parameter/nemochonk-base.safetensors parameter/nemochonk-crown-dense.safetensors parameter/nemochonk-mx.safetensors'
+      MTP='parameter/nemochonk-blk40-g4.safetensors parameter/nemochonk-phead128k-g4.safetensors'
+      DEF_PRESET=crown-dsa-mtp2-1m-c8
+    else
+      HF_REPO=ciruai/Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS HF_REV="${CIRU_HF_REV:-$(pin_value CIRU_M5N_REV "$DEFAULT_M5N_REV")}"
+      MODEL=$MODELS/Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS
+      GGUF='parameter/nemochonk-base.safetensors parameter/nemochonk-masterclass-v2-dense.safetensors parameter/nemochonk-mx.safetensors'
+      MTP=parameter/nemochonk-phead128k-g4.safetensors
+      DEF_PRESET=masterclass-dsa-mtp2-1m-c8
+    fi
+    SERVE=$MODEL MMPROJ=parameter/nemochonk-vision.safetensors PRESET=${CIRU_LOOM_PRESET:-$DEF_PRESET} LOOM=1 ;;
 esac
 
 missing() {  # one path a line; exit 1 when any
@@ -77,7 +94,7 @@ missing() {  # one path a line; exit 1 when any
   if [ -n "$LOOM" ]; then
     [ -x "$LOOM_VENV/bin/loom-serve" ] || m+=("$LOOM_VENV/bin/loom-serve")
     [ -f "$MODEL/model.json" ] || m+=("$MODEL/model.json")
-    for f in $GGUF $MTP parameter/mmproj-Qwen4-35B-A3B-BF16.gguf; do [ -s "$MODEL/$f" ] || m+=("$MODEL/$f"); done  # GGUF: one file or the shards
+    for f in $GGUF $MTP $MMPROJ; do [ -s "$MODEL/$f" ] || m+=("$MODEL/$f"); done  # GGUF: one file or the shards
     [ ${#m[@]} -eq 0 ] || { printf '%s\n' "${m[@]}"; return 1; }
     return 0
   fi

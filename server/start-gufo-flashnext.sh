@@ -52,11 +52,18 @@ elif [ "$FAMILY" = qwen4-q4 ] || [ "$FAMILY" = qwen4 ]; then
   fi
   [ "${1:-}" = --print-model ] && { echo "$MDIR/$MODEL_REL"; exit 0; }
   NAME=qwen4-q4; QWEN4=1; SPEC=()
-elif [ "$FAMILY" = inkling2-mini ]; then
-  # Inkling 2 Mini (gufo 0.37.0+): `gufo model install inkling-2-mini` fetches Unsloth's UD-Q4_K_XL, its DFlash2 drafter (0.40.0+ replaced DSpark) and
-  # the vision projector into MDIR, pinned and SHA-256 checked by gufo, and the server finds them by that id. Not measured here.
-  MDIR="${GUFO_MODELS_DIR:-$(dirname "$ENGINE_DIR")/gufo-models}"; MODEL_REL=inkling-2-mini; NAME=inkling-2-mini; SPEC=()
-  INKLING=1
+elif [ "$FAMILY" = inkling2-mini ] || [ "$FAMILY" = deepseek-1214-gufo ] || [ "$FAMILY" = deepseek-1214-gufo-q2 ] || [ "$FAMILY" = deepseek-1214-gufo-q4 ] || [ "$FAMILY" = mistral-5-nano ] || [ "$FAMILY" = qwen4-q8 ]; then
+  # gufo-managed models (`gufo model install <id>` fetches pinned, SHA-256 checked weights + sidecars into MDIR).
+  MDIR="${GUFO_MODELS_DIR:-$(dirname "$ENGINE_DIR")/gufo-models}"
+  case "$FAMILY" in
+    inkling2-mini)        GUFO_ID=inkling-2-mini;             NAME=inkling-2-mini;             MANAGED_KIND=inkling ;;
+    deepseek-1214-gufo)   GUFO_ID=deepseek41;                 NAME=deepseek41;                 MANAGED_KIND=deepseek ;;
+    deepseek-1214-gufo-q2) GUFO_ID=deepseek41-q2;             NAME=deepseek41-q2;              MANAGED_KIND=deepseek ;;
+    deepseek-1214-gufo-q4) GUFO_ID=deepseek41-q4;             NAME=deepseek41-q4;              MANAGED_KIND=deepseek ;;
+    mistral-5-nano)       GUFO_ID=nemochonk-nano-95b-a7b-q4;  NAME=nemochonk-nano-95b-a7b-q4;  MANAGED_KIND=nemochonk ;;
+    qwen4-q8)             GUFO_ID=qwen4-35b-a3b-q8;           NAME=qwen4-q8;                   MANAGED_KIND=qwen4q8 ;;
+  esac
+  MODEL_REL=$GUFO_ID; SPEC=(); GUFO_MANAGED=1
   [ "${1:-}" = --print-model ] && { echo "$MDIR"; exit 0; }
 else
 # default target: the wizard's saved answer (stock|abliterated); GUFO_WEIGHTS overrides it, GUFO_MODEL
@@ -104,21 +111,47 @@ DEFAULT_DIGEST=sha256:c8700c98daa1d75c2b3a719f08ef2a56f827a84e43d633d6c8288b3e6d
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../scripts/lib-pins.sh"
 GUFO_IMAGE_SET=${GUFO_IMAGE:+1}
 GUFO_IMAGE=${GUFO_IMAGE:-ghcr.io/gufo-org/toolboxes/gufo-runtime@$(pin_value GUFO_DIGEST "$DEFAULT_DIGEST")}
-if [ "${INKLING:-}" = 1 ]; then
+if [ "${GUFO_MANAGED:-}" = 1 ]; then
   gufo_in() { docker run --rm -i -u "$(id -u):$(id -g)" -v "$MDIR":/models -e GUFO_MODELS_DIR=/models "$GUFO_IMAGE" gufo "$@"; }
   if [ "${1:-}" = --check ]; then  # gufo's own list says whether every required and default file is in MDIR
     [ -d "$MDIR" ] && gufo_in model list --json 2>/dev/null | python3 -c 'import json,sys
-m = next((m for m in json.load(sys.stdin)["models"] if m["id"] == "inkling-2-mini"), None)
-sys.exit(0 if m and all(c["installed"] for c in m["components"] if c["install"] in ("required", "default")) else 1)' && exit 0
-    echo "gufo's Inkling 2 Mini is not (all) in $MDIR - get it: $0 --install" >&2; exit 1
+want = sys.argv[1]
+m = next((m for m in json.load(sys.stdin)["models"] if m["id"] == want), None)
+sys.exit(0 if m and all(c["installed"] for c in m["components"] if c["install"] in ("required", "default")) else 1)' "$GUFO_ID" && exit 0
+    echo "gufo's $GUFO_ID is not (all) in $MDIR - get it: GUFO_FAMILY=$FAMILY $0 --install" >&2; exit 1
   fi
   [ "${1:-}" = --install ] && {
-    V=$(pin_value GUFO_VERSION "$DEFAULT_VERSION"); NEED=$(python3 "$(dirname "$0")/../setup/harness.py" model-info inkling2-mini gufo_min 2>/dev/null)
+    V=$(pin_value GUFO_VERSION "$DEFAULT_VERSION"); NEED=$(python3 "$(dirname "$0")/../setup/harness.py" model-info "$FAMILY" gufo_min 2>/dev/null)
     if [ -z "${GUFO_IMAGE_SET:-}" ] && [ -n "$NEED" ] && [ "$(printf '%s\n%s\n' "$NEED" "$V" | sort -V | head -1)" != "$NEED" ]; then
-      echo "gufo $V cannot load inkling2-mini: it needs gufo $NEED or newer - scripts/upgrade-gufo.sh" >&2; exit 1
+      echo "gufo $V cannot load $FAMILY: it needs gufo $NEED or newer - scripts/upgrade-gufo.sh" >&2; exit 1
     fi
-    mkdir -p "$MDIR" && gufo_in model install inkling-2-mini; exit
+    mkdir -p "$MDIR" && gufo_in model install "$GUFO_ID"; exit
   }
+  # discover sidecars (drafter + vision projector) installed by `gufo model install` under MDIR/$GUFO_ID
+  find_gufo_sidecar() {
+    local sub="$MDIR/$GUFO_ID" f
+    [ -d "$sub" ] || return 1
+    f=$(find "$sub" -maxdepth 2 -type f -iname "$1" 2>/dev/null | head -n1)
+    [ -n "$f" ] && echo "/models/${f#"$MDIR"/}"
+  }
+  case "$MANAGED_KIND" in
+    deepseek)
+      SPEC+=(--stream-experts --expert-cache-bytes "${GUFO_EXPERT_CACHE_BYTES:-98784247808}")
+      DSPARK_PATH=$(find_gufo_sidecar '*dspark*.gguf' || true)
+      [ -n "$DSPARK_PATH" ] && SPEC+=(--speculative dspark --dspark-model "$DSPARK_PATH")
+      MMPROJ_PATH=$(find_gufo_sidecar 'mmproj*.gguf' || true)
+      [ -n "$MMPROJ_PATH" ] && SPEC+=(--mmproj "$MMPROJ_PATH") ;;
+    nemochonk)
+      MTP_PATH=$(find_gufo_sidecar '*mtp*.gguf' || true)
+      [ -n "$MTP_PATH" ] && SPEC+=(--speculative mtp --mtp-model "$MTP_PATH")
+      MMPROJ_PATH=$(find_gufo_sidecar 'mmproj*.gguf' || true)
+      [ -n "$MMPROJ_PATH" ] && SPEC+=(--mmproj "$MMPROJ_PATH") ;;
+    qwen4q8)
+      DF_PATH=$(find_gufo_sidecar '*dflash*.gguf' || true)
+      [ -n "$DF_PATH" ] && SPEC+=(--speculative dflash2 --dflash-model "$DF_PATH")
+      MMPROJ_PATH=$(find_gufo_sidecar 'mmproj*.gguf' || true)
+      [ -n "$MMPROJ_PATH" ] && SPEC+=(--mmproj "$MMPROJ_PATH") ;;
+  esac
 elif [ "${QWEN4:-}" = 1 ]; then
   # 2026-12-07: Qwen's updated MTP (shard 1 blk.40 + sidecar). Older copies: unsloth's MTP/graft_mtp.py patches shard 1 in place
   Q4_REPO=unsloth/Qwen4-35B-A3B-GGUF Q4_REV=252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c
@@ -157,7 +190,7 @@ elif [ "${QWEN4:-}" = 1 ]; then
   fi
 fi
 [ "${1:-}" = --check ] && exit 0  # upgrade-gufo.sh's preflight: every file above is on disk (each missing one exits 1, named)
-if [ "${INKLING:-}" = 1 ] || [ "${QWEN4:-}" = 1 ]; then
+if [ "${GUFO_MANAGED:-}" = 1 ] || [ "${QWEN4:-}" = 1 ]; then
   MIN_ID=$FAMILY; [ "$MIN_ID" = qwen4 ] && MIN_ID=qwen4-q4
   # the pinned gufo, unless GUFO_IMAGE names another one (upgrade-gufo.sh trying a newer tag)
   V=$(pin_value GUFO_VERSION "$DEFAULT_VERSION"); NEED=$(python3 "$(dirname "$0")/../setup/harness.py" model-info "$MIN_ID" gufo_min 2>/dev/null)
@@ -169,8 +202,8 @@ fi
 # physics as halogen applies. recover mild fragmentation, fail fast otherwise.
 # ctx: GUFO_CTX, else what this hardware's spare memory buys for the quant (config/profiles.json ctx_tiers; 262144 = the model's
 # maximum, measured on the 124 GB box with UD-Q4_K_XL x 2 sessions), else 262144 (27B: its KV is f16 but llama.cpp runs it at 262144 here)
-if [ "${INKLING:-}" = 1 ]; then DEFCTX=1048576  # the model's native window; gufo maps its state only as a conversation grows
-elif [ -n "${GUFO_CTX:-}" ] || [ "${NAME#qwen3.8-27b}" != "$NAME" ] || [ "${QWEN4:-}" = 1 ]; then DEFCTX=262144
+if [ "${MANAGED_KIND:-}" = inkling ]; then DEFCTX=1048576  # the model's native window; gufo maps its state only as a conversation grows
+elif [ -n "${GUFO_CTX:-}" ] || [ "${NAME#qwen3.8-27b}" != "$NAME" ] || [ "${QWEN4:-}" = 1 ] || [ "${GUFO_MANAGED:-}" = 1 ]; then DEFCTX=262144
 else DEFCTX=$(python3 "$(dirname "$0")/../setup/harness.py" ctx-info "$([ "$WEIGHTS" = abliterated ] && echo UD-Q4_K_XL || echo "$QUANT")" 2>/dev/null || echo 262144); fi
 CTX="${GUFO_CTX:-$DEFCTX}"
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../scripts/lib-docker.sh"  # contig_units, as start-halogen.sh checks it
@@ -183,9 +216,10 @@ if [ "$CTX" -gt 65536 ] && [ -n "$O9" ] && [ "$O9" -lt "$MIN_UNITS" ]; then
     exit 1
   fi
 fi
-# sessions: GUFO_SESSIONS, else 4 for Qwen4 on >=96 GiB RAM+carve-out (each session reserves KV), else 2
+# sessions: GUFO_SESSIONS, else 1 for streamed DeepSeek, 4 for Qwen4 on >=96 GiB RAM+carve-out (each session reserves KV), else 2
 MEM_GIB=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import hw; print(hw.mem_gb(hw.hardware()))' "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../setup" 2>/dev/null || awk '/MemTotal:/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)
 DEF_SESS=2
+[ "${MANAGED_KIND:-}" = deepseek ] && DEF_SESS=1
 [ "${QWEN4:-}" = 1 ] && [ "${MEM_GIB:-0}" -ge 96 ] && DEF_SESS=4
 SESSIONS="${GUFO_SESSIONS:-$DEF_SESS}"
 PORT=${GUFO_PORT:-8080}  # not plain PORT: an exported PORT=3000 from web work would move gufo off the port the harness waits on
@@ -194,11 +228,11 @@ exec docker run --rm -i \
   --device /dev/kfd --device /dev/dri \
   --group-add "${RENDER_GID:-44}" --group-add "${VIDEO_GID:-99}" \
   --security-opt seccomp=unconfined --ipc=host --ulimit memlock=-1:-1 \
-  -v "$MDIR":/models:ro ${INKLING:+-e GUFO_MODELS_DIR=/models} \
+  -v "$MDIR":/models:ro ${GUFO_MANAGED:+-e GUFO_MODELS_DIR=/models} \
   -p 127.0.0.1:$PORT:$PORT \
   "$GUFO_IMAGE" \
   gufo serve llm \
-    -m "$([ "${INKLING:-}" = 1 ] || echo /models/)$MODEL_REL" \
+    -m "$([ "${GUFO_MANAGED:-}" = 1 ] || echo /models/)$MODEL_REL" \
     --served-model-name "$NAME" \
     "${SPEC[@]}" \
     --think auto \

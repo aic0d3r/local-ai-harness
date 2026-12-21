@@ -1,14 +1,32 @@
 #!/usr/bin/env bash
-# Kyojin (Yamz-Labs/kyojin, ghcr.io/yamz-labs/kyojin-glm) serving GLM-5.3-Flash-EXL3 on :8092 by default.
-# Prebuilt container targets AMD Strix Halo (gfx1151 ROCm, 128 GB); ~100 GB EXL3 weights + ~3 GB image download (~11 GB on disk).
+# Kyojin (Yamz-Labs/kyojin, ghcr.io/yamz-labs/kyojin-glm) serving GLM-5.3-Flash, Qwen3.8-Flash-Next, or MiMo-V2.6-Flash (EXL3) on :8092.
+# Prebuilt container targets AMD Strix Halo (gfx1151 ROCm, 128 GB); ~95-105 GB EXL3 weights + ~3 GB image download (~11 GB on disk).
 # First start compiles HIP/Triton kernels (~4 min) into KYOJIN_CACHE_DIR (~/.cache/kyojin) and reuses them on later starts.
 set -u
 REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 AGENT="${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}"
 SAVED_MODELS=$(cat "$AGENT/harness-models-dir" 2>/dev/null || true)
 BASE="${KYOJIN_MODELS:-${SAVED_MODELS:-$([ -d "$HOME/LLMBench/models" ] && echo "$HOME/LLMBench/models" || echo "$HOME/models")}}"
-MDIR="${KYOJIN_MODEL_DIR:-$BASE/glm-5.3-flash}"
-HF_REPO="${KYOJIN_HF_REPO:-yamz-labs/GLM-5.3-Flash-EXL3-Yamz}"
+FAMILY="${KYOJIN_FAMILY:-$(cat "$AGENT/harness-model" 2>/dev/null || true)}"
+case "$FAMILY" in
+  flash-next)
+    KMODEL="${KYOJIN_MODEL:-qwen}"
+    DEF_DIR="$BASE/qwen38-flash-next-exl3"
+    DEF_REPO="yamz-labs/Qwen3.8-Flash-Next-EXL3-Yamz"
+    PACK_GB=96; LABEL="Qwen3.8-Flash-Next" ;;
+  mimo-v2.6-flash)
+    KMODEL="${KYOJIN_MODEL:-mimo}"
+    DEF_DIR="$BASE/mimo-v2.6-flash"
+    DEF_REPO="yamz-labs/MiMo-V2.6-Flash-MOPD-EXL3-Yamz"
+    PACK_GB=105; LABEL="MiMo-V2.6-Flash" ;;
+  *)
+    KMODEL="${KYOJIN_MODEL:-glm}"
+    DEF_DIR="$BASE/glm-5.3-flash"
+    DEF_REPO="yamz-labs/GLM-5.3-Flash-EXL3-Yamz"
+    PACK_GB=101; LABEL="GLM-5.3-Flash" ;;
+esac
+MDIR="${KYOJIN_MODEL_DIR:-$DEF_DIR}"
+HF_REPO="${KYOJIN_HF_REPO:-$DEF_REPO}"
 
 DEFAULT_VERSION=1.9.3
 DEFAULT_DIGEST=sha256:a2803c6a4410be6538f07217772da55e5fe0c14a057ae9cde6f38faea76df7ac
@@ -43,7 +61,7 @@ PY
 
 if [ "${1:-}" = --check ]; then
   check_pack && exit 0
-  echo "Kyojin GLM-5.3-Flash pack not found or incomplete in $MDIR - get it: $0 --install" >&2
+  echo "Kyojin $LABEL pack not found or incomplete in $MDIR - get it: $0 --install" >&2
   exit 1
 fi
 
@@ -54,9 +72,9 @@ space_ok() {
   avail=$(free_gb "$MDIR")
   have=$(du -sBG "$MDIR" 2>/dev/null | cut -f1 | tr -dc '0-9')
   docker image inspect "$KYOJIN_IMAGE" >/dev/null 2>&1 && img=0
-  need=$((101 + img + 4 - ${have:-0}))
+  need=$((PACK_GB + img + 4 - ${have:-0}))
   [ "${avail:-999}" -ge "$need" ] && return 0
-  echo "only ${avail} GB free in $MDIR - GLM-5.3-Flash + Kyojin still need ~${need} GB there; free $((need - avail)) GB, or put it on a bigger disk: KYOJIN_MODELS=/path/to/dir ./setup.sh" >&2
+  echo "only ${avail} GB free in $MDIR - $LABEL + Kyojin still need ~${need} GB there; free $((need - avail)) GB, or put it on a bigger disk: KYOJIN_MODELS=/path/to/dir ./setup.sh" >&2
   return 1
 }
 
@@ -66,7 +84,7 @@ if [ "${1:-}" = --install ]; then
   space_ok || exit 1
   hf_bin || exit 1
   mkdir -p "$MDIR"
-  echo "  downloading $HF_REPO (~100 GB, resumable) into $MDIR ..."
+  echo "  downloading $HF_REPO (~${PACK_GB} GB, resumable) into $MDIR ..."
   hf_dl "$HF_REPO" --local-dir "$MDIR" || { echo "download failed/incomplete - re-run to resume" >&2; exit 1; }
   check_pack || { echo "download incomplete (missing shards) - re-run to resume" >&2; exit 1; }
   hf_verify "$HF_REPO" main "$MDIR" || exit 1
@@ -78,7 +96,7 @@ if [ "${1:-}" = --install ]; then
 fi
 
 check_pack || {
-  echo "Kyojin GLM-5.3-Flash pack not found or incomplete in $MDIR - get it: $0 --install" >&2
+  echo "Kyojin $LABEL pack not found or incomplete in $MDIR - get it: $0 --install" >&2
   exit 1
 }
 
@@ -96,7 +114,7 @@ exec docker run --rm -i \
   -v "$CACHE_DIR":/root/.cache \
   -e PORT="$PORT" \
   -e CONTEXT="$CTX" \
-  -e KYOJIN_MODEL=glm \
+  -e KYOJIN_MODEL="$KMODEL" \
   -e KYOJIN_DOWNLOAD=0 \
   ${KYOJIN_MODEL_ID:+-e "KYOJIN_MODEL_ID=$KYOJIN_MODEL_ID"} \
   -p "127.0.0.1:$PORT:$PORT" \

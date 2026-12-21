@@ -54,6 +54,8 @@ elif [ "$FAMILY" = ornith-q4 ]; then
   GGUF_NAME=Ornith-1.5-35B-Q4_K_M.gguf MDIR=ornith-1.5-35b-a3b SDIR="ornith-1.5-35b-a3b-Q4_K_M ornith" DEF_NAME=ornith-q4 HF_REPO=ornith-ai/Ornith-1.5-35B-A3B-GGUF HF_REV=12393612fd4f730ff5aadc23e9b8f9648aa49ceb
 elif [ "$FAMILY" = flint-q4 ]; then
   GGUF_NAME=Flint-Q4_K_M.gguf MDIR=flint-40b-a2.5b SDIR= DEF_NAME=flint-q4 HF_REPO=ggml-org/Flint-GGUF HF_REV=b6763353f6f47bb4ae94f9f57d2d36906d2e4543 NO_MTP=1
+elif [ "$FAMILY" = qwen38-27b ]; then
+  GGUF_NAME=Qwen3.8-27B-UD-Q4_K_XL.gguf MDIR=qwen38-27b SDIR= DEF_NAME=qwen38-27b HF_REPO=unsloth/Qwen3.8-27B-GGUF NO_MTP=1
 else
   GGUF_NAME=Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf MDIR=qwen36-35b-a3b SDIR="qwen36-UD-Q4_K_XL qwen36" DEF_NAME=qwen36-q4 HF_REPO=unsloth/Qwen3.6-35B-A3B-GGUF
 fi
@@ -107,6 +109,12 @@ else
       [ -f "$ABL" ] || { echo "abliterated Qwen4 missing: $ABL - get it: scripts/download-abliterated.sh llamacpp   (or run stock: LLAMACPP_WEIGHTS=stock $0)" >&2; exit 1; }
       GGUF=$ABL; GGUF_NAME=${GGUF#"$MOUNT"/}
     fi
+  fi
+  if [ "$FAMILY" = qwen38-27b ]; then
+    NAME=${QWEN36_NAME:-qwen3.8-27b}
+    CTX=${QWEN36_CTX:-262144}
+    [ -f "$MOUNT/Qwen3.8-27B-DFlash2-Q4_K_M.gguf" ] && SPEC_ARGS=(-md /models/Qwen3.8-27B-DFlash2-Q4_K_M.gguf --spec-type dflash --spec-draft-n-max "${QWEN36_SPEC:-4}")
+    [ "${QWEN27_MMPROJ:-$([ "$(cat "$AGENT_DIR/harness-vision" 2>/dev/null)" = 0 ] && echo 0 || echo 1)}" = 1 ] && [ -f "$MOUNT/mmproj-BF16.gguf" ] && EXTRA+=(-mm /models/mmproj-BF16.gguf --mmproj-offload)
   fi
   [ "${1:-}" = --print-lora ] && exit 0
 fi

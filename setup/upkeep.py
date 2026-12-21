@@ -123,8 +123,8 @@ def _have(engine, spec):
 
 
 def loom(engine):
-    """CIRU runs Qwen4 on hrx-loom, not on its own (Inkling) runtime: the version and update check follow loom."""
-    return engine == "ciru" and common.engine_model(engine).startswith("qwen4")
+    """CIRU runs Qwen4 and Mistral 5 Nano on hrx-loom, not on its Inkling vLLM runtime: version/update checks follow loom."""
+    return engine == "ciru" and common.engine_model(engine).startswith(("qwen4", "mistral-5-nano"))
 
 
 def loom_have():
@@ -187,8 +187,8 @@ def engine_update(engine):
     u = common.PROFILES["engines"].get(engine, {}).get("update")
     if not u:
         return ""
-    # upgrade-halogen.sh upgrades Flash-Next and Qwen4 (Flint runs its own preview image)
-    if engine == "halogen" and common.engine_model(engine) not in (common.DEFAULT_MODEL, "qwen4-q4") and not os.environ.get("HALOGEN_CHECKPOINT"):
+    # upgrade-halogen.sh upgrades Flash-Next, Qwen4, and Qwen3.8-27B (Flint and Inkling run pinned preview images)
+    if engine == "halogen" and common.engine_model(engine) not in (common.DEFAULT_MODEL, "qwen4-q4", "qwen38-27b") and not os.environ.get("HALOGEN_CHECKPOINT"):
         return ""
     notes = ""
     try:
@@ -312,7 +312,8 @@ ROLLBACK_PINS = {
     "osmos": ("server/start-osmos.sh", {"OSMOS_TAG": None}),
     "maya": ("server/start-maya.sh", {"MAYA_TAG": None}),
     "ciru": ("server/start-ciru.sh", {"CIRU_TAG": "DEFAULT_TAG", "CIRU_LOOM_VERSION": "DEFAULT_LOOM_VERSION",
-                                      "CIRU_QWEN4_REV": "DEFAULT_QWEN4_REV", "CIRU_CROWN_REV": "DEFAULT_CROWN_REV", "CIRU_ULTRA_REV": "DEFAULT_ULTRA_REV"})}
+                                      "CIRU_QWEN4_REV": "DEFAULT_QWEN4_REV", "CIRU_CROWN_REV": "DEFAULT_CROWN_REV", "CIRU_ULTRA_REV": "DEFAULT_ULTRA_REV",
+                                      "CIRU_M5N_REV": "DEFAULT_M5N_REV", "CIRU_M5N_CROWN_REV": "DEFAULT_M5N_CROWN_REV"})}
 
 
 def rollback_pins(eng):
@@ -648,7 +649,11 @@ def weight_sets(maya_top=None):
         "cm": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "qwen4-q4"}),
         "cc": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "qwen4-crown"}),
         "cu": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "qwen4-ultra"}),
-        "ky": ("server/start-kyojin.sh", "--print-model", {"KYOJIN_MODEL_DIR": ""}),
+        "cm5": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "mistral-5-nano"}),
+        "cm5c": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "mistral-5-nano-crown"}),
+        "ky": ("server/start-kyojin.sh", "--print-model", {"KYOJIN_MODEL_DIR": "", "KYOJIN_FAMILY": "glm-5.3-flash"}),
+        "kyq": ("server/start-kyojin.sh", "--print-model", {"KYOJIN_MODEL_DIR": "", "KYOJIN_FAMILY": "flash-next"}),
+        "kym": ("server/start-kyojin.sh", "--print-model", {"KYOJIN_MODEL_DIR": "", "KYOJIN_FAMILY": "mimo-v2.6-flash"}),
         "ql": ("server/start-qwen36.sh", "--print-lora", {**q_env, "LLAMACPP_FAMILY": "flash-next"}),
         **{f"q:{f}": ("server/start-qwen36.sh", "--print-model", {**q_env, "LLAMACPP_FAMILY": f}) for f in ("qwen36", "flint-q4", "ornith-q4", "qwen4-q4")},
     }
@@ -664,7 +669,10 @@ def weight_sets(maya_top=None):
         sets += [("halogen", "Flash-Next weights", fn, ("halogen",)),
                  ("halogen", "Flash-Next NPU", os.path.join(fn, "npu"), ("halogen",)),
                  ("halogen", "Qwen4-35B-A3B ht4", os.path.join(d, "halogen-qwen4-35b-a3b-ht4"), ("halogen",)),
-                 ("halogen", "Flint INT4", os.path.join(d, "flint-int4"), ("halogen",))]
+                 ("halogen", "Qwen3.8-27B ht4", os.path.join(d, "halogen-qwen3.8-27b-ht4"), ("halogen",)),
+                 ("halogen", "Inkling 2 Mini preview", os.path.join(d, "halogen-inkling-2-mini"), ("halogen",)),
+                 ("halogen", "Flint INT4", os.path.join(d, "flint-v1.1-int4"), ("halogen",)),
+                 ("halogen", "Flint INT4 (legacy)", os.path.join(d, "flint-int4"), ("halogen",))]
     fn_abl = [os.path.join(os.path.dirname(stock), "qwen38-flash-next-v2-abliterated.hgn")] if stock else []
     fn_abl += [os.path.join(d, "halogen-qwen3.8-flash-next", "qwen38-flash-next-v2-abliterated.hgn") for d in hdirs]
     sets += [("halogen", "Flash-Next abliterated .hgn", p, ("halogen",)) for p in dict.fromkeys(fn_abl)]
@@ -676,15 +684,19 @@ def weight_sets(maya_top=None):
             ("Flash-Next mmproj", "mmproj-BF16.gguf"),
         )]
     sets += [("gufo", "Flash-Next abliterated", _set_dir(out["ga"]), ("gufo", "strata")),  # Strata's abliterated pack = gufo's abliterated shards
-             ("gufo", "27B (Q4, Q8, abliterated, draft, projector)", _set_dir(out["g27"]), ("gufo",)),
-             ("gufo", "Inkling 2 Mini", out["gi"], ("gufo",)),  # the launcher prints the folder here
+             ("gufo", "27B (Q4, Q8, abliterated, draft, projector)", _set_dir(out["g27"]), ("gufo", "llamacpp")),
+             ("gufo", "gufo-managed models", out["gi"], ("gufo",)),  # the launcher prints the folder here
              ("ciru", "Inkling 2 Mini stock", _set_dir(out["cis"]), ("ciru",)),
              ("ciru", "Inkling 2 Mini abliterated", _set_dir(out["cia"]), ("ciru",)),
              ("ciru", "Tess 4.5 26B-A3B", _set_dir(out["ct"]), ("ciru",)),
              ("ciru", "Qwen4-35B-A3B Ciru MASTERCLASS", masterclass, ("ciru",)),
              ("ciru", "Qwen4-35B-A3B Ciru CROWN", _set_dir(out["cc"]), ("ciru",)),
              ("ciru", "Qwen4-35B-A3B CiruHaloUltra", _set_dir(out["cu"]), ("ciru",)),
+             ("ciru", "Mistral 5 Nano Ciru MASTERCLASS", _set_dir(out["cm5"]), ("ciru",)),
+             ("ciru", "Mistral 5 Nano Ciru CROWN", _set_dir(out["cm5c"]), ("ciru",)),
              ("kyojin", "GLM-5.3-Flash EXL3", out["ky"], ("kyojin",)),
+             ("kyojin", "Qwen3.8-Flash-Next EXL3", out["kyq"], ("kyojin",)),
+             ("kyojin", "MiMo-V2.6-Flash EXL3", out["kym"], ("kyojin",)),
              ("llamacpp", "Flash-Next abliterated LoRA", out["ql"], ("llamacpp",))]
     sets += [("llamacpp", f"{os.path.basename(d)} GGUF", d, ("llamacpp", "strata") if f in ("qwen36", "ornith-q4") else ("llamacpp",))
              for f in ("qwen36", "flint-q4", "ornith-q4") for d in (_set_dir(out[f"q:{f}"]),)

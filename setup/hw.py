@@ -332,6 +332,7 @@ ENGINE_MENU = object()  # ask_route's top row: the user wants the engine menu in
 SHARED_GGUFS = {
     "qwen4-q4": ("qwen4-35b-a3b", "UD-Q4_K_XL", "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf", ("qwen4-35b-a3b",), "unsloth/Qwen4-35B-A3B-GGUF"),
     "qwen36-q4": ("qwen36-35b-a3b", "", "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf", ("qwen36-UD-Q4_K_XL", "qwen36"), "unsloth/Qwen3.6-35B-A3B-GGUF"),
+    "qwen38-27b": ("qwen38-27b", "", "Qwen3.8-27B-UD-Q4_K_XL.gguf", (), "unsloth/Qwen3.8-27B-GGUF"),
     "ornith-q4": ("ornith-1.5-35b-a3b", "", "Ornith-1.5-35B-Q4_K_M.gguf", ("ornith-1.5-35b-a3b-Q4_K_M", "ornith"), "ornith-ai/Ornith-1.5-35B-A3B-GGUF"),
     "flint-q4": ("flint-40b-a2.5b", "", "Flint-Q4_K_M.gguf", (), "ggml-org/Flint-GGUF"),
 }
@@ -374,7 +375,8 @@ def has_weights(engine, model):
     if not model:
         return False
     cat = common.catalog()
-    if model in SHARED_GGUFS and engine in ("strata", "gufo", "llamacpp") and engine in cat.get(model, {}).get("engines", ()):
+    if model in SHARED_GGUFS and engine in ("strata", "gufo", "llamacpp") and engine in cat.get(model, {}).get("engines", ()) \
+            and not (engine == "gufo" and model == "qwen38-27b" and common.weights_pref() == "abliterated"):
         return bool(find_shared_gguf(model))
     home = os.path.expanduser("~")
     hroot = common.halogen_models_dir()  # the launcher's root for Qwen4 and Flint too
@@ -391,8 +393,12 @@ def has_weights(engine, model):
             return _all_shards(os.path.join(base, rel))
     if engine == "halogen" and model == "qwen4-q4":
         return os.path.isfile(os.path.join(os.environ.get("HALOGEN_QWEN4_DIR") or os.path.join(hroot, "halogen-qwen4-35b-a3b-ht4"), "qwen4-35b-a3b-ht4.hgn"))
+    if engine == "halogen" and model == "qwen38-27b":
+        return os.path.isfile(os.path.join(os.environ.get("HALOGEN_27B_DIR") or os.path.join(hroot, "halogen-qwen3.8-27b-ht4"), "qwen38-27b-ht4.hgn"))
+    if engine == "halogen" and model == "inkling2-mini":
+        return os.path.isfile(os.path.join(os.environ.get("HALOGEN_INKLING_DIR") or os.path.join(hroot, "halogen-inkling-2-mini"), "inkling2-mini.hgn"))
     if engine == "halogen" and model == "flint-q4":
-        fw = os.environ.get("HALOGEN_FLINT_DIR") or os.path.join(hroot, "flint-int4")  # start-halogen.sh --check's five files
+        fw = os.environ.get("HALOGEN_FLINT_DIR") or os.path.join(hroot, "flint-v1.1-int4")  # start-halogen.sh --check's five files
         return all(os.path.isfile(os.path.join(fw, f"model-0000{i}.safetensors")) for i in range(5))
     if engine == "gufo" and model in ("qwen38-27b", "qwen38-27b-q8"):
         q = "Q8" if model.endswith("-q8") else "Q4"
@@ -416,16 +422,23 @@ def has_weights(engine, model):
         pkg, shard = {"qwen4-ultra": ("Qwen4-35B-A3B-CiruHaloUltra", "Qwen4-35B-A3B-CiruHaloUltra"),
                       "qwen4-crown": ("Qwen4-35B-A3B-Ciru-CROWN", "sovereign78-core-00001-of-00002")}.get(model, ("Qwen4-35B-A3B-Ciru-MASTERCLASS", "winner-v5e-core-00001-of-00002"))
         return os.path.isfile(os.path.join(croot, pkg, "parameter", f"{shard}.gguf"))
+    if engine == "ciru" and model in ("mistral-5-nano", "mistral-5-nano-crown"):
+        croot = os.environ.get("CIRU_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))
+        pkg = "Mistral-5-Nano-95B-A7B-Ciru-CROWN" if model == "mistral-5-nano-crown" else "Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS"
+        return os.path.isfile(os.path.join(croot, pkg, "parameter", "nemochonk-mx.safetensors"))
     if engine == "ciru" and model in ("inkling2-mini", "tess-4.5"):
         croot = os.environ.get("CIRU_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))
         pkg = "Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151" if model == "tess-4.5" else "Inkling-2-Mini-CIRU-Halo-Agent-gfx1151"
         return os.path.isfile(os.path.join(croot, pkg, "model-00001-of-00001.safetensors"))
-    if engine == "gufo" and model == "inkling2-mini":
+    if engine == "gufo" and model in ("inkling2-mini", "deepseek-1214-gufo", "deepseek-1214-gufo-q2", "deepseek-1214-gufo-q4", "mistral-5-nano", "qwen4-q8"):
         groot = os.environ.get("GUFO_MODELS_DIR") or os.path.join(home, "LLMBench" if os.path.isdir(os.path.join(home, "LLMBench", "models")) else "", "models", "gufo-models")
-        return os.path.isdir(groot) and bool(glob.glob(os.path.join(glob.escape(groot), "**", "*inkling*"), recursive=True))
-    if engine == "kyojin" and model == "glm-5.3-flash":
+        pat = {"inkling2-mini": "*inkling*", "deepseek-1214-gufo": "*deepseek41*", "deepseek-1214-gufo-q2": "*deepseek41-q2*",
+               "deepseek-1214-gufo-q4": "*deepseek41-q4*", "mistral-5-nano": "*nemochonk*", "qwen4-q8": "*qwen4*q8*"}[model]
+        return os.path.isdir(groot) and bool(glob.glob(os.path.join(glob.escape(groot), "**", pat), recursive=True))
+    if engine == "kyojin" and model in ("glm-5.3-flash", "flash-next", "mimo-v2.6-flash"):
         kbase = os.environ.get("KYOJIN_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))
-        kdir = os.environ.get("KYOJIN_MODEL_DIR") or os.path.join(kbase, "glm-5.3-flash")
+        sub = {"flash-next": "qwen38-flash-next-exl3", "mimo-v2.6-flash": "mimo-v2.6-flash"}.get(model, "glm-5.3-flash")
+        kdir = os.environ.get("KYOJIN_MODEL_DIR") or os.path.join(kbase, sub)
         return os.path.isfile(os.path.join(kdir, "config.json")) and os.path.isfile(os.path.join(kdir, "model.safetensors.index.json"))
     if engine == "osmos":
         pack = cat.get(model, {}).get("osmos") or ("osmos-evo" if model == "deepseek" else "")

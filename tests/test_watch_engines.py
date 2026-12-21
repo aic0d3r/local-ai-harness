@@ -45,10 +45,13 @@ assert len(chs) == 1 and chs[0]["id"] == "github"
 assert chs[0]["compare"] == "https://github.com/mw00/project-maya/compare/v1.2.19...v1.2.22"
 assert w.diff_target(saved, {}) == []
 
-# 4. Prompt enforces offline-only + local-branch-only guardrails and target checks
+# 4. Prompt enforces offline-only + local-branch-only guardrails, model wiring/removal, and target checks
 prompt = w.build_prompt("maya", chs)
 assert "NEVER stop/start local inference servers" in prompt
 assert "NEVER run `git push`" in prompt
+assert "Wire new agent/coding LLMs" in prompt
+assert "Drop removed/deprecated models" in prompt
+assert "config/profiles.json" in prompt
 assert "bash tests/upgrade-maya.test.sh" in prompt
 assert "v1.2.19" in prompt and "v1.2.22" in prompt
 

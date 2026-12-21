@@ -14,22 +14,23 @@ llama.cpp).
 
 | stack | what | when |
 |---|---|---|
-| **halogen** (recommended) | NPU+GPU engine, Qwen3.8-Flash-Next (125B) or Qwen4-35B-A3B from a local checkpoint, no network needed to run | just works, **262k ctx** x 4 slots |
-| **strix-llama.cpp (halo-box fork, Vulkan)** | Docker image via `server/start-qwen36.sh` (nothing to build), release zips or source; full control, MTP/DFlash2 spec decode, vision, local GGUFs, no network needed to run, **262k ctx** max | Qwen3.6-35B-A3B (85 t/s with MTP), tuning: see [the llama.cpp path](LLAMACPP.md) |
-| **gufo** | open engine, Flash-Next, Qwen4-35B-A3B (MTP) and Qwen3.8-27B (DFlash2 draft), vision | open-source Flash-Next, the **27B** |
-| **Strata** | Docker image or source, ISTA packs; NVIDIA and AMD desktop GPUs too | open source, smaller boxes, Inkling 2 Mini at 128K |
-| **Maya** | source checkout + its own setup, OpenAI/Anthropic APIs on :8080; NVIDIA and AMD desktop GPUs, multi-GPU, Intel Arc | big models on desktop cards: GLM-5.3-Flash, DeepSeek-V4.1-Flash-1214, MiniMax-M3.1-Flash, Hy4-Flash, Inkling 2 Small ([below](#maya-big-models-on-nvidia-and-amd-desktop-gpus)) |
-| **osmos** (libosmos) | streams experts from the SSD | DeepSeek-V4.1-Flash (~768B), Hy4-Flash, or Inkling 2 Mini at **1M ctx** on one box |
-| **CIRU** | vLLM 0.34 ROCm + CIRU's native gfx1151 HIP kernels + Inco AI's DFlash 2 drafter for Inkling 2 Mini; `hrx-loom` for Qwen4-35B-A3B; Strix Halo only | the fastest **Inkling 2 Mini** (1M ctx) and **Qwen4-35B-A3B** (262K ctx), vision ([below](#ciru-inkling-2-mini-and-qwen4-35b-a3b)) |
-| **Kyojin** | EXL3 + DFlash2 ROCm (`gfx1151`) container on `:8092`; Strix Halo 128 GB only | **GLM-5.3-Flash** (320B MoE, EXL3), 131K-512K ctx, vision ([below](#kyojin-glm-53-flash-strix-halo)) |
+| **halogen** (recommended) | NPU+GPU engine, Qwen3.8-Flash-Next (125B), Qwen4-35B-A3B, Qwen3.8-27B, plus Flint 1.1 and Inkling 2 Mini previews, no network needed to run | just works, **262k ctx** x 4 slots |
+| **strix-llama.cpp (halo-box fork, Vulkan)** | Docker image via `server/start-qwen36.sh` (nothing to build), release zips or source; full control, MTP/DFlash2 spec decode, vision, local GGUFs, no network needed to run, **262k ctx** max | Qwen3.6-35B-A3B (85 t/s with MTP), Qwen3.8-27B, tuning: see [the llama.cpp path](LLAMACPP.md) |
+| **gufo** | open engine, Flash-Next, Qwen4-35B-A3B (Q4/Q8), Qwen3.8-27B, Inkling 2 Mini, Mistral 5 Nano, and DeepSeek-V4.1-Flash-1214 (streamed), vision | open-source Flash-Next, the **27B**, streamed DeepSeek-1214 |
+| **Strata** | Docker image or source, ISTA and `.strata` packs; NVIDIA and AMD desktop GPUs too | open source, smaller boxes, Inkling 2 Mini, Qwen4, Mistral 5 Nano, Ling 3.2 Air |
+| **Maya** | source checkout + its own setup, OpenAI/Anthropic APIs on :8080; NVIDIA and AMD desktop GPUs, multi-GPU, Intel Arc | big models on desktop cards: GLM-5.3, GLM-5.3-Flash, DeepSeek-V4.1-Flash-1214, MiniMax-M3.1-Flash, Hy4-Flash, Ling 3.2 Air, Inkling 2 Small ([below](#maya-big-models-on-nvidia-and-amd-desktop-gpus)) |
+| **osmos** (libosmos) | streams experts from the SSD | DeepSeek-V4.1-Flash-1214, Mistral 5 Nano/Flash, Muse-Glimmer-1.5, Qwen4 (Q4/FP8/GSQ/osmos35b), Inkling 2 Mini/Small, MiniCPM5 at up to **1M ctx** |
+| **CIRU** | vLLM 0.34 ROCm + CIRU's native gfx1151 HIP kernels + Inco AI's DFlash 2 drafter for Inkling 2 Mini; `hrx-loom` for Qwen4-35B-A3B and Mistral 5 Nano; Strix Halo only | the fastest **Inkling 2 Mini** (1M ctx), **Qwen4-35B-A3B** (262K ctx), and **Mistral 5 Nano** (1M ctx), vision ([below](#ciru-inkling-2-mini-and-qwen4-35b-a3b)) |
+| **Kyojin** | EXL3 + DFlash2 ROCm (`gfx1151`) container on `:8092`; Strix Halo 128 GB only | **GLM-5.3-Flash** (320B MoE), **Qwen3.8-Flash-Next**, and **MiMo-V2.6-Flash** (EXL3), 131K-512K ctx, vision ([below](#kyojin-glm-53-flash-strix-halo)) |
 
 **Which engine for which model (Strix Halo).** Setup asks for the model first and takes the engine `./harness tune` measured fastest on this box, else the first usable engine of its route
 (`routes` in `config/profiles.json`, each with the numbers behind the order and whether they were measured here or only reported):
-Flash-Next: halogen (NPU + 110 GB RAM) > gufo > Strata > osmos (110 GB RAM, its 512K pack; reported, so after the measured ones); Qwen4-35B-A3B: halogen (NPU) > CIRU (110 GB RAM) > gufo > osmos > Strata > strix-llama.cpp (all reported; once `./harness tune` has measured them, the fastest goes first); Qwen3.6-35B-A3B: strix-llama.cpp > Strata; Qwen3.8-27B: gufo (DFlash2 draft); DeepSeek-V4.1-Flash: osmos;
-Hy4-Flash: osmos (110 GB RAM, measured) > Strata (`SQ-64`/`SQ-96`/`SQ-128`, reported); GLM-5.3-Flash: Kyojin (110 GB RAM, reported);
-Mistral 5 Nano: osmos (64 GB+ RAM, `nemochonk-nano`, 1M ctx, reported); Mistral 5 Flash: osmos (64 GB+ RAM, `nemochonk-flash`, 422B streamed, 1M ctx, reported);
+Flash-Next: halogen (NPU + 110 GB RAM) > gufo > Strata > Maya > Kyojin (`Qwen3.8-Flash-Next-EXL3-Yamz`, 110 GB RAM, reported; osmos retired `qwen38-ud-iq3_xxs` in v0.34.3); Qwen4-35B-A3B: halogen (NPU) > CIRU (110 GB RAM) > gufo (Q4/Q8) > osmos (Q4/FP8/GSQ/osmos35b) > Strata (UD-Q4_K_XL and native Compact/Balanced/Ultra `.strata`) > strix-llama.cpp > Maya; Qwen3.6-35B-A3B: strix-llama.cpp > Strata; Qwen3.8-27B: gufo (DFlash2 draft) > strix-llama.cpp (DFlash2) > halogen (ht4, reported); DeepSeek-V4.1-Flash-1214: osmos > gufo (`deepseek41` streamed + DSpark) > Maya; DeepSeek-V4.1-Flash (1017): Maya (osmos retired `osmos-evo` in v0.34.3);
+Hy4-Flash: Strata (`SQ-64`/`SQ-96`/`SQ-128`) > Maya (osmos retired `hy4-flash` in v0.34.3; Kyojin's Hy4-flash path is source-only and not in its Docker image); GLM-5.3-Flash: Kyojin (110 GB RAM, reported) > Maya; GLM-5.3 (744B): Maya (192 GB+);
+Mistral 5 Nano: osmos (`nemochonk-nano`) > CIRU (`MASTERCLASS`/`CROWN`, `hrx-loom`) > gufo (`nemochonk-nano-95b-a7b-q4`, MTP) > Maya > Strata (`Ultra`/`Compact`); Mistral 5 Flash: osmos (64 GB+ RAM, `nemochonk-flash`, 422B streamed, 1M ctx, reported);
+Ling-3.2-air: Strata (`SQ-96`, 80.88 GiB) > Maya (`Maya-S/M/L`); MiMo-V2.6-Flash: Kyojin (`MiMo-V2.6-Flash-MOPD-EXL3-Yamz`, 110 GB RAM); MiniCPM5-15B-A2.5B: osmos (`minicpm5`, 512K ctx);
 Muse-Glimmer-1.5-30B: osmos (32 GB+ RAM, `muse-glimmer-1.5`, 1M ctx, DFlash-2, reported);
-Inkling 2 Mini: CIRU > osmos > Strata > gufo (gufo reported, the rest measured here); Flint: strix-llama.cpp > halogen's preview (both reported; halogen's wiring untested); Ornith: strix-llama.cpp > Strata; Tess 4.5: CIRU; Inkling 2 Small: osmos (all reported).
+Inkling 2 Mini: CIRU > osmos > Strata > gufo > Maya > halogen (`0.20.7-inkling-preview`, reported); Flint: strix-llama.cpp > halogen (`0.21.0-flint-preview`, Flint 1.1); Ornith: strix-llama.cpp > Strata; Tess 4.5: CIRU; Inkling 2 Small: osmos > Maya.
 The 27B order is measured here (2026-11-18, `bench-v1`, UD-Q4_K_XL + DFlash2, 262k ctx, back to back): gufo 0.32.0 decodes
 40.2 t/s code / 30.2 prose / 28.0 at 8K / 21.6 at 32K and prefills 453-464 (401 at 32K); halo-box llama.cpp with
 `start-qwen38.sh`'s flags (4 drafts, ub 4096, f16 KV) 34.0 / 27.9 / 27.0 / 23.0 and 408-413 (360). halo-box's own 27B recipe
@@ -571,12 +572,15 @@ at it with `./setup.sh --strata <url>`; nothing else here is set up for macOS.
 > on gufo's docs page (0.31.0 lists `--speculative dflash2` and `--dflash-model` in `serve llm --help`).
 > The tests cover the wizard, the launchers' file handling and the recommendation table, not a model start.
 
-**DeepSeek-V4.1-Flash is not offered on Strata.** Strata runs it (ISTA 1.75-2.25 bpw sets, 239-274 GB, 12 GB card + 46-64 GB
-RAM), but only at 8K context and ~5-16 t/s, which does not fit a pi agent session, and Strata does not run it on Strix
-Halo Linux yet. Use it in Strata's own app or terminal (`strata launch --family deepseek41`) if you want it. gufo's
-DeepSeek V4 Flash is the older 0731 release and is not wired in either.
+**DeepSeek-V4.1-Flash-1214 on gufo `0.43.0+` (and dropped upstream on Strata).** Strata removed DeepSeek V4.1-Flash
+after `0.2.13` (`docs/DEEPSEEK41.md` upstream), so it is not offered on Strata. gufo `0.41.0` removed the older
+DeepSeek V4 Flash and added DeepSeek V4.1 Flash, and `0.43.0` moved it to the `1214` release: `deepseek-1214-gufo`
+(`deepseek41`, `UD-IQ2_XXS` 300.5 GB + DSpark 4.9 GB + vision 1.0 GB, streamed experts with a 92 GiB cache on 128 GB
+Strix Halo), `deepseek-1214-gufo-q2` (`deepseek41-q2`, `UD-Q2_K_XL` 334.8 GB for 192 GB Gorgon Halo or two Strix Halo
+hosts), and `deepseek-1214-gufo-q4` (`deepseek41-q4`, `UD-Q4_K_XL` 506.9 GB). `server/start-gufo-flashnext.sh --install`
+fetches and checks each build through `gufo model install`.
 
-**NemoChonk-Nano-95B-A7B on Strata `0.2.36+` and gufo `0.44.0+`.** Strata `0.2.36` upgrades `strata-nemochonk` to `0.1.87`
+**NemoChonk-Nano-95B-A7B on Strata `0.2.36+`, gufo `0.44.0+`, and CIRU `hrx-loom`.** Strata `0.2.36` upgrades `strata-nemochonk` to `0.1.87`
 across NVIDIA (CUDA 12/13, DGX Spark), AMD Linux & Windows (per-family HIP builds including Strix Halo `halo`, RDNA4
 `rx9070`, RDNA3 `rx7900`, RDNA2 `rx6000`), Intel Arc Pro B70 (SYCL), and Apple Silicon (Metal 4), and now bundles
 `strata-nemochonk` inside Strata's Docker images (`cuda12`, `cuda13`, `rocm-gfx120x`, `rocm-gfx110x`, `rocm-gfx1151`).
@@ -587,11 +591,13 @@ across NVIDIA (CUDA 12/13, DGX Spark), AMD Linux & Windows (per-family HIP build
 at 128K context: 53.1 / 55.8 t/s (Ultra / Compact) on Strix Halo Windows HIP UMA (50.5 / 53.5 at 1M), 344.0 / 353.1 t/s
 on RTX PRO 6000, and 326.5 / 367.8 t/s on RTX 5090 (not measured here). All other Strata model engines (`Qwen4`,
 `Flash-Next`, `Qwen3.6`, `Hy4-Flash`, `Inkling-2-Mini`, `Ling-3.2-Air`) have zero code changes in `0.2.36`.
-`models.nemochonk` matches `nemochonk-ultra` and `nemochonk-compact` with the model card's sampling (`temperature: 1.0`,
-`top_p: 1.0`, `min_p: 0.005`) and thinking levels (`none` / `low` / `high` / `max`). gufo `0.44.0+` also ships a native
+`models.nemochonk` matches `nemochonk-ultra`, `nemochonk-compact`, `nemochonk-nano-95b-a7b-q4`, and CIRU's
+`Mistral-5-Nano-Ciru-*` ids with the model card's sampling (`temperature: 1.0`, `top_p: 1.0`, `min_p: 0.005`) and
+thinking levels (`none` / `low` / `high` / `max`). gufo `0.44.0+` wires `mistral-5-nano` to its native
 `nemochonk-nano-95b-a7b-q4` extension (Unsloth `UD-Q4_K_XL` ~54 GB + Q8_0 MTP sidecar + Pixtral `mmproj-BF16.gguf`,
-reported 62 t/s code decode with MTP and ~2,260 t/s prefill on Strix Halo; not wired into gufo's catalog yet); install
-and serve it directly with `gufo model install nemochonk-nano-95b-a7b-q4` and connect pi with `./setup.sh --endpoint`.
+reported 62 t/s code decode with MTP and ~2,260 t/s prefill on Strix Halo), and CIRU `hrx-loom 0.3.0` wires
+`mistral-5-nano` (`ciruai/Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS`) and `mistral-5-nano-crown`
+(`ciruai/Mistral-5-Nano-95B-A7B-Ciru-CROWN`).
 
 ## Stock weights: one download for gufo and Strata
 

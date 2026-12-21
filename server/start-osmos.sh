@@ -14,15 +14,15 @@ OSMOS_DIR=${OSMOS_DIR:-$([ -d "$HOME/LLMBench/engines/libosmos" ] && echo "$HOME
 [ "${1:-}" = --print-dir ] && { echo "$OSMOS_DIR"; exit 0; }  # the checkout: the update check reads its tag, upgrade-osmos.sh rebuilds it
 OSMOS_MODELS=${OSMOS_MODELS:-$([ -d "$HOME/LLMBench/models" ] && echo "$HOME/LLMBench/models" || echo "$HOME/models")}
 AGENT_DIR=${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}
-# the release's default pack since 0.7.6 (osmos-evo-a, its base, still answers under its old id); the saved model picks Inkling
-DEF_PACK=$(python3 "$(dirname "$0")/../setup/harness.py" model-info "$(cat "$AGENT_DIR/harness-model" 2>/dev/null)" osmos 2>/dev/null) || DEF_PACK=osmos-evo
+# default pack is DeepSeek-V4.1-Flash-1214 (osmos-evo-1214-s); legacy packs (osmos-evo, hy4-flash) still launch via OSMOS_PACK
+DEF_PACK=$(python3 "$(dirname "$0")/../setup/harness.py" model-info "$(cat "$AGENT_DIR/harness-model" 2>/dev/null)" osmos 2>/dev/null) || DEF_PACK=osmos-evo-1214-s
 PACK=${OSMOS_PACK:-$DEF_PACK}
 PORT=${OSMOS_PORT:-8091}
 CFG=$OSMOS_MODELS/$PACK/osmos.json
 # the wizard's saved answer (stock|abliterated); OSMOS_WEIGHTS overrides it. --print-weights only reports.
 WEIGHTS="${OSMOS_WEIGHTS:-$(cat "$AGENT_DIR/harness-weights" 2>/dev/null)}"
 WEIGHTS=${WEIGHTS:-stock}
-case "$PACK" in *inkling*|qwen38*|qwen4*|hy4*|*-1214*|nemochonk*|muse-glimmer*) WEIGHTS=stock ;; esac  # the weights answer is DeepSeek-1017's (other packs ignore it)
+case "$PACK" in *inkling*|qwen38*|qwen4*|osmos35b*|minicpm5*|hy4*|*-1214*|nemochonk*|muse-glimmer*) WEIGHTS=stock ;; esac  # the weights answer is DeepSeek-1017's (other packs ignore it)
 MANIFEST=$OSMOS_DIR/tools/install/packs.json
 
 # explicit q5k-dense preference: OSMOS_Q5K_DENSE=1|0|on|off|true|false, else harness-extras.json's osmos_q5k_dense; empty = unset
@@ -223,7 +223,7 @@ if pack_has_q5k || pack_has_q8; then
   fi
 else
   case "$PACK" in
-    *inkling*|qwen38*|qwen4*|hy4*|*-1214*|nemochonk*|muse-glimmer*) ;;  # no managed overlay on this pack/checkout: preserve osmos.json as-is
+    *inkling*|qwen38*|qwen4*|osmos35b*|minicpm5*|hy4*|*-1214*|nemochonk*|muse-glimmer*) ;;  # no managed overlay on this pack/checkout: preserve osmos.json as-is
     *)
       OVERLAY_FIELD=overlay
       OVERLAY_FLAG=--abliterated

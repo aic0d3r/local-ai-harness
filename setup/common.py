@@ -231,7 +231,8 @@ def catalog_id(served):
     hit = next((k for k, v in catalog().items()  # Strata serves its own ids: family and size both have to be in them
                 if len(v.get("strata") or ()) == 2 and norm(v["strata"][0]) in s and norm(v["strata"][1]) in s), None)
     if not hit and served and served.lower().startswith("maya-"):  # another quant of a Maya family (maya-maya-s24 -> GLM-5.3-Flash)
-        fam = next((k for key, k in (("glm", "glm-5.3-flash"), ("maya-maya", "glm-5.3-flash"), ("minimax", "minimax-m3.1-flash"), ("hy4", "hy4-flash"),
+        fam = next((k for key, k in (("glm-5.3-maya", "glm-5.3"), ("glm-5.3-ud", "glm-5.3"), ("glm", "glm-5.3-flash"), ("maya-maya", "glm-5.3-flash"),
+                                      ("minimax", "minimax-m3.1-flash"), ("hy4", "hy4-flash"),
                                       ("deepseek-1214", "deepseek-1214-maya-xs"), ("deepseek", "deepseek"),
                                       ("inkling-2-small", "inkling2-small"), ("inkling", "inkling2-mini"),
                                       ("qwen4", "qwen4-q4"), ("ling-3.2", "ling-3.2-air-maya-s"), ("nemochonk", "mistral-5-nano"), ("cyber-frost", "flash-next"))

@@ -9,7 +9,7 @@ _DISK_LOCK = threading.Lock()  # every menu's background probes write the one ca
 def choices_items(eng=None):
     """Every saved answer as its own item. An engine that serves one model only (osmos: DeepSeek-V4.1-Flash) names it, so the
     saved preference for the Qwen engines is not shown as what osmos runs."""
-    ink = eng == "ciru" or eng == "osmos" and _hw.osmos_own() or eng == "halogen" and common.engine_model(eng) != common.DEFAULT_MODEL
+    ink = eng in ("ciru", "kyojin") or eng == "osmos" and _hw.osmos_own() or eng == "halogen" and common.engine_model(eng) != common.DEFAULT_MODEL
     cm = common.engine_model(eng) if ink else ""
     model = common.engine_model_label(eng, cm) if ink else common.PROFILES["engines"].get(eng or "", {}).get("model_label") or common.model_pref()
     if eng == "ciru" and cm.startswith("qwen4"):
