@@ -485,7 +485,7 @@ h.http = lambda url, *a, **k: __import__("io").BytesIO(
     b'{"info": {"version": "0.3.0"}}' if "pypi.org" in url
     else b'# Qwen4 35B A3B \xc2\xb7 Ciru Ultra\n' if "CiruHaloUltra" in url and "/raw/" in url
     else b'# Qwen4 35B A3B \xc2\xb7 Ciru MASTERCLASS v6.2\n' if "/raw/deadbeef" in url
-    else b'# Qwen4 35B A3B \xc2\xb7 Ciru MASTERCLASS v6.1\n' if "/raw/75cf693" in url
+    else b'# Qwen4 35B A3B \xc2\xb7 Ciru MASTERCLASS v6.1\n' if "/raw/4a1c17d" in url
     else b'{"sha": "deadbeef00000000000000000000000000000000"}')
 assert h.engine_update("ciru") == "CIRU · Ciru MASTERCLASS v6.1 → v6.2 · notes: https://huggingface.co/ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS/commits/main", h.engine_update("ciru")
 # stale .hf-rev on disk matching remote must not hide a rolled-back pin
