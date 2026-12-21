@@ -448,6 +448,8 @@ q4g = os.path.join(h.REPO, "server", "start-gufo-flashnext.sh")
 assert subprocess.run(["bash", q4g, "--print-model"], capture_output=True, text=True, env=dict(q4_env, GUFO_FAMILY="qwen4-q4", GUFO_WEIGHTS="abliterated")).stdout.strip() == q4a
 assert h.has_abl("gufo", "qwen4-q4") and h.has_abl("llamacpp", "qwen4-q4") and h.has_abl("halogen", "qwen4-q4")
 assert not h.has_abl("strata", "qwen4-q4") and not h.has_abl("osmos", "qwen4-q4") and not h.has_abl("ciru", "qwen4-q4")
+# only gufo has an abliterated 27B (huihui-ai's): halogen's ht4 pack and strix-llama.cpp's GGUF are stock only
+assert h.has_abl("gufo", "qwen38-27b") and not h.has_abl("halogen", "qwen38-27b") and not h.has_abl("llamacpp", "qwen38-27b")
 assert h.catalog_id("qwen4-q4") == "qwen4-q4" and h.catalog_id("halogen-qwen4-35b-a3b") == "qwen4-q4" and [e["engine"] for e in h.PROFILES["routes"]["qwen4"]["engines"]] == ["halogen", "ciru", "gufo", "osmos", "strata", "llamacpp", "maya"]
 assert h.catalog_id("Qwen4-35B-A3B-Ciru-MASTERCLASS") == "qwen4-q4" and h.catalog_id("Qwen4-35B-A3B-CiruHaloUltra") == "qwen4-ultra"
 assert h.engine_title("ciru", "Qwen4-35B-A3B-CiruHaloUltra") == "CIRU · Qwen4-35B-A3B, CiruHaloUltra Q8_0"
@@ -847,7 +849,7 @@ assert subprocess.run(["bash", os.path.join(h.REPO, "server", "start-ciru.sh"), 
                       env=dict(os.environ, CIRU_MODELS=tempfile.mkdtemp(), CIRU_TAG="v0.0.0")).returncode == 1  # nothing there: the wizard offers --install
 open(h.MODEL_FILE, "w").write(real_model)
 assert h.catalog_id("qwen3.8-flash-next-ud-q4_k_xl") == "flash-next" and h.catalog_id("qwen3.8-flash-next-iq3_xxs") == "flash-next-iq3_xxs"
-assert "weights" in h.choices_line("gufo") and "weights" in h.choices_line("halogen")  # Q4 has an abliterated build too
+assert "weights" in h.choices_line("gufo") and "weights" not in h.choices_line("halogen")  # Q4 has an abliterated build on gufo; halogen runs its stock ht4 27B
 assert h.hw_key("gufo", "m", "stock", "qwen38-27b") != h.hw_key("gufo", "m", "abliterated", "qwen38-27b") == h.hw_key("gufo", "m", "abliterated", "qwen38-27b")
 open(h.MODEL_FILE, "w").write("qwen38-27b-q8\n")  # keyed apart from the Q4 as well
 assert "weights" in h.choices_line("gufo") and h.hw_key("gufo", "m", "abliterated", "qwen38-27b-q8") != h.hw_key("gufo", "m", "abliterated", "qwen38-27b")
@@ -3181,7 +3183,7 @@ try:
     assert "osmos" not in h.catalog()["deepseek"]["engines"] and "osmos" not in h.catalog()["hy4-flash"]["engines"]
     assert h.catalog_id("deepseek41") == "deepseek-1214-gufo" and h.catalog_id("deepseek41-q2") == "deepseek-1214-gufo-q2"
     assert h.catalog_id("nemochonk-nano-95b-a7b-q4") == "mistral-5-nano" and h.catalog_id("qwen4-q8") == "qwen4-q8"
-    assert h.catalog_id("halogen-qwen3.8-27b") == "qwen38-27b" and h.catalog_id("halogen-inkling-2-mini") == "inkling2-mini"
+    assert h.catalog_id("halogen-qwen3.8-27b") == "qwen38-27b" and h.catalog_id("inkling-2-mini") == "inkling2-mini"  # the preview image's id (model card)
     assert h.catalog_id("Mistral-5-Nano-Ciru-MASTERCLASS") == "mistral-5-nano" and h.catalog_id("Mistral-5-Nano-Ciru-CROWN") == "mistral-5-nano-crown"
     assert h.catalog_id("maya-glm-5.3-maya-xs") == "glm-5.3" and h.catalog_id("maya-glm-5.3-ud-iq2_m") == "glm-5.3"
     assert h.catalog_id("ling-3.2-air-sq-96") == "ling-3.2-air-sq96" and h.catalog_id("MiMo-2.6-EXL3") == "mimo-v2.6-flash"

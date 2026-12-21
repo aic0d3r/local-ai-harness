@@ -1021,7 +1021,7 @@
       "download_gb": 23
     },
     "inkling2-mini": {
-      "label": "Inkling 2 Mini (CIRU: the release's weights + CIRU's fitted final layers + DFlash 2, ~23 GB, 1M context, the fastest; osmos: its inkling-2-mini pack, the release's weights + its drafter, 1M context; gufo 0.37+: Unsloth's UD-Q4_K_XL + its DFlash2 drafter, 1M context; Strata 0.2.20+: its SQ-20 native pack, 19.4 GB, 128K context, text only; Maya: its Maya-L GGUF 17.6 GB, 1M context, vision)",
+      "label": "Inkling 2 Mini (CIRU: the release's weights + CIRU's fitted final layers + DFlash 2, ~23 GB, 1M context, the fastest; osmos: its inkling-2-mini pack, the release's weights + its drafter, 1M context; gufo 0.37+: Unsloth's UD-Q4_K_XL + its DFlash2 drafter, 1M context; halogen: 0.20.7-inkling-preview image + draft head + vision, 19 GB, 1M context; Strata 0.2.20+: its SQ-20 native pack, 19.4 GB, 128K context, text only; Maya: its Maya-L GGUF 17.6 GB, 1M context, vision)",
       "tags": {
         "ciru": "fastest, 1M ctx",
         "osmos": "vision, 1M ctx",
@@ -1032,7 +1032,7 @@
       },
       "served": [
         "maya-inkling-2-mini",
-        "halogen-inkling-2-mini"
+        "inkling-2-mini"
       ],
       "engines": [
         "ciru",

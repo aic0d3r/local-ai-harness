@@ -103,7 +103,11 @@ rm -f "$S/hf_fail"
 
 echo "flint-q4" > "$PI_CODING_AGENT_DIR/harness-model"
 OUT5=$(bash "$REPO/scripts/upgrade-halogen.sh" 2>&1); RC5=$?
-check "flint-q4 saved model is refused before pull/NPU refresh" '[ "$RC5" = 1 ] && echo "$OUT5" | grep -q "switch to Flash-Next or Qwen4 first" && [ "$(cat "$S/pid")" = "$PID0" ] && up "0.99.2"'
+check "flint-q4 saved model is refused before pull/NPU refresh" '[ "$RC5" = 1 ] && echo "$OUT5" | grep -q "switch to Flash-Next, Qwen4, or Qwen3.8-27B first" && [ "$(cat "$S/pid")" = "$PID0" ] && up "0.99.2"'
+
+echo "inkling2-mini" > "$PI_CODING_AGENT_DIR/harness-model"
+OUT5B=$(bash "$REPO/scripts/upgrade-halogen.sh" 2>&1); RC5B=$?
+check "inkling2-mini saved model is refused before pull/NPU refresh" '[ "$RC5B" = 1 ] && echo "$OUT5B" | grep -q "switch to Flash-Next, Qwen4, or Qwen3.8-27B first" && [ "$(cat "$S/pid")" = "$PID0" ] && up "0.99.2"'
 
 echo "qwen4-q4" > "$PI_CODING_AGENT_DIR/harness-model"
 mkdir -p "$HOME/.models/halogen-qwen4-35b-a3b-ht4"
@@ -111,6 +115,13 @@ touch "$HOME/.models/halogen-qwen4-35b-a3b-ht4/qwen4-35b-a3b-ht4.hgn"
 echo "0.99.4" > "$S/tagver:latest"; echo "0.99.4" > "$S/tagver:0.99.4"
 OUT6=$(bash "$REPO/scripts/upgrade-halogen.sh" 2>&1); RC6=$?
 check "qwen4-q4 upgrade skips NPU probes and pins HALOGEN_QWEN4_TAG=0.99.4" '[ "$RC6" = 0 ] && echo "$OUT6" | grep -q "skipping NPU" && grep -q "HALOGEN_QWEN4_TAG=0.99.4" "$PINS" && up "0.99.4"'
+
+echo "qwen38-27b" > "$PI_CODING_AGENT_DIR/harness-model"
+mkdir -p "$HOME/.models/halogen-qwen3.8-27b-ht4"
+touch "$HOME/.models/halogen-qwen3.8-27b-ht4/qwen38-27b-ht4.hgn"
+echo "0.99.5" > "$S/tagver:latest"; echo "0.99.5" > "$S/tagver:0.99.5"
+OUT7=$(bash "$REPO/scripts/upgrade-halogen.sh" 2>&1); RC7=$?
+check "qwen38-27b upgrade skips NPU probes and pins HALOGEN_QWEN4_TAG=0.99.5" '[ "$RC7" = 0 ] && echo "$OUT7" | grep -q "skipping NPU" && grep -q "HALOGEN_QWEN4_TAG=0.99.5" "$PINS" && up "0.99.5"'
 rm -f "$PI_CODING_AGENT_DIR/harness-model"
 
 echo; [ "$fails" = 0 ] && echo "all checks passed" || { echo "$fails check(s) failed"; exit 1; }

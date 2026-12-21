@@ -21,7 +21,7 @@ HAL_MODEL="${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}"
 IS_QWEN4=0
 if [ -z "${HALOGEN_CHECKPOINT:-}" ]; then
   case "$HAL_MODEL" in
-    flint-q4|inkling2-mini) echo "FAIL: $HAL_MODEL is the saved model (runs its own pinned preview image) - switch to Flash-Next or Qwen4 first"; exit 1 ;;
+    flint-q4|inkling2-mini) echo "FAIL: $HAL_MODEL is the saved model (runs its own pinned preview image) - switch to Flash-Next, Qwen4, or Qwen3.8-27B first"; exit 1 ;;
     qwen4-q4|qwen38-27b) IS_QWEN4=1 ;;
   esac
 fi
