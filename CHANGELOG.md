@@ -3,6 +3,28 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## 2.24.0 - 2026-12-21
+
+17 new model builds across osmos v0.35.0, gufo, Strata, Kyojin, CIRU, halogen and Maya, and corrected model ids for Kyojin and halogen's Inkling preview.
+
+### Added
+- New models: GLM-5.3 (744B) on Maya, Ling-3.2-air SQ-96 on Strata, MiMo-V2.6-Flash on Kyojin, and MiniCPM5-15B-A2.5B on osmos.
+- Mistral 5 Nano: osmos v0.35.0's liberated packs (`mistral-5-nano-liberated`, and `mistral-5-nano-liberated-q1` for a single 32 GB GPU), CIRU's MASTERCLASS and CROWN builds on `hrx-loom 0.3.0`, and gufo 0.44.0's native build.
+- Qwen4-35B-A3B: gufo UD-Q8_K_XL, osmos FP8, GSQ IQ3_XXS and `osmos35b`, and Strata's native Compact (12 GiB GPU), Balanced (24 GiB) and Ultra (32 GiB) builds.
+- DeepSeek-V4.1-1214 on gufo 0.43.0+ in UD-IQ2_XXS, UD-Q2_K_XL and UD-Q4_K_XL.
+- More engines for existing models: Qwen3.8-Flash-Next on Kyojin (EXL3), Qwen3.8-27B on halogen (ht4) and strix-llama.cpp, and Inkling 2 Mini on halogen (preview image).
+- osmos v0.35.0 options: Q4 KV cache (`OSMOS_KV_Q4`), multi-GPU split (`OSMOS_DEVICES`) and CPU offload threads (`OSMOS_CPU_THREADS`).
+
+### Changed
+- osmos no longer offers the packs libosmos v0.34.3 deprecated for new installs: Flash-Next UD-IQ3_XXS (`flash-next-ud-iq3_xxs`), Hy4-Flash and the older DeepSeek pack. Strata and Maya still serve Hy4-Flash.
+- The engine watcher's update agents now wire new upstream models end to end and remove deprecated ones.
+- CIRU starts Mistral 5 Nano as its model cards do: an elastic memory pool of 104 GB (MASTERCLASS) or 105 GB (CROWN) and 64 MiB request bodies, which both need a 128 GB Strix Halo (`CIRU_LOOM_MEM_BYTES`, `CIRU_LOOM_REQ_BYTES`).
+
+### Fixed
+- Kyojin's Qwen3.8-Flash-Next and MiMo-V2.6-Flash entries list the ids Kyojin v1.9.3 serves (`Qwen3.8-Flash-Yamz`, `MiMo-2.6-EXL3`), and halogen's Inkling preview lists `inkling-2-mini`. Before this, pi asked for model names those servers do not have.
+- MiMo-V2.6-Flash offers only the medium and off thinking levels. Its template turns thinking off for any other level.
+- Only gufo offers an abliterated Qwen3.8-27B. halogen, strix-llama.cpp and Strata used to offer an abliterated choice for a 27B they only run stock.
+
 ## 2.23.0 - 2026-12-21
 
 Mistral 5 Nano on Strata v0.2.36, halogen 0.23.11, Maya v1.2.35, new CIRU Qwen4 pins, and CI fixed.
