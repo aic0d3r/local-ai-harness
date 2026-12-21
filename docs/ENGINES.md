@@ -264,7 +264,7 @@ or with `OSMOS_Q5K_DENSE=0|1`. None of the 1214 packs have an abliterated overla
 stock weights and sends `temperature 1.0`, `top_p 1.0` (matching `packs.json`).
 
 For **Mistral 5** (`mistral5` architecture, inline MoE MTP drafter, Tekken v15 tokenizer, deterministic `min_p: 0.005`,
-native Pixtral 30L `--vision` projector), libosmos ships two SHA-256-pinned packs:
+native Pixtral 30L `--vision` projector), libosmos ships four SHA-256-pinned packs:
 - **Mistral 5 Nano / NemoChonk-Nano-95B-A7B-Preview** (`nemochonk-nano`, libosmos v0.32.0+, 95B total / 7B active): the 4
   lossless `MXFP4`+`MXFP8`+`BF16` shards (58.5 GB) fit 100% all-resident at 1M context on a 128 GB Strix Halo in 62.35 GiB
   lossless, 59.81 GiB with the 3.10 GB `--q8-dense` (`Q8_0`, KLD 0.0033) overlay, or 64.2 GiB with opt-in `--int4` (`W4H32`,
@@ -276,6 +276,16 @@ native Pixtral 30L `--vision` projector), libosmos ships two SHA-256-pinned pack
   validating 10/10 planted + 1/1 unplanted multi-needle recall at 256K, 512K, and 1,015K tokens (`--int4` and lossless;
   97.6% HumanEval-164 / 97.0% GSM8K-100 on `--q8-dense`). `start-osmos.sh --install` enables `--q8-dense` by default on
   `nemochonk-nano`; toggle `q8-dense` in `./harness config` or via `OSMOS_Q8_DENSE=0|1`.
+- **Mistral 5 Nano Liberated** (`nemochonk-nano-liberated`, `mistral-5-nano-liberated`, libosmos v0.35.0+): uncensored
+  lossless `MXFP4`+`MXFP8`+`BF16` 95B-A7B (58.5 GB, opt-in 3.10 GB `--q8-dense`, 2.01 GB `--q5k-dense`, 3.34 GB `--vision`,
+  `--int4`, and `--kv-q4`). `start-osmos.sh --install` enables `--q8-dense` by default (toggle in `./harness config` or via
+  `OSMOS_Q8_DENSE=0|1`).
+- **Mistral 5 Nano Liberated QAT IQ1_M** (`nemochonk-nano-liberated-q1`, `mistral-5-nano-liberated-q1`, libosmos v0.35.0+):
+  single-32 GB GPU 95B-A7B (`31.0 GB` `QAT-IQ1_M` + 2 `MXFP4` + 4 `IQ2_XS` sensitive layers + 2.01 GB `--q5k-dense` default on
+  + native `--kv-q4` enabled in `osmos.json`), fitting 95B at 1M context in `30.6 GiB` all-resident on Strix Halo (reported
+  `156.0` / `181.5 t/s` `S=8/S=16` drafted, `135.2` / `176.3` plain, `137.2 s` 4×8 agents) or `28.4 GiB` at 128K on 1×RTX 5090
+  (reported `216.9` drafted `S=1`, `521.7 t/s` plain `S=8`, `46.9 s` 4×8 agents). Toggle `q5k-dense` in `./harness config` or
+  via `OSMOS_Q5K_DENSE=0|1` (or opt into `--q8-dense` with `OSMOS_Q8_DENSE=1`).
 - **Mistral 5 Flash / NemoChonk-Flash-422B-A24B-Preview** (`nemochonk-flash`, `mistral-5-flash`, libosmos v0.32.1+, 422.1B
   total / 24.1B active, 52 blocks, 512 experts × 10 active): 8 lossless `MXFP4`+`BF16` shards (254.9 GB) + `osmos-picks.bin`
   streamed over NVMe at 1M context with exact Shortcut MoE prefetch and prefill router read-ahead (`gpu_gib: 59`). Opt-in
@@ -284,13 +294,18 @@ native Pixtral 30L `--vision` projector), libosmos ships two SHA-256-pinned pack
   (15.9 GB, KLD 0.0041, `45.9 GiB` min) hits 9.9 t/s session; lossless (`58.9 GiB` min) hits 6.8 t/s. `start-osmos.sh --install`
   enables `--q5k-dense` by default on `nemochonk-flash` (toggle in `./harness config` or via `OSMOS_Q5K_DENSE=0|1`, or opt into
   `--q8-dense` with `OSMOS_Q8_DENSE=1`).
-Both packs use stock weights only, and `config/profiles.json` (`models.nemochonk`) sends `temperature 1.0`, `top_p 1.0`,
+All four packs use stock weights only, and `config/profiles.json` (`models.nemochonk`) sends `temperature 1.0`, `top_p 1.0`,
 `min_p 0.005`. Libosmos v0.32.2 adds `-no-pie` to `HIP_RUNPATH` in `Makefile` so HIP binaries link cleanly under ROCm 10.x /
 TheRock clang as well as ROCm 7.x, and accepts loopback `Host` headers (`localhost`, `127.0.0.1`, `[::1]`) on any valid port
 `1..65535` behind local reverse proxies such as `llama-swap` while keeping DNS rebinding and `Origin`/CSRF protections.
 Libosmos v0.34.4 fixes Pixtral 30L `--vision` refusals (`an activation past f16's range`) on real chart/screenshot images
 via per-token power-of-two scaling in Layer 29 `vit_swiglu` (0-ULP bit-exact with v0.34.3 on in-range images) and
 fail-closed non-finite checks in `vit_rmsnorm`/`vit_layernorm`.
+Libosmos v0.35.0 adds a native NVIDIA Blackwell (`sm_120`, CUDA 13.0) backend (`make cuda` / `make cuda-serve` via `cuda.mk`)
+with zero-regression AMD Strix Halo HIP parity, bandwidth-tiered VRAM → pinned DDR5 → NVMe Membrane expert placement,
+bandwidth-weighted multi-GPU pipeline splitting (`--devices 0,1` / `auto`, `OSMOS_DEVICES`), hybrid AVX-512 CPU offload
+(`--cpu-threads N`, `OSMOS_CPU_THREADS`), and native Mistral 5 `Q4_0` paged KV cache (`--kv-q4` / `"kv_q4": true`,
+`OSMOS_KV_Q4=1|0`, cutting 1M KV to ~`3.0 GiB`).
 
 For **Meta Muse-Glimmer-1.5-30B** (libosmos v0.33.0+, `muse-glimmer` architecture, `muse-glimmer-1.5` pack, Apache 2.0),
 libosmos pins Meta's official GGUFs directly by SHA-256 (`15.7 GB` INT4-QAT `Q4_K` trunk repacked in-place to tiled `FQ4`
