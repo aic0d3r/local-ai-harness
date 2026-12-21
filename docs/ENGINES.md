@@ -612,7 +612,8 @@ thinking levels (`none` / `low` / `high` / `max`). gufo `0.44.0+` wires `mistral
 `nemochonk-nano-95b-a7b-q4` extension (Unsloth `UD-Q4_K_XL` ~54 GB + Q8_0 MTP sidecar + Pixtral `mmproj-BF16.gguf`,
 reported 62 t/s code decode with MTP and ~2,260 t/s prefill on Strix Halo), and CIRU `hrx-loom 0.3.0` wires
 `mistral-5-nano` (`ciruai/Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS`) and `mistral-5-nano-crown`
-(`ciruai/Mistral-5-Nano-95B-A7B-Ciru-CROWN`).
+(`ciruai/Mistral-5-Nano-95B-A7B-Ciru-CROWN`). Both need a 128 GB Strix Halo: `server/start-ciru.sh` starts them as their model cards do,
+with an elastic pool of 104 GB (MASTERCLASS) or 105 GB (CROWN) and 64 MiB request bodies (`CIRU_LOOM_MEM_BYTES`, `CIRU_LOOM_REQ_BYTES`).
 
 ## Stock weights: one download for gufo and Strata
 
