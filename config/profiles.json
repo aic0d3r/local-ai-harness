@@ -162,7 +162,7 @@
       "managed": false,
       "name": "CIRU",
       "loses": "NPU tools (guard, triage, dedup)",
-      "note": "CIRU Strix Halo builds: Inkling 2 Mini and Tess 4.5 on vLLM 0.34 ROCm + native gfx1151 HIP kernels + DFlash 2 (1M ctx, ~20 GB uv venv + ~23 GB weights), and Qwen4-35B-A3B Ciru MASTERCLASS / CiruHaloUltra on hrx-loom 0.3.0 (separate small venv, 262K ctx, MTP-3 + vision). Installed by server/start-ciru.sh --install, no sudo",
+      "note": "CIRU Strix Halo builds: Inkling 2 Mini and Tess 4.5 on vLLM 0.34 ROCm + native gfx1151 HIP kernels + DFlash 2 (1M ctx, ~20 GB uv venv + ~23 GB weights), and Qwen4-35B-A3B / Mistral 5 Nano Ciru MASTERCLASS / CROWN / Ultra on hrx-loom 0.3.0 (separate small venv, 262K-1M ctx, MTP + vision). Installed by server/start-ciru.sh --install, no sudo",
       "script": "server/start-ciru.sh",
       "model_label": "Inkling 2 Mini",
       "model": "inkling2-mini",
@@ -495,9 +495,9 @@
         },
         {
           "engine": "ciru",
-          "min_ram_gb": 96,
+          "min_ram_gb": 110,
           "reported": true,
-          "why": "CIRU hrx-loom 0.3.0 Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS (53.7 GiB, lossless MXFP4 experts + G4/G6U trunk + 128K MTP-2 + BF16 Pixtral vision, 1M ctx; also Ciru-CROWN all-G7U 55.1 GiB; reported, not measured here)"
+          "why": "~70 t/s MTP-2 decode (69.8-81.0, 81.0 code, 53.1 AR; 116.5 C4 / 137.7-143.5 C8 agg) and 2,051 / 2,163 / 1,823 t/s prefill (4K / 8K / 128K), 1M ctx, lossless BF16 Pixtral vision on Ciru MASTERCLASS (53.7 GiB, hrx-loom 0.3.0, Strix Halo 128 GB; CROWN: ~55 t/s MTP-2, 98.17% HumanEval, WT2 KLD 0.00129; reported, not measured here)"
         },
         {
           "engine": "gufo",
@@ -1520,7 +1520,7 @@
       "min_ram_gb": 110
     },
     "mistral-5-nano": {
-      "label": "Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview, 95B MoE, 7B active, 1M ctx, MTP; osmos 0.32+: nemochonk-nano, 58.5 GB lossless + 3.1 GB --q8-dense, 59.8-64.2 GiB all-resident, ~63.2 t/s greedy / 140.0 t/s S=8 --q8-dense or 154.0 S=8 / 198.8 S=16 --int4, 97.6% HumanEval; Maya: Maya-S 42 GB, Maya-M 49 GB from 56 GB, or lossless Maya-L 63 GB from 72 GB VRAM+RAM, vision; Maya v1.2.26+ for S; Strata 0.2.36+: Ultra 47.22 GiB + DMTP-5 + vision, 128K-1M ctx)",
+      "label": "Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview, 95B MoE, 7B active, 1M ctx, MTP; osmos 0.32+: nemochonk-nano, 58.5 GB lossless + 3.1 GB --q8-dense, 59.8-64.2 GiB all-resident, ~63.2 t/s greedy / 140.0 t/s S=8 --q8-dense or 154.0 S=8 / 198.8 S=16 --int4, 97.6% HumanEval; CIRU hrx-loom 0.3.0: MASTERCLASS 53.7 GiB + BF16 Pixtral vision + MTP-2, ~70 t/s; Maya: Maya-S 42 GB, Maya-M 49 GB from 56 GB, or lossless Maya-L 63 GB from 72 GB VRAM+RAM, vision; Maya v1.2.26+ for S; Strata 0.2.36+: Ultra 47.22 GiB + DMTP-5 + vision, 128K-1M ctx)",
       "tags": {
         "maya": "95B, 1M, vision, MTP",
         "osmos": "95B, 1M, MTP",
@@ -1616,7 +1616,7 @@
       ],
       "ctx": 1048576,
       "download_gb": 59,
-      "min_ram_gb": 96
+      "min_ram_gb": 110
     },
     "mistral-5-flash": {
       "label": "Mistral 5 Flash (NemoChonk-Flash-422B-A24B-Preview, 422B MoE, 24B active, 1M ctx, MTP, streams from SSD; osmos 0.32.1+: nemochonk-flash, 255 GB lossless + 10.3 GB --q5k-dense Q5_KR or 15.9 GB --q8-dense, 40.9-58.9 GiB min RAM, ~11.7 t/s session / 188 t/s TTFT with --q5k-dense)",

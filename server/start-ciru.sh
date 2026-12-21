@@ -79,13 +79,17 @@ case "$FAMILY" in
       GGUF='parameter/nemochonk-base.safetensors parameter/nemochonk-crown-dense.safetensors parameter/nemochonk-mx.safetensors'
       MTP='parameter/nemochonk-blk40-g4.safetensors parameter/nemochonk-phead128k-g4.safetensors'
       DEF_PRESET=crown-dsa-mtp2-1m-c8
+      CIRU_LOOM_MEM_BYTES=${CIRU_LOOM_MEM_BYTES:-105000000000}  # model card quickstart
     else
       HF_REPO=ciruai/Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS HF_REV="${CIRU_HF_REV:-$(pin_value CIRU_M5N_REV "$DEFAULT_M5N_REV")}"
       MODEL=$MODELS/Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS
       GGUF='parameter/nemochonk-base.safetensors parameter/nemochonk-masterclass-v2-dense.safetensors parameter/nemochonk-mx.safetensors'
       MTP=parameter/nemochonk-phead128k-g4.safetensors
       DEF_PRESET=masterclass-dsa-mtp2-1m-c8
+      CIRU_LOOM_MEM_BYTES=${CIRU_LOOM_MEM_BYTES:-104000000000}  # model card quickstart
     fi
+    LOOM_POOL=${CIRU_LOOM_POOL:-elastic}  # both cards start hrx-loom with --pool_backing=elastic --memory_bytes=...
+    LOOM_REQ_BYTES=${CIRU_LOOM_REQ_BYTES:-67108864}  # and --request_body_bytes=64 MiB, room for images
     SERVE=$MODEL MMPROJ=parameter/nemochonk-vision.safetensors PRESET=${CIRU_LOOM_PRESET:-$DEF_PRESET} LOOM=1 ;;
 esac
 
@@ -163,6 +167,7 @@ if [ -n "$LOOM" ]; then
   cd "$MODEL" || exit 1
   LOOM_ARGS=(--model=./model.json "--device=amdgpu://?completion_spin_ns=${CIRU_LOOM_SPIN_NS:-4294967295}" "--pool_backing=$LOOM_POOL" "--listen=127.0.0.1:$PORT" --heartbeat_ms=1000)
   [ "$LOOM_POOL" = elastic ] && [ -n "${CIRU_LOOM_MEM_BYTES:-}" ] && LOOM_ARGS+=("--memory_bytes=$CIRU_LOOM_MEM_BYTES")
+  [ -n "${LOOM_REQ_BYTES:-}" ] && LOOM_ARGS+=("--request_body_bytes=$LOOM_REQ_BYTES")
   [ -n "$PRESET" ] && LOOM_ARGS+=("--preset=$PRESET")
   exec "$LOOM_VENV/bin/loom-serve" "${LOOM_ARGS[@]}"
 fi

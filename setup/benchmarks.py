@@ -368,7 +368,8 @@ def quant_in(name):
     if q:
         return q.group(1).upper()
     s = (name or "").lower()
-    for tag, val in (("ciru-masterclass", "G4/G3+Q8_0"), ("ciru-crown", "G7U/G6U+Q8_0"), ("ciruhalo-fast102", "H32+IQ4_NL+Q8_0"), ("ciruhaloultra", "Q8_0")):
+    for tag, val in (("mistral-5-nano-ciru-masterclass", "G4/G6U+MXFP4"), ("mistral-5-nano-ciru-crown", "G7U+MXFP4"),
+                     ("ciru-masterclass", "G4/G3+Q8_0"), ("ciru-crown", "G7U/G6U+Q8_0"), ("ciruhalo-fast102", "H32+IQ4_NL+Q8_0"), ("ciruhaloultra", "Q8_0")):
         if tag in s:
             return val
     return "?"

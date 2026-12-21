@@ -749,8 +749,8 @@ assert h.entries.model_profile("osmos-inkling-2-mini", h.PROFILES)["reasoning"] 
 # engine with a weights answer (SC117's attention edit patched into its folder); Strata and osmos keep none for Inkling
 assert h.engine_model("ciru") == "inkling2-mini" and h.engine_title("ciru", "ciru-inkling-2-mini") == "CIRU · Inkling 2 Mini"
 assert "Inkling 2 Mini" in h.choices_line("ciru") and "weights" in h.choices_line("ciru")
-# CIRU's other builds: chosen by the saved answer, no weights answer (Tess and Qwen4 have no abliterated build)
-for mid in ("tess-4.5", "qwen4-q4", "qwen4-ultra"):
+# CIRU's other builds: chosen by the saved answer, no weights answer (Tess, Qwen4, and Mistral 5 Nano have no abliterated build)
+for mid in ("tess-4.5", "qwen4-q4", "qwen4-ultra", "mistral-5-nano", "mistral-5-nano-crown"):
     open(h.MODEL_FILE, "w").write(mid + "\n")
     assert h.engine_model("ciru") == mid and "weights" not in h.choices_line("ciru") and not h.has_abl("ciru", mid), mid
 open(h.MODEL_FILE, "w").write("qwen36-q4\n")
@@ -770,23 +770,29 @@ with open(os.path.join(_fbin, "python3"), "w") as _f:
     _f.write('#!/bin/sh\nprintf "%s\\n" "${FAKE_MEM_GB:-0}"\n')
 os.chmod(os.path.join(_fbin, "python3"), 0o755)
 _mem = lambda gb: dict(PATH=_fbin + os.pathsep + os.environ["PATH"], FAKE_MEM_GB=str(gb))  # noqa: E731
-for fam, pkg, files, preset in (("qwen4-q4", "Qwen4-35B-A3B-Ciru-MASTERCLASS", ("winner-v5e-core-00001-of-00002.gguf", "ple-00002-of-00002.gguf", "mtp-foundry-g4.gguf", "dflash2-qwen4-q4_k.gguf"), "vision-mtp-256k"),
-                                ("qwen4-crown", "Qwen4-35B-A3B-Ciru-CROWN", ("sovereign78-core-00001-of-00002.gguf", "ple-00002-of-00002.gguf", "mtp-foundry-g4.gguf", "dflash2-qwen4-q4_k.gguf"), "vision-mtp-256k"),
-                                ("qwen4-ultra", "Qwen4-35B-A3B-CiruHaloUltra", ("Qwen4-35B-A3B-CiruHaloUltra.gguf", "mtp-Qwen4-35B-A3B-Q8_0.gguf"), "")):
+for fam, pkg, files, vision, pool, preset in (
+        ("qwen4-q4", "Qwen4-35B-A3B-Ciru-MASTERCLASS", ("winner-v5e-core-00001-of-00002.gguf", "ple-00002-of-00002.gguf", "mtp-foundry-g4.gguf", "dflash2-qwen4-q4_k.gguf"), "mmproj-Qwen4-35B-A3B-BF16.gguf", "fixed", "vision-mtp-256k"),
+        ("qwen4-crown", "Qwen4-35B-A3B-Ciru-CROWN", ("sovereign78-core-00001-of-00002.gguf", "ple-00002-of-00002.gguf", "mtp-foundry-g4.gguf", "dflash2-qwen4-q4_k.gguf"), "mmproj-Qwen4-35B-A3B-BF16.gguf", "fixed", "vision-mtp-256k"),
+        ("qwen4-ultra", "Qwen4-35B-A3B-CiruHaloUltra", ("Qwen4-35B-A3B-CiruHaloUltra.gguf", "mtp-Qwen4-35B-A3B-Q8_0.gguf"), "mmproj-Qwen4-35B-A3B-BF16.gguf", "fixed", ""),
+        ("mistral-5-nano", "Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS", ("nemochonk-base.safetensors", "nemochonk-mx.safetensors", "nemochonk-masterclass-v2-dense.safetensors", "nemochonk-phead128k-g4.safetensors"), "nemochonk-vision.safetensors", "elastic", "masterclass-dsa-mtp2-1m-c8"),
+        ("mistral-5-nano-crown", "Mistral-5-Nano-95B-A7B-Ciru-CROWN", ("nemochonk-base.safetensors", "nemochonk-mx.safetensors", "nemochonk-crown-dense.safetensors", "nemochonk-phead128k-g4.safetensors", "nemochonk-blk40-g4.safetensors"), "nemochonk-vision.safetensors", "elastic", "crown-dsa-mtp2-1m-c8")):
     assert subprocess.run(["bash", cl, "--print-model"], capture_output=True, text=True, env=ce(fam)).stdout.strip() == f"{cm}/{pkg}/model.json"
     assert subprocess.run(["bash", cl, "--check"], capture_output=True, text=True, env=ce(fam, CIRU_LOOM_VENV=lvenv)).returncode == 1
     pdir = os.path.join(cm, pkg, "parameter")
     os.makedirs(pdir, exist_ok=True)
     open(os.path.join(cm, pkg, "model.json"), "w").write("{}")
-    for fn in (*files, "mmproj-Qwen4-35B-A3B-BF16.gguf"):
+    for fn in (*files, vision):
         open(os.path.join(pdir, fn), "wb").write(b"x")
     assert subprocess.run(["bash", cl, "--check"], capture_output=True, text=True, env=ce(fam, CIRU_LOOM_VENV=lvenv)).returncode == 0
-    os.remove(os.path.join(pdir, files[1]))  # MASTERCLASS: the PLE shard, second of two; Ultra: the draft
+    os.remove(os.path.join(pdir, files[1]))  # MASTERCLASS: the PLE shard, second of two; Ultra: the draft; Mistral: mx experts
     assert subprocess.run(["bash", cl, "--check"], capture_output=True, text=True, env=ce(fam, CIRU_LOOM_VENV=lvenv)).returncode == 1
     open(os.path.join(pdir, files[1]), "wb").write(b"x")
     out = subprocess.run(["bash", cl], capture_output=True, text=True, env=ce(fam, CIRU_LOOM_VENV=lvenv)).stdout.splitlines()
-    assert out[0] == f"{cm}/{pkg}" and "--model=./model.json" in out[1] and "--pool_backing=fixed" in out[1] and "--listen=127.0.0.1:18753" in out[1], out
-    assert (f"--preset={preset}" in out[1]) == (preset != ""), out  # MASTERCLASS names one of its eight presets; Ultra's single chat preset needs no flag
+    assert out[0] == f"{cm}/{pkg}" and "--model=./model.json" in out[1] and f"--pool_backing={pool}" in out[1] and "--listen=127.0.0.1:18753" in out[1], out
+    assert (f"--preset={preset}" in out[1]) == (preset != ""), out  # MASTERCLASS/CROWN/Mistral name a preset; Ultra's single chat preset needs no flag
+    if fam.startswith("mistral-5-nano"):
+        want_mem = "105000000000" if fam == "mistral-5-nano-crown" else "104000000000"
+        assert f"--memory_bytes={want_mem}" in out[1] and "--request_body_bytes=67108864" in out[1], out
 out_el = subprocess.run(["bash", cl], capture_output=True, text=True,
                         env=ce("qwen4-q4", CIRU_LOOM_VENV=lvenv, CIRU_LOOM_POOL="elastic", CIRU_LOOM_MEM_BYTES="98000000000", CIRU_LOOM_PRESET="vision-mtp-1m-c8")).stdout
 assert "--pool_backing=elastic" in out_el and "--memory_bytes=98000000000" in out_el and "--preset=vision-mtp-1m-c8" in out_el, out_el
@@ -811,6 +817,8 @@ os.remove(_ex_f)
 _old_cm = os.environ.get("CIRU_MODELS")
 os.environ["CIRU_MODELS"] = cm
 assert h.has_weights("ciru", "qwen4-q4") and h.has_weights("ciru", "qwen4-crown") and h.has_weights("ciru", "qwen4-ultra")
+assert h.has_weights("ciru", "mistral-5-nano") and h.has_weights("ciru", "mistral-5-nano-crown")
+assert h.catalog_id("Mistral-5-Nano-Ciru-MASTERCLASS") == "mistral-5-nano" and h.catalog_id("Mistral-5-Nano-Ciru-CROWN") == "mistral-5-nano-crown"
 open(os.path.join(cm, "Qwen4-35B-A3B-Ciru-MASTERCLASS", "README.md"), "w").write("# Qwen4 35B A3B · Ciru MASTERCLASS v6.1\n")
 assert "Ciru MASTERCLASS v6.1" in h.versioned_title("ciru", "Qwen4-35B-A3B-Ciru-MASTERCLASS"), h.versioned_title("ciru", "Qwen4-35B-A3B-Ciru-MASTERCLASS")
 assert h._clean_log_line('{"event":"ready","address":"127.0.0.1:18753","models":1}') == "ready"
@@ -2530,7 +2538,7 @@ r = {"protocol": "share-v1", "status": "complete", "timing": "engine", "depth": 
      "decode_at_depth": 80, "decode": 100, "decode_prose": 70, "runs": {"decode": [96, 100, 104], "decode_prose": [70, 66, 74]}, "when": "2026-12-01"}
 assert h.share_payload(r, fp, "Ollama 0.12", "/m/Qwen3-8B-UD-Q4_K_XL.gguf", 32768)["quant"] == "UD-Q4_K_XL"
 assert h.share_payload(r, fp, "CIRU", "ciru-inkling-2-mini", 0)["quant"] == "?"
-assert [h.quant_in(n) for n in ("inkling-2-mini-sq-20", "x-gsq-rco-iq3_s", "qwen2.5:7b-q4_K_M", "m-NVFP4", "Qwen4-35B-A3B-Ciru-MASTERCLASS", "Qwen4-35B-A3B-Ciru-CROWN", "Qwen4-35B-A3B-CiruHalo-Fast102")] == ["SQ-20", "IQ3_S", "Q4_K_M", "NVFP4", "G4/G3+Q8_0", "G7U/G6U+Q8_0", "H32+IQ4_NL+Q8_0"]
+assert [h.quant_in(n) for n in ("inkling-2-mini-sq-20", "x-gsq-rco-iq3_s", "qwen2.5:7b-q4_K_M", "m-NVFP4", "Qwen4-35B-A3B-Ciru-MASTERCLASS", "Qwen4-35B-A3B-Ciru-CROWN", "Qwen4-35B-A3B-CiruHalo-Fast102", "Mistral-5-Nano-Ciru-MASTERCLASS", "Mistral-5-Nano-Ciru-CROWN")] == ["SQ-20", "IQ3_S", "Q4_K_M", "NVFP4", "G4/G3+Q8_0", "G7U/G6U+Q8_0", "H32+IQ4_NL+Q8_0", "G4/G6U+MXFP4", "G7U+MXFP4"]
 # power_profile: xe/i915 hwmon, lenovo firmware, intel-rapl-mmio before intel-rapl, amdgpu before xe
 ps = tempfile.mkdtemp()
 def pw(rel, val):

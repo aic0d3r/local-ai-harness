@@ -88,6 +88,12 @@ for pid in ("nemochonk-ultra", "nemochonk-compact"):
     assert m5s["reasoning"] is True and m5s["samplingParams"] == {"temperature": 1.0, "top_p": 1.0, "min_p": 0.005}, m5s
     assert m5s["thinkingLevelMap"] == {"off": "none", "minimal": None, "low": "low", "medium": None, "high": "high", "xhigh": None, "max": "max"}, m5s
     assert m5s["input"] == ["text", "image"], m5s
+# Mistral 5 Nano on CIRU hrx-loom (Mistral-5-Nano-Ciru-MASTERCLASS / CROWN)
+for pid in ("Mistral-5-Nano-Ciru-MASTERCLASS", "Mistral-5-Nano-Ciru-CROWN"):
+    m5c = entries.build_provider("http://x/v1", "ciru", pid, 1048576, ["text", "image"])["models"][0]
+    assert m5c["reasoning"] is True and m5c["samplingParams"] == {"temperature": 1.0, "top_p": 1.0, "min_p": 0.005}, m5c
+    assert m5c["thinkingLevelMap"] == {"off": "none", "minimal": None, "low": "low", "medium": None, "high": "high", "xhigh": None, "max": "max"}, m5c
+    assert m5c["input"] == ["text", "image"], m5c
 # Meta Muse-Glimmer-1.5-30B on osmos (always reasons: low/medium/high/xhigh only; must match models.muse-glimmer)
 mg = entries.build_provider("http://x/v1", "osmos", "osmos-muse-glimmer-1.5", 1048576, ["text"])["models"][0]
 assert mg["name"] == "muse-glimmer-1.5 (osmos)" and mg["reasoning"] is True and mg["maxTokens"] == 32768, mg

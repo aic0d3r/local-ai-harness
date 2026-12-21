@@ -12,7 +12,7 @@ def choices_items(eng=None):
     ink = eng in ("ciru", "kyojin") or eng == "osmos" and _hw.osmos_own() or eng == "halogen" and common.engine_model(eng) != common.DEFAULT_MODEL
     cm = common.engine_model(eng) if ink else ""
     model = common.engine_model_label(eng, cm) if ink else common.PROFILES["engines"].get(eng or "", {}).get("model_label") or common.model_pref()
-    if eng == "ciru" and cm.startswith("qwen4"):
+    if eng == "ciru" and cm in common.CIRU_LOOM_MODELS:
         pv = upkeep._local_ciru_ver(cm)
         if pv and pv not in model:
             model = f"{model} {pv}"
@@ -227,7 +227,7 @@ def _config_menu():
     def versioned_title(e, m):
         key = ("title", e, m)
         if key not in cache:
-            cv = ciru_ver(common.catalog_id(m)) if e == "ciru" and m and common.catalog_id(m).startswith("qwen4") else None
+            cv = ciru_ver(common.catalog_id(m)) if e == "ciru" and m and common.catalog_id(m) in common.CIRU_LOOM_MODELS else None
             cache[key] = upkeep.versioned_title(e, m, local_ver=cv)
         return cache[key]
 
