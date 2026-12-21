@@ -147,8 +147,9 @@ ARGS=(--rm -i --name "strata-$PORT"
   -p "127.0.0.1:$PORT:8080" -v "$DATA":/data -e "API_KEY=$(cat "$KEYFILE")"
   -e "PARALLEL=${STRATA_PARALLEL:-1}")  # one slot: the MoE prompt chunk grows 1024 -> 4096, measured 479 -> 692 t/s prefill
 [ -n "${STRATA_SET:-}" ] && ARGS+=(-e "STRATA_SET=$STRATA_SET")  # advanced engine settings (strata launch --set), e.g. prefill=4096
-[ -n "${STRATA_DRAFTING:-}" ] && ARGS+=(-e "DRAFTING=$STRATA_DRAFTING")  # auto | mtp | dflash2 | off (0.2.33+: dflash2 on AMD/NVIDIA/Mac)
+[ -n "${STRATA_DRAFTING:-}" ] && ARGS+=(-e "DRAFTING=$STRATA_DRAFTING")  # auto | mtp | dflash2 | off (0.2.33+: dflash2; 0.2.36+: mtp wired for NemoChonk DMTP-5)
 [ -n "${STRATA_LOOP:-}" ] && ARGS+=(-e "LOOP=$STRATA_LOOP")  # on | off, Qwen4-35B-A3B 2-step Loop (0.2.28+)
+[ -n "${STRATA_VISION:-}" ] && ARGS+=(-e "VISION=$STRATA_VISION")  # off | on | gpu | cpu (0.2.36+: NemoChonk auto-routes <22 GiB to CPU, 24+ GiB/UMA to GPU)
 RENDER=${RENDER_GID:-$(stat -c %g /dev/dri/renderD128 2>/dev/null || echo 44)}
 case "$IMAGE" in
   *cuda*) ARGS+=(--gpus all) ;;

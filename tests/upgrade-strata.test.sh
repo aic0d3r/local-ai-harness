@@ -81,8 +81,8 @@ serving_digest(){ grep '^run ' "$S/log" | tail -1 | cut -d' ' -f2; }
 gufo_alive(){ kill -0 "$(cat "$S/pid.g1")" 2>/dev/null; }
 
 echo "== Strata aaaa serving, the tag moved to bbbb: pull, restart on the new digest, acceptance passes"
-STRATA_DRAFTING=dflash2 STRATA_LOOP=on start; check "aaaa is up" 'wait_up'
-check "STRATA_DRAFTING and STRATA_LOOP forward to docker run" 'grep -q -- "-e DRAFTING=dflash2" "$S/last_run_args" && grep -q -- "-e LOOP=on" "$S/last_run_args"'
+STRATA_DRAFTING=dflash2 STRATA_LOOP=on STRATA_VISION=cpu start; check "aaaa is up" 'wait_up'
+check "STRATA_DRAFTING, STRATA_LOOP and STRATA_VISION forward to docker run" 'grep -q -- "-e DRAFTING=dflash2" "$S/last_run_args" && grep -q -- "-e LOOP=on" "$S/last_run_args" && grep -q -- "-e VISION=cpu" "$S/last_run_args"'
 echo "sha256:bbbb" > "$S/tagref:latest-test"
 runp
 check "exits 0 and says OK" '[ "$RC" = 0 ] && echo "$OUT" | grep -q "^OK: Strata .*updated and answering"'

@@ -576,17 +576,22 @@ RAM), but only at 8K context and ~5-16 t/s, which does not fit a pi agent sessio
 Halo Linux yet. Use it in Strata's own app or terminal (`strata launch --family deepseek41`) if you want it. gufo's
 DeepSeek V4 Flash is the older 0731 release and is not wired in either.
 
-**NemoChonk-Nano-95B-A7B on Strata `0.2.35+` and gufo `0.44.0+` is not wired into their catalogs yet.** Strata `0.2.35` ships a new
-`strata-nemochonk` engine (Ultra 47.22 GiB / Compact 35.53 GiB + optional DMTP-5 1.00 GiB and Vision 1.62 GiB) for
-NVIDIA (Windows/Linux CUDA 12/13, DGX Spark), Apple Silicon (macOS 27+), AMD Windows (RX 6000/7000, Strix Halo, R9700),
-AMD Linux (RX 6000/7000 only — not Strix Halo or RX 9000), and Intel Arc Pro B70 on Windows. However, Strata's Docker
-images (`tools/docker/fetch-engines.py`) do not bundle `strata-nemochonk` yet. If you run Strata natively on supported
-hardware (`strata launch --family nemochonk`), connect pi with `./setup.sh --strata`: `models.nemochonk` already
-matches `nemochonk-ultra` and `nemochonk-compact` with the model card's sampling (`temperature: 1.0`, `top_p: 1.0`,
-`min_p: 0.005`) and thinking levels (`none` / `low` / `high` / `max`). gufo `0.44.0+` also ships a native
+**NemoChonk-Nano-95B-A7B on Strata `0.2.36+` and gufo `0.44.0+`.** Strata `0.2.36` upgrades `strata-nemochonk` to `0.1.87`
+across NVIDIA (CUDA 12/13, DGX Spark), AMD Linux & Windows (per-family HIP builds including Strix Halo `halo`, RDNA4
+`rx9070`, RDNA3 `rx7900`, RDNA2 `rx6000`), Intel Arc Pro B70 (SYCL), and Apple Silicon (Metal 4), and now bundles
+`strata-nemochonk` inside Strata's Docker images (`cuda12`, `cuda13`, `rocm-gfx120x`, `rocm-gfx110x`, `rocm-gfx1151`).
+`mistral-5-nano` (`Ultra`, 47.22 GiB, `run-nemochonk-ultra.sh`) and `mistral-5-nano-compact` (`Compact`, 35.53 GiB,
+`run-nemochonk-compact.sh`) are wired into Strata's catalog (`--family nemochonk`, optional DMTP-5 1.00 GiB and Vision
+1.62 GiB, 128K default / 1M max ctx, live context growth, Vision auto-routed to CPU on <22 GiB cards and GPU on 24+ GiB
+/ UMA; override with `STRATA_VISION=cpu|gpu|off` and `STRATA_DRAFTING=auto|mtp|off`). Reported `v0.2.36` DMTP-5 speeds
+at 128K context: 53.1 / 55.8 t/s (Ultra / Compact) on Strix Halo Windows HIP UMA (50.5 / 53.5 at 1M), 344.0 / 353.1 t/s
+on RTX PRO 6000, and 326.5 / 367.8 t/s on RTX 5090 (not measured here). All other Strata model engines (`Qwen4`,
+`Flash-Next`, `Qwen3.6`, `Hy4-Flash`, `Inkling-2-Mini`, `Ling-3.2-Air`) have zero code changes in `0.2.36`.
+`models.nemochonk` matches `nemochonk-ultra` and `nemochonk-compact` with the model card's sampling (`temperature: 1.0`,
+`top_p: 1.0`, `min_p: 0.005`) and thinking levels (`none` / `low` / `high` / `max`). gufo `0.44.0+` also ships a native
 `nemochonk-nano-95b-a7b-q4` extension (Unsloth `UD-Q4_K_XL` ~54 GB + Q8_0 MTP sidecar + Pixtral `mmproj-BF16.gguf`,
-reported 62 t/s code decode with MTP and ~2,260 t/s prefill on Strix Halo); install and serve it directly with
-`gufo model install nemochonk-nano-95b-a7b-q4` and connect pi with `./setup.sh --endpoint`.
+reported 62 t/s code decode with MTP and ~2,260 t/s prefill on Strix Halo; not wired into gufo's catalog yet); install
+and serve it directly with `gufo model install nemochonk-nano-95b-a7b-q4` and connect pi with `./setup.sh --endpoint`.
 
 ## Stock weights: one download for gufo and Strata
 
