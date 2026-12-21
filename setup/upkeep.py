@@ -664,6 +664,9 @@ def weight_sets(maya_top=None):
         sets += [("halogen", "Flash-Next weights", fn, ("halogen",)),
                  ("halogen", "Flash-Next NPU", os.path.join(fn, "npu"), ("halogen",)),
                  ("halogen", "Qwen4-35B-A3B ht4", os.path.join(d, "halogen-qwen4-35b-a3b-ht4"), ("halogen",)),
+                 ("halogen", "Qwen3.8-27B ht4", os.path.join(d, "halogen-qwen3.8-27b-ht4"), ("halogen",)),
+                 ("halogen", "Inkling 2 Mini", os.path.join(d, "halogen-inkling-2-mini"), ("halogen",)),
+                 ("halogen", "Flint v1.1 INT4", os.path.join(d, "flint-v1.1-int4"), ("halogen",)),
                  ("halogen", "Flint INT4", os.path.join(d, "flint-int4"), ("halogen",))]
     fn_abl = [os.path.join(os.path.dirname(stock), "qwen38-flash-next-v2-abliterated.hgn")] if stock else []
     fn_abl += [os.path.join(d, "halogen-qwen3.8-flash-next", "qwen38-flash-next-v2-abliterated.hgn") for d in hdirs]

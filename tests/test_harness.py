@@ -724,7 +724,7 @@ assert "strata" in ink["engines"] and ink["strata"] == ["inkling-2-mini", "SQ-20
 assert h.catalog_id("inkling-2-mini-sq-20") == "inkling2-mini" and h.engine_title("strata", "inkling-2-mini-sq-20") == "strata · Inkling 2 Mini"
 open(h.MODEL_FILE, "w").write("inkling2-mini\n")
 assert h.engine_model("strata") == "inkling2-mini" and "model inkling2-mini" in h.choices_line("strata") and "weights" not in h.choices_line("strata")
-assert h.engine_model("halogen") == "flash-next"  # an engine that cannot load it keeps Flash-Next
+assert h.engine_model("halogen") == "inkling2-mini" and h.engine_model("halogen", "qwen36-q4") == "flash-next"  # halogen loads Inkling preview; a model it cannot load keeps Flash-Next
 assert h.engine_model("gufo") == "inkling2-mini" and "weights" not in h.choices_line("gufo")  # gufo 0.37+ loads it, stock only
 sp = h.entries.model_profile("inkling-2-mini-sq-20", h.PROFILES)  # Strata's build does not think: no effort is sent, the release's temperature stays
 assert sp["reasoning"] is False and "compat" not in sp and "thinkingLevelMap" not in sp and sp["samplingParams"] == {"temperature": 1.0} and sp["maxTokens"] == 4096, sp
@@ -833,7 +833,7 @@ assert subprocess.run(["bash", os.path.join(h.REPO, "server", "start-ciru.sh"), 
                       env=dict(os.environ, CIRU_MODELS=tempfile.mkdtemp(), CIRU_TAG="v0.0.0")).returncode == 1  # nothing there: the wizard offers --install
 open(h.MODEL_FILE, "w").write(real_model)
 assert h.catalog_id("qwen3.8-flash-next-ud-q4_k_xl") == "flash-next" and h.catalog_id("qwen3.8-flash-next-iq3_xxs") == "flash-next-iq3_xxs"
-assert "weights" in h.choices_line("gufo") and "weights" in h.choices_line("halogen")  # Q4 has an abliterated build too
+assert "weights" in h.choices_line("gufo") and "weights" not in h.choices_line("halogen")  # Q4 has an abliterated build on gufo; halogen's 27B ht4 is stock only
 assert h.hw_key("gufo", "m", "stock", "qwen38-27b") != h.hw_key("gufo", "m", "abliterated", "qwen38-27b") == h.hw_key("gufo", "m", "abliterated", "qwen38-27b")
 open(h.MODEL_FILE, "w").write("qwen38-27b-q8\n")  # keyed apart from the Q4 as well
 assert "weights" in h.choices_line("gufo") and h.hw_key("gufo", "m", "abliterated", "qwen38-27b-q8") != h.hw_key("gufo", "m", "abliterated", "qwen38-27b")
@@ -1161,8 +1161,8 @@ assert "ciru" not in [e["engine"] for e in h._hw.runnable(R["qwen4"], {"npu": Fa
 osm = next(e for e in R["flash-next"]["engines"] if e["engine"] == "osmos")  # osmos's pack: reported only; needs ~110 GB and runs its own catalog id
 assert osm["engine"] == "osmos" and not h.best_engine({"engines": [osm]}, {"npu": False, "ram_gb": 64})
 assert osm["model"] == "flash-next-ud-iq3_xxs" and h.model_speed("osmos", "flash-next-ud-iq3_xxs") == "~51.5 t/s"
-assert h.best_engine(R["qwen38-27b"], npu)["engine"] == "gufo" and h.best_engine(R["deepseek"], plain)["engine"] == "osmos"
-assert [e["engine"] for e in R["inkling2"]["engines"]] == ["ciru", "osmos", "strata", "gufo", "maya"] and h.best_engine(R["inkling2"], plain)["engine"] == "ciru"  # measured here: CIRU 95.6 t/s, osmos 45-47, Strata 36.4
+assert [e["engine"] for e in R["qwen38-27b"]["engines"]] == ["gufo", "halogen"] and h.best_engine(R["qwen38-27b"], npu)["engine"] == "gufo" and h.best_engine(R["deepseek"], plain)["engine"] == "osmos"
+assert [e["engine"] for e in R["inkling2"]["engines"]] == ["ciru", "osmos", "strata", "gufo", "halogen", "maya"] and h.best_engine(R["inkling2"], plain)["engine"] == "ciru"  # measured here: CIRU 95.6 t/s, osmos 45-47, Strata 36.4
 assert all(e["engine"] in h.PROFILES["engines"] for r in R.values() if isinstance(r, dict) for e in r.get("engines", []))
 # measured here beats route order: CIRU's 114.5 t/s outranks halogen's 110.5, an unmeasured engine never wins over a measured one
 saved_m, h.measured = h.measured, lambda e, m: {"ciru": ("stock", {"decode_tps": 114.5}), "halogen": ("stock", {"decode_tps": 110.5})}.get(e)
@@ -1521,7 +1521,7 @@ assert h.hw_key("gufo", "m") != h.hw_key("strata", "m")
 h.hardware, h.capacity = (lambda: {"gpu": "nvidia", "ram_gb": 64, "npu": False, "cpus": 8}), (lambda: {"gpu_name": "RTX 4090", "vram_gb": 24, "fast_gb": 24, "disk_free_gb": 500})
 k_before = h.hw_key("strata", "m")
 assert h.offer_recommendation("strata") is True and h.model_pref() == "inkling2-mini" and h.engine_model("strata") == "inkling2-mini"
-assert h.engine_model("halogen") == "flash-next" and h.hw_key("strata", "m") != k_before and h.hw_key("gufo", "m") == h.hw_key("gufo", "m")
+assert h.engine_model("halogen") == "inkling2-mini" and h.engine_model("halogen", "qwen36-q4") == "flash-next" and h.hw_key("strata", "m") != k_before and h.hw_key("gufo", "m") == h.hw_key("gufo", "m")
 n_asked = len(asked); assert h.offer_recommendation("strata") is True and len(asked) == n_asked  # same answer: not asked again
 sys.stdin = real_stdin
 for n, f in saved.items(): setattr(h, n, f)
@@ -1697,26 +1697,50 @@ hf_args = open(f"{gd}/hf-args").read().splitlines()
 assert len(hf_args) == 2 and "--include" not in hf_args[0] and "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf mmproj-BF16.gguf --revision" in hf_args[0], hf_args
 assert "MTP/" not in hf_args[0] and "mmproj-BF16.gguf MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf --revision" in hf_args[1], hf_args
 assert "--mtp-model /models/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf" in subprocess.run(["bash", gl], capture_output=True, text=True, env=dict(gq4_env, GUFO_IMAGE="gufo:0.40", GUFO_CTX="65536", GUFO_QWEN4_MTP_SIDECAR="1")).stdout
-# Flint on halogen: the saved answer switches start-halogen.sh to the pinned preview image with RecursiveSI's int4 weights,
+# Flint 1.1 on halogen: the saved answer switches start-halogen.sh to the pinned preview image with RecursiveSI's flint-v1.1-int4 weights,
 # GPU only (no NPU device, no XRT mounts), its own model id; an upgrade's HALOGEN_IMAGE_TAG is refused there
 hd = tempfile.mkdtemp(); open(f"{hd}/harness-model", "w").write("flint-q4\n")
 hl = os.path.join(h.REPO, "server", "start-halogen.sh")
-he = dict(os.environ, PI_CODING_AGENT_DIR=hd, HALOGEN_FLINT_DIR=f"{hd}/flint-int4", PATH=f"{gb}:{os.environ['PATH']}")
-assert "0.18.14-flint-preview@sha256:4539ce3b" in subprocess.run(["bash", hl, "--print-image"], capture_output=True, text=True, env=he).stdout
+he = dict(os.environ, PI_CODING_AGENT_DIR=hd, HALOGEN_FLINT_DIR=f"{hd}/flint-v1.1-int4", PATH=f"{gb}:{os.environ['PATH']}")
+assert "0.21.0-flint-preview@sha256:51d0bc7e" in subprocess.run(["bash", hl, "--print-image"], capture_output=True, text=True, env=he).stdout
 r = subprocess.run(["bash", hl, "--check"], capture_output=True, text=True, env=he)
 assert r.returncode == 1 and r.stdout.strip().endswith("model-00000.safetensors"), r
-os.makedirs(f"{hd}/flint-int4")
+os.makedirs(f"{hd}/flint-v1.1-int4")
 for i in range(5):
-    open(f"{hd}/flint-int4/model-0000{i}.safetensors", "w").close()
+    open(f"{hd}/flint-v1.1-int4/model-0000{i}.safetensors", "w").close()
 assert subprocess.run(["bash", hl, "--check"], capture_output=True, text=True, env=he).returncode == 0
 args = subprocess.run(["bash", hl], capture_output=True, text=True, env=he).stdout
-assert "HALOGEN_SERVE_MODEL=flint" in args and "HALOGEN_MODEL_ID=halogen-flint" in args and f"-v {hd}/flint-int4:/models/flint-int4" in args, args
+assert "HALOGEN_SERVE_MODEL=flint" in args and "HALOGEN_MODEL_ID=halogen-flint" in args and f"-v {hd}/flint-v1.1-int4:/models/flint-v1.1-int4" in args, args
 assert "/dev/accel" not in args and "xrt" not in args, args
 assert subprocess.run(["bash", hl], capture_output=True, text=True, env=dict(he, HALOGEN_IMAGE_TAG="0.22.0")).returncode == 1
 r = subprocess.run(["bash", hl, "--check"], capture_output=True, text=True, env=dict(he, HALOGEN_CHECKPOINT="/x.gguf"))
 assert r.returncode == 2 and "docker" not in r.stdout, r  # Flint's flag on the Flash-Next path: refused, never a start
 assert "docker" not in subprocess.run(["bash", hl, "--print-stock"], capture_output=True, text=True, env=he).stdout  # Flash-Next's answer, nothing started
 assert "flint-preview" not in subprocess.run(["bash", hl, "--print-image"], capture_output=True, text=True, env=dict(he, HALOGEN_FAMILY="flash-next")).stdout
+# Inkling 2 Mini (preview) on halogen: pinned 0.20.7-inkling-preview image, GPU only, auto-sized context unless HALOGEN_CTX set
+ie = dict(he, HALOGEN_FAMILY="inkling2-mini", HALOGEN_INKLING_DIR=f"{hd}/halogen-inkling-2-mini")
+assert "0.20.7-inkling-preview@sha256:89fea1e2" in subprocess.run(["bash", hl, "--print-image"], capture_output=True, text=True, env=ie).stdout
+r = subprocess.run(["bash", hl, "--check"], capture_output=True, text=True, env=ie)
+assert r.returncode == 1 and r.stdout.strip().endswith("inkling2-mini.hgn"), r
+os.makedirs(f"{hd}/halogen-inkling-2-mini")
+for f in ("inkling2-mini.hgn", "inkling2-mini-mtp.hgn", "inkling2-mini-mtp-vmap.bin", "inkling2-mini-vision.hgn"):
+    open(f"{hd}/halogen-inkling-2-mini/{f}", "w").close()
+assert subprocess.run(["bash", hl, "--check"], capture_output=True, text=True, env=ie).returncode == 0
+iargs = subprocess.run(["bash", hl], capture_output=True, text=True, env=ie).stdout
+assert f"-v {hd}/halogen-inkling-2-mini:/models:ro" in iargs and "0.20.7-inkling-preview" in iargs and "/dev/accel" not in iargs, iargs
+assert subprocess.run(["bash", hl], capture_output=True, text=True, env=dict(ie, HALOGEN_IMAGE_TAG="0.23.11")).returncode == 1
+# Qwen3.8-27B on halogen: uses the modern 0.23.11 image (same pin as Qwen4), GPU only, vision toggle, no abliterated build
+q27e = dict(he, HALOGEN_FAMILY="qwen38-27b", HALOGEN_QWEN38_27B_DIR=f"{hd}/halogen-qwen3.8-27b-ht4")
+assert "0.23.11@sha256:51ed7f47" in subprocess.run(["bash", hl, "--print-image"], capture_output=True, text=True, env=q27e).stdout
+assert subprocess.run(["bash", hl, "--check"], capture_output=True, text=True, env=q27e).returncode == 1
+os.makedirs(f"{hd}/halogen-qwen3.8-27b-ht4")
+open(f"{hd}/halogen-qwen3.8-27b-ht4/qwen38-27b-ht4.hgn", "w").close()
+open(f"{hd}/halogen-qwen3.8-27b-ht4/qwen38-27b-vision.hgn", "w").close()
+assert subprocess.run(["bash", hl, "--check"], capture_output=True, text=True, env=q27e).returncode == 0
+q27args = subprocess.run(["bash", hl], capture_output=True, text=True, env=q27e).stdout
+assert "HALOGEN_CHECKPOINT=/models/qwen38-27b-ht4.hgn" in q27args and "HALOGEN_VISION_TOWER=1" in q27args and "/dev/accel" not in q27args, q27args
+assert h.common.has_abl("halogen", "qwen38-27b") is False and h.common.has_abl("gufo", "qwen38-27b") is True
+assert h.common.catalog_id("halogen-qwen3.8-27b") == "qwen38-27b" and h.common.catalog_id("inkling-2-mini") == "inkling2-mini"
 # --check (the upgrades' preflight): every Flash-Next shard, not just shard 1; Strata's Docker route checks the same shards
 fe = dict(ge, GUFO_FAMILY="flash-next", GUFO_WEIGHTS="stock", GUFO_QUANT="UD-Q4_K_XL")
 os.makedirs(f"{gd}/flash/UD-Q4_K_XL")
@@ -2893,12 +2917,18 @@ try:
     os.makedirs(ink)
     open(f"{ink}/Inkling-2-Mini-SQ-20.strata.done", "w").close()
     assert h._hw.has_weights("strata", "inkling2-mini") and not h._hw.has_weights("strata", "inkling2-mini-sq15")
-    # Flint on halogen: the launcher's flint-int4/ folder and its five files
-    os.makedirs(f"{sw}/models/flint-int4")
+    # Flint 1.1, Qwen3.8-27B, and Inkling 2 Mini on halogen: their launcher weight folders
+    os.makedirs(f"{sw}/models/flint-v1.1-int4")
     assert not h._hw.has_weights("halogen", "flint-q4")
     for i in range(5):
-        open(f"{sw}/models/flint-int4/model-0000{i}.safetensors", "w").close()
+        open(f"{sw}/models/flint-v1.1-int4/model-0000{i}.safetensors", "w").close()
     assert h._hw.has_weights("halogen", "flint-q4")
+    assert not h._hw.has_weights("halogen", "qwen38-27b") and not h._hw.has_weights("halogen", "inkling2-mini")
+    os.makedirs(f"{sw}/models/halogen-qwen3.8-27b-ht4")
+    open(f"{sw}/models/halogen-qwen3.8-27b-ht4/qwen38-27b-ht4.hgn", "w").close()
+    os.makedirs(f"{sw}/models/halogen-inkling-2-mini")
+    open(f"{sw}/models/halogen-inkling-2-mini/inkling2-mini.hgn", "w").close()
+    assert h._hw.has_weights("halogen", "qwen38-27b") and h._hw.has_weights("halogen", "inkling2-mini")
     # complete shards in HF cache snapshot: detected across strata, gufo, llamacpp
     snap = f"{sw}/hf-hub/models--unsloth--Qwen4-35B-A3B-GGUF/snapshots/abc123/UD-Q4_K_XL"
     os.makedirs(snap)
@@ -2932,7 +2962,11 @@ assert h.common.engine_model_label("gufo", "qwen4-q4") == "Qwen4-35B-A3B, UD-Q4_
 assert h.common.engine_download_gb("gufo", "qwen4-q4") == 40
 assert h.common.engine_model_label("halogen", "qwen4-q4") == "Qwen4-35B-A3B, ht4"
 assert h.common.engine_model_label("halogen", "flint-q4") == "Flint 40B A2.5B, int4"
-assert h.common.engine_download_gb("halogen", "flint-q4") == 23
+assert h.common.engine_download_gb("halogen", "flint-q4") == 25
+assert h.common.engine_model_label("halogen", "qwen38-27b") == "Qwen3.8 27B, ht4"
+assert h.common.engine_download_gb("halogen", "qwen38-27b") == 15
+assert h.common.engine_model_label("halogen", "inkling2-mini") == "Inkling 2 Mini (halogen preview)"
+assert h.common.engine_download_gb("halogen", "inkling2-mini") == 19
 # when UD-Q4_K_XL is on disk, osmos/halogen note it cannot be reused; gufo/strata/llamacpp reuse it
 saved_env2 = {k: os.environ.get(k) for k in sw_env}
 try:

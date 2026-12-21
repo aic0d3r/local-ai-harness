@@ -18,21 +18,23 @@ HEALTH=http://127.0.0.1:$HALOGEN_PORT/health
 # the launcher's tracked default, and the pin in force (a stored upgrade on top of that default, else the default itself)
 AGENT_DIR=${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}
 HAL_MODEL="${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}"
-IS_QWEN4=0
+IS_GPU_ONLY=0
+MODEL_ID=halogen-qwen3.8-flash-next
 if [ -z "${HALOGEN_CHECKPOINT:-}" ]; then
   case "$HAL_MODEL" in
-    flint-q4) echo "FAIL: $HAL_MODEL is the saved model (runs its own pinned preview image) - switch to Flash-Next or Qwen4 first"; exit 1 ;;
-    qwen4-q4) IS_QWEN4=1 ;;
+    flint-q4|inkling2-mini) echo "FAIL: $HAL_MODEL is the saved model (runs its own pinned preview image) - switch to Flash-Next, Qwen4, or Qwen3.8-27B first"; exit 1 ;;
+    qwen4-q4) IS_GPU_ONLY=1 MODEL_ID=halogen-qwen4-35b-a3b ;;
+    qwen38-27b) IS_GPU_ONLY=1 MODEL_ID=halogen-qwen3.8-27b ;;
   esac
 fi
-if [ "$IS_QWEN4" = 1 ]; then
+if [ "$IS_GPU_ONLY" = 1 ]; then
   DEF_TAG=$(grep -oE '^QWEN4_DEFAULT_TAG=[0-9.a-z]+' "$START" | cut -d= -f2)
   DEF_DIGEST=$(grep -oE '^QWEN4_DEFAULT_DIGEST=sha256:[0-9a-f]+' "$START" | cut -d= -f2)
-  PIN_TAG=HALOGEN_QWEN4_TAG PIN_DIGEST=HALOGEN_QWEN4_DIGEST MODEL_ID=halogen-qwen4-35b-a3b
+  PIN_TAG=HALOGEN_QWEN4_TAG PIN_DIGEST=HALOGEN_QWEN4_DIGEST
 else
   DEF_TAG=$(grep -oE '^DEFAULT_TAG=[0-9.a-z]+' "$START" | cut -d= -f2)
   DEF_DIGEST=$(grep -oE '^DEFAULT_DIGEST=sha256:[0-9a-f]+' "$START" | cut -d= -f2)
-  PIN_TAG=HALOGEN_IMAGE_TAG PIN_DIGEST=HALOGEN_IMAGE_DIGEST MODEL_ID=halogen-qwen3.8-flash-next
+  PIN_TAG=HALOGEN_IMAGE_TAG PIN_DIGEST=HALOGEN_IMAGE_DIGEST
 fi
 CUR=$(pin_value "$PIN_TAG" "$DEF_TAG")
 IMG=ghcr.io/peonist-ai/halogen-flash-server
@@ -80,8 +82,8 @@ CKPT=$(bash "$START" --print-stock)  # npu/ lives beside the stock checkpoint wh
 NPU="$(dirname "${CKPT:-/nonexistent/x}")/npu"
 HF_BIN=$(command -v hf || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null)
 trap 'echo; rollback interrupted' INT TERM HUP  # Ctrl-C or a closed terminal: the old NPU files and image back, not a half-done upgrade
-if [ "$IS_QWEN4" = 1 ]; then
-  echo "      Qwen4 is GPU-only - skipping NPU refresh"
+if [ "$IS_GPU_ONLY" = 1 ]; then
+  echo "      $HAL_MODEL is GPU-only - skipping NPU refresh"
 elif [ -d "$NPU" ] && [ -n "$HF_BIN" ]; then
   # keep the old files so a rollback to $CUR still has what it was validated on. The copy is staged and renamed only once
   # complete: a copy that died midway (full disk, no reflink) used to be kept as "the backup", and a later failed check then
@@ -128,8 +130,8 @@ CACHE=$(curl -sf -m 5 "$HEALTH" | python3 -c "import json,sys; print(json.load(s
 [ "$CACHE" = "True" ] || rollback "prompt cache off"
 echo "      serving $V, cache on"
 
-if [ "$IS_QWEN4" = 1 ]; then
-  echo "[3/6] NPU latency probes - skipped (Qwen4 is GPU-only)"
+if [ "$IS_GPU_ONLY" = 1 ]; then
+  echo "[3/6] NPU latency probes - skipped ($HAL_MODEL is GPU-only)"
 else
 echo "[3/6] NPU latency probes (warm, must be < 1s) + guard smoke"
 python3 - <<'PY' || rollback "NPU probes/guard"

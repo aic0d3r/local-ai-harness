@@ -391,8 +391,12 @@ def has_weights(engine, model):
             return _all_shards(os.path.join(base, rel))
     if engine == "halogen" and model == "qwen4-q4":
         return os.path.isfile(os.path.join(os.environ.get("HALOGEN_QWEN4_DIR") or os.path.join(hroot, "halogen-qwen4-35b-a3b-ht4"), "qwen4-35b-a3b-ht4.hgn"))
+    if engine == "halogen" and model == "qwen38-27b":
+        return os.path.isfile(os.path.join(os.environ.get("HALOGEN_QWEN38_27B_DIR") or os.path.join(hroot, "halogen-qwen3.8-27b-ht4"), "qwen38-27b-ht4.hgn"))
+    if engine == "halogen" and model == "inkling2-mini":
+        return os.path.isfile(os.path.join(os.environ.get("HALOGEN_INKLING_DIR") or os.path.join(hroot, "halogen-inkling-2-mini"), "inkling2-mini.hgn"))
     if engine == "halogen" and model == "flint-q4":
-        fw = os.environ.get("HALOGEN_FLINT_DIR") or os.path.join(hroot, "flint-int4")  # start-halogen.sh --check's five files
+        fw = os.environ.get("HALOGEN_FLINT_DIR") or os.path.join(hroot, "flint-v1.1-int4")  # start-halogen.sh --check's five files
         return all(os.path.isfile(os.path.join(fw, f"model-0000{i}.safetensors")) for i in range(5))
     if engine == "gufo" and model in ("qwen38-27b", "qwen38-27b-q8"):
         q = "Q8" if model.endswith("-q8") else "Q4"
