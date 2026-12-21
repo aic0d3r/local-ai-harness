@@ -372,6 +372,9 @@ def engine_log(engine):
 # ---------- extras (asked once, answers saved) ----------
 EXTRAS = os.path.join(AGENT, "harness-extras.json")
 
+# CIRU models served by hrx-loom (own ~/.venvs/ciru-loom venv, Hugging Face package rev)
+CIRU_LOOM_MODELS = ("qwen4-q4", "qwen4-crown", "qwen4-ultra", "mistral-5-nano", "mistral-5-nano-crown")
+
 # CIRU MASTERCLASS v6.1 / CROWN coding presets: name -> (loom preset, pool, mem_bytes, auto parallel, description)
 CIRU_PRESETS = {
     "balanced": ("vision-mtp-256k", "fixed", "", 4, "vision-mtp-256k, 256K fixed"),

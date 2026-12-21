@@ -411,11 +411,13 @@ def has_weights(engine, model):
         fam, size = cat[model]["strata"][:2]  # a family folder holds every size of it (Inkling-2-Mini-SQ-20.strata.done): match the size
         done = glob.glob(os.path.join(glob.escape(common.strata_data_dir()), "Strata-data", "models", f"{fam}*", "*.done"))
         return any(size.lower() in os.path.basename(f).lower() for f in done)
-    if engine == "ciru" and model in ("qwen4-q4", "qwen4-crown", "qwen4-ultra"):
+    if engine == "ciru" and model in common.CIRU_LOOM_MODELS:
         croot = os.environ.get("CIRU_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))
-        pkg, shard = {"qwen4-ultra": ("Qwen4-35B-A3B-CiruHaloUltra", "Qwen4-35B-A3B-CiruHaloUltra"),
-                      "qwen4-crown": ("Qwen4-35B-A3B-Ciru-CROWN", "sovereign78-core-00001-of-00002")}.get(model, ("Qwen4-35B-A3B-Ciru-MASTERCLASS", "winner-v5e-core-00001-of-00002"))
-        return os.path.isfile(os.path.join(croot, pkg, "parameter", f"{shard}.gguf"))
+        pkg, shard = {"qwen4-ultra": ("Qwen4-35B-A3B-CiruHaloUltra", "Qwen4-35B-A3B-CiruHaloUltra.gguf"),
+                      "qwen4-crown": ("Qwen4-35B-A3B-Ciru-CROWN", "sovereign78-core-00001-of-00002.gguf"),
+                      "mistral-5-nano": ("Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS", "nemochonk-masterclass-v2-dense.safetensors"),
+                      "mistral-5-nano-crown": ("Mistral-5-Nano-95B-A7B-Ciru-CROWN", "nemochonk-crown-dense.safetensors")}.get(model, ("Qwen4-35B-A3B-Ciru-MASTERCLASS", "winner-v5e-core-00001-of-00002.gguf"))
+        return os.path.isfile(os.path.join(croot, pkg, "parameter", shard))
     if engine == "ciru" and model in ("inkling2-mini", "tess-4.5"):
         croot = os.environ.get("CIRU_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))
         pkg = "Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151" if model == "tess-4.5" else "Inkling-2-Mini-CIRU-Halo-Agent-gfx1151"
@@ -598,9 +600,10 @@ def model_rows(ids, engine, cur, name=None, groups=None):
     def dl_cell(m):
         ms = groups.get(m, [m])
         if ms and all(has_weights(engine, x) for x in ms):
-            if engine == "ciru" and len(ms) == 1 and ms[0].startswith("qwen4"):
+            if engine == "ciru" and len(ms) == 1 and ms[0] in common.CIRU_LOOM_MODELS:
                 croot = os.environ.get("CIRU_MODELS") or (os.path.join(os.path.expanduser("~"), "LLMBench", "models") if os.path.isdir(os.path.join(os.path.expanduser("~"), "LLMBench", "models")) else os.path.join(os.path.expanduser("~"), "models"))
-                pkg = {"qwen4-ultra": "Qwen4-35B-A3B-CiruHaloUltra", "qwen4-crown": "Qwen4-35B-A3B-Ciru-CROWN"}.get(ms[0], "Qwen4-35B-A3B-Ciru-MASTERCLASS")
+                pkg = {"qwen4-ultra": "Qwen4-35B-A3B-CiruHaloUltra", "qwen4-crown": "Qwen4-35B-A3B-Ciru-CROWN",
+                       "mistral-5-nano": "Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS", "mistral-5-nano-crown": "Mistral-5-Nano-95B-A7B-Ciru-CROWN"}.get(ms[0], "Qwen4-35B-A3B-Ciru-MASTERCLASS")
                 try:
                     mv = re.search(r"^# .*\b(v\d+(?:\.\d+)+)\b", open(os.path.join(croot, pkg, "README.md")).read(2048), re.M)
                     if mv:

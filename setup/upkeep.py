@@ -123,8 +123,8 @@ def _have(engine, spec):
 
 
 def loom(engine):
-    """CIRU runs Qwen4 on hrx-loom, not on its own (Inkling) runtime: the version and update check follow loom."""
-    return engine == "ciru" and common.engine_model(engine).startswith("qwen4")
+    """CIRU runs Qwen4 and Mistral 5 Nano on hrx-loom, not on its Inkling vLLM runtime: the version and update check follow loom."""
+    return engine == "ciru" and common.engine_model(engine) in common.CIRU_LOOM_MODELS
 
 
 def loom_have():
@@ -312,7 +312,8 @@ ROLLBACK_PINS = {
     "osmos": ("server/start-osmos.sh", {"OSMOS_TAG": None}),
     "maya": ("server/start-maya.sh", {"MAYA_TAG": None}),
     "ciru": ("server/start-ciru.sh", {"CIRU_TAG": "DEFAULT_TAG", "CIRU_LOOM_VERSION": "DEFAULT_LOOM_VERSION",
-                                      "CIRU_QWEN4_REV": "DEFAULT_QWEN4_REV", "CIRU_CROWN_REV": "DEFAULT_CROWN_REV", "CIRU_ULTRA_REV": "DEFAULT_ULTRA_REV"})}
+                                      "CIRU_QWEN4_REV": "DEFAULT_QWEN4_REV", "CIRU_CROWN_REV": "DEFAULT_CROWN_REV", "CIRU_ULTRA_REV": "DEFAULT_ULTRA_REV",
+                                      "CIRU_M5_MASTERCLASS_REV": "DEFAULT_M5_MASTERCLASS_REV", "CIRU_M5_CROWN_REV": "DEFAULT_M5_CROWN_REV"})}
 
 
 def rollback_pins(eng):
@@ -648,6 +649,8 @@ def weight_sets(maya_top=None):
         "cm": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "qwen4-q4"}),
         "cc": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "qwen4-crown"}),
         "cu": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "qwen4-ultra"}),
+        "cm5m": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "mistral-5-nano"}),
+        "cm5c": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "mistral-5-nano-crown"}),
         "ky": ("server/start-kyojin.sh", "--print-model", {"KYOJIN_MODEL_DIR": ""}),
         "ql": ("server/start-qwen36.sh", "--print-lora", {**q_env, "LLAMACPP_FAMILY": "flash-next"}),
         **{f"q:{f}": ("server/start-qwen36.sh", "--print-model", {**q_env, "LLAMACPP_FAMILY": f}) for f in ("qwen36", "flint-q4", "ornith-q4", "qwen4-q4")},
@@ -684,6 +687,8 @@ def weight_sets(maya_top=None):
              ("ciru", "Qwen4-35B-A3B Ciru MASTERCLASS", masterclass, ("ciru",)),
              ("ciru", "Qwen4-35B-A3B Ciru CROWN", _set_dir(out["cc"]), ("ciru",)),
              ("ciru", "Qwen4-35B-A3B CiruHaloUltra", _set_dir(out["cu"]), ("ciru",)),
+             ("ciru", "Mistral 5 Nano Ciru MASTERCLASS", _set_dir(out["cm5m"]), ("ciru",)),
+             ("ciru", "Mistral 5 Nano Ciru CROWN", _set_dir(out["cm5c"]), ("ciru",)),
              ("kyojin", "GLM-5.3-Flash EXL3", out["ky"], ("kyojin",)),
              ("llamacpp", "Flash-Next abliterated LoRA", out["ql"], ("llamacpp",))]
     sets += [("llamacpp", f"{os.path.basename(d)} GGUF", d, ("llamacpp", "strata") if f in ("qwen36", "ornith-q4") else ("llamacpp",))
@@ -730,7 +735,7 @@ def weight_plan(engs, live=None):
     saved = lambda **env: common.launcher_out("server/start-gufo-flashnext.sh", "--print-model", **{**dict(GUFO_FAMILY=common.engine_model("gufo"), GUFO_WEIGHTS=common.weights_pref(), GUFO_QUANT=quant), **env})
     def _ciru_loads():
         p = common.launcher_out("server/start-ciru.sh", "--print-model")
-        if not p or common.engine_model("ciru").startswith("qwen4"):
+        if not p or common.engine_model("ciru") in common.CIRU_LOOM_MODELS:
             return [p] if p else []
         # abliterated is patched from the stock folder, and start-ciru.sh refuses to start without the stock one
         stock = common.launcher_out("server/start-ciru.sh", "--print-model", CIRU_WEIGHTS="stock")
@@ -973,6 +978,6 @@ def versioned_title(eng, mod, local_ver=None):
         entry = common.catalog().get(cid, {})
         if entry.get(f"{eng}_label"):
             lbl = common.engine_model_label(eng, cid)
-            pv = (_local_ciru_ver(cid) if local_ver is None else local_ver) if eng == "ciru" and cid.startswith("qwen4") else ""
+            pv = (_local_ciru_ver(cid) if local_ver is None else local_ver) if eng == "ciru" and cid in common.CIRU_LOOM_MODELS else ""
             t = f"{common.ename(eng)} · {lbl}" + (f" {pv}" if pv and pv not in lbl else "")
     return t.replace(" · ", f" {v} · ", 1) if v else t

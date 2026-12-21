@@ -631,8 +631,9 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
     if engine == "ciru" and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True,
                                            env=dict(os.environ, CIRU_WEIGHTS="stock")).returncode:  # the abliterated folder is asked below
         free = common.free_gb(os.path.expanduser("~"))
-        if m in ("qwen4-q4", "qwen4-crown", "qwen4-ultra"):
-            what = f"its hrx-loom 0.3.0 venv and {common.engine_model_label('ciru', m)} (~{common.engine_download_gb('ciru', m)} GB, weights + MTP-3 draft + vision)"
+        if m in common.CIRU_LOOM_MODELS:
+            mtp_lbl = "MTP-2" if m.startswith("mistral-5-nano") else "MTP-3"
+            what = f"its hrx-loom 0.3.0 venv and {common.engine_model_label('ciru', m)} (~{common.engine_download_gb('ciru', m)} GB, weights + {mtp_lbl} draft + vision)"
             if not yes(f"Install CIRU for {common.engine_model_label('ciru', m)}? {what}, {free} GB free, no sudo, resumable"):
                 return None
         else:
@@ -1141,12 +1142,13 @@ def rollback_engine(eng):
     if eng == "ciru":  # loom venv, HF package/.hf-rev, and Inkling's git tag live on disk: start-ciru.sh --install restores them
         loom_ver = pins["CIRU_LOOM_VERSION"][1] if "CIRU_LOOM_VERSION" in pins else None
         jobs = []
-        for k, fam in (("CIRU_QWEN4_REV", "qwen4-q4"), ("CIRU_CROWN_REV", "qwen4-crown"), ("CIRU_ULTRA_REV", "qwen4-ultra")):
+        for k, fam in (("CIRU_QWEN4_REV", "qwen4-q4"), ("CIRU_CROWN_REV", "qwen4-crown"), ("CIRU_ULTRA_REV", "qwen4-ultra"),
+                       ("CIRU_M5_MASTERCLASS_REV", "mistral-5-nano"), ("CIRU_M5_CROWN_REV", "mistral-5-nano-crown")):
             if k in pins:
                 jobs.append({"CIRU_FAMILY": fam, "CIRU_HF_REV": pins[k][1], **({"CIRU_LOOM_VERSION": loom_ver} if loom_ver else {})})
                 loom_ver = None
         if loom_ver:
-            jobs.append({"CIRU_FAMILY": m if m.startswith("qwen4") else "qwen4-q4", "CIRU_LOOM_VERSION": loom_ver})
+            jobs.append({"CIRU_FAMILY": m if m in common.CIRU_LOOM_MODELS else "qwen4-q4", "CIRU_LOOM_VERSION": loom_ver})
         if "CIRU_TAG" in pins:
             jobs.append({"CIRU_FAMILY": "inkling2-mini", "CIRU_TAG": pins["CIRU_TAG"][1]})
         script = os.path.join(common.REPO, common.PROFILES["engines"]["ciru"]["script"])
@@ -1417,7 +1419,7 @@ def plan_steps(eng, plan, no_tune=False, upgrade="", loose=(), pins=(), osmos_up
         return (f"install Maya with {common.model_name(mm)} ({t.get('label')}, ~{t.get('gb')} GB model download, {free}, first build 20-40 min"
                 + (f"; sizes {sz}, {pick}: change with MAYA_SIZE=<size> or ./harness config" if sz else "") + ")")
 
-    ciru_sz = f"~{common.engine_download_gb('ciru', cm)} GB with hrx-loom" if cm in ("qwen4-q4", "qwen4-crown", "qwen4-ultra") else "~43 GB with its venv"
+    ciru_sz = f"~{common.engine_download_gb('ciru', cm)} GB with hrx-loom" if cm in common.CIRU_LOOM_MODELS else "~43 GB with its venv"
     return [(k, s) for k, s in (  # prepare_start's order
         ("pi", ("skip pi wiring (engine + sidecar only)" if common.no_pi() else "update pi extensions, providers, skills")
          + (f"; pin {', '.join(l for l, _ in loose)} to the reviewed versions" if pins else "")),

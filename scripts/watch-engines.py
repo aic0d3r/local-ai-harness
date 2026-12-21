@@ -87,6 +87,8 @@ TARGETS: dict[str, dict] = {
             {"id": "hf:qwen4", "kind": "hf", "repo": "ciruai/Qwen4-35B-A3B-Ciru-MASTERCLASS"},
             {"id": "hf:crown", "kind": "hf", "repo": "ciruai/Qwen4-35B-A3B-Ciru-CROWN"},
             {"id": "hf:ultra", "kind": "hf", "repo": "ciruai/Qwen4-35B-A3B-CiruHaloUltra"},
+            {"id": "hf:mistral-5-nano", "kind": "hf", "repo": "ciruai/Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS"},
+            {"id": "hf:mistral-5-nano-crown", "kind": "hf", "repo": "ciruai/Mistral-5-Nano-95B-A7B-Ciru-CROWN"},
             {"id": "hf:inkling", "kind": "hf", "repo": "jcbtc/Inkling-2-Mini-CIRU-Halo-Agent-gfx1151"},
             {"id": "hf:draft", "kind": "hf", "repo": "incoai/Inkling-2-Mini-DFlash2"},
         ],
