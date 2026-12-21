@@ -491,7 +491,7 @@
           "engine": "osmos",
           "min_ram_gb": 64,
           "reported": true,
-          "why": "~63.2 t/s greedy session decode (140.0 t/s at S=8, 169.6 at S=16, 97.6% HumanEval) and 2,007 / 1,890 / 721 t/s prefill (4K / 32K / 1M) with --q8-dense (59.8 GiB all-resident at 1M ctx; opt-in --int4 63.8 t/s sampled / 154.0 S=8 / 198.8 S=16 / 2,067-800 prefill, 10/10 1M needle recall), nemochonk-nano (libosmos v0.34.2+, Strix Halo 128 GB; reported, not measured here)"
+          "why": "~63.2 t/s greedy session decode (140.0 t/s at S=8, 169.6 at S=16, 97.6% HumanEval) and 2,007 / 1,890 / 721 t/s prefill (4K / 32K / 1M) with --q8-dense (59.8 GiB all-resident at 1M ctx; opt-in --int4 63.8 t/s sampled / 154.0 S=8 / 198.8 S=16 / 2,067-800 prefill, 10/10 1M needle recall), nemochonk-nano (libosmos v0.34.2+, Strix Halo 128 GB; v0.35.0+ also adds nemochonk-nano-liberated and single-32 GB nemochonk-nano-liberated-q1 with --kv-q4; reported, not measured here)"
         },
         {
           "engine": "ciru",
@@ -1799,6 +1799,36 @@
         "gufo"
       ],
       "download_gb": 34
+    },
+    "mistral-5-nano-liberated": {
+      "label": "Mistral 5 Nano, liberated (NemoChonk-Nano-95B-A7B-Preview liberated, lossless MXFP4 + MXFP8 + BF16 + inline MTP; osmos 0.35.0+: nemochonk-nano-liberated, 58.5 GB + 3.1 GB --q8-dense or 2.0 GB --q5k-dense, 1M ctx)",
+      "tags": {
+        "osmos": "uncensored, 95B, 1M"
+      },
+      "engines": [
+        "osmos"
+      ],
+      "osmos": "nemochonk-nano-liberated",
+      "osmos_min": "0.35.0",
+      "osmos_gb": 62,
+      "ctx": 1048576,
+      "download_gb": 62,
+      "min_ram_gb": 64
+    },
+    "mistral-5-nano-liberated-q1": {
+      "label": "Mistral 5 Nano, liberated QAT IQ1_M (NemoChonk-Nano-95B-A7B-Preview liberated single-32 GB GPU pack: QAT IQ1_M + 2 MXFP4 + 4 IQ2_XS layers + Q5_K dense + native --kv-q4, inline MTP; osmos 0.35.0+: nemochonk-nano-liberated-q1, 31.0 GB + 2.0 GB --q5k-dense, 30.6 GiB all-resident at 1M on Strix Halo / 28.4 GiB at 128K on 1x32 GB GPU, ~156 t/s S=8 / 181.5 S=16 Strix Halo or ~217 t/s S=1 / 522 plain S=8 on 1xRTX 5090)",
+      "tags": {
+        "osmos": "uncensored, 32 GB, 1M"
+      },
+      "engines": [
+        "osmos"
+      ],
+      "osmos": "nemochonk-nano-liberated-q1",
+      "osmos_min": "0.35.0",
+      "osmos_gb": 33,
+      "ctx": 1048576,
+      "download_gb": 33,
+      "min_ram_gb": 32
     }
   },
   "models": {

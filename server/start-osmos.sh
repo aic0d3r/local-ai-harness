@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # osmos (libosmos) serving the osmos-evo pack (DeepSeek-V4.1-Flash) on osmos-api :8091, or the pack the saved model names
-# in config/profiles.json (catalog "osmos": osmos-evo-1214-s, ud-iq1_m-1214, ud-q2_k_xl-1214, osmos-evo-1214, nemochonk-nano, nemochonk-flash, muse-glimmer-1.5, inkling-2-mini, inkling-2-mini-liberated, inkling-2-mini-liberated-s, osmos-evo-inkling, hy4-flash, qwen38-ud-iq3_xxs, qwen4-35b-a3b-q4). Weights (DeepSeek-1017 only): stock, or
+# in config/profiles.json (catalog "osmos": osmos-evo-1214-s, ud-iq1_m-1214, ud-q2_k_xl-1214, osmos-evo-1214, nemochonk-nano, nemochonk-nano-liberated, nemochonk-nano-liberated-q1, nemochonk-flash, muse-glimmer-1.5, inkling-2-mini, inkling-2-mini-liberated, inkling-2-mini-liberated-s, osmos-evo-inkling, hy4-flash, qwen38-ud-iq3_xxs, qwen4-35b-a3b-q4). Weights (DeepSeek-1017 only): stock, or
 # abliterated = huihui-ai's UD-IQ1_M patch as an overlay (0.6 GB, the pack's own files untouched; docs/ENGINES.md#abliterated-models).
 # On DeepSeek-1214 packs (libosmos 0.30.2+), --q5k-dense (4.25 GB Q5_K dense overlay) defaults on for new osmos-evo-1214-s / ud-iq1_m-1214 / ud-q2_k_xl-1214 installs (opt-in on osmos-evo-1214) and can be toggled in ./harness config or via OSMOS_Q5K_DENSE=1|0.
-# On Mistral 5 nemochonk-nano (libosmos 0.32.0+), --q8-dense (3.10 GB Q8_0 dense overlay) defaults on for new installs; on nemochonk-flash (0.32.1+), --q5k-dense (10.3 GB Q5_KR dense overlay) defaults on (or opt-in --q8-dense 15.9 GB via OSMOS_Q8_DENSE=1). Both can be toggled in ./harness config or via OSMOS_Q5K_DENSE / OSMOS_Q8_DENSE=1|0.
-# On libosmos 0.34.0+, OSMOS_INT4=1|dense|0 toggles opt-in whole-engine W4A4 (--int4 or --int4-dense, GPU-only; incompatible with --npu).
+# On Mistral 5 nemochonk-nano / nemochonk-nano-liberated (libosmos 0.32.0+ / 0.35.0+), --q8-dense (3.10 GB Q8_0 dense overlay) defaults on for new installs; on nemochonk-nano-liberated-q1 (0.35.0+, 2.01 GB) and nemochonk-flash (0.32.1+, 10.3 GB), --q5k-dense defaults on (or opt-in --q8-dense via OSMOS_Q8_DENSE=1). Both can be toggled in ./harness config or via OSMOS_Q5K_DENSE / OSMOS_Q8_DENSE=1|0.
+# On libosmos 0.34.0+, OSMOS_INT4=1|dense|0 toggles opt-in whole-engine W4A4 (--int4 or --int4-dense, GPU-only; incompatible with --npu). On 0.35.0+, OSMOS_KV_Q4=1|0 toggles native Mistral 5 Q4_0 KV cache, OSMOS_DEVICES sets multi-GPU split (auto or 0,1), and OSMOS_CPU_THREADS (0..64) sets hybrid CPU offload.
 # osmos holds ~91 GiB of the GPU heap: one big engine at a time, stop halogen/gufo first (the wizard does).
 # The pack is laid out by libosmos's own installer, which is also what fetches, verifies and (un)sets the overlay, so
 # this launcher calls it rather than repeating that logic: `osmos_install.py <pack> --serve` builds nothing that is
@@ -149,15 +149,16 @@ if [ "${1:-}" = --install ]; then
   elif [ -n "$(npu_flags)" ]; then
     iflags+=(--npu)  # libosmos v0.34.0+: --int4/--int4-dense cannot be combined with --npu
   fi
-  # new 1214-s / ud-iq1_m-1214 / ud-q2_k_xl-1214 (v0.30.2+) and nemochonk-flash (v0.32.1+) installs default --q5k-dense on;
-  # new nemochonk-nano (v0.32.0+) installs default --q8-dense on. osmos_install.py accepts at most one dense overlay flag.
+  # new 1214-s / ud-iq1_m-1214 / ud-q2_k_xl-1214 (v0.30.2+), nemochonk-flash (v0.32.1+), and nemochonk-nano-liberated-q1 (v0.35.0+)
+  # installs default --q5k-dense on; new nemochonk-nano (v0.32.0+) and nemochonk-nano-liberated (v0.35.0+) installs default
+  # --q8-dense on. osmos_install.py accepts at most one dense overlay flag.
   q5k_p=$(q5k_dense_pref)
   q8_p=$(q8_dense_pref)
   added_dense=0
   case "$PACK" in
     osmos-evo-1214-s|ud-iq1_m-1214|ud-q2_k_xl-1214)
       [ "$q5k_p" != no ] && pack_has_q5k && { iflags+=(--q5k-dense); added_dense=1; } ;;
-    nemochonk-flash)
+    nemochonk-flash|nemochonk-nano-liberated-q1)
       if [ "$q5k_p" = yes ] && pack_has_q5k; then
         iflags+=(--q5k-dense); added_dense=1
       elif [ "$q5k_p" != no ] && ! { [ -n "${OSMOS_Q8_DENSE:-}" ] && [ "$q8_p" = yes ]; } && pack_has_q5k; then
@@ -168,7 +169,7 @@ if [ "${1:-}" = --install ]; then
   esac
   if [ "$added_dense" = 0 ]; then
     case "$PACK" in
-      nemochonk-nano) [ "$q8_p" != no ] && pack_has_q8 && iflags+=(--q8-dense) ;;
+      nemochonk-nano|nemochonk-nano-liberated) [ "$q8_p" != no ] && pack_has_q8 && iflags+=(--q8-dense) ;;
       *) [ "$q8_p" = yes ] && pack_has_q8 && iflags+=(--q8-dense) ;;
     esac
   fi
@@ -297,6 +298,7 @@ PY
   case "$PACK:$OVERLAY_FIELD" in
     nemochonk-flash:dense_q5k) patch_sz="10.3 GB" ;;
     nemochonk-flash:dense_q8)  patch_sz="15.9 GB" ;;
+    nemochonk-nano*:dense_q5k) patch_sz="2.01 GB" ;;
     *:dense_q5k)               patch_sz="4.25 GB" ;;
     *:dense_q8)                patch_sz="3.10 GB" ;;
     *)                         patch_sz="0.6 GB" ;;

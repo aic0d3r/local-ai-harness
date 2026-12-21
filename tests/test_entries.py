@@ -77,7 +77,7 @@ for pid in ("osmos-evo-1214-s", "ud-iq1_m-1214", "ud-q2_k_xl-1214", "osmos-evo-1
     assert d1214["compat"] == {"thinkingFormat": "openai"} and d1214["samplingParams"] == {"temperature": 1.0, "top_p": 1.0}, d1214
     assert d1214["thinkingLevelMap"] == {"off": "none", "minimal": None, "low": "low", "medium": None, "high": "high", "xhigh": None, "max": "max"}, d1214
 # Mistral 5 Nano & Flash on osmos (must match models.nemochonk rather than models.osmos-deepseek)
-for pid in ("nemochonk-nano", "nemochonk-flash"):
+for pid in ("nemochonk-nano", "nemochonk-nano-liberated", "nemochonk-nano-liberated-q1", "nemochonk-flash"):
     m5 = entries.build_provider("http://x/v1", "osmos", f"osmos-{pid}", 1048576, ["text"])["models"][0]
     assert m5["name"] == f"{pid} (osmos)" and m5["reasoning"] is True and m5["maxTokens"] == 32768, m5
     assert m5["compat"] == {"thinkingFormat": "openai"} and m5["samplingParams"] == {"temperature": 1.0, "top_p": 1.0, "min_p": 0.005}, m5

@@ -80,6 +80,28 @@ def int4_override():
     return None
 
 
+def kv_q4_override():
+    """opt-in Mistral 5 Q4_0 KV cache override (libosmos v0.35.0+): OSMOS_KV_Q4=1|on|true|yes -> True, 0|off|false|no -> False, else None."""
+    raw = os.environ.get("OSMOS_KV_Q4", "").strip().lower()
+    if raw in ("1", "on", "true", "yes"):
+        return True
+    if raw in ("0", "off", "false", "no"):
+        return False
+    return None
+
+
+def devices_override():
+    """opt-in multi-GPU pipeline split (libosmos v0.35.0+): OSMOS_DEVICES='auto' or '0,1', else None."""
+    raw = os.environ.get("OSMOS_DEVICES", "").strip()
+    return raw or None
+
+
+def cpu_threads_override():
+    """opt-in hybrid AVX-512 CPU offload threads (libosmos v0.35.0+): OSMOS_CPU_THREADS in 0..64, else None."""
+    raw = os.environ.get("OSMOS_CPU_THREADS", "").strip()
+    return int(raw) if raw.isdigit() and 0 <= int(raw) <= 64 else None
+
+
 def room(cfg):
     """What a sizing can fill, measured the way fit_room bounds it: GPU memory free, or RAM available past the kept."""
     gpu = 0
@@ -106,6 +128,15 @@ def key(cfg_path, osmos_dir):
     i4 = int4_override()
     if i4 is not None:
         h.update(f"int4{i4}".encode())  # W4A4 mode changes dense/expert VRAM footprint: its own remembered budget
+    kvq4 = kv_q4_override()
+    if kvq4 is not None:
+        h.update(f"kvq4{kvq4}".encode())
+    dev = devices_override()
+    if dev is not None:
+        h.update(f"dev{dev}".encode())
+    ct = cpu_threads_override()
+    if ct is not None:
+        h.update(f"cput{ct}".encode())
     for b in ("osmos-serve", "osmos-api"):
         try:
             st = os.stat(os.path.join(osmos_dir, "bin", b))
@@ -152,6 +183,20 @@ def pick(cfg_path, osmos_dir):
         run.pop("npu", None)       # W4A4 runs on the GPU alone; osmos-api refuses int4 + npu
     elif i4 is False:
         run.pop("int4", None)
+    kvq4 = kv_q4_override()
+    if kvq4 is True:
+        run["kv_q4"] = True
+    elif kvq4 is False:
+        run.pop("kv_q4", None)
+    dev = devices_override()
+    if dev is not None:
+        run["devices"] = dev
+    ct = cpu_threads_override()
+    if ct is not None:
+        if ct > 0:
+            run["cpu_threads"] = ct
+        else:
+            run.pop("cpu_threads", None)
     why = None
     # libosmos v0.34.0+: --int4 (full, not "dense") takes all routed experts as W4H32 or refuses, skipping auto-sizing
     if not (mode() == "auto" or cfg.get("budget_gib") or cfg.get("drafted_budget_gib") or run.get("int4") is True):  # else sizing asked for, or the user's budget
@@ -221,6 +266,9 @@ if __name__ == "__main__":
         old_par = os.environ.pop("OSMOS_PARALLEL", None)
         old_fill = os.environ.pop("OSMOS_FILL_GIB", None)
         old_int4 = os.environ.pop("OSMOS_INT4", None)
+        old_kvq4 = os.environ.pop("OSMOS_KV_Q4", None)
+        old_dev = os.environ.pop("OSMOS_DEVICES", None)
+        old_ct = os.environ.pop("OSMOS_CPU_THREADS", None)
         try:
             assert fill_default() == 14  # sidecar never asked: it may wake (~6 GiB over the 8 GiB desktop reserve)
             open(SIDECAR, "w").write("0")
@@ -263,6 +311,20 @@ if __name__ == "__main__":
             assert p_i4off == RUN and "int4" not in json.load(open(p_i4off))
             os.environ.pop("OSMOS_INT4", None)
             assert pick(c, d) == (c, None)  # int4: true in osmos.json skips sizing message too
+            # libosmos v0.35.0+: OSMOS_KV_Q4, OSMOS_DEVICES, OSMOS_CPU_THREADS
+            json.dump({"model": "m", "fill_gib": 6, "parallel": 2, "kv_q4": True, "cpu_threads": 16}, open(c, "w"))
+            os.environ["OSMOS_KV_Q4"] = "0"
+            os.environ["OSMOS_DEVICES"] = "0,1"
+            os.environ["OSMOS_CPU_THREADS"] = "0"
+            p_v35, _ = pick(c, d)
+            r_v35 = json.load(open(p_v35))
+            assert p_v35 == RUN and "kv_q4" not in r_v35 and r_v35.get("devices") == "0,1" and "cpu_threads" not in r_v35
+            os.environ["OSMOS_KV_Q4"] = "1"
+            os.environ["OSMOS_CPU_THREADS"] = "24"
+            r_v35b = json.load(open(pick(c, d)[0]))
+            assert r_v35b.get("kv_q4") is True and r_v35b.get("cpu_threads") == 24
+            for k_env in ("OSMOS_KV_Q4", "OSMOS_DEVICES", "OSMOS_CPU_THREADS"):
+                os.environ.pop(k_env, None)
         finally:
             if old_par is not None:
                 os.environ["OSMOS_PARALLEL"] = old_par
@@ -270,4 +332,10 @@ if __name__ == "__main__":
                 os.environ["OSMOS_FILL_GIB"] = old_fill
             if old_int4 is not None:
                 os.environ["OSMOS_INT4"] = old_int4
+            if old_kvq4 is not None:
+                os.environ["OSMOS_KV_Q4"] = old_kvq4
+            if old_dev is not None:
+                os.environ["OSMOS_DEVICES"] = old_dev
+            if old_ct is not None:
+                os.environ["OSMOS_CPU_THREADS"] = old_ct
         print("ok")

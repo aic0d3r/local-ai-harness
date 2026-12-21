@@ -25,6 +25,8 @@ test("footer label: only the engine's primary model uses model_label + weights; 
 	expect(footerLabel({ id: "osmos-ud-q2_k_xl-1214", name: "ud-q2_k_xl-1214 (osmos)" }, osmos, "stock")).toBe("ud-q2_k_xl-1214 (osmos)");
 	expect(footerLabel({ id: "osmos-osmos-evo-1214", name: "osmos-evo-1214 (osmos)" }, osmos, "stock")).toBe("osmos-evo-1214 (osmos)");
 	expect(footerLabel({ id: "osmos-nemochonk-nano", name: "nemochonk-nano (osmos)" }, osmos, "stock")).toBe("nemochonk-nano (osmos)");
+	expect(footerLabel({ id: "osmos-nemochonk-nano-liberated", name: "nemochonk-nano-liberated (osmos)" }, osmos, "stock")).toBe("nemochonk-nano-liberated (osmos)");
+	expect(footerLabel({ id: "osmos-nemochonk-nano-liberated-q1", name: "nemochonk-nano-liberated-q1 (osmos)" }, osmos, "stock")).toBe("nemochonk-nano-liberated-q1 (osmos)");
 	expect(footerLabel({ id: "osmos-nemochonk-flash", name: "nemochonk-flash (osmos)" }, osmos, "stock")).toBe("nemochonk-flash (osmos)");
 	expect(footerLabel({ id: "osmos-muse-glimmer-1.5", name: "muse-glimmer-1.5 (osmos)" }, osmos, "stock")).toBe("muse-glimmer-1.5 (osmos)");
 	expect(footerLabel({ id: "osmos-inkling-2-mini", name: "inkling-2-mini (osmos)" }, osmos, "stock")).toBe("inkling-2-mini (osmos)");
