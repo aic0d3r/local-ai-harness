@@ -37,7 +37,7 @@ docker pull "$IMG:$TAG" >/dev/null 2>&1 || { echo "FAIL: pull $IMG:$TAG"; exit 1
 DIGEST=$(docker image inspect -f '{{index .RepoDigests 0}}' "$IMG:$TAG" 2>/dev/null | cut -d@ -f2)
 case "$DIGEST" in sha256:*) ;; *) echo "FAIL: no registry digest for $IMG:$TAG"; exit 1 ;; esac
 NEW="$IMG@$DIGEST"
-bash "$START" --check || { echo "FAIL: the GLM-5.3-Flash pack is missing files (above), so no image would load it - nothing stopped"; exit 1; }
+bash "$START" --check || { echo "FAIL: the Kyojin model pack is missing files (above), so no image would load it - nothing stopped"; exit 1; }
 echo "      upgrading $CUR -> $TAG"
 
 OLD_ID=$(container_ids "$PORT" kyojin)

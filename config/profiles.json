@@ -198,7 +198,7 @@
         "text",
         "image"
       ],
-      "start": "server/start-kyojin.sh (KYOJIN_CTX, KYOJIN_PORT); server/start-kyojin.sh --install first",
+      "start": "server/start-kyojin.sh (KYOJIN_FAMILY, KYOJIN_CTX, KYOJIN_PORT); server/start-kyojin.sh --install first",
       "update": {
         "have": "image server/start-kyojin.sh | pin server/start-kyojin.sh DEFAULT_VERSION KYOJIN_VERSION",
         "latest": "gh:Yamz-Labs/kyojin",
@@ -662,7 +662,7 @@
   "catalog": {
     "_doc": "Models the wizard can set up, one saved answer (harness-model). engines = who can load it; tags = {engine: a few words for its model menu row}, what tells this row apart on that engine; halogen serves its own Flash-Next checkpoint, or Flint on its preview image (halogen_gb: those weights). osmos = the libosmos pack server/start-osmos.sh serves for it (served as osmos-<pack>); served = the id its engine serves it under when that id does not contain the catalog id; ctx = its window when the engine does not report one; gufo_min = the oldest gufo that loads it; osmos_min = the oldest osmos that loads it; strata_min = the oldest Strata that loads it. strata = [family, size] for Strata's `setup.sh --family F --model SIZE` (it downloads the files itself); maya = the default Maya setup id (maya_cfg its config); maya_opts = Maya size variants picked from VRAM + RAM (id, cfg, label, gb, min_gb); run = the start script that setup writes; ram_gb = RAM Strata's docs say to plan for (experts + ~10 GB); download_gb = what setup fetches. Sizes are Strata's MODELS.md / DETAILS.md and the Hugging Face repos; none of the non-default rows has run here.",
     "flash-next": {
-      "label": "Qwen3.8-Flash-Next, UD-Q4_K_XL (stock: Unsloth's; abliterated: brainnxdomain's Uncensored-Gufo build, unofficial on Strata; strix-llama.cpp: stock + huihui's v2 abliteration LoRA, 2.3 MB; halogen: its own .hgn checkpoint; Maya: CYBER-FROST-3.8-PS Q5_K_M)",
+      "label": "Qwen3.8-Flash-Next, UD-Q4_K_XL (stock: Unsloth's; abliterated: brainnxdomain's Uncensored-Gufo build, unofficial on Strata; strix-llama.cpp: stock + huihui's v2 abliteration LoRA, 2.3 MB; halogen: its own .hgn checkpoint; Kyojin: EXL3 pack on Strix Halo 128 GB, 131K-500K ctx, vision; Maya: CYBER-FROST-3.8-PS Q5_K_M)",
       "tags": {
         "halogen": "NPU tools",
         "maya": "vision, CYBER-FROST",
@@ -671,7 +671,7 @@
       "served": [
         "maya-cyber-frost",
         "maya-qwen-ud-iq2_xs",
-        "qwen3.8-flash-next-exl3"
+        "Qwen3.8-Flash-Yamz"
       ],
       "engines": [
         "halogen",
@@ -1745,8 +1745,7 @@
         "kyojin": "EXL3, DFlash"
       },
       "served": [
-        "mimo-v2.6-exl3",
-        "mimo-v2.6-flash"
+        "MiMo-2.6-EXL3"
       ],
       "engines": [
         "kyojin"
@@ -2127,11 +2126,11 @@
       "thinkingLevelMap": {
         "off": "none",
         "minimal": null,
-        "low": "low",
+        "low": null,
         "medium": "medium",
-        "high": "high",
+        "high": null,
         "xhigh": null,
-        "max": "max"
+        "max": null
       },
       "samplingParams": {
         "temperature": 1.0,

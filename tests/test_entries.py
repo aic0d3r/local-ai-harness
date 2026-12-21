@@ -101,7 +101,7 @@ mc = entries.build_provider("http://x/v1", "osmos", "osmos-minicpm5", 524288, ["
 assert mc["name"] == "minicpm5 (osmos)" and mc["reasoning"] is True and mc["samplingParams"] == {"temperature": 1.0, "top_p": 0.95}, mc
 o35 = entries.build_provider("http://x/v1", "osmos", "osmos-osmos35b", 1048576, ["text"])["models"][0]
 assert o35["name"] == "osmos35b (osmos)" and o35["samplingParams"] == {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0}, o35
-mm = entries.build_provider("http://x/v1", "kyojin", "mimo-v2.6-exl3", 131072, ["text"])["models"][0]
+mm = entries.build_provider("http://x/v1", "kyojin", "MiMo-2.6-EXL3", 131072, ["text"])["models"][0]
 assert mm["reasoning"] is True and mm["samplingParams"] == {"temperature": 1.0, "top_p": 0.95}, mm
 lg = entries.build_provider("http://x/v1", "strata", "ling-3.2-air-sq-96", 262144, ["text", "image"])["models"][0]
 assert lg["reasoning"] is True and lg["samplingParams"] == {"temperature": 1.0, "top_p": 0.95}, lg
