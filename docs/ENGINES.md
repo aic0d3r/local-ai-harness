@@ -288,6 +288,9 @@ Both packs use stock weights only, and `config/profiles.json` (`models.nemochonk
 `min_p 0.005`. Libosmos v0.32.2 adds `-no-pie` to `HIP_RUNPATH` in `Makefile` so HIP binaries link cleanly under ROCm 10.x /
 TheRock clang as well as ROCm 7.x, and accepts loopback `Host` headers (`localhost`, `127.0.0.1`, `[::1]`) on any valid port
 `1..65535` behind local reverse proxies such as `llama-swap` while keeping DNS rebinding and `Origin`/CSRF protections.
+Libosmos v0.34.4 fixes Pixtral 30L `--vision` refusals (`an activation past f16's range`) on real chart/screenshot images
+via per-token power-of-two scaling in Layer 29 `vit_swiglu` (0-ULP bit-exact with v0.34.3 on in-range images) and
+fail-closed non-finite checks in `vit_rmsnorm`/`vit_layernorm`.
 
 For **Meta Muse-Glimmer-1.5-30B** (libosmos v0.33.0+, `muse-glimmer` architecture, `muse-glimmer-1.5` pack, Apache 2.0),
 libosmos pins Meta's official GGUFs directly by SHA-256 (`15.7 GB` INT4-QAT `Q4_K` trunk repacked in-place to tiled `FQ4`
