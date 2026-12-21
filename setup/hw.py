@@ -423,9 +423,10 @@ def has_weights(engine, model):
     if engine == "gufo" and model == "inkling2-mini":
         groot = os.environ.get("GUFO_MODELS_DIR") or os.path.join(home, "LLMBench" if os.path.isdir(os.path.join(home, "LLMBench", "models")) else "", "models", "gufo-models")
         return os.path.isdir(groot) and bool(glob.glob(os.path.join(glob.escape(groot), "**", "*inkling*"), recursive=True))
-    if engine == "kyojin" and model == "glm-5.3-flash":
+    if engine == "kyojin" and model in ("glm-5.3-flash", "flash-next", "mimo-2.6-flash"):
         kbase = os.environ.get("KYOJIN_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))
-        kdir = os.environ.get("KYOJIN_MODEL_DIR") or os.path.join(kbase, "glm-5.3-flash")
+        sub = {"flash-next": "qwen3.8-flash-next-exl3", "mimo-2.6-flash": "mimo-2.6-flash"}.get(model, "glm-5.3-flash")
+        kdir = os.environ.get("KYOJIN_MODEL_DIR") or os.path.join(kbase, sub)
         return os.path.isfile(os.path.join(kdir, "config.json")) and os.path.isfile(os.path.join(kdir, "model.safetensors.index.json"))
     if engine == "osmos":
         pack = cat.get(model, {}).get("osmos") or ("osmos-evo" if model == "deepseek" else "")

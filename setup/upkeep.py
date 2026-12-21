@@ -648,7 +648,9 @@ def weight_sets(maya_top=None):
         "cm": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "qwen4-q4"}),
         "cc": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "qwen4-crown"}),
         "cu": ("server/start-ciru.sh", "--print-model", {"CIRU_FAMILY": "qwen4-ultra"}),
-        "ky": ("server/start-kyojin.sh", "--print-model", {"KYOJIN_MODEL_DIR": ""}),
+        "ky:glm": ("server/start-kyojin.sh", "--print-model", {"KYOJIN_MODEL_DIR": "", "KYOJIN_FAMILY": "glm-5.3-flash"}),
+        "ky:qwen": ("server/start-kyojin.sh", "--print-model", {"KYOJIN_MODEL_DIR": "", "KYOJIN_FAMILY": "flash-next"}),
+        "ky:mimo": ("server/start-kyojin.sh", "--print-model", {"KYOJIN_MODEL_DIR": "", "KYOJIN_FAMILY": "mimo-2.6-flash"}),
         "ql": ("server/start-qwen36.sh", "--print-lora", {**q_env, "LLAMACPP_FAMILY": "flash-next"}),
         **{f"q:{f}": ("server/start-qwen36.sh", "--print-model", {**q_env, "LLAMACPP_FAMILY": f}) for f in ("qwen36", "flint-q4", "ornith-q4", "qwen4-q4")},
     }
@@ -684,7 +686,9 @@ def weight_sets(maya_top=None):
              ("ciru", "Qwen4-35B-A3B Ciru MASTERCLASS", masterclass, ("ciru",)),
              ("ciru", "Qwen4-35B-A3B Ciru CROWN", _set_dir(out["cc"]), ("ciru",)),
              ("ciru", "Qwen4-35B-A3B CiruHaloUltra", _set_dir(out["cu"]), ("ciru",)),
-             ("kyojin", "GLM-5.3-Flash EXL3", out["ky"], ("kyojin",)),
+             ("kyojin", "GLM-5.3-Flash EXL3", out["ky:glm"], ("kyojin",)),
+             ("kyojin", "Qwen3.8-Flash-Next EXL3", out["ky:qwen"], ("kyojin",)),
+             ("kyojin", "MiMo-V2.6-Flash-MOPD EXL3", out["ky:mimo"], ("kyojin",)),
              ("llamacpp", "Flash-Next abliterated LoRA", out["ql"], ("llamacpp",))]
     sets += [("llamacpp", f"{os.path.basename(d)} GGUF", d, ("llamacpp", "strata") if f in ("qwen36", "ornith-q4") else ("llamacpp",))
              for f in ("qwen36", "flint-q4", "ornith-q4") for d in (_set_dir(out[f"q:{f}"]),)
@@ -745,7 +749,7 @@ def weight_plan(engs, live=None):
                                 *glob.glob(os.path.join(sroot, "Strata-data/packs/*")),
                                 *glob.glob(os.path.join(sroot, "Strata-data/models/*"))],
              "ciru": _ciru_loads,
-             "kyojin": lambda: [common.launcher_out("server/start-kyojin.sh", "--print-model")],
+             "kyojin": lambda: [common.launcher_out("server/start-kyojin.sh", "--print-model", KYOJIN_FAMILY=common.engine_model("kyojin"))],
              "llamacpp": lambda: [common.launcher_out("server/start-qwen36.sh", "--print-model"), common.launcher_out("server/start-qwen36.sh", "--print-lora")],
              "maya": lambda: maya_used,
              "osmos": lambda: [os.path.join(osmos_models_dir(), common.launcher_out("server/start-osmos.sh", "--print-pack"))]}

@@ -21,12 +21,12 @@ llama.cpp).
 | **Maya** | source checkout + its own setup, OpenAI/Anthropic APIs on :8080; NVIDIA and AMD desktop GPUs, multi-GPU, Intel Arc | big models on desktop cards: GLM-5.3-Flash, DeepSeek-V4.1-Flash-1214, MiniMax-M3.1-Flash, Hy4-Flash, Inkling 2 Small ([below](#maya-big-models-on-nvidia-and-amd-desktop-gpus)) |
 | **osmos** (libosmos) | streams experts from the SSD | DeepSeek-V4.1-Flash (~768B), Hy4-Flash, or Inkling 2 Mini at **1M ctx** on one box |
 | **CIRU** | vLLM 0.34 ROCm + CIRU's native gfx1151 HIP kernels + Inco AI's DFlash 2 drafter for Inkling 2 Mini; `hrx-loom` for Qwen4-35B-A3B; Strix Halo only | the fastest **Inkling 2 Mini** (1M ctx) and **Qwen4-35B-A3B** (262K ctx), vision ([below](#ciru-inkling-2-mini-and-qwen4-35b-a3b)) |
-| **Kyojin** | EXL3 + DFlash2 ROCm (`gfx1151`) container on `:8092`; Strix Halo 128 GB only | **GLM-5.3-Flash** (320B MoE, EXL3), 131K-512K ctx, vision ([below](#kyojin-glm-53-flash-strix-halo)) |
+| **Kyojin** | EXL3 + DFlash2/MTP ROCm (`gfx1151`) container on `:8092`; Strix Halo 128 GB only | **GLM-5.3-Flash** (320B MoE), **Qwen3.8-Flash-Next** (125B MoE), **MiMo-V2.6-Flash-MOPD** (309B MoE), EXL3, 131K-512K ctx, vision ([below](#kyojin-exl3-models-strix-halo)) |
 
 **Which engine for which model (Strix Halo).** Setup asks for the model first and takes the engine `./harness tune` measured fastest on this box, else the first usable engine of its route
 (`routes` in `config/profiles.json`, each with the numbers behind the order and whether they were measured here or only reported):
-Flash-Next: halogen (NPU + 110 GB RAM) > gufo > Strata > osmos (110 GB RAM, its 512K pack; reported, so after the measured ones); Qwen4-35B-A3B: halogen (NPU) > CIRU (110 GB RAM) > gufo > osmos > Strata > strix-llama.cpp (all reported; once `./harness tune` has measured them, the fastest goes first); Qwen3.6-35B-A3B: strix-llama.cpp > Strata; Qwen3.8-27B: gufo (DFlash2 draft); DeepSeek-V4.1-Flash: osmos;
-Hy4-Flash: osmos (110 GB RAM, measured) > Strata (`SQ-64`/`SQ-96`/`SQ-128`, reported); GLM-5.3-Flash: Kyojin (110 GB RAM, reported);
+Flash-Next: halogen (NPU + 110 GB RAM) > gufo > Strata > osmos (110 GB RAM, its 512K pack; reported, so after the measured ones) > Kyojin (110 GB RAM, EXL3 pack; reported); Qwen4-35B-A3B: halogen (NPU) > CIRU (110 GB RAM) > gufo > osmos > Strata > strix-llama.cpp (all reported; once `./harness tune` has measured them, the fastest goes first); Qwen3.6-35B-A3B: strix-llama.cpp > Strata; Qwen3.8-27B: gufo (DFlash2 draft); DeepSeek-V4.1-Flash: osmos;
+Hy4-Flash: osmos (110 GB RAM, measured) > Strata (`SQ-64`/`SQ-96`/`SQ-128`, reported); GLM-5.3-Flash: Kyojin (110 GB RAM, reported); MiMo-V2.6-Flash-MOPD: Kyojin (110 GB RAM, reported);
 Mistral 5 Nano: osmos (64 GB+ RAM, `nemochonk-nano`, 1M ctx, reported); Mistral 5 Flash: osmos (64 GB+ RAM, `nemochonk-flash`, 422B streamed, 1M ctx, reported);
 Muse-Glimmer-1.5-30B: osmos (32 GB+ RAM, `muse-glimmer-1.5`, 1M ctx, DFlash-2, reported);
 Inkling 2 Mini: CIRU > osmos > Strata > gufo (gufo reported, the rest measured here); Flint: strix-llama.cpp > halogen's preview (both reported; halogen's wiring untested); Ornith: strix-llama.cpp > Strata; Tess 4.5: CIRU; Inkling 2 Small: osmos (all reported).
@@ -445,29 +445,41 @@ Updates: the update check compares the checkout's tag with CIRU's latest GitHub 
 hrx-loom with PyPI). `scripts/upgrade-ciru.sh [version|sha|tag]` reinstalls the new release (Qwen4: hrx-loom and the
 Hugging Face package rev), restarts CIRU, runs the acceptance battery, pins on success and rolls back on failure.
 
-## Kyojin: GLM-5.3-Flash (Strix Halo)
+## Kyojin: EXL3 models (Strix Halo)
 
-[Kyojin](https://github.com/Yamz-Labs/kyojin) serves GLM-5.3-Flash (320B MoE, 18B active) in EXL3 quantization with
-MTP/DFlash2 drafting, vision, and Composable Kernel prefill attention inside the prebuilt `ghcr.io/yamz-labs/kyojin-glm:1.9.3`
-container (`gfx1151` ROCm, Strix Halo 128 GB only). `server/start-kyojin.sh --install` downloads
-[yamz-labs/GLM-5.3-Flash-EXL3-Yamz](https://huggingface.co/yamz-labs/GLM-5.3-Flash-EXL3-Yamz) (100.1 GB on disk:
-12 weight shards plus `mtp_eh_proj.st` and `draft2s.st`) and pulls the pinned container (~3 GB download, ~11 GB on disk).
+[Kyojin](https://github.com/Yamz-Labs/kyojin) serves EXL3-quantized MoE models with MTP/DFlash2 drafting, vision, and
+Composable Kernel prefill attention inside the single prebuilt `ghcr.io/yamz-labs/kyojin-glm:1.9.3` container
+(`gfx1151` ROCm, Strix Halo 128 GB only; `KYOJIN_MODEL` switches between `glm`, `qwen`, and `mimo` inside the same image).
+`server/start-kyojin.sh` picks the pack from `KYOJIN_FAMILY` (or the wizard's saved `harness-model`):
+
+- **GLM-5.3-Flash** (`glm-5.3-flash`, default): [yamz-labs/GLM-5.3-Flash-EXL3-Yamz](https://huggingface.co/yamz-labs/GLM-5.3-Flash-EXL3-Yamz)
+  (320B MoE / 18B active, 100.1 GB on disk: 12 weight shards plus `mtp_eh_proj.st` and `draft2s.st`, served as `glm-5.3-exl3`).
+- **Qwen3.8-Flash-Next** (`flash-next`): [yamz-labs/Qwen3.8-Flash-Next-EXL3-Yamz](https://huggingface.co/yamz-labs/Qwen3.8-Flash-Next-EXL3-Yamz)
+  (125B MoE / 6B active, ~95.4 GB on disk, exact speculative decoding, vision, 131K-500K ctx, served as `Qwen3.8-Flash-Yamz`).
+- **MiMo-V2.6-Flash-MOPD** (`mimo-2.6-flash`): [yamz-labs/MiMo-V2.6-Flash-MOPD-EXL3-Yamz](https://huggingface.co/yamz-labs/MiMo-V2.6-Flash-MOPD-EXL3-Yamz)
+  (309B MoE / 15B active, ~107.2 GB on disk: 14 shards + tuning overlay + bundled 4 bpw DFlash `drafter/` + `vision/`, 131K ctx, served as `MiMo-2.6-EXL3`).
+
+`server/start-kyojin.sh --install` downloads the selected pack and pulls the pinned container (~3 GB download, ~11 GB on disk).
 The launcher binds `127.0.0.1:8092` (`KYOJIN_PORT`) so it does not collide with halogen (`:8731`) or vLLM (`:8000`), mounts
 the weights read-only at `/models`, and defaults to 131,072 tokens (`KYOJIN_CTX`, up to 524,288). At 131K context a 128 GB
-box keeps roughly 10 GiB free, so close large browser sessions or desktop apps before starting. The first launch compiles
+box keeps roughly 10-14 GiB free, so close large browser sessions or desktop apps before starting. The first launch compiles
 HIP and Triton kernels into `~/.cache/kyojin` (`KYOJIN_CACHE_DIR`, ~4 min) and reuses them on later starts.
 Update: `scripts/upgrade-kyojin.sh [tag]` pulls the newest GitHub release image (its `v` tag dropped to match
 `ghcr.io/yamz-labs/kyojin-glm:<tag>`), restarts Kyojin, runs the acceptance battery, and pins on success; any failed check
 stops the new image and restarts the previous pin.
 
-**API and thinking behavior.** Kyojin exposes OpenAI endpoints (`/v1/chat/completions`, `/v1/models` with `glm-5.3-exl3`,
-`/tokenize`, `/health`), OpenAI tool calls, and native image input, with no Anthropic `/v1/messages` endpoint (use
-`./harness serve` for Claude Code). `models.glm-5.3` sets temperature 1.0 and top_p 0.95 and maps `reasoning_effort` onto
-`low`, `medium`, `high`, and `max`. The GLM template always emits a thinking block and treats unknown efforts as `max`, so `off`,
-`minimal`, and `xhigh` are left unmapped.
+**API and thinking behavior.** Kyojin exposes OpenAI endpoints (`/v1/chat/completions`, `/v1/models`, `/tokenize`, `/health`),
+OpenAI tool calls, and native image input, with no Anthropic `/v1/messages` endpoint (use `./harness serve` for Claude Code).
+`models.glm-5.3` sets temperature 1.0 and top_p 0.95 and maps `reasoning_effort` onto `low`, `medium`, `high`, and `max`
+(the GLM template always emits a thinking block and treats unknown efforts as `max`, so `off`, `minimal`, and `xhigh` are
+left unmapped). `Qwen3.8-Flash-Yamz` matches `models.qwen3` (`chat_template_kwargs` with `reasoning_effort` / `enable_thinking`,
+temperature 1.0, top_p 0.95, top_k 20, min_p 0.0). `MiMo-2.6-EXL3` matches `models.mimo` (`reasoning_effort` `medium` / `none`,
+temperature 1.0, top_p 0.95).
 
-Yamz-Labs reports 27.4-36.8 t/s decode (36.8 code, 30.0 chat, 27.4 prose; 32.3 at 8K, 32.8 at 500K) and 633 t/s prefill
-at 8K (567 at 500K) on a 128 GB Strix Halo (Kyojin 1.8.10); not yet measured here.
+Yamz-Labs reports on a 128 GB Strix Halo (none yet measured here):
+- GLM-5.3-Flash: 27.4-36.8 t/s decode (36.8 code, 30.0 chat, 27.4 prose; 32.3 at 8K, 32.8 at 500K) and 633 t/s prefill at 8K (567 at 500K).
+- Qwen3.8-Flash-Next: 47.5-73.2 t/s decode (73.2 code, 52.8 chat, 47.5 prose; 52.2 at 8K, 48.1 at 500K) and 1,621 t/s prefill at 8K (1,224 at 500K).
+- MiMo-V2.6-Flash-MOPD: 28.9-37.0 t/s decode (37.0 code, 31.2 chat, 28.9 prose) and 760 t/s prefill at 8K with the bundled 4 bpw DFlash drafter.
 
 ## Any OpenAI-compatible server: a custom endpoint
 

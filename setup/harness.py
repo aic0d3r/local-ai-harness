@@ -479,7 +479,8 @@ def _model_env(engine, model):
         pack = common.catalog().get(model, {}).get("osmos") or ("osmos-evo" if model == "deepseek" else "")
         return {"OSMOS_PACK": pack} if pack else {}
     var = {"ciru": "CIRU_FAMILY", "gufo": "GUFO_FAMILY", "strata": "STRATA_MODEL",
-           "maya": "MAYA_MODEL", "halogen": "HALOGEN_FAMILY", "llamacpp": "LLAMACPP_FAMILY"}.get(engine)
+           "maya": "MAYA_MODEL", "halogen": "HALOGEN_FAMILY", "llamacpp": "LLAMACPP_FAMILY",
+           "kyojin": "KYOJIN_FAMILY"}.get(engine)
     return {var: model} if var else {}
 
 
@@ -640,11 +641,13 @@ def plan_start(engine, running, ask_start=True, ask=True, upgrade=""):
             if not yes(f"Install CIRU for {common.model_name(m)}? {what}, {free} GB free, no sudo; CIRU's installer checks every checksum"):
                 return None
         plan["ciru_install"] = True
-    if engine == "kyojin" and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True).returncode:
-        if subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check-space"]).returncode:  # before the question, like halogen's
+    if engine == "kyojin" and subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check"], capture_output=True,
+                                             env={**os.environ, **_model_env("kyojin", m)}).returncode:
+        if subprocess.run(["bash", os.path.join(common.REPO, c["script"]), "--check-space"],
+                          env={**os.environ, **_model_env("kyojin", m)}).returncode:  # before the question, like halogen's
             return None
         free = common.free_gb(os.path.expanduser("~"))
-        if not yes(f"Download Kyojin's {common.model_name(m)} EXL3 pack (~{common.catalog()[m]['download_gb']} GB) and pull its ROCm container (~11 GB on disk)? "
+        if not yes(f"Download Kyojin's {common.engine_model_label('kyojin', m)} pack (~{common.engine_download_gb('kyojin', m)} GB) and pull its ROCm container (~11 GB on disk)? "
                       f"{free} GB free, resumable"):
             return None
         plan["kyojin_install"] = True
@@ -702,7 +705,7 @@ def prepare_start(plan, running, say=lambda key: None):
         return False
     if plan.pop("ciru_install", False) and failed("ciru_install", ["bash", os.path.join(common.REPO, common.PROFILES["engines"]["ciru"]["script"]), "--install"], **with_env()):
         return False  # before the weights: abliterated CIRU is patched from the stock folder
-    if plan.pop("kyojin_install", False) and failed("kyojin_install", ["bash", os.path.join(common.REPO, common.PROFILES["engines"]["kyojin"]["script"]), "--install"]):
+    if plan.pop("kyojin_install", False) and failed("kyojin_install", ["bash", os.path.join(common.REPO, common.PROFILES["engines"]["kyojin"]["script"]), "--install"], **with_env()):
         return False
     g27 = plan.pop("g27", False)
     plan.pop("g27_gb", None)
@@ -1411,6 +1414,7 @@ def plan_steps(eng, plan, no_tune=False, upgrade="", loose=(), pins=(), osmos_up
     hm = common.engine_model("halogen")
     gm = common.engine_model(eng)
     cm = common.engine_model("ciru")
+    km = common.engine_model("kyojin")
     def maya_line(mm, free):
         t, sz = _hw.maya_target(mm), _hw.maya_sizes(mm)
         pick = "your pick" if common.maya_size_pref() else "auto-picked for this RAM+VRAM"
@@ -1426,7 +1430,7 @@ def plan_steps(eng, plan, no_tune=False, upgrade="", loose=(), pins=(), osmos_up
         ("qwen4_mtp", p.get("qwen4_mtp") and "update Qwen4-35B-A3B's MTP draft layer to Qwen's 2026-12-07 release: faster decoding, same answers (~1-3 GB)"),
         ("download", p.get("download") and f"download halogen (~124 GB, {common.free_gb(common.halogen_models_dir())} GB free, resumable{reuse_suffix('halogen', common.DEFAULT_MODEL)})"),
         ("ciru_install", p.get("ciru_install") and f"install CIRU and {common.engine_model_label('ciru', cm)} ({ciru_sz}, {free}, resumable{reuse_suffix('ciru', cm)})"),
-        ("kyojin_install", p.get("kyojin_install") and f"download GLM-5.3-Flash EXL3 (~100 GB) and pull Kyojin's container (~11 GB, {free}, resumable)"),
+        ("kyojin_install", p.get("kyojin_install") and f"download {common.engine_model_label('kyojin', km)} (~{common.engine_download_gb('kyojin', km)} GB) and pull Kyojin's container (~11 GB, {free}, resumable)"),
         ("g27", p.get("g27") and f"download {common.catalog()[p['g27']]['label'].split(' (')[0]} (~{p.get('g27_gb', common.catalog()[p['g27']]['download_gb'])} GB, {free}, resumable)"),
         ("osmos_pack", p.get("osmos_pack") and f"download osmos's {common.engine_model_label('osmos', om)} pack (~{common.engine_download_gb('osmos', om)} GB, {osmos_free}, resumable{reuse_suffix('osmos', om)})"),
         ("osmos_q5k", p.get("osmos_q5k") and f"enable Q5_K dense overlay (~4.25 GB, {osmos_free}, resumable)"),

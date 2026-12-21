@@ -2782,6 +2782,12 @@ assert h.catalog_id("osmos-hy4-flash") == "hy4-flash"
 assert h.catalog_id("hy4-flash-sq-64") == "hy4-flash-sq64"
 assert h.catalog_id("hy4-flash-sq-128") == "hy4-flash-sq128"
 assert h.catalog_id("glm-5.3-exl3") == "glm-5.3-flash"
+assert h.catalog_id("Qwen3.8-Flash-Yamz") == "flash-next"
+assert h.catalog_id("MiMo-2.6-EXL3") == "mimo-2.6-flash"
+assert h.entries.model_profile("MiMo-2.6-EXL3", h.PROFILES)["thinkingLevelMap"]["off"] == "none"
+assert h.entries.model_profile("MiMo-2.6-EXL3", h.PROFILES)["thinkingLevelMap"]["medium"] == "medium"
+assert h.entries.model_profile("Qwen3.8-Flash-Yamz", h.PROFILES)["samplingParams"]["top_k"] == 20
+assert h._model_env("kyojin", "mimo-2.6-flash") == {"KYOJIN_FAMILY": "mimo-2.6-flash"}
 assert h.benchmarks.quant_in("glm-5.3-exl3") == "EXL3"
 
 # route picks & Strata variant grouping for Hy4-Flash and GLM-5.3-Flash
@@ -2829,6 +2835,8 @@ img_flt = subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--print-ima
 assert img_flt == "ghcr.io/yamz-labs/kyojin-glm:1.9.3", img_flt
 mdir = subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--print-dir"], env=k_env, capture_output=True, text=True).stdout.strip()
 assert mdir == f"{kd}/models/glm-5.3-flash"
+assert subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--print-dir"], env=dict(k_env, KYOJIN_FAMILY="flash-next"), capture_output=True, text=True).stdout.strip() == f"{kd}/models/qwen3.8-flash-next-exl3"
+assert subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--print-dir"], env=dict(k_env, KYOJIN_FAMILY="mimo-2.6-flash"), capture_output=True, text=True).stdout.strip() == f"{kd}/models/mimo-2.6-flash"
 assert subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--print-model"], env=k_env, capture_output=True, text=True).stdout.strip() == mdir
 assert subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--check"], env=k_env, capture_output=True, text=True).returncode == 1
 r_sp = subprocess.run(["bash", f"{repo}/server/start-kyojin.sh", "--install"], env=k_env, capture_output=True, text=True)
@@ -3103,7 +3111,18 @@ try:
         assert h._hw.has_weights("ciru", "tess-4.5") is True
         assert h._hw.has_weights("gufo", "inkling2-mini") is True
         assert h._hw.has_weights("kyojin", "glm-5.3-flash") is True
+        os.environ.pop("KYOJIN_MODEL_DIR", None)
+        os.environ["KYOJIN_MODELS"] = os.path.join(hw_tmp, "kyojin-base")
+        assert h._hw.has_weights("kyojin", "flash-next") is False
+        assert h._hw.has_weights("kyojin", "mimo-2.6-flash") is False
+        for sub in ("qwen3.8-flash-next-exl3", "mimo-2.6-flash"):
+            os.makedirs(os.path.join(hw_tmp, "kyojin-base", sub), exist_ok=True)
+            open(os.path.join(hw_tmp, "kyojin-base", sub, "config.json"), "w").write("{}")
+            open(os.path.join(hw_tmp, "kyojin-base", sub, "model.safetensors.index.json"), "w").write("{}")
+        assert h._hw.has_weights("kyojin", "flash-next") is True
+        assert h._hw.has_weights("kyojin", "mimo-2.6-flash") is True
     finally:
+        os.environ.pop("KYOJIN_MODELS", None)
         for k, v in saved_env3.items():
             if v is None: os.environ.pop(k, None)
             else: os.environ[k] = v
