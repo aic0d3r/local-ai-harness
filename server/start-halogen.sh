@@ -15,8 +15,8 @@ DEFAULT_TAG=0.19.1
 # tags can be re-pushed; the digest is the real pin. HALOGEN_IMAGE_DIGEST= (empty) runs the bare tag
 # (upgrade-halogen.sh does that to test a new tag, then stores the new pin in harness-pins, not in this file)
 DEFAULT_DIGEST=sha256:7ab5c3dfd77acb2387603f1807069cac3494e678f413c0670745ba2df74c0f0e
-QWEN4_DEFAULT_TAG=0.23.12
-QWEN4_DEFAULT_DIGEST=sha256:e5ed3f95d1ce493d781e028fb04af706e2f13f1c2a73291efc854c4c29d0b36f
+QWEN4_DEFAULT_TAG=0.23.13
+QWEN4_DEFAULT_DIGEST=sha256:57057aeceb58664427495bbf976900f9c78ca502a16098153a6b5a8e49054c4b
 SCRIPT_DIR=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 . "$SCRIPT_DIR/../scripts/lib-pins.sh"
 IMAGE_TAG="${HALOGEN_IMAGE_TAG:-$(pin_value HALOGEN_IMAGE_TAG "$DEFAULT_TAG")}"
@@ -114,8 +114,9 @@ if own_model "${1:-}"; then
   follow_running
   [ "$VISION" = 1 ] && [ -n "$EYES" ] && [ -f "$DIR/$EYES" ] && OENV+=(-e HALOGEN_VISION_TOWER=1)
   if [ "$HAL_FAM" = qwen4-q4 ]; then
+    [ -n "${HALOGEN_DRAFTER:-}" ] && OENV+=(-e HALOGEN_DRAFTER="$HALOGEN_DRAFTER")
     [ -n "${HALOGEN_DF2_FILE:-}" ] && OENV+=(-e HALOGEN_DF2_FILE="$HALOGEN_DF2_FILE")
-    # 0.23.12 concurrency mode defaults to 8 streams (drafts up to 64 via HALOGEN_KV_SLOTS) over one pooled KV; cap at 4 on <96 GB hosts
+    # 0.23.13 concurrency mode defaults to 8 streams (drafts up to 64 via HALOGEN_KV_SLOTS) over one pooled KV; cap at 4 on <96 GB hosts
     MEM_GIB=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import hw; print(hw.mem_gb(hw.hardware()))' "$SCRIPT_DIR/../setup" 2>/dev/null || awk '/MemTotal:/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)
     SLOTS="${HALOGEN_KV_SLOTS:-$([ "${MEM_GIB:-0}" -ge 96 ] && echo 8 || echo 4)}"
   fi
