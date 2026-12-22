@@ -1234,11 +1234,14 @@ def pick_q8(q, o, y, esc=None, notes=(), start=None):
 h.choose = pick_q8
 assert h.ask_model("strata") is True and h.model_pref() == "qwen36-q8", asked
 models = asked[0][1]
-assert len(models) == 8 and not any("UD-Q" in r for r in models), models  # Flash-Next, Qwen4, Qwen3.6, Ornith, Inkling, Hy4-Flash, Mistral 5 Nano, Ling-3.2-air: one row each
+assert len(models) == 9 and not any("UD-Q" in r for r in models), models  # Flash-Next, Qwen4, Qwen3.6, Ornith, Inkling, Hy4-Flash, Mistral 5 Nano, Muse-Glimmer-1.5-30B, Ling-3.2-air: one row each
 assert "~13-40 GB" in next(r for r in models if r.startswith("Qwen4")), models
 assert "~82 GB" in next(r for r in models if r.startswith("Ling-3.2-air")), models
 assert "~38-50 GB" in next(r for r in models if r.startswith("Mistral 5 Nano")), models
+assert "~14-18 GB" in next(r for r in models if r.startswith("Muse-Glimmer-1.5-30B")), models
 assert h.catalog_id("nemochonk-ultra") == "mistral-5-nano" and h.catalog_id("nemochonk-compact") == "mistral-5-nano-compact"
+assert h.catalog_id("glimmer-gsq-rco-iq3_s") == "muse-glimmer-1.5" and h.catalog_id("glimmer-gsq-rco-iq2_xs") == "muse-glimmer-1.5-iq2_xs"
+assert h.catalog_id("glimmer-ud-q4_k_xl") == "muse-glimmer-1.5-q4" and h.catalog_id("muse-glimmer") == "muse-glimmer-1.5"
 assert "~24-39 GB" in next(r for r in models if r.startswith("Qwen3.6")), models
 assert [q for q, _ in asked] == ["Which model for strata?", "Which Qwen3.6-35B-A3B for strata?"] * 2, asked
 # CIRU's Qwen4 quant menu names its own build (MASTERCLASS), not the shared catalog quant (UD-Q4_K_XL)

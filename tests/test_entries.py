@@ -94,11 +94,16 @@ for pid in ("Mistral-5-Nano-Ciru-MASTERCLASS", "Mistral-5-Nano-Ciru-CROWN"):
     assert m5c["reasoning"] is True and m5c["samplingParams"] == {"temperature": 1.0, "top_p": 1.0, "min_p": 0.005}, m5c
     assert m5c["thinkingLevelMap"] == {"off": "none", "minimal": None, "low": "low", "medium": None, "high": "high", "xhigh": None, "max": "max"}, m5c
     assert m5c["input"] == ["text", "image"], m5c
-# Meta Muse-Glimmer-1.5-30B on osmos (always reasons: low/medium/high/xhigh only; must match models.muse-glimmer)
+# Meta Muse-Glimmer-1.5-30B on osmos & Strata 0.2.38+ (always reasons: low/medium/high/xhigh only; must match models.muse-glimmer)
 mg = entries.build_provider("http://x/v1", "osmos", "osmos-muse-glimmer-1.5", 1048576, ["text"])["models"][0]
 assert mg["name"] == "muse-glimmer-1.5 (osmos)" and mg["reasoning"] is True and mg["maxTokens"] == 32768, mg
 assert mg["compat"] == {"thinkingFormat": "openai"} and mg["samplingParams"] == {"temperature": 1.0, "top_p": 0.95, "top_k": 64}, mg
 assert mg["thinkingLevelMap"] == {"off": None, "minimal": None, "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": None}, mg
+for pid in ("muse-glimmer", "glimmer-gsq-rco-iq3_s", "glimmer-gsq-rco-iq2_xs", "glimmer-ud-q4_k_xl"):
+    mgs = entries.build_provider("http://x/v1", "strata", pid, 131072, ["text", "image"])["models"][0]
+    assert mgs["reasoning"] is True and mgs["samplingParams"] == {"temperature": 1.0, "top_p": 0.95, "top_k": 64}, mgs
+    assert mgs["thinkingLevelMap"] == {"off": None, "minimal": None, "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": None}, mgs
+    assert mgs["input"] == ["text", "image"], mgs
 # Newly wired models: gufo DeepSeek-1214 (deepseek41*), osmos MiniCPM5 & osmos35b, Kyojin MiMo, Strata Ling 3.2 Air, CIRU Mistral 5 Nano
 for gid in ("deepseek41", "deepseek41-q2", "deepseek41-q4"):
     gd = entries.build_provider("http://x/v1", "gufo", gid, 262144, ["text", "image"])["models"][0]
