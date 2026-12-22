@@ -19,6 +19,18 @@ refuse_if_other_engine() {
 print(" ".join(e["engine"] for e in hw.running_engines() if e["engine"] != sys.argv[1] and hw.common.PROFILES["engines"][e["engine"]].get("script")))' "$1" 2>/dev/null)
   [ -z "$o" ] || { echo "FAIL: another engine holds the GPU ($o) - stop it first (./harness config)"; exit 1; }
 }
+# wait_engine NAME SECONDS PID: 0 once the caller's up() answers, asked every $POLL s. 1 after SECONDS, or as soon as PID (the launcher,
+# which the server replaces) is gone, so a version that crashes at start is rolled back at once; WHY then says which.
+wait_engine() {
+  local t
+  WHY="not answering after $2s"
+  for ((t = POLL; t <= $2; t += POLL)); do
+    sleep "$POLL"; [ -t 1 ] && printf '\r      waiting for %s to load ... %ss (gives up at %ss)' "$1" "$t" "$2"
+    up && break
+    kill -0 "$3" 2>/dev/null || { WHY="$1 exited while starting"; break; }
+  done
+  [ -t 1 ] && printf '\r\033[K'; up
+}
 # contig_units: free memory in contiguous 2 MiB units (order-9 x1, order-10 x2, ...; order-9 alone false-positives when free
 # memory coalesces upward). Under MIN_UNITS a large context wedges the GPU allocator (halogen, gufo).
 MIN_UNITS=1000

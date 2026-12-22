@@ -146,6 +146,11 @@ test("parallel: at most 8 tasks, and a huge output is truncated in the summary b
 	const big = await run({ tasks: [{ agent: "worker", task: "big" }] });
 	expect(text(big)).toContain("[Output truncated");
 	expect(big.details.results[0].messages[0].content[0].text).toHaveLength(60 * 1024);
+	// 3-byte characters: the 50 KB cut falls inside one, which goes as a whole
+	nextSpawn = child((c) => { c.say("中".repeat(20_000)); c.end(0); });
+	const wide = text(await run({ tasks: [{ agent: "worker", task: "wide" }] }));
+	expect(wide).toContain(`${"中".repeat(17_066)}\n\n[Output truncated: 8802 bytes omitted.`);
+	expect(wide).not.toContain("\uFFFD");
 });
 
 test("project agents are refused when the project is not trusted and there is no one to ask; unknown agents named", async () => {

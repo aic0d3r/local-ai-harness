@@ -5,7 +5,7 @@ that speaks only chat completions. Other paths pass through unchanged. Stdlib on
 Every request goes to the one model the engine serves, whatever model name the client asks for.
 shortcut: text, images, function tools and streaming only; reasoning is not passed back and server-side tools (web search)
 are dropped. Add them when a client needs them."""
-import hmac, json, time, urllib.error, urllib.request, uuid
+import hmac, http.client, json, time, urllib.error, urllib.request, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TEXT = ("text", "input_text", "output_text")
@@ -85,8 +85,8 @@ def anthropic_to_chat(b, model):
     return _sampling(b, out)
 
 
-def _stop(tools, fin):
-    return "tool_use" if tools else "max_tokens" if fin == "length" else "end_turn"
+def _stop(tools, fin):  # length first: a tool call the output limit cut off is not a finished one
+    return "max_tokens" if fin == "length" else "tool_use" if tools else "end_turn"
 
 
 def chat_to_anthropic(r, model):
@@ -123,6 +123,8 @@ def anthropic_stream(evts, model, send):
                 st["tools"] = True
             if piece:
                 send("content_block_delta", {"type": "content_block_delta", "index": st["idx"], "delta": {"type": "input_json_delta", "partial_json": piece}})
+        elif e[0] == "error":
+            send("error", {"type": "error", "error": {"type": "api_error", "message": e[1]}})
         else:
             _, fin, u = e
             if st["cur"] is not None:
@@ -176,6 +178,16 @@ def custom_tools(b):
     return {t["name"] for t in b.get("tools") or [] if t.get("type") == "custom"}
 
 
+def _whole(calls, fin):
+    """The calls Codex may run: it starts each one it gets, so one the output limit cut off (arguments that no longer parse) is left out."""
+    def ok(c):
+        try:
+            return isinstance(json.loads(c["arguments"] or "{}"), dict)
+        except ValueError:
+            return False
+    return [c for c in calls if fin != "length" or ok(c)]
+
+
 def response_items(text, calls, custom, mid=None):
     items = [{"type": "message", "id": mid or _id("msg"), "status": "completed", "role": "assistant",
               "content": [{"type": "output_text", "text": text, "annotations": []}]}] if text else []
@@ -188,19 +200,21 @@ def response_items(text, calls, custom, mid=None):
     return items
 
 
-def response_obj(items, u, model, rid=None):
+def response_obj(items, u, model, rid=None, fin=None):
     """Codex rejects a usage object with any nested field missing (openai/codex#37141): send every one."""
     i, o = u.get("prompt_tokens", 0), u.get("completion_tokens", 0)
     cached = (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
-    return {"id": rid or _id("resp"), "object": "response", "created_at": int(time.time()), "status": "completed", "model": model, "output": items,
+    end = {"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}} if fin == "length" else {"status": "completed"}
+    return {"id": rid or _id("resp"), "object": "response", "created_at": int(time.time()), **end, "model": model, "output": items,
             "usage": {"input_tokens": i, "input_tokens_details": {"cached_tokens": cached}, "output_tokens": o,
                       "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": i + o}}
 
 
 def chat_to_response(r, model, custom):
-    m = ((r.get("choices") or [{}])[0]).get("message") or {}
+    ch = (r.get("choices") or [{}])[0]
+    m, fin = ch.get("message") or {}, ch.get("finish_reason")
     calls = [{"id": c.get("id") or _id("call"), "name": c["function"]["name"], "arguments": c["function"].get("arguments")} for c in m.get("tool_calls") or []]
-    return response_obj(response_items(m.get("content") or "", calls, custom), r.get("usage") or {}, model)
+    return response_obj(response_items(m.get("content") or "", _whole(calls, fin), custom), r.get("usage") or {}, model, fin=fin)
 
 
 def responses_stream(evts, model, custom, send):
@@ -217,37 +231,54 @@ def responses_stream(evts, model, custom, send):
             _, i, tid, name, piece = e
             c = calls.setdefault(i, {"id": None, "name": "", "arguments": ""})
             c["id"], c["name"], c["arguments"] = c["id"] or tid, c["name"] or name or "", c["arguments"] + piece
+        elif e[0] == "error":
+            send("response.failed", {"type": "response.failed", "response": {"id": rid, "object": "response", "status": "failed", "model": model, "output": [],
+                                                                             "error": {"code": "server_error", "message": e[1]}}})
         else:
-            items = response_items(text, [{**c, "id": c["id"] or _id("call")} for _, c in sorted(calls.items())], custom, mid)
+            items = response_items(text, [{**c, "id": c["id"] or _id("call")} for c in _whole([c for _, c in sorted(calls.items())], e[1])], custom, mid)
             for n, it in enumerate(items):
                 send("response.output_item.done", {"type": "response.output_item.done", "output_index": n, "item": it})
-            send("response.completed", {"type": "response.completed", "response": response_obj(items, e[2], model, rid)})
+            r = response_obj(items, e[2], model, rid, e[1])
+            send(f"response.{r['status']}", {"type": f"response.{r['status']}", "response": r})
 
 
 # ---------- shared ----------
 def events(resp):
-    """Chat completion SSE -> ('text', s) / ('tool', index, id, name, args piece) / ('end', finish_reason, usage)."""
-    fin, usage = None, {}
-    for line in resp:
-        line = line.decode(errors="replace").strip()
-        if not line.startswith("data:") or line.endswith("[DONE]"):
-            continue
-        try:
-            d = json.loads(line[5:])
-        except ValueError:
-            continue  # a torn or malformed line from the engine: skip it, the stream goes on
-        if not isinstance(d, dict):
-            continue
-        usage = d.get("usage") or usage
-        for c in d.get("choices") or []:
-            dl = c.get("delta") or {}
-            if dl.get("content"):
-                yield "text", dl["content"]
-            for t in dl.get("tool_calls") or []:
-                f = t.get("function") or {}
-                yield "tool", t.get("index", 0), t.get("id"), f.get("name"), f.get("arguments") or ""
-            fin = c.get("finish_reason") or fin
-    yield "end", fin, usage
+    """Chat completion SSE -> ('text', s) / ('tool', index, id, name, args piece), then ('end', finish_reason, usage), or ('error', message)
+    when the engine reports one or its stream stops with neither a finish_reason nor [DONE]: it died, and half a reply is not a whole one."""
+    fin, usage, done = None, {}, False
+    try:
+        for line in resp:
+            line = line.decode(errors="replace").strip()
+            if not line.startswith("data:"):
+                continue
+            if line.endswith("[DONE]"):
+                done = True
+                continue
+            try:
+                d = json.loads(line[5:])
+            except ValueError:
+                continue  # a torn or malformed line from the engine: skip it, the stream goes on
+            if not isinstance(d, dict):
+                continue
+            if err := d.get("error"):
+                yield "error", str(err.get("message") or err) if isinstance(err, dict) else str(err)
+                return
+            usage = d.get("usage") or usage
+            for c in d.get("choices") or []:
+                dl = c.get("delta") or {}
+                if dl.get("content"):
+                    yield "text", dl["content"]
+                for t in dl.get("tool_calls") or []:
+                    f = t.get("function") or {}
+                    yield "tool", t.get("index", 0), t.get("id"), f.get("name"), f.get("arguments") or ""
+                fin = c.get("finish_reason") or fin
+    except (OSError, http.client.HTTPException):
+        pass  # the connection to the engine broke: whether the reply was done by then decides below
+    if fin or done:
+        yield "end", fin, usage
+    else:
+        yield "error", "the engine stopped before the reply was finished"
 
 
 class Bridge(BaseHTTPRequestHandler):
@@ -337,6 +368,8 @@ class Bridge(BaseHTTPRequestHandler):
         with up:
             if not req["stream"]:
                 r = json.load(up)
+                if not r.get("choices"):  # an error sent with a 200
+                    return self._err(anth, 502, json.dumps(r.get("error") or r)[:2000])
                 return self._json(200, chat_to_anthropic(r, name) if anth else chat_to_response(r, name, custom))
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")

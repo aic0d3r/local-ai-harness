@@ -146,9 +146,10 @@ if [ -n "$(docker ps -q --filter "name=^strata-$PORT$")" ]; then
   exec docker logs -f "strata-$PORT"
 fi
 docker rm -f "strata-$PORT" >/dev/null 2>&1
+API_KEY=$(cat "$KEYFILE"); export API_KEY  # by name in ARGS: a value there shows in `ps` to every user of the machine
 ARGS=(--rm -i --name "strata-$PORT"
   --ulimit memlock=-1:-1 --shm-size 2g --stop-timeout 120
-  -p "127.0.0.1:$PORT:8080" -v "$DATA":/data -e "API_KEY=$(cat "$KEYFILE")"
+  -p "127.0.0.1:$PORT:8080" -v "$DATA":/data -e API_KEY
   -e "PRESET=$PRESET"
   -e "PARALLEL=${STRATA_PARALLEL:-1}")  # one slot: the MoE prompt chunk grows 1024 -> 4096, measured 479 -> 692 t/s prefill
 [ -n "${STRATA_SET:-}" ] && ARGS+=(-e "STRATA_SET=$STRATA_SET")  # advanced engine settings (strata launch --set), e.g. prefill=4096

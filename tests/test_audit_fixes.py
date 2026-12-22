@@ -58,6 +58,23 @@ try:
     for st in ("harness-star", "harness-star-sessions"):
         assert not os.path.exists(os.path.join(sandbox_ag, st)), f"left state {st}"
 
+    # 1b. the documented ./setup.sh --uninstall on a normal install: the real unit goes (setup.sh used to export PI_CODING_AGENT_DIR
+    #     first, which uninstall.sh reads as the sandbox above), and every saved answer with it
+    norm_home, norm_bin = os.path.join(TMP, "norm"), os.path.join(TMP, "norm-bin")
+    norm_ag, unit_dir = os.path.join(norm_home, ".pi", "agent"), os.path.join(norm_home, ".config", "systemd", "user")
+    for d in (norm_ag, unit_dir, norm_bin):
+        os.makedirs(d)
+    open(os.path.join(norm_bin, "systemctl"), "w").write("#!/bin/sh\nexit 0\n")
+    os.chmod(os.path.join(norm_bin, "systemctl"), 0o755)
+    open(os.path.join(unit_dir, "ling-tiny.service"), "w").write("[Unit]\n")
+    open(os.path.join(norm_ag, "harness-maya-size"), "w").write("m\n")
+    env = {k: v for k, v in os.environ.items() if k not in ("PI_HOME", "PI_CODING_AGENT_DIR")}
+    env.update(HOME=norm_home, UNINSTALL_YES="1", PATH=norm_bin + ":" + os.environ["PATH"])
+    p = subprocess.run(["bash", os.path.join(REPO, "setup.sh"), "--uninstall"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert not os.listdir(unit_dir), "setup.sh --uninstall left ling-tiny.service"
+    assert not os.path.exists(os.path.join(norm_ag, "harness-maya-size"))
+
     # 2. ciru-abliterate.py: rejects bad stock/tensor hashes and patches synthetic safetensors atomically
     spec = importlib.util.spec_from_file_location("ciru_abliterate", os.path.join(REPO, "scripts", "ciru-abliterate.py"))
     ca = importlib.util.module_from_spec(spec)

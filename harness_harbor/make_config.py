@@ -16,6 +16,9 @@ import argparse
 import json
 from pathlib import Path
 
+# the pi release this repo is tested with, so a benchmark runs what users run
+TESTED_PI: str = json.loads((Path(__file__).resolve().parents[1] / "config" / "tested-versions.json").read_text(encoding="utf-8"))["pi"]
+
 AGENT_SPECS: dict[str, dict[str, str]] = {
     "pi": {"name": "pi"},
     "oppi": {"import_path": "oppi_harbor:Oppi"},
@@ -83,7 +86,7 @@ def main() -> None:
     p.add_argument("--base-url", default="http://host.docker.internal:18753/v1", help="OpenAI-compatible /v1 URL")
     p.add_argument("--api-key", default="local")
     p.add_argument("--model", default="Qwen4-35B-A3B-Ciru-MASTERCLASS")
-    p.add_argument("--pi-version", default="1.10.0")
+    p.add_argument("--pi-version", default=TESTED_PI, help="default: config/tested-versions.json (%(default)s)")
     p.add_argument("--context", type=int, default=131072)
     p.add_argument("--max-tokens", type=int, default=16384)
     p.add_argument("--modalities", default="text")

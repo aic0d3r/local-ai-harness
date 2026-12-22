@@ -3,14 +3,13 @@
 
 A new issue: validate its ```json block, append one row (with the issue author as reporter) to data/community-bench.jsonl.
 A "/remove" comment by the issue author or a maintainer: drop that issue's rows. Either way, regenerate
-docs/COMMUNITY-RESULTS.md and the README block between the community-bench markers.
+docs/COMMUNITY-RESULTS.md. Never the README: anybody can open an issue, and no one reviews the text before it is committed.
 Reads the event from GITHUB_EVENT_PATH (never shell-interpolated: issue text is untrusted).
 Exit 0 = data changed, 3 = rejected (reason on stdout, for the Action to reply), 4 = nothing to do."""
 import json, os, re, statistics, sys
 
-DATA, OUT, README = "data/community-bench.jsonl", "docs/COMMUNITY-RESULTS.md", "README.md"
+DATA, OUT = "data/community-bench.jsonl", "docs/COMMUNITY-RESULTS.md"
 REPO = os.environ.get("GITHUB_REPOSITORY", "aic0d3r/local-ai-harness")
-MARK = ("<!-- community-bench:start -->", "<!-- community-bench:end -->")
 STR = ("gpu", "memory", "cpu", "ram", "os", "power", "engine", "model", "quant", "commit", "protocol", "when")
 ENUM = {"status": ("complete", "partial", "nonconforming"), "timing": ("engine", "client", "mixed")}
 NUM = {"prefill": 200000, "decode": 2000, "decode_prose": 2000, "decode_at_depth": 2000, "ctx": 2**24, "depth": 2**20,
@@ -32,7 +31,7 @@ def validate(body):
     for k in STR:
         if not isinstance(d.get(k), str) or not 0 < len(d[k]) <= 120:
             return None, f"{k}: need a string of 1-120 chars"
-        if re.search(r"(?i)://|\bwww\.", d[k]):  # GitHub links a bare URL: none goes onto the README the bot commits
+        if re.search(r"(?i)://|\bwww\.", d[k]):  # GitHub links a bare URL: none goes onto the page the bot commits
             return None, f"{k}: no links (://, www.)"
         row[k] = re.sub(r"[|\r\n`<>\[\]]", " ", d[k]).strip() or "?"
     for k, ok in ENUM.items():
@@ -201,29 +200,10 @@ def render(rows):
     )
 
 
-def readme_block(rows):
-    """Best median code decode per GPU, for the README's hardware section."""
-    best = {}
-    for k, rs in groups(current(rows)).items():
-        d = statistics.median(r["decode"] for r in rs)
-        if d > best.get(k[:2], (0,))[0]:
-            best[k[:2]] = (d, k[2], k[3], len(rs))
-    if not best:
-        return "Other hardware: not measured here yet. `./harness bench --share` measures yours in about 45 seconds ([post the row](#contributing))."
-    lines = [f"- {gpu}, {mem}: {d:.1f} t/s decode on code, {eng} · {model} (n={n})" for (gpu, mem), (d, eng, model, n) in sorted(best.items())]
-    return ("Community-reported, not verified here ([all results](docs/COMMUNITY-RESULTS.md); "
-            "`./harness bench --share` adds yours):\n\n" + "\n".join(lines))
-
-
 def write(rows):
     os.makedirs(os.path.dirname(DATA), exist_ok=True)
     open(DATA, "w").write("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
     open(OUT, "w").write(render(rows))
-    if os.path.exists(README):
-        s = open(README).read()
-        a, b = s.find(MARK[0]), s.find(MARK[1])
-        if 0 <= a < b:
-            open(README, "w").write(s[:a + len(MARK[0])] + "\n" + readme_block(rows) + "\n" + s[b:])
 
 
 def main():

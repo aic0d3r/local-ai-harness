@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import shlex
 import tomllib
 from pathlib import Path, PurePosixPath
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-LOCK_DIR = Path(__file__).resolve().parent / "lock"
 REMOTE_ROOT = PurePosixPath("/tmp/local-ai-harness")
-REMOTE_LOCK = PurePosixPath("/tmp/local-ai-harness-lock")
 
 # Exact repo files uploaded into each Harbor task container.
 # Relative layout mirrors extensions/ so every `../harness-profile/index.ts` import works verbatim.
@@ -54,19 +51,6 @@ PASSTHROUGH_ENV: tuple[str, ...] = (
     "PI_MAX_HISTORY_IMAGES",
     "PI_IMAGE_PRUNE_AT",
 )
-
-
-def lock_pi_version(lock_dir: Path = LOCK_DIR) -> str | None:
-    """Return the pinned Pi version in harness_harbor/lock/package.json, or None if absent."""
-    pkg = lock_dir / "package.json"
-    if not pkg.is_file() or not (lock_dir / "package-lock.json").is_file():
-        return None
-    try:
-        deps = json.loads(pkg.read_text(encoding="utf-8")).get("dependencies", {})
-        val = deps.get("@earendil-works/pi-coding-agent")
-        return str(val) if isinstance(val, str) and val else None
-    except (OSError, ValueError):
-        return None
 
 
 def build_extension_flags(remote_root: PurePosixPath = REMOTE_ROOT) -> str:

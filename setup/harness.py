@@ -1119,7 +1119,7 @@ def serena_languages(root="."):
 def rollback_engine(eng):
     """./harness config: undo eng's last upgrade (no checks: the previous version passed them when it was pinned),
     or keep the new version and delete the previous one."""
-    pins = upkeep.rollback_pins(eng)
+    pins = upkeep.model_pins(eng)
     now, prev, _ = next(iter(pins.values()))
     ln, lp = upkeep.pin_label(now), upkeep.pin_label(prev)
     opt_back, opt_keep = (f"Roll back to {lp}  (rebuilds and checks it, a few minutes)", f"Keep {ln}  (nothing to delete: osmos builds in place)") if eng == "osmos" else \
@@ -1150,8 +1150,7 @@ def rollback_engine(eng):
     if eng == "ciru":  # loom venv, HF package/.hf-rev, and Inkling's git tag live on disk: start-ciru.sh --install restores them
         loom_ver = pins["CIRU_LOOM_VERSION"][1] if "CIRU_LOOM_VERSION" in pins else None
         jobs = []
-        for k, fam in (("CIRU_QWEN4_REV", "qwen4-q4"), ("CIRU_CROWN_REV", "qwen4-crown"), ("CIRU_ULTRA_REV", "qwen4-ultra"),
-                       ("CIRU_M5N_REV", "mistral-5-nano"), ("CIRU_M5N_CROWN_REV", "mistral-5-nano-crown")):
+        for fam, k in upkeep.CIRU_REV_PINS.items():
             if k in pins:
                 jobs.append({"CIRU_FAMILY": fam, "CIRU_HF_REV": pins[k][1], **({"CIRU_LOOM_VERSION": loom_ver} if loom_ver else {})})
                 loom_ver = None
@@ -1284,7 +1283,7 @@ def finish(eng, mod, no_tune, launch=False, share=False):
             # same engine, model, hardware and method: after an upgrade, the version before it
             was = saved.get("decode_tps") if saved.get("protocol", common.BENCH_ID) == tuned.get("protocol", common.BENCH_ID) else None
             notes = []
-            rb_fix = "\nundo: ./harness config -> rollback" if upkeep.rollback_pins(eng) else ""
+            rb_fix = "\nundo: ./harness config -> rollback" if upkeep.model_pins(eng) else ""
             best = tuned.get("best_decode_tps") or 0
             if was and tuned["decode_tps"] < 0.95 * was:
                 notes.append(f"decode is {round(100 - 100 * tuned['decode_tps'] / was)}% slower than the last probe ({was} t/s){rb_fix}")
@@ -1661,7 +1660,7 @@ def cmd_status(_):
     print(f"engine {upkeep.versioned_title(p['engine'], p['model'])} :{port} {'UP' if up else 'DOWN'}  npu {p['npu']}{pwr}")
     print("speed:", _hw.speed_text(p["engine"], p["model"]) or "not measured yet (./harness tune)")
     if head := _hw.mtp_head(p["engine"], p["model"]):
-        print(f"draft:   {_hw.mtp_label(head)} ({'Qwen\'s 2026-12-07 update' if head == '1207' else 'from before Qwen\'s 2026-12-07 update'}), "
+        print(f"draft:   {_hw.mtp_label(head)} ({'' if head == '1207' else 'from before '}Qwen's 2026-12-07 update), "
               f"in the files gufo, strix-llama.cpp and Strata share")
     print(f"memory: {_hw.mem_line(live, _hw.sidecar_up())}")
     if not common.sidecar_on(p["engine"]):

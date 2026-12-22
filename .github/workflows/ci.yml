@@ -47,7 +47,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.11" # older than the tests job on purpose: Debian 12 ships it
+      - name: every script parses and ./harness starts on that Python (newer syntax stops every command there)
+        run: python3 -m compileall -q setup scripts server bench harness_harbor && ./harness status
       - name: setup.sh end to end
         run: bash tests/e2e-setup.sh
       - name: engine upgrade scripts against fakes (upgrade, rollback, local edits)

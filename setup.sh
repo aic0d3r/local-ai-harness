@@ -72,6 +72,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 REPO="$(cd "$(dirname "$0")" && pwd)"
+# before PI_CODING_AGENT_DIR is exported below: uninstall.sh reads that variable as a sandbox and leaves the systemd units
+if [ -n "${UNINSTALL:-}" ]; then
+  exec bash "$REPO/scripts/uninstall.sh" ${UNINSTALL_YES:+--yes}
+fi
 . "$REPO/scripts/lib-prompt.sh"
 # The config folder: pi's own PI_CODING_AGENT_DIR first, then this harness' PI_HOME sandbox variable, then ~/.pi/agent. Resolved once and
 # exported, so adopt.py, mcp.py, the wizard and the launchers write to the same place. PI_HOME is then the folder above it (speak.json).
@@ -133,10 +137,10 @@ fail(){ FAILS=$((FAILS+1)); printf '  %s✗%s %s\n' "$C_FAIL" "$C_OFF" "$1"; }
 trap '[ "$FAILS" -gt 0 ] && exit 1' EXIT
 tiny_up(){ curl -sf -m 3 "localhost:$TINY_PORT/health" >/dev/null 2>&1; }
 hal_up(){  curl -sf -m 3 "localhost:$HAL_PORT/health"  >/dev/null 2>&1; }
+# models_up URL [KEY]: the key goes in on stdin, an argument shows in `ps` to every user of the machine
+models_up(){ curl -sf -m 3 -K - "$1/v1/models" >/dev/null 2>&1 <<< "${2:+header = \"Authorization: Bearer $2\"}"; }
 eng_up(){
-  local auth=()
-  case "$ENG:$ENG_URL" in strata:http://127.0.0.1:*|strata:http://localhost:*) [ -n "$STRATA_KEY" ] && auth=(-H "Authorization: Bearer $STRATA_KEY") ;; esac
-  curl -sf -m 3 "${auth[@]}" "$ENG_URL/v1/models" >/dev/null 2>&1
+  case "$ENG:$ENG_URL" in strata:http://127.0.0.1:*|strata:http://localhost:*) models_up "$ENG_URL" "$STRATA_KEY" ;; *) models_up "$ENG_URL" ;; esac
 }
 lem_up(){  curl -sf -m 3 "localhost:13305/api/v1/models" >/dev/null 2>&1 || curl -sf -m 3 "localhost:13305/health" >/dev/null 2>&1; }
 # fabric clock held? GPU+NPU together on Strix Halo are only safe with it held
@@ -175,7 +179,7 @@ host_checks(){
   o9=$(awk '$4=="Normal"{u=0; for(i=14;i<=NF;i++) u+=$(i)*2**(i-14); print u}' /proc/buddyinfo 2>/dev/null | head -1)
   # a running engine (halogen :8731, gufo/Strata :8080) holds the GPU heap, so the count only means something before a launch
   if [ -n "${HARNESS_ENGINE:-}" ] && [ "$HARNESS_ENGINE" != halogen ]; then ok "order-9 pages: n/a for $HARNESS_ENGINE"
-  elif hal_up || curl -sf -m 3 ${STRATA_KEY:+-H "Authorization: Bearer $STRATA_KEY"} localhost:8080/v1/models >/dev/null 2>&1; then ok "order-9 pages: n/a while an engine holds the GPU memory"
+  elif hal_up || models_up localhost:8080 "$STRATA_KEY"; then ok "order-9 pages: n/a while an engine holds the GPU memory"
   else [ -n "$o9" ] && [ "$o9" -lt 200 ] \
     && warn "order-9 pages = $o9 (<200): full-ctx halogen (262k) will wedge; 65k/2-slot is fine. reboot before full-ctx." \
     || ok "order-9 pages: ${o9:-n/a}"; fi
@@ -194,10 +198,7 @@ host_checks(){
   fi
 }
 
-# README-documented standalone commands: must run WITHOUT --doctor
-if [ -n "${UNINSTALL:-}" ]; then
-  exec bash "$REPO/scripts/uninstall.sh" ${UNINSTALL_YES:+--yes}
-fi
+# README-documented standalone command: must run WITHOUT --doctor
 if [ -n "${HALOGEN_UPGRADE:-}" ]; then
   exec bash "$REPO/scripts/upgrade-halogen.sh" "$HALOGEN_UPGRADE"
 fi

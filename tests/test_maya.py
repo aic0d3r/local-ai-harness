@@ -108,7 +108,7 @@ assert subprocess.run(["python3", os.path.join(ROOT, "setup/harness.py"), "model
 
 # detection on a shared :8080: Maya's /health max_context tells it from gufo/llama.cpp; Strata 0.2.37+ sends it too, with its service name
 class Mock(http.server.BaseHTTPRequestHandler):
-    strata, reply = False, None  # reply: (/health, model entry) of another server
+    strata, reply, page = False, None, None  # reply: (/health, model entry) of another server; page: one body for every path
     def log_message(self, *a): pass
     def do_GET(self):
         o = {"status": "ok", "max_context": 131072, "version": "1.2.35"} if self.path == "/health" else \
@@ -119,7 +119,7 @@ class Mock(http.server.BaseHTTPRequestHandler):
                 {"data": [{"id": "nemochonk-compact"}]}
         if self.reply:
             o = self.reply[0] if self.path == "/health" else {"data": [{"id": "m", **self.reply[1]}]}
-        b = json.dumps(o).encode(); self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+        b = self.page or json.dumps(o).encode(); self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Mock)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 port = srv.server_port
@@ -147,6 +147,11 @@ try:
             Mock.reply = (health, model)
             got = [e for e in h._hw.SHARED if h._hw.identify(e, port)]
             assert got == ([want] if want else []), (want, got, health, model, image)
+        # a web page that answers every path (somebody's dev server), or a JSON API with no models: no engine, so never stopped as one
+        for page in (b"<!doctype html><div id=app></div>", b'{"ok": true}', b'{"data": []}'):
+            Mock.page = page
+            assert h._hw.engine_at(port) is None, page
+        Mock.page = None
     finally:
         h.common.tool = real_tool
 finally:

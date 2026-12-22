@@ -52,6 +52,7 @@ echo "      upgrading $CUR -> $TAG"
 refuse_if_other_engine halogen
 WAS_UP=$([ -n "$(container_ids "$HALOGEN_PORT" halogen)" ] && echo 1 || echo 0)
 REFRESHED=0 STOPPED=0
+up(){ curl -sf -m 3 "$HEALTH" >/dev/null 2>&1; }
 # any failed check: stop the new server, restore the NPU files it was given, start the old pin if halogen was up before.
 # Before step 2 nothing was stopped: only the NPU files go back, the running server is left alone
 rollback(){
@@ -67,11 +68,9 @@ rollback(){
   [ "$STOPPED" = 1 ] || { echo "      nothing was stopped; pin unchanged"; exit 1; }
   [ "$WAS_UP" = 1 ] || { echo "      halogen was not running before: left stopped; pin unchanged"; exit 1; }
   HALOGEN_IMAGE_TAG="$CUR" setsid nohup bash "$START" > "$LOG.rollback" 2>&1 < /dev/null &
-  local pid=$!
   echo "      restarting on $CUR (log: $LOG.rollback); pin unchanged"
   # wait for it: whoever sees this script exit (the wizard) must not start a second server on the same port
-  for _ in $(seq 1 18); do kill -0 "$pid" 2>/dev/null || break; curl -sf -m 3 "$HEALTH" >/dev/null 2>&1 && break; sleep "$POLL"; done
-  curl -sf -m 5 "$HEALTH" >/dev/null && echo "      $CUR is serving again" || echo "      $CUR did not come back (see $LOG.rollback)"
+  wait_engine halogen $((18 * POLL)) $! && echo "      $CUR is serving again" || echo "      $CUR did not come back (see $LOG.rollback)"
   exit 1
 }
 
@@ -111,14 +110,7 @@ STOPPED=1
 rm -f "$LOG"
 # empty digest: run the freshly pulled tag, not the old pinned digest
 HALOGEN_IMAGE_TAG="$TAG" HALOGEN_IMAGE_DIGEST= setsid nohup bash "$START" > "$LOG" 2>&1 < /dev/null &
-
-for i in $(seq 1 18); do
-  sleep "$POLL"
-  [ -t 1 ] && printf '\r      waiting for halogen to load ... %ss (gives up at 360s)' $((i*POLL))
-  curl -sf -m 3 "$HEALTH" >/dev/null 2>&1 && break
-done
-[ -t 1 ] && printf '\r\033[K'
-curl -sf -m 5 "$HEALTH" >/dev/null || { tail -5 "$LOG"; rollback "not healthy after $((i*POLL))s (log: $LOG)"; }
+wait_engine halogen $((18 * POLL)) $! || { tail -5 "$LOG"; rollback "$WHY (log: $LOG)"; }
 
 V=$(curl -sf -m 5 "$HEALTH" | python3 -c "
 import json,sys

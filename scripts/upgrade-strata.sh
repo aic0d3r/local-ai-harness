@@ -18,8 +18,7 @@ IMAGE=$(STRATA_FLOAT=1 bash "$REPO/server/start-strata.sh" --print-image)
 if [ -n "$IMAGE" ]; then
   . "$REPO/scripts/lib-pins.sh"
   KEY=$(cat "${STRATA_DATA:-${XDG_CACHE_HOME:-$HOME/.cache}/local-ai-harness/strata-data}/harness-key" 2>/dev/null)
-  AUTH=(-H "Authorization: Bearer $KEY")
-  up(){ curl -sf -m 3 "${AUTH[@]}" "$URL/v1/models" >/dev/null 2>&1; }
+  up(){ curl -sf -m 3 -K - "$URL/v1/models" >/dev/null 2>&1 <<< "header = \"Authorization: Bearer $KEY\""; }  # on stdin: arguments show in `ps`
   stop_it(){ local ids; ids=$(container_ids "$PORT" strata); [ -z "$ids" ] || docker stop -t 30 $ids >/dev/null 2>&1; }
   start_it(){ STRATA_IMAGE="$IMAGE" setsid nohup bash "$REPO/server/start-strata.sh" > "$1" 2>&1 < /dev/null & SPID=$!; }
   wait_strata(){
@@ -92,15 +91,12 @@ if [ -n "$IMAGE" ]; then
   exit 0
 fi
 
+up(){ curl -sf -m 3 "$URL/v1/models" >/dev/null; }
 PID=$(ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)
 if [ -z "$PID" ]; then
   echo "[0/4] Strata is not running - starting it (server/start-strata.sh) so the upgrade can restart it the same way"
   setsid nohup bash "$REPO/server/start-strata.sh" > "$LOG.start" 2>&1 < /dev/null &
-  for ((t = 0; t < WAIT; t += POLL)); do
-    sleep "$POLL"; [ -t 1 ] && printf '\r      waiting for Strata to load ... %ss (gives up at %ss)' "$t" "$WAIT"
-    curl -sf -m 3 "$URL/v1/models" >/dev/null && break
-  done
-  [ -t 1 ] && printf '\r\033[K'
+  wait_engine Strata "$WAIT" $!
   PID=$(ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)
 fi
 if [ -z "$PID" ] || ! tr '\0' ' ' < "/proc/$PID/cmdline" 2>/dev/null | grep -q 'serve/server.py'; then
@@ -125,7 +121,6 @@ stop(){
 }
 # BROWSER=true: Strata's --open would pop a browser tab on every restart
 start(){ { cd "$DIR" && exec env BROWSER=true setsid nohup "${CMD[@]}"; } > "$1" 2>&1 < /dev/null & }
-wait_up(){ for ((t = 0; t < WAIT; t += POLL)); do sleep "$POLL"; [ -t 1 ] && printf '\r      waiting for Strata to load ... %ss (gives up at %ss)' "$t" "$WAIT"; curl -sf -m 3 "$URL/v1/models" >/dev/null && { [ -t 1 ] && printf '\r\033[K'; return 0; }; done; return 1; }
 rollback(){
   trap - INT TERM HUP
   echo "FAIL: $1 - rolling back to $CUR"
@@ -135,7 +130,7 @@ rollback(){
     || echo "      could not rebuild $CUR (log: $LOG.rollback)"
   start "$LOG.rollback-server"
   echo "      restarted on $CUR (log: $LOG.rollback-server)"
-  wait_up && echo "      $CUR is serving again" || echo "      $CUR did not come back (see $LOG.rollback-server)"
+  wait_engine Strata "$WAIT" $! && echo "      $CUR is serving again" || echo "      $CUR did not come back (see $LOG.rollback-server)"
   exit 1
 }
 
@@ -147,7 +142,7 @@ echo "[2/4] ./update.sh: git pull + engine and packages (log: $LOG)"
 NEW=$(git -C "$DIR" describe --tags 2>/dev/null || git -C "$DIR" rev-parse --short HEAD)
 echo "[3/4] restarting on $NEW (loading the model takes a minute or two)"
 start "$LOG.server"
-wait_up || { tail -5 "$LOG.server"; rollback "not answering after ${WAIT}s (log: $LOG.server)"; }
+wait_engine Strata "$WAIT" $! || { tail -5 "$LOG.server"; rollback "$WHY (log: $LOG.server)"; }
 echo "[4/4] answer + decode check"
 python3 "$REPO/scripts/engine-acceptance.py" "$URL" 15 || rollback "acceptance"
 echo "OK: Strata $CUR -> $NEW, running (previous commit kept as rollback point: git -C $DIR checkout $OLD)"

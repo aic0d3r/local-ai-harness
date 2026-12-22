@@ -23,162 +23,108 @@ IMAGE_TAG="${HALOGEN_IMAGE_TAG:-$(pin_value HALOGEN_IMAGE_TAG "$DEFAULT_TAG")}"
 IMAGE_DIGEST="${HALOGEN_IMAGE_DIGEST-$(pin_value HALOGEN_IMAGE_DIGEST "$DEFAULT_DIGEST")}"
 IMAGE="ghcr.io/peonist-ai/halogen-flash-server:${IMAGE_TAG}${IMAGE_DIGEST:+@$IMAGE_DIGEST}"
 
-# Flint 40B A2.5B (Flint 1.1 preview) when it is the saved model: its own preview image (0.21.0-flint-preview), pinned here
-# and never moved by upgrade-halogen.sh, with RecursiveSI/flint-v1.1-int4 (docs/flint-preview.md).
-# GPU only: no NPU models, no vision, none of the Flash-Next files. Wired from halogen's docs, not run here yet.
 AGENT_DIR=${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}
 # ./harness config -> vision: "0" leaves the vision tower out (frees ~0.9 GB); VISION=0/1 overrides
 VISION_PREF=$([ "$(cat "$AGENT_DIR/harness-vision" 2>/dev/null)" = 0 ] && echo 0 || echo 1)
-# only a start and these flags: --print-stock and the rest keep answering about Flash-Next's files (setup.sh, upgrades)
 HAL_FAM=${HALOGEN_FAMILY:-$(cat "$AGENT_DIR/harness-model" 2>/dev/null)}
-if [ "$HAL_FAM" = flint-q4 ] && [ -z "${HALOGEN_CHECKPOINT:-}" ] &&
-   case "${1:-}" in ""|--print-image|--print-ckpt|--check|--install) true ;; *) false ;; esac; then
-  FLINT_IMAGE=ghcr.io/peonist-ai/halogen-flash-server:0.21.0-flint-preview@sha256:51d0bc7e89870d1053f79f26bac22ffb56fd24296817332be2b791abbe4ae6eb
-  FLINT_REV=9f9dcd02462e03e17d9a6c6ecee4885fde852697
-  FW=${HALOGEN_FLINT_DIR:-${HALOGEN_MODELS:-$(cat "$AGENT_DIR/harness-models-dir" 2>/dev/null || echo "$HOME/models")}/flint-v1.1-int4}
-  case "${1:-}" in
-    --print-image) echo "$FLINT_IMAGE"; exit 0 ;;
-    --print-ckpt) echo "$FW"; exit 0 ;;
-    --check) for i in 0 1 2 3 4; do [ -f "$FW/model-0000$i.safetensors" ] || { echo "$FW/model-0000$i.safetensors"; exit 1; }; done; exit 0 ;;
-    --install) HF_BIN=$(command -v hf || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null) || { echo "no hf downloader: install huggingface_hub" >&2; exit 1; }
-               export HF_BIN
-               . "$SCRIPT_DIR/../scripts/lib-hf.sh"
-               FLINT_REPO=RecursiveSI/flint-v1.1-int4
-               hf_dl "$FLINT_REPO" --revision "$FLINT_REV" --local-dir "$FW" || exit $?
-               hf_verify "$FLINT_REPO" "$FLINT_REV" "$FW" --require model-00000.safetensors model-00001.safetensors model-00002.safetensors model-00003.safetensors model-00004.safetensors
-               exit $? ;;
-  esac
-  # upgrade-halogen.sh tries a new Flash-Next tag through HALOGEN_IMAGE_TAG: that check means nothing on Flint's image
-  [ -n "${HALOGEN_IMAGE_TAG:-}" ] && { echo "halogen serves Flint's preview image: upgrade halogen with Flash-Next as the saved model" >&2; exit 1; }
-  [ -f "$FW/model-00004.safetensors" ] || { echo "Flint's weights are not in $FW - get them: $0 --install (~25 GB)" >&2; exit 1; }
-  RENDER_GID=$(getent group render | cut -d: -f3); VIDEO_GID=$(getent group video | cut -d: -f3)
-  exec docker run --rm -i --device /dev/kfd --device /dev/dri \
-    --group-add "${RENDER_GID:-44}" --group-add "${VIDEO_GID:-99}" \
-    --security-opt seccomp=unconfined --ipc=host --ulimit memlock=-1:-1 \
-    -e HALOGEN_SERVE_MODEL=flint -e HALOGEN_MODEL_ID=halogen-flint \
-    -v "$FW":/models/flint-v1.1-int4 -p 127.0.0.1:8731:8731 "$FLINT_IMAGE"
-fi
-# Inkling 2 Mini (preview, docs/inkling-preview.md): its own preview image (0.20.7-inkling-preview), 1M ctx + vision + MTP.
-if [ "$HAL_FAM" = inkling2-mini ] && [ -z "${HALOGEN_CHECKPOINT:-}" ] &&
-   case "${1:-}" in ""|--print-image|--print-ckpt|--check|--install) true ;; *) false ;; esac; then
-  INK_IMAGE=ghcr.io/peonist-ai/halogen-flash-server:0.20.7-inkling-preview@sha256:89fea1e250f06aea605850f8dec2d8673c15e89fb5dc1c2000a70487246c2ea1
-  INK_REV=f9f58b0a1b9bf422bd644812f40b68d2379c7cdc
-  IW=${HALOGEN_INKLING_DIR:-${HALOGEN_MODELS:-$(cat "$AGENT_DIR/harness-models-dir" 2>/dev/null || echo "$HOME/models")}/halogen-inkling-2-mini}
+. "$SCRIPT_DIR/../scripts/lib-docker.sh"
+# already up: follow it instead of failing on the port. On Flash-Next's path the memory it holds would also fail the
+# contiguous-memory check, which writes 65k into pi's settings
+follow_running() {
+  local id; id=$(container_ids 8731 halogen | head -1)
+  [ -n "$id" ] || return 0
+  echo "  halogen is already running (container $id): following its log; stop it with docker stop $id"
+  exec docker logs -f "$id"
+}
+
+# Every model but Flash-Next, when it is the saved one: GPU only (no NPU models) with its own files; the case says what differs.
+# Only a start and these flags: --print-stock and the rest keep answering about Flash-Next's files (setup.sh, upgrades)
+own_model() {
+  [ -z "${HALOGEN_CHECKPOINT:-}" ] || return 1
+  case "$1" in ""|--print-image|--print-ckpt|--check|--install) ;; *) return 1 ;; esac
+  case "$HAL_FAM" in flint-q4|inkling2-mini|qwen38-27b|qwen4-q4) ;; *) return 1 ;; esac
+}
+if own_model "${1:-}"; then
+  HUB=ghcr.io/peonist-ai/halogen-flash-server
+  MROOT=${HALOGEN_MODELS:-$(cat "$AGENT_DIR/harness-models-dir" 2>/dev/null || echo "$HOME/models")}
   VISION="${VISION:-$VISION_PREF}"
+  # 27B and Qwen4 share the main image, whose pin upgrade-halogen.sh moves
+  OWN_TAG="${HALOGEN_IMAGE_TAG:-$(pin_value HALOGEN_QWEN4_TAG "$QWEN4_DEFAULT_TAG")}"
+  OWN_DIGEST="${HALOGEN_IMAGE_DIGEST-$(pin_value HALOGEN_QWEN4_DIGEST "$QWEN4_DEFAULT_DIGEST")}"
+  OWN_IMAGE="$HUB:$OWN_TAG${OWN_DIGEST:+@$OWN_DIGEST}"
+  # FILES: what --check and --install want; MAIN: what a start cannot do without; EYES: the vision tower
+  PREVIEW='' EYES='' TOKENIZER=tokenizer/ MOUNT=/models:ro OENV=() ABL=()
+  case "$HAL_FAM" in
+    flint-q4)  # Flint 1.1 40B A2.5B (docs/flint-preview.md): text only. Wired from halogen's docs, not run here yet
+      LABEL=Flint GB=25 PREVIEW=1 TOKENIZER='' OWN_IMAGE=$HUB:0.21.0-flint-preview@sha256:51d0bc7e89870d1053f79f26bac22ffb56fd24296817332be2b791abbe4ae6eb
+      HREPO=RecursiveSI/flint-v1.1-int4 HREV=9f9dcd02462e03e17d9a6c6ecee4885fde852697
+      DIR=${HALOGEN_FLINT_DIR:-$MROOT/flint-v1.1-int4}; CKPT=$DIR; MOUNT=/models/flint-v1.1-int4
+      FILES=(model-0000{0..4}.safetensors); MAIN=("${FILES[@]}")
+      OENV=(-e HALOGEN_SERVE_MODEL=flint -e HALOGEN_MODEL_ID=halogen-flint) ;;
+    inkling2-mini)  # docs/inkling-preview.md: 1M ctx + vision + MTP
+      LABEL=Inkling GB=19 PREVIEW=1 OWN_IMAGE=$HUB:0.20.7-inkling-preview@sha256:89fea1e250f06aea605850f8dec2d8673c15e89fb5dc1c2000a70487246c2ea1
+      HREPO=peonist-ai/halogen-inkling-2-mini HREV=f9f58b0a1b9bf422bd644812f40b68d2379c7cdc
+      DIR=${HALOGEN_INKLING_DIR:-$MROOT/halogen-inkling-2-mini}; CKPT=$DIR/inkling2-mini.hgn
+      FILES=(inkling2-mini.hgn inkling2-mini-mtp.hgn inkling2-mini-mtp-vmap.bin); MAIN=("${FILES[0]}"); EYES=inkling2-mini-vision.hgn ;;
+    qwen38-27b)  # ht4 + vision (docs/qwen3.8-27b.md)
+      LABEL=Qwen3.8-27B GB=15 HREPO=peonist-ai/halogen-qwen3.8-27b-ht4 HREV="${HALOGEN_27B_REV:-d6e32aed641342ccea1a269501dc3323d9d3e474}"
+      DIR=${HALOGEN_27B_DIR:-$MROOT/halogen-qwen3.8-27b-ht4}; CKPT=$DIR/qwen38-27b-ht4.hgn
+      FILES=(qwen38-27b-ht4.hgn); MAIN=("${FILES[0]}"); EYES=qwen38-27b-vision.hgn
+      OENV=(-e HALOGEN_CHECKPOINT=/models/qwen38-27b-ht4.hgn) ;;
+    qwen4-q4)  # ht4 + vision + drafter-v2 + dflash2-mixed block drafter; missing sidecars: --install fetches only them (510 + 305 MB)
+      LABEL=Qwen4 GB=40 HREPO=peonist-ai/halogen-qwen4-35b-a3b-ht4 HREV="${HALOGEN_QWEN4_REV:-56e6986268e809345f2cb909233c228f3062c40a}"
+      DIR=${HALOGEN_QWEN4_DIR:-$MROOT/halogen-qwen4-35b-a3b-ht4}; CKPT=$DIR/qwen4-35b-a3b-ht4.hgn
+      FILES=(qwen4-35b-a3b-ht4.hgn qwen4-35b-a3b-ht4-ngram.hgn qwen4-35b-a3b-drafter-v2.hgn qwen4-35b-a3b-dflash2-mixed.hgn)
+      MAIN=("${FILES[0]}"); EYES=qwen4-35b-a3b-vision.hgn
+      OENV=(-e HALOGEN_CHECKPOINT=/models/qwen4-35b-a3b-ht4.hgn)
+      # abliterated (the saved weights answer; HALOGEN_WEIGHTS overrides): Quat3rnion's ht4 + its n-gram table and drafter beside
+      # the stock files (scripts/download-abliterated.sh halogen), stock tokenizer. Text only: the pack has no vision tower.
+      # --check and --install stay on the stock files: they come first either way. Served under the stock id, so pi's provider works unchanged
+      if [ "${HALOGEN_WEIGHTS:-$(cat "$AGENT_DIR/harness-weights" 2>/dev/null)}" = abliterated ]; then
+        CKPT=$DIR/qwen4-35b-a3b-ht4-abliterated.hgn
+        ABL=(qwen4-35b-a3b-ht4-abliterated.hgn qwen4-35b-a3b-iq4nl-ngram.hgn qwen4-35b-a3b-abliterated-drafter-v1.hgn)
+        OENV=(-e HALOGEN_CHECKPOINT=/models/qwen4-35b-a3b-ht4-abliterated.hgn -e HALOGEN_NGRAM_TABLE=/models/qwen4-35b-a3b-iq4nl-ngram.hgn
+              -e HALOGEN_CK_OVERLAY=/models/qwen4-35b-a3b-abliterated-drafter-v1.hgn -e HALOGEN_TOKENIZER=/models/tokenizer
+              -e HALOGEN_MODEL_ID=halogen-qwen4-35b-a3b)
+      fi ;;
+  esac
   case "${1:-}" in
-    --print-image) echo "$INK_IMAGE"; exit 0 ;;
-    --print-ckpt) echo "$IW/inkling2-mini.hgn"; exit 0 ;;
+    --print-image) echo "$OWN_IMAGE"; exit 0 ;;
+    --print-ckpt) echo "$CKPT"; exit 0 ;;
     --check)
-      for f in inkling2-mini.hgn inkling2-mini-mtp.hgn inkling2-mini-mtp-vmap.bin; do [ -f "$IW/$f" ] || { echo "$IW/$f"; exit 1; }; done
-      [ "$VISION" = 1 ] && [ ! -f "$IW/inkling2-mini-vision.hgn" ] && { echo "$IW/inkling2-mini-vision.hgn"; exit 1; }
+      [ "$VISION" = 1 ] && [ -n "$EYES" ] && FILES+=("$EYES")
+      for f in "${FILES[@]}"; do [ -f "$DIR/$f" ] || { echo "$DIR/$f"; exit 1; }; done
       exit 0 ;;
     --install)
-      HF_BIN=$(command -v hf || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null) || { echo "no hf downloader: install huggingface_hub" >&2; exit 1; }
-      export HF_BIN
       . "$SCRIPT_DIR/../scripts/lib-hf.sh"
-      INK_REPO=peonist-ai/halogen-inkling-2-mini
-      hf_dl "$INK_REPO" --revision "$INK_REV" --local-dir "$IW" || exit $?
-      hf_verify "$INK_REPO" "$INK_REV" "$IW" --require inkling2-mini.hgn inkling2-mini-mtp.hgn inkling2-mini-mtp-vmap.bin tokenizer/
+      hf_bin || exit 1
+      hf_dl "$HREPO" --revision "$HREV" --local-dir "$DIR" || exit $?
+      hf_verify "$HREPO" "$HREV" "$DIR" --require "${FILES[@]}" $TOKENIZER
       exit $? ;;
   esac
-  [ -n "${HALOGEN_IMAGE_TAG:-}" ] && { echo "halogen serves Inkling's preview image: upgrade halogen with Flash-Next or Qwen4 as the saved model" >&2; exit 1; }
-  [ -f "$IW/inkling2-mini.hgn" ] || { echo "Inkling weights are not in $IW - get them: $0 --install (~19 GB)" >&2; exit 1; }
-  RENDER_GID=$(getent group render | cut -d: -f3); VIDEO_GID=$(getent group video | cut -d: -f3)
-  IENV=()
-  [ "$VISION" = 1 ] && [ -f "$IW/inkling2-mini-vision.hgn" ] && IENV+=(-e HALOGEN_VISION_TOWER=1)
-  exec docker run --rm -i --device /dev/kfd --device /dev/dri \
-    --group-add "${RENDER_GID:-44}" --group-add "${VIDEO_GID:-99}" \
-    --security-opt seccomp=unconfined --ipc=host --ulimit memlock=-1:-1 \
-    "${IENV[@]}" -v "$IW":/models:ro -p 127.0.0.1:8731:8731 "$INK_IMAGE"
-fi
-# Qwen3.8-27B (ht4 + vision, docs/qwen3.8-27b.md): runs in the same main image as Qwen4 (0.21.0+).
-if [ "$HAL_FAM" = qwen38-27b ] && [ -z "${HALOGEN_CHECKPOINT:-}" ] &&
-   case "${1:-}" in ""|--print-image|--print-ckpt|--check|--install) true ;; *) false ;; esac; then
-  Q27_TAG="${HALOGEN_IMAGE_TAG:-$(pin_value HALOGEN_QWEN4_TAG "$QWEN4_DEFAULT_TAG")}"
-  Q27_DIGEST="${HALOGEN_IMAGE_DIGEST-$(pin_value HALOGEN_QWEN4_DIGEST "$QWEN4_DEFAULT_DIGEST")}"
-  Q27_IMAGE="ghcr.io/peonist-ai/halogen-flash-server:${Q27_TAG}${Q27_DIGEST:+@$Q27_DIGEST}"
-  Q27W=${HALOGEN_27B_DIR:-${HALOGEN_MODELS:-$(cat "$AGENT_DIR/harness-models-dir" 2>/dev/null || echo "$HOME/models")}/halogen-qwen3.8-27b-ht4}
-  VISION="${VISION:-$VISION_PREF}"
-  case "${1:-}" in
-    --print-image) echo "$Q27_IMAGE"; exit 0 ;;
-    --print-ckpt) echo "$Q27W/qwen38-27b-ht4.hgn"; exit 0 ;;
-    --check)
-      [ -f "$Q27W/qwen38-27b-ht4.hgn" ] || { echo "$Q27W/qwen38-27b-ht4.hgn"; exit 1; }
-      [ "$VISION" = 1 ] && [ ! -f "$Q27W/qwen38-27b-vision.hgn" ] && { echo "$Q27W/qwen38-27b-vision.hgn"; exit 1; }
-      exit 0 ;;
-    --install)
-      HF_BIN=$(command -v hf || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null) || { echo "no hf downloader: install huggingface_hub" >&2; exit 1; }
-      export HF_BIN
-      . "$SCRIPT_DIR/../scripts/lib-hf.sh"
-      Q27_REPO=peonist-ai/halogen-qwen3.8-27b-ht4
-      Q27_REV="${HALOGEN_27B_REV:-d6e32aed641342ccea1a269501dc3323d9d3e474}"
-      hf_dl "$Q27_REPO" --revision "$Q27_REV" --local-dir "$Q27W" || exit $?
-      hf_verify "$Q27_REPO" "$Q27_REV" "$Q27W" --require qwen38-27b-ht4.hgn tokenizer/
-      exit $? ;;
-  esac
-  [ -f "$Q27W/qwen38-27b-ht4.hgn" ] || { echo "Qwen3.8-27B weights are not in $Q27W - get them: $0 --install (~15 GB)" >&2; exit 1; }
-  RENDER_GID=$(getent group render | cut -d: -f3); VIDEO_GID=$(getent group video | cut -d: -f3)
-  Q27ENV=(-e HALOGEN_CHECKPOINT=/models/qwen38-27b-ht4.hgn -e HALOGEN_CTX="$CTX" -e HALOGEN_KV_SLOTS="$SLOTS")
-  [ "$VISION" = 1 ] && [ -f "$Q27W/qwen38-27b-vision.hgn" ] && Q27ENV+=(-e HALOGEN_VISION_TOWER=1)
-  exec docker run --rm -i --device /dev/kfd --device /dev/dri \
-    --group-add "${RENDER_GID:-44}" --group-add "${VIDEO_GID:-99}" \
-    --security-opt seccomp=unconfined --ipc=host --ulimit memlock=-1:-1 \
-    "${Q27ENV[@]}" -v "$Q27W":/models:ro -p 127.0.0.1:8731:8731 "$Q27_IMAGE"
-fi
-# Qwen4-35B-A3B (ht4 + vision) when it is the saved model: pinned image (drafter-v2 + dflash2-mixed block drafter), its own HF repo (peonist-ai/halogen-qwen4-35b-a3b-ht4).
-if [ "$HAL_FAM" = qwen4-q4 ] && [ -z "${HALOGEN_CHECKPOINT:-}" ] &&
-   case "${1:-}" in ""|--print-image|--print-ckpt|--check|--install) true ;; *) false ;; esac; then
-  QWEN4_TAG="${HALOGEN_IMAGE_TAG:-$(pin_value HALOGEN_QWEN4_TAG "$QWEN4_DEFAULT_TAG")}"
-  QWEN4_DIGEST="${HALOGEN_IMAGE_DIGEST-$(pin_value HALOGEN_QWEN4_DIGEST "$QWEN4_DEFAULT_DIGEST")}"
-  QWEN4_IMAGE="ghcr.io/peonist-ai/halogen-flash-server:${QWEN4_TAG}${QWEN4_DIGEST:+@$QWEN4_DIGEST}"
-  QW=${HALOGEN_QWEN4_DIR:-${HALOGEN_MODELS:-$(cat "$AGENT_DIR/harness-models-dir" 2>/dev/null || echo "$HOME/models")}/halogen-qwen4-35b-a3b-ht4}
-  VISION="${VISION:-$VISION_PREF}"
-  # abliterated (the saved weights answer; HALOGEN_WEIGHTS overrides): Quat3rnion's ht4 + its n-gram table and drafter beside
-  # the stock files (scripts/download-abliterated.sh halogen), stock tokenizer. Text only: the pack has no vision tower.
-  # --check and --install stay on the stock files: they come first either way.
-  QABL=; [ "${HALOGEN_WEIGHTS:-$(cat "$AGENT_DIR/harness-weights" 2>/dev/null)}" = abliterated ] && QABL=1
-  case "${1:-}" in
-    --print-image) echo "$QWEN4_IMAGE"; exit 0 ;;
-    --print-ckpt) echo "$QW/qwen4-35b-a3b-ht4${QABL:+-abliterated}.hgn"; exit 0 ;;
-    --check)
-      for f in qwen4-35b-a3b-ht4.hgn qwen4-35b-a3b-ht4-ngram.hgn qwen4-35b-a3b-drafter-v2.hgn qwen4-35b-a3b-dflash2-mixed.hgn; do  # missing sidecars: --install fetches only them (drafter-v2 510 MB, dflash2-mixed 305 MB)
-        [ -f "$QW/$f" ] || { echo "$QW/$f"; exit 1; }
-      done
-      [ "$VISION" = 1 ] && [ ! -f "$QW/qwen4-35b-a3b-vision.hgn" ] && { echo "$QW/qwen4-35b-a3b-vision.hgn"; exit 1; }
-      exit 0 ;;
-    --install)
-      HF_BIN=$(command -v hf || ls "$HOME/.hf-venv/bin/hf" 2>/dev/null) || { echo "no hf downloader: install huggingface_hub" >&2; exit 1; }
-      export HF_BIN
-      . "$SCRIPT_DIR/../scripts/lib-hf.sh"
-      QWEN4_REPO=peonist-ai/halogen-qwen4-35b-a3b-ht4
-      QWEN4_REV="${HALOGEN_QWEN4_REV:-56e6986268e809345f2cb909233c228f3062c40a}"
-      hf_dl "$QWEN4_REPO" --revision "$QWEN4_REV" --local-dir "$QW" || exit $?
-      hf_verify "$QWEN4_REPO" "$QWEN4_REV" "$QW" --require qwen4-35b-a3b-ht4.hgn qwen4-35b-a3b-ht4-ngram.hgn qwen4-35b-a3b-drafter-v2.hgn qwen4-35b-a3b-dflash2-mixed.hgn tokenizer/
-      exit $? ;;
-  esac
-  [ -f "$QW/qwen4-35b-a3b-ht4.hgn" ] || { echo "Qwen4 weights are not in $QW - get them: $0 --install (~40 GB)" >&2; exit 1; }
-  RENDER_GID=$(getent group render | cut -d: -f3); VIDEO_GID=$(getent group video | cut -d: -f3)
-  QENV=(-e HALOGEN_CHECKPOINT=/models/qwen4-35b-a3b-ht4.hgn)
-  if [ -n "$QABL" ]; then
-    for f in qwen4-35b-a3b-ht4-abliterated.hgn qwen4-35b-a3b-iq4nl-ngram.hgn qwen4-35b-a3b-abliterated-drafter-v1.hgn; do
-      [ -f "$QW/$f" ] || { echo "abliterated Qwen4 file missing: $QW/$f - get it: scripts/download-abliterated.sh halogen   (or run stock: HALOGEN_WEIGHTS=stock $0)" >&2; exit 1; }
-    done
-    # served under the stock id, so pi's halogen provider works unchanged
-    QENV=(-e HALOGEN_CHECKPOINT=/models/qwen4-35b-a3b-ht4-abliterated.hgn -e HALOGEN_NGRAM_TABLE=/models/qwen4-35b-a3b-iq4nl-ngram.hgn
-          -e HALOGEN_CK_OVERLAY=/models/qwen4-35b-a3b-abliterated-drafter-v1.hgn -e HALOGEN_TOKENIZER=/models/tokenizer
-          -e HALOGEN_MODEL_ID=halogen-qwen4-35b-a3b)
+  # upgrade-halogen.sh tries a new tag through HALOGEN_IMAGE_TAG: that check means nothing on a preview image
+  [ -n "$PREVIEW" ] && [ -n "${HALOGEN_IMAGE_TAG:-}" ] && { echo "halogen serves $LABEL's preview image: upgrade halogen with Flash-Next or Qwen4 as the saved model" >&2; exit 1; }
+  for f in "${MAIN[@]}"; do
+    [ -f "$DIR/$f" ] || { echo "$LABEL weights are not in $DIR ($f) - get them: $0 --install (~$GB GB)" >&2; exit 1; }
+  done
+  for f in "${ABL[@]}"; do
     VISION=0
+    [ -f "$DIR/$f" ] || { echo "abliterated $LABEL file missing: $DIR/$f - get it: scripts/download-abliterated.sh halogen   (or run stock: HALOGEN_WEIGHTS=stock $0)" >&2; exit 1; }
+  done
+  follow_running
+  [ "$VISION" = 1 ] && [ -n "$EYES" ] && [ -f "$DIR/$EYES" ] && OENV+=(-e HALOGEN_VISION_TOWER=1)
+  if [ "$HAL_FAM" = qwen4-q4 ]; then
+    [ -n "${HALOGEN_DF2_FILE:-}" ] && OENV+=(-e HALOGEN_DF2_FILE="$HALOGEN_DF2_FILE")
+    # 0.23.12 concurrency mode defaults to 8 streams (drafts up to 64 via HALOGEN_KV_SLOTS) over one pooled KV; cap at 4 on <96 GB hosts
+    MEM_GIB=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import hw; print(hw.mem_gb(hw.hardware()))' "$SCRIPT_DIR/../setup" 2>/dev/null || awk '/MemTotal:/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)
+    SLOTS="${HALOGEN_KV_SLOTS:-$([ "${MEM_GIB:-0}" -ge 96 ] && echo 8 || echo 4)}"
   fi
-  [ "$VISION" = 1 ] && [ -f "$QW/qwen4-35b-a3b-vision.hgn" ] && QENV+=(-e HALOGEN_VISION_TOWER=1)
-  [ -n "${HALOGEN_DF2_FILE:-}" ] && QENV+=(-e HALOGEN_DF2_FILE="$HALOGEN_DF2_FILE")
-  # 0.23.12 concurrency mode defaults to 8 streams (drafts up to 64 via HALOGEN_KV_SLOTS) over one pooled KV; cap at 4 on <96 GB hosts
-  MEM_GIB=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import hw; print(hw.mem_gb(hw.hardware()))' "$SCRIPT_DIR/../setup" 2>/dev/null || awk '/MemTotal:/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)
-  QSLOTS="${HALOGEN_KV_SLOTS:-$([ "${MEM_GIB:-0}" -ge 96 ] && echo 8 || echo 4)}"
-  QENV+=(-e HALOGEN_CTX="$CTX" -e HALOGEN_KV_SLOTS="$QSLOTS")
+  [ -n "$PREVIEW" ] || OENV+=(-e HALOGEN_CTX="$CTX" -e HALOGEN_KV_SLOTS="$SLOTS")
+  RENDER_GID=$(getent group render | cut -d: -f3); VIDEO_GID=$(getent group video | cut -d: -f3)
   exec docker run --rm -i --device /dev/kfd --device /dev/dri \
     --group-add "${RENDER_GID:-44}" --group-add "${VIDEO_GID:-99}" \
     --security-opt seccomp=unconfined --ipc=host --ulimit memlock=-1:-1 \
-    "${QENV[@]}" -v "$QW":/models:ro -p 127.0.0.1:8731:8731 "$QWEN4_IMAGE"
+    "${OENV[@]}" -v "$DIR":$MOUNT -p 127.0.0.1:8731:8731 "$OWN_IMAGE"
 fi
 # a flag this path has no answer for must not fall through to a start (the wizard runs them with output captured)
 case "${1:-}" in ""|--print-image|--print-stock|--print-ckpt) ;; *)
@@ -246,13 +192,7 @@ if [ "$VISION" = 1 ] && [ ! -f "$W/qwen38-flash-next-vision.hgn" ]; then
   exit 1
 fi
 
-# already up: follow it instead. The memory it holds would fail the check below, which writes 65k into pi's settings
-. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../scripts/lib-docker.sh"
-RUNNING=$(container_ids 8731 halogen | head -1)
-if [ -n "$RUNNING" ]; then
-  echo "  halogen is already running (container $RUNNING): following its log; stop it with docker stop $RUNNING"
-  exec docker logs -f "$RUNNING"
-fi
+follow_running
 
 # pre-flight: contiguous memory (lib-docker.sh contig_units)
 if [ "$CTX" -gt 65536 ]; then

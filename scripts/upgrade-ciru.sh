@@ -23,7 +23,8 @@ case "$FAMILY" in
   qwen4-q4|qwen4|qwen4-crown|qwen4-ultra|mistral-5-nano|mistral-5-nano-crown) LOOM=1 ;;
 esac
 
-ciru_pids(){ ps -eo pid=,args= | awk -v me=$$ -v pp=$PPID '$1!=me && $1!=pp && ($0 ~ /\/loom-serve([[:space:]]|$)/ || $0 ~ /fake_loom\.py/ || $0 ~ /inkling-halo-.*serve\.sh/) && !/awk/ {print $1}'; }
+# loom-serve (Qwen4, Mistral), or vLLM (Inkling): serve.sh execs it as a python process, so only the served name says it is ours
+ciru_pids(){ ps -eo pid=,args= | awk -v me=$$ -v pp=$PPID '$1!=me && $1!=pp && ($0 ~ /\/loom-serve([[:space:]]|$)/ || $0 ~ /served-model-name ciru-/) && !/awk/ {print $1}'; }
 up(){ curl -sf -m 3 "$URL/v1/models" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("data") else 1)' 2>/dev/null; }
 
 ARG="${1:-}"
@@ -103,9 +104,10 @@ INSTALLED_LOOM=0 INSTALLED_REV=0 INSTALLED_TAG=0
 
 stop_ciru(){
   local p; p=$(ciru_pids)
-  [ -n "$p" ] && kill $p 2>/dev/null && sleep 1
-  p=$(ciru_pids)
-  [ -n "$p" ] && kill -9 $p 2>/dev/null || true
+  [ -n "$p" ] || return 0
+  kill $p 2>/dev/null
+  for _ in $(seq 1 30); do sleep 1; [ -n "$(ciru_pids)" ] || return 0; done  # vLLM needs a while to end its GPU worker; -9 orphans it
+  kill -9 $(ciru_pids) 2>/dev/null; sleep 1
 }
 
 start_ver(){
@@ -146,6 +148,8 @@ else
   echo "[1/4] installing CIRU $LABEL (was: $OLD_LABEL)"
 fi
 stop_ciru
+# the checks below ask the port: anything still on it would answer them in the new version's place
+up && { trap - INT TERM HUP; echo "FAIL: something that is not CIRU still answers on :$PORT - stop it first (./harness config, running); nothing installed"; exit 1; }
 if [ "$LOOM" = 1 ]; then
   if [ "$TAG" != "$CUR" ]; then
     INSTALLED_LOOM=1

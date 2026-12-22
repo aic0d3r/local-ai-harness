@@ -157,6 +157,31 @@ test("runPosixShell captures output, exit code, and keeps background jobs alive 
 	}
 });
 
+test("runPosixShell stops a command that floods the disk, and caps a background job it leaves behind", async () => {
+	if (process.platform === "win32") return;
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "th-fl-"));
+	let bgPid = 0;
+	try {
+		const res = await runPosixShell("yes flood", dir, 20, dir, { killGraceMs: 250, maxOutputBytes: 100_000 });
+		expect(res.flooded).toBe(true);
+		expect(res.timedOut).toBe(false);
+		expect(res.seconds).toBeLessThan(10);
+		const fmt = formatBashResult(res, 20);
+		expect(fmt.isError).toBe(true);
+		expect(fmt.text).toContain("[stopped: it printed over 2 GiB");
+		// a job left in the background holds the unlinked file: it lives on, the file is emptied (seen through its own fd)
+		const bg = await runPosixShell("(while :; do head -c 20000 /dev/zero; sleep 0.05; done) & echo $!", dir, 20, dir, { maxOutputBytes: 100_000 });
+		expect(bg.flooded).toBe(false);
+		bgPid = Number(bg.output.replaceAll("\0", "").trim().split("\n").pop());
+		await new Promise((r) => setTimeout(r, 3500)); // ~1.4 MB written
+		expect(isAlive(bgPid)).toBe(true);
+		if (process.platform === "linux") expect(fs.statSync(`/proc/${bgPid}/fd/1`).size).toBeLessThan(700_000);
+	} finally {
+		if (bgPid > 0) try { process.kill(bgPid, "SIGKILL"); } catch {}
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+}, 30_000);
+
 test("runPosixShell timeout stops foreground command while background job survives", async () => {
 	if (process.platform === "win32") return;
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "th-to-"));

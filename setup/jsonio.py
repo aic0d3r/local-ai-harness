@@ -10,7 +10,7 @@ def put(path, obj, indent=2):
     permissions (a 0600 models.json stays 0600); a new file is 0600 (models.json can hold API keys). The temp file has a unique
     name and starts at 0600, so two writers never share it and its content is never readable by other users."""
     text = json.dumps(obj, indent=indent) + "\n"
-    path = os.path.abspath(path)
+    path = os.path.realpath(path)  # a linked config (a dotfiles repo): write the file it points to, the rename would replace the link
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=os.path.basename(path) + ".", suffix=".tmp")
     try:

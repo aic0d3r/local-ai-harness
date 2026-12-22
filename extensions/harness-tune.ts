@@ -31,6 +31,7 @@ const KEYS = ["compactAt", "maxTokens", "temperature", "ubatch"];
 const readJson = (p: string): any => (fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, "utf8")) : {});
 // temp + rename: a crash mid-write must not leave pi a truncated models.json; the temp keeps the file's mode (0600 stays 0600)
 const writeJson = (p: string, v: any) => {
+	if (fs.existsSync(p)) p = fs.realpathSync(p); // a linked config: write its target, the rename would replace the link
 	const tmp = `${p}.${process.pid}.tmp`;
 	fs.writeFileSync(tmp, JSON.stringify(v, null, 2) + "\n", { mode: fs.existsSync(p) ? fs.statSync(p).mode & 0o777 : 0o600 });
 	fs.renameSync(tmp, p);

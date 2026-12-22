@@ -1,7 +1,7 @@
 // Pure helpers for tool-hardening: argument normalization, loud missing-arg errors, edit/image
 // formatting, and background-safe POSIX shell execution (adapted from huggingface/oppi findings).
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, unlinkSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
 export const DEFAULT_TIMEOUT_S = positiveNum("HARNESS_BASH_TIMEOUT", positiveNum("PI_BASH_TIMEOUT", 300));
@@ -21,6 +21,7 @@ export function clampToTrialBudget(timeoutS: number, trialTimeoutS: number, elap
 }
 export const EDIT_SNIPPET_CHARS = 3_000;
 export const KILL_GRACE_MS = 2_000;
+const MAX_OUTPUT_BYTES = 2 * 1024 ** 3; // on disk, checked once a second: only a runaway loop gets here
 const MAX_READ_BYTES = 2 * 1024 * 1024; // cap in-memory read so a runaway command cannot OOM the session
 const HEAD_BYTES = 512 * 1024;
 const TAIL_BYTES = 1536 * 1024;
@@ -245,6 +246,29 @@ async function stopForeground(pgid: number, exited: () => boolean, graceMs = KIL
 	sendSignal(pgid, "SIGKILL");
 }
 
+/** Background jobs keep writing to the unlinked output file, which nobody reads: empty it whenever it passes the cap, until the last job ends. */
+function capLeftovers(fd: number, pgid: number, maxBytes: number): void {
+	const alive = () => {
+		try {
+			process.kill(-pgid, 0);
+			return true;
+		} catch (e: any) {
+			return e.code === "EPERM";
+		}
+	};
+	if (!alive()) return closeSync(fd);
+	// shortcut: a setsid job leaves the group and nothing watches once pi exits; both only matter for a job with no redirect that floods
+	const timer = setInterval(() => {
+		try {
+			if (fstatSync(fd).size > maxBytes) ftruncateSync(fd, 0);
+		} catch {}
+		if (alive()) return;
+		clearInterval(timer);
+		closeSync(fd);
+	}, 1000);
+	timer.unref();
+}
+
 function readRange(fd: number, offset: number, length: number): string {
 	const buf = Buffer.alloc(length);
 	let done = 0;
@@ -261,6 +285,7 @@ export interface ShellRun {
 	signal: NodeJS.Signals | null;
 	timedOut: boolean;
 	aborted: boolean;
+	flooded: boolean; // stopped because its output passed the cap
 	seconds: number;
 	output: string;
 }
@@ -286,18 +311,19 @@ export async function runPosixShell(
 	cwd: string,
 	timeoutS: number,
 	outDir: string,
-	opts?: { signal?: AbortSignal; onProgress?: (tail: string) => void; killGraceMs?: number },
+	opts?: { signal?: AbortSignal; onProgress?: (tail: string) => void; killGraceMs?: number; maxOutputBytes?: number },
 ): Promise<ShellRun> {
 	mkdirSync(outDir, { recursive: true, mode: 0o700 });
 	const outputFile = join(outDir, `bash-${process.pid}-${Date.now()}-${++runSeq}.log`);
-	const fd = openSync(outputFile, "w", 0o600);
+	const maxBytes = opts?.maxOutputBytes ?? MAX_OUTPUT_BYTES;
+	const fd = openSync(outputFile, "a", 0o600); // append: after a truncate a job writes from 0 again, not past a hole
 	const started = Date.now();
 	const child = spawn("bash", ["-c", command], { cwd, detached: true, stdio: ["ignore", fd, fd], env: shellEnv() });
-	closeSync(fd);
 
 	let exited = false;
 	let timedOut = false;
 	let aborted = false;
+	let flooded = false;
 	const done = new Promise<{ code: number | null; sig: NodeJS.Signals | null }>((resolve, reject) => {
 		child.once("error", reject);
 		child.once("exit", (code, sig) => {
@@ -312,24 +338,26 @@ export async function runPosixShell(
 		void stopForeground(pgid, () => exited, opts?.killGraceMs ?? KILL_GRACE_MS);
 	}, timeoutS * 1000);
 
-	// Bounded TUI progress preview (at most once per second, last 4 KB) avoids 64 MiB log blowups.
+	// Once a second: stop a command that floods the disk, and show the last 4 KB in the TUI (avoids 64 MiB log blowups).
 	let lastSize = 0;
-	const poll = opts?.onProgress
-		? setInterval(() => {
-				try {
-					const sz = statSync(outputFile).size;
-					if (sz <= lastSize) return;
-					lastSize = sz;
-					const readFd = openSync(outputFile, "r");
-					try {
-						const start = Math.max(0, sz - 4096);
-						opts.onProgress?.(readRange(readFd, start, sz - start));
-					} finally {
-						closeSync(readFd);
-					}
-				} catch {}
-			}, 1000)
-		: undefined;
+	const poll = setInterval(() => {
+		try {
+			const sz = fstatSync(fd).size;
+			if (sz > maxBytes && !flooded) {
+				flooded = true;
+				void stopForeground(pgid, () => exited, opts?.killGraceMs ?? KILL_GRACE_MS);
+			}
+			if (!opts?.onProgress || sz <= lastSize) return;
+			lastSize = sz;
+			const readFd = openSync(outputFile, "r");
+			try {
+				const start = Math.max(0, sz - 4096);
+				opts.onProgress(readRange(readFd, start, sz - start));
+			} finally {
+				closeSync(readFd);
+			}
+		} catch {}
+	}, 1000);
 
 	const onAbort = () => {
 		aborted = true;
@@ -355,21 +383,23 @@ export async function runPosixShell(
 		} finally {
 			closeSync(readFd);
 		}
-		return { exitCode: code, signal: sig, timedOut, aborted, seconds: (Date.now() - started) / 1000, output };
+		return { exitCode: code, signal: sig, timedOut, aborted, flooded, seconds: (Date.now() - started) / 1000, output };
 	} finally {
 		clearTimeout(timer);
-		if (poll) clearInterval(poll);
+		clearInterval(poll);
 		opts?.signal?.removeEventListener("abort", onAbort);
 		// Unlinking while a background job holds the fd keeps the inode alive until it exits, leaking zero files.
 		try {
 			unlinkSync(outputFile);
 		} catch {}
+		capLeftovers(fd, pgid, maxBytes);
 	}
 }
 
 export function formatBashResult(run: ShellRun, timeoutS: number): { text: string; isError: boolean } {
 	const notes: string[] = [];
 	if (run.aborted) notes.push("[command aborted]");
+	else if (run.flooded) notes.push("[stopped: it printed over 2 GiB. Filter the output (| tail -n 100) or redirect it to a file you watch.]");
 	else if (run.timedOut) {
 		notes.push(
 			`[timed out after ${formatSeconds(timeoutS)}: foreground command stopped; background jobs it started are still running. Pass a larger timeout (seconds) or run in the background (nohup CMD > /tmp/NAME.log 2>&1 &).]`,
@@ -381,6 +411,6 @@ export function formatBashResult(run: ShellRun, timeoutS: number): { text: strin
 	const body = run.output.trim() === "" ? "(no output)" : run.output.replace(/\n+$/, "");
 	return {
 		text: notes.length ? `${body}\n${notes.join(" ")}` : body,
-		isError: run.aborted || run.timedOut || run.exitCode !== 0,
+		isError: run.aborted || run.flooded || run.timedOut || run.exitCode !== 0,
 	};
 }

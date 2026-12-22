@@ -69,12 +69,6 @@ case "$NEW" in *@sha256:*) ;; *) echo "FAIL: no registry digest for $IMG:server-
 echo "      upgrading $CUR -> $TAG"
 
 stop_it(){ local ids; ids=$(container_ids "$PORT" strix-llama); [ -z "$ids" ] || docker stop -t 30 $ids >/dev/null 2>&1; }
-wait_up(){
-  for ((t = POLL; t <= WAIT; t += POLL)); do
-    sleep "$POLL"; [ -t 1 ] && printf '\r      waiting for llama.cpp to load ... %ss (gives up at %ss)' "$t" "$WAIT"; up && break
-  done
-  [ -t 1 ] && printf '\r\033[K'; up
-}
 rollback(){
   trap - INT TERM HUP
   echo "FAIL: $1 - rolling back to $CUR"
@@ -83,7 +77,7 @@ rollback(){
     setsid nohup bash "$START" > "$LOG.rollback" 2>&1 < /dev/null &
     echo "      restarting on $CUR (log: $LOG.rollback); pin unchanged"
     # wait for it: whoever sees this script exit (the wizard) must not start a second server on the same port
-    wait_up && echo "      $CUR is serving again" || echo "      $CUR did not come back (see $LOG.rollback)"
+    wait_engine llama.cpp "$WAIT" $! && echo "      $CUR is serving again" || echo "      $CUR did not come back (see $LOG.rollback)"
   else echo "      llama.cpp was not running before; left stopped. pin unchanged"; fi
   exit 1
 }
@@ -93,7 +87,7 @@ trap 'echo; rollback interrupted' INT TERM HUP
 stop_it
 rm -f "$LOG"
 QWEN36_IMAGE="$NEW" setsid nohup bash "$START" > "$LOG" 2>&1 < /dev/null &
-wait_up || { tail -5 "$LOG"; rollback "not answering after ${WAIT}s (log: $LOG)"; }
+wait_engine llama.cpp "$WAIT" $! || { tail -5 "$LOG"; rollback "$WHY (log: $LOG)"; }
 echo "      answering on :$PORT"
 
 echo "[3/4] answer + decode check"

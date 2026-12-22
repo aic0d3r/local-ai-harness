@@ -37,6 +37,7 @@ case "$DIGEST" in sha256:*) ;; *) echo "FAIL: no registry digest for $IMG:$TAG";
 GUFO_IMAGE="$IMG@$DIGEST" bash "$START" --check || { echo "FAIL: the model is missing files (above), so no image would load it - nothing stopped"; exit 1; }
 echo "      upgrading $CUR -> $TAG"
 
+up(){ curl -sf -m 3 "$URL/v1/models" | grep -q '"owned_by": *"gufo"'; }
 OLD_ID=$(container_ids $PORT gufo)
 WAS_UP=$([ -n "$OLD_ID" ] && echo 1 || echo 0)
 rollback(){
@@ -46,11 +47,9 @@ rollback(){
   [ -n "$id" ] && docker stop -t 30 "$id" >/dev/null
   if [ "$WAS_UP" = 1 ]; then
     setsid nohup bash "$START" > "$LOG.rollback" 2>&1 < /dev/null &
-    local pid=$!
     echo "      restarting on $CUR (log: $LOG.rollback); pin unchanged"
     # wait for it: whoever sees this script exit (the wizard) must not start a second server on the same port
-    for _ in $(seq 1 18); do kill -0 "$pid" 2>/dev/null || break; curl -sf -m 3 "http://127.0.0.1:$PORT/v1/models" >/dev/null 2>&1 && break; sleep "$POLL"; done
-    curl -sf -m 5 "http://127.0.0.1:$PORT/v1/models" >/dev/null && echo "      $CUR is serving again" || echo "      $CUR did not come back (see $LOG.rollback)"
+    wait_engine gufo $((18 * POLL)) $! && echo "      $CUR is serving again" || echo "      $CUR did not come back (see $LOG.rollback)"
   else echo "      gufo was not running before; left stopped. pin unchanged"; fi
   exit 1
 }
@@ -65,11 +64,7 @@ trap 'echo; rollback interrupted' INT TERM HUP  # Ctrl-C or a closed terminal fr
 [ "$WAS_UP" = 1 ] && docker stop -t 30 "$OLD_ID" >/dev/null
 rm -f "$LOG"
 GUFO_IMAGE="$IMG@$DIGEST" setsid nohup bash "$START" > "$LOG" 2>&1 < /dev/null &
-SPID=$!
-up(){ curl -sf -m 3 "$URL/v1/models" | grep -q '"owned_by": *"gufo"'; }
-for i in $(seq 1 60); do sleep "$POLL"; [ -t 1 ] && printf '\r      waiting for gufo to load ... %ss (gives up at 900s)' $((i*POLL)); up && break; kill -0 "$SPID" 2>/dev/null || break; done
-[ -t 1 ] && printf '\r\033[K'
-up || { tail -5 "$LOG"; rollback "not answering after $((i*POLL))s (log: $LOG)"; }
+wait_engine gufo $((60 * POLL)) $! || { tail -5 "$LOG"; rollback "$WHY (log: $LOG)"; }
 echo "      answering on :$PORT"
 
 echo "[3/4] answer + decode check"

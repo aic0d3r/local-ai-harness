@@ -15,6 +15,11 @@ test("isOutsideContent: network tools and fetching bash are outside, local reads
 	expect(isOutsideContent("bash", { command: "curl -s http://localhost:3000 && git clone https://github.com/x/y" })).toBe(true);
 	expect(isOutsideContent("bash", { command: "grep -rn foo src/" })).toBe(false);
 	expect(isOutsideContent("read", { path: "src/a.ts" })).toBe(false);
+	// semble clones a repo it is given by URL; the project, or another local folder, is not outside
+	for (const repo of ["https://github.com/a/b", "git@github.com:a/b.git", "ssh://git@host/a/b"]) expect(isOutsideContent("mcp__semble__search", { query: "x", repo }), repo).toBe(true);
+	for (const repo of [undefined, ".", "/home/me/proj", "../other"]) expect(isOutsideContent("mcp__semble__search", { query: "x", repo })).toBe(false);
+	expect(isOutsideContent("codemode", { code: 'return await tools.mcp__semble__search({query:"x",repo:"https://github.com/a/b"})' })).toBe(true);
+	expect(isOutsideContent("codemode", { code: 'return await tools.mcp__semble__search({query:"x",repo:"/home/me/proj"})' })).toBe(false);
 	expect(isOutsideContent("mcp__serena__find_symbol", {})).toBe(false); // local LSP over project code
 	expect(isOutsideContent("edit", { path: "a.ts" })).toBe(false);
 	expect(isOutsideContent("codemode", { code: 'return await tools.mcp__ddg__fetch_content({url:"https://x.example"})' })).toBe(true);

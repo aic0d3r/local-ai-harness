@@ -44,13 +44,6 @@ OLD_ID=$(container_ids "$PORT" kyojin)
 WAS_UP=$([ -n "$OLD_ID" ] && echo 1 || echo 0)
 stop_it(){ local ids; ids=$(container_ids "$PORT" kyojin); [ -z "$ids" ] || docker stop -t 30 $ids >/dev/null 2>&1; }
 up(){ curl -sf -m 3 "$URL/v1/models" >/dev/null 2>&1; }
-wait_up(){
-  local i
-  for i in $(seq 1 $((WAIT / POLL))); do
-    sleep "$POLL"; [ -t 1 ] && printf '\r      waiting for Kyojin to load ... %ss (gives up at %ss)' $((i*POLL)) "$WAIT"; up && break
-  done
-  [ -t 1 ] && printf '\r\033[K'; up
-}
 rollback(){
   trap - INT TERM HUP
   echo "FAIL: $1 - rolling back to $CUR"
@@ -59,7 +52,7 @@ rollback(){
     setsid nohup bash "$START" > "$LOG.rollback" 2>&1 < /dev/null &
     echo "      restarting on $CUR (log: $LOG.rollback); pin unchanged"
     # wait for it: whoever sees this script exit (the wizard) must not start a second server on the same port
-    wait_up && echo "      $CUR is serving again" || echo "      $CUR did not come back (see $LOG.rollback)"
+    wait_engine Kyojin "$WAIT" $! && echo "      $CUR is serving again" || echo "      $CUR did not come back (see $LOG.rollback)"
   else echo "      Kyojin was not running before; left stopped. pin unchanged"; fi
   exit 1
 }
@@ -72,7 +65,7 @@ trap 'echo; rollback interrupted' INT TERM HUP
 stop_it
 rm -f "$LOG"
 KYOJIN_IMAGE="$NEW" setsid nohup bash "$START" > "$LOG" 2>&1 < /dev/null &
-wait_up || { tail -5 "$LOG"; rollback "not answering after ${WAIT}s (log: $LOG)"; }
+wait_engine Kyojin "$WAIT" $! || { tail -5 "$LOG"; rollback "$WHY (log: $LOG)"; }
 echo "      answering on :$PORT"
 
 echo "[3/4] answer + decode check"

@@ -464,7 +464,6 @@ assert h.engine_title("halogen", "halogen-flint") == "halogen · Flint 40B A2.5B
 q4_cat = h.catalog()["qwen4-q4"]
 assert q4_cat["strata"] == ["qwen4-35b-a3b", "UD-Q4_K_XL"] and q4_cat["run"] == "run-qwen4-35b-a3b-ud-q4_k_xl.sh", q4_cat
 q4_hal = os.path.join(h.REPO, "server", "start-halogen.sh")
-assert 'QENV+=(-e HALOGEN_CTX="$CTX" -e HALOGEN_KV_SLOTS="$QSLOTS")' in open(q4_hal).read()
 assert 'HALOGEN_DF2_FILE' in open(q4_hal).read() and 'qwen4-35b-a3b-dflash2-mixed.hgn' in open(q4_hal).read()
 assert ":0.23.12@" in subprocess.run(["bash", q4_hal, "--print-image"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4")).stdout
 assert subprocess.run(["bash", q4_hal, "--print-ckpt"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4", HALOGEN_WEIGHTS="stock")).stdout.strip().endswith("/qwen4-35b-a3b-ht4.hgn")
@@ -2162,6 +2161,8 @@ dq = re.search(r"^DEFAULT_QWEN4_REV=(\S+)", open(os.path.join(h.REPO, "server/st
 subprocess.run(["bash", "-c", f'. "{lib}"; pin_set CIRU_LOOM_VERSION {dl} 9.9.0; pin_set CIRU_QWEN4_REV {dq} {"a" * 40}'], env=pins_env, check=True)
 open(h.ENGINE_UPDATE, "w").write('{"engine":"ciru","line":""}\n')
 open(h.UPDATE_OFFERED, "w").write("ciru\n")
+had_model = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
+open(h.MODEL_FILE, "w").write("qwen4-q4\n")  # the model in use picks the pins a rollback moves (model_pins)
 real_choose, real_detect, real_run = h.choose, h.detect, h.subprocess.run
 h.choose, h.detect = (lambda q, opts, *a, **k: opts[0]), (lambda: {"engines": []})
 seen = []
@@ -2175,7 +2176,36 @@ h.rollback_engine("ciru")
 h.choose, h.detect, h.subprocess.run = real_choose, real_detect, real_run
 assert h.rollback_pins("ciru") == {} and h.pin_value("CIRU_LOOM_VERSION", dl) == dl and h.pin_value("CIRU_QWEN4_REV", dq) == dq
 assert not os.path.exists(h.ENGINE_UPDATE) and not os.path.exists(h.UPDATE_OFFERED)
+os.remove(h.MODEL_FILE) if had_model is None else open(h.MODEL_FILE, "w").write(had_model)
 h.AGENT = real_agent
+# model_pins: a rollback moves the pins of the model in use only; the other model's upgrade, and its own rollback, stay
+real_agent, h.AGENT = h.AGENT, tempfile.mkdtemp()
+real_mf, h.MODEL_FILE = h.MODEL_FILE, os.path.join(h.AGENT, "harness-model")
+pins_env = dict(os.environ, PI_CODING_AGENT_DIR=h.AGENT)
+def pin(launcher, *names):  # upgrade each pin once: launcher default -> up-NAME
+    src = open(os.path.join(h.REPO, "server", launcher)).read()
+    for n, var in names:
+        d = re.search(rf"^{var}=(\S+)", src, re.M).group(1)
+        subprocess.run(["bash", "-c", f'. "{lib}"; pin_set {n} {d} up-{n}'], env=pins_env, check=True)
+FN, Q4 = ("HALOGEN_IMAGE_TAG", "HALOGEN_IMAGE_DIGEST"), ("HALOGEN_QWEN4_TAG", "HALOGEN_QWEN4_DIGEST")
+pin("start-halogen.sh", *zip((*FN, *Q4), ("DEFAULT_TAG", "DEFAULT_DIGEST", "QWEN4_DEFAULT_TAG", "QWEN4_DEFAULT_DIGEST")))
+pin("start-ciru.sh", ("CIRU_TAG", "DEFAULT_TAG"), ("CIRU_LOOM_VERSION", "DEFAULT_LOOM_VERSION"), ("CIRU_QWEN4_REV", "DEFAULT_QWEN4_REV"), ("CIRU_CROWN_REV", "DEFAULT_CROWN_REV"))
+pin("start-qwen36.sh", ("LLAMACPP_VULKAN_IMAGE", "VULKAN_IMAGE"), ("LLAMACPP_ROCM_IMAGE", "ROCM_IMAGE"))
+for eng, m, want in (("halogen", "flash-next", FN), ("halogen", "qwen4-q4", Q4), ("halogen", "qwen38-27b", Q4), ("halogen", "flint-q4", ()),
+                     ("ciru", "inkling2-mini", ("CIRU_TAG",)), ("ciru", "qwen4-q4", ("CIRU_LOOM_VERSION", "CIRU_QWEN4_REV")),
+                     ("ciru", "qwen4-crown", ("CIRU_LOOM_VERSION", "CIRU_CROWN_REV")), ("ciru", "tess-4.5", ())):
+    open(h.MODEL_FILE, "w").write(m + "\n")
+    assert tuple(h.model_pins(eng)) == want, (eng, m, h.model_pins(eng))
+real_ci = h.current_images
+for imgs, want in ((["vk"], "LLAMACPP_VULKAN_IMAGE"), (["vk", "rc"], "LLAMACPP_ROCM_IMAGE")):  # current_images lists ROCm only while it is in use
+    h.current_images = lambda e, i=imgs: i
+    assert list(h.model_pins("llamacpp")) == [want]
+h.current_images = real_ci
+open(h.MODEL_FILE, "w").write("qwen4-q4\n")
+h.write_rollback(h.model_pins("halogen"))
+kept = open(f"{h.AGENT}/harness-pins").read()
+assert "HALOGEN_QWEN4" not in kept and "HALOGEN_IMAGE_TAG=up-HALOGEN_IMAGE_TAG\n" in kept and set(h.rollback_pins("halogen")) == set(FN), kept
+h.AGENT, h.MODEL_FILE = real_agent, real_mf
 # declining "Continue?" (or Esc before it) puts every saved answer back; a file the questions created is removed again
 real_agent, h.AGENT = h.AGENT, tempfile.mkdtemp()
 open(f"{h.AGENT}/harness-sidecar", "w").write("1\n")
@@ -2591,7 +2621,7 @@ assert h.weights_of("halogen", "qwen38-flash-next-v2.hgn") == "abliterated" and 
     h.weights_of("halogen", "halogen-flint") == "stock"  # Flint on halogen is always stock: the catalog's served id keeps it off the default model
 os.remove(h.WEIGHTS)
 repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-wd = tempfile.mkdtemp(); open(f"{wd}/README.md", "w").write("a\n<!-- community-bench:start -->\nold\n<!-- community-bench:end -->\nb\n")
+wd = tempfile.mkdtemp(); open(f"{wd}/README.md", "w").write("a\n")
 os.makedirs(f"{wd}/docs")
 def ingest(num, payload, login="alice", comment=None):
     ev = {"issue": {"number": num, "user": {"login": login}, "body": f"row\n```json\n{json.dumps(payload)}\n```"}}
@@ -2605,14 +2635,14 @@ assert ingest(1, pay) == (0, "") and ingest(1, pay)[0] == 4  # same issue twice
 assert ingest(2, {**pay, "decode": 101})[1] == "decode is not the mean of runs.decode"
 assert ingest(90, {**pay, "decode": 0, "runs": {**pay["runs"], "decode": [0.05]}}) == (3, "prefill and decode must be above 0")  # a zero speed never reaches the medians
 assert ingest(3, {**pay, "status": "maybe"})[0] == 3 and ingest(4, {**pay, "gpu": ""})[0] == 3
-# GitHub turns a bare URL into a link: none may reach the README the bot commits
+# GitHub turns a bare URL into a link: none may reach the page the bot commits
 assert ingest(91, {**pay, "gpu": "RTX 4090 drivers at https://evil.example/fix"}) == (3, "gpu: no links (://, www.)") and ingest(92, {**pay, "os": "see WWW.evil.example"})[0] == 3
 slow = {**pay, "decode": 50, "runs": {**pay["runs"], "decode": [50, 50, 50]}}
 assert ingest(5, pay, "bob")[0] == 0 and ingest(6, slow, "carol")[0] == 0 and ingest(7, {**pay, "status": "partial"}, "dan")[0] == 0
 res, rd = open(f"{wd}/docs/COMMUNITY-RESULTS.md").read(), open(f"{wd}/README.md").read()
 assert "### RTX 4090 — 24 GB VRAM" in res and "| Ollama 0.12 | qwen-Q4_K_M | Q4_K_M | 100 | 70 | 3000.5 | 80 | ? | 3 (1*) |" in res, res  # partial left out
 assert res.count("(outlier)") == 1 and "@carol | [#6]" in res and "*(partial)*" in res and "| Status |" not in res
-assert "- RTX 4090, 24 GB VRAM: 100.0 t/s decode on code, Ollama 0.12 · qwen-Q4_K_M (n=3)" in rd and "old" not in rd and rd.endswith("b\n")
+assert rd == "a\n"  # the README is nobody's to write through an issue
 assert ingest(6, slow, "carol", {"body": "/remove", "user": {"login": "mallory"}, "author_association": "NONE"})[0] == 3
 assert ingest(6, slow, "carol", {"body": "/remove", "user": {"login": "carol"}})[0] == 0
 # a re-post of the same machine replaces its earlier run in the tables: n counts machines, the median uses the latest
@@ -3235,6 +3265,18 @@ try:
                              env=dict(os.environ, HALOGEN_FAMILY="qwen38-27b", HALOGEN_27B_DIR=h27_dir, PATH=fake_gbin + ":" + os.environ["PATH"]),
                              capture_output=True, text=True).stdout
     assert "HALOGEN_CHECKPOINT=/models/qwen38-27b-ht4.hgn" in h27_out and "HALOGEN_VISION_TOWER=1" in h27_out, h27_out
+    assert "HALOGEN_CTX=262144" in h27_out and "HALOGEN_KV_SLOTS=4" in h27_out, h27_out
+    q4h_dir = os.path.join(hw_tmp, "halq4"); os.makedirs(q4h_dir, exist_ok=True)
+    open(os.path.join(q4h_dir, "qwen4-35b-a3b-ht4.hgn"), "wb").write(b"x")
+    q4h_env = dict(os.environ, HALOGEN_FAMILY="qwen4-q4", HALOGEN_QWEN4_DIR=q4h_dir, HALOGEN_WEIGHTS="stock", HALOGEN_KV_SLOTS="6", PATH=fake_gbin + ":" + os.environ["PATH"])
+    q4h_out = subprocess.run(["bash", os.path.join(h.REPO, "server", "start-halogen.sh")], env=q4h_env, capture_output=True, text=True).stdout
+    assert "HALOGEN_CHECKPOINT=/models/qwen4-35b-a3b-ht4.hgn" in q4h_out and "HALOGEN_CTX=262144" in q4h_out and "HALOGEN_KV_SLOTS=6" in q4h_out, q4h_out
+    # already up: its log is followed, as on Flash-Next; a second docker run would fail on the port
+    up_bin = os.path.join(hw_tmp, "upbin"); os.makedirs(up_bin, exist_ok=True)
+    open(os.path.join(up_bin, "docker"), "w").write('#!/bin/sh\ncase "$1" in ps) echo c1 ;; inspect) echo ghcr.io/peonist-ai/halogen-flash-server:x ;; *) echo "docker $*" ;; esac\n')
+    os.chmod(os.path.join(up_bin, "docker"), 0o755)
+    q4h_out = subprocess.run(["bash", os.path.join(h.REPO, "server", "start-halogen.sh")], env=dict(q4h_env, PATH=up_bin + ":" + os.environ["PATH"]), capture_output=True, text=True).stdout
+    assert "docker logs -f c1" in q4h_out and "docker run" not in q4h_out, q4h_out
     hink_dir = os.path.join(hw_tmp, "halink"); os.makedirs(hink_dir, exist_ok=True)
     for fn in ("inkling2-mini.hgn", "inkling2-mini-mtp.hgn", "inkling2-mini-mtp-vmap.bin", "inkling2-mini-vision.hgn"):
         open(os.path.join(hink_dir, fn), "wb").write(b"x")

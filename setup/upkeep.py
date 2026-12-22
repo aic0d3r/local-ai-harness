@@ -346,6 +346,28 @@ def rollback_pins(eng):
     return out
 
 
+CIRU_REV_PINS = {"qwen4-q4": "CIRU_QWEN4_REV", "qwen4-crown": "CIRU_CROWN_REV", "qwen4-ultra": "CIRU_ULTRA_REV",
+                 "mistral-5-nano": "CIRU_M5N_REV", "mistral-5-nano-crown": "CIRU_M5N_CROWN_REV"}
+
+
+def model_pins(eng):
+    """The rollback_pins a rollback of eng moves: those of the model in use. halogen pins Flash-Next apart from Qwen4 and 27B, CIRU
+    each package, strix-llama.cpp each backend; undoing one must not downgrade the others. prune keeps every pin's image, so it reads
+    rollback_pins itself."""
+    pins = rollback_pins(eng)
+    m = common.engine_model(eng) if pins else ""
+    if eng == "halogen":
+        keep = ("HALOGEN_IMAGE_TAG", "HALOGEN_IMAGE_DIGEST") if m == common.DEFAULT_MODEL or os.environ.get("HALOGEN_CHECKPOINT") else \
+            ("HALOGEN_QWEN4_TAG", "HALOGEN_QWEN4_DIGEST") if m in ("qwen4-q4", "qwen38-27b") else ()  # Flint, Inkling: fixed preview images
+    elif eng == "ciru":
+        keep = ("CIRU_LOOM_VERSION", CIRU_REV_PINS[m]) if m in CIRU_REV_PINS else ("CIRU_TAG",) if m == "inkling2-mini" else ()
+    elif eng == "llamacpp" and len(pins) > 1:  # one alone is the only upgrade there is to undo
+        keep = ("LLAMACPP_ROCM_IMAGE",) if len(current_images(eng)) > 1 else ("LLAMACPP_VULKAN_IMAGE",)
+    else:
+        return pins
+    return {k: v for k, v in pins.items() if k in keep}
+
+
 def short_pin(v):
     """'0.21.0' stays; an image ref 'ghcr.io/x@sha256:30370c2067...' -> '30370c206723'; a 40-char git SHA -> 7 chars."""
     if "@sha256:" in v:

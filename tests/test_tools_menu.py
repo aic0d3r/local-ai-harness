@@ -36,6 +36,7 @@ assert run == [(["./harness", "tune"], {"cwd": common.REPO})], run
 
 # the config menu shows the tools group and the next hint as a note
 import config_menu, hw, upkeep  # noqa: E402
+config_menu.versions.stale = lambda *a, **k: []  # the menus probe it in the background: never the CLIs installed on this box
 
 common.jput(os.path.join(AGENT, "harness-profile.json"), {"engine": "gufo", "model": "m", "provider": "gufo"})
 reals = {}

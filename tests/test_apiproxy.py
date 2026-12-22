@@ -124,6 +124,35 @@ assert list(p.events(iter([b'data: {"choices":[{"delta":{"content":"hi"}}]}\n', 
                                 b"data: \n", b'data: {"choices":[{"delta":{"content":"!"},"finish_reason":"stop"}]}\n', b"data: [DONE]\n"]))) \
     == [("text", "hi"), ("text", "!"), ("end", "stop", {})]
 
+# half a reply is never reported as a whole one: an engine that dies, reports an error, or hits the output limit
+def reply(kind, *chunks):  # what each client is told at the end of that engine stream
+    lines = [f"data: {json.dumps(c)}\n".encode() for c in chunks]
+    out = []
+    (lambda s: p.anthropic_stream(p.events(iter(lines)), "m", s) if kind == "claude" else p.responses_stream(p.events(iter(lines)), "m", set(), s))(lambda ev, d: out.append((ev, d)))
+    return out
+half = {"choices": [{"delta": {"content": "I will now"}}]}
+oops = {"error": {"code": 500, "message": "KV cache is full"}}
+cut = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "a", "function": {"name": "Write", "arguments": '{"path": "a.py", "content": "imp'}}]}}]}
+whole = {"choices": [{"delta": {"tool_calls": [{"index": 1, "id": "b", "function": {"name": "Bash", "arguments": '{"command": "ls"}'}}]}}]}
+length = {"choices": [{"delta": {}, "finish_reason": "length"}]}
+for chunks, why in (((half,), "stopped before"), ((half, oops), "KV cache is full")):
+    ev, d = reply("claude", *chunks)[-1]
+    assert ev == "error" and d["type"] == "error" and why in d["error"]["message"], (ev, d)
+    ev, d = reply("codex", *chunks)[-1]
+    assert ev == "response.failed" and d["response"]["status"] == "failed" and why in d["response"]["error"]["message"], (ev, d)
+def broken():
+    yield f"data: {json.dumps(half)}\n".encode()
+    raise ConnectionResetError("engine gone")
+assert list(p.events(broken()))[-1][0] == "error"
+assert next(d for ev, d in reply("claude", cut, length) if ev == "message_delta")["delta"]["stop_reason"] == "max_tokens"
+out = reply("codex", cut, whole, length)
+assert out[-1][0] == "response.incomplete" and out[-1][1]["response"]["incomplete_details"] == {"reason": "max_output_tokens"}, out[-1]
+assert [d["item"]["name"] for ev, d in out if ev == "response.output_item.done"] == ["Bash"]  # Codex runs what it gets: not the cut call
+nr = {"choices": [{"message": {"content": "x", "tool_calls": [{"id": "a", "function": {"name": "Write", "arguments": '{"path": "a'}}]}, "finish_reason": "length"}]}
+assert p.chat_to_anthropic(nr, "m")["stop_reason"] == "max_tokens"
+r = p.chat_to_response(nr, "m", set())
+assert r["status"] == "incomplete" and [i["type"] for i in r["output"]] == ["message"], r
+
 # _pass() swallows client disconnect and still closes the upstream response
 closed = []
 class FakeUp:

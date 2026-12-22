@@ -36,7 +36,6 @@ def test_flags_and_env_merging() -> None:
     assert env["TOOL_TRIM_MAX_CHARS"] == "12000"
     assert env["TOOL_TRIM_MAX_READ_CHARS"] == "20000"
     assert env["TOOL_TRIM_NO_SERENA_NUDGE"] == "1"
-    assert bundle.lock_pi_version() == "1.2.0"
     assert "-lt 100" in bundle.semble_install_command()
 
     env_override = bundle.merge_agent_env({"HARNESS_TRIAL_TIMEOUT_S": "600"}, trial_timeout_s=900)
@@ -126,12 +125,8 @@ def test_mixin_with_mocked_harbor() -> None:
         agent_mod = importlib.import_module("harness_harbor.agent")
         a = agent_mod.LocalAiHarness()
         assert a.name() == "local-ai-harness"
-        # Matching locked Pi version uses fast npm ci lockfile path
-        a._version = bundle.lock_pi_version()
         asyncio.run(a.install(object()))
-        assert any("npm ci --ignore-scripts --no-audit --no-fund" in cmd for cmd, _ in a.agent_calls)
         assert any("semble" in cmd for cmd, _ in a.agent_calls)
-        assert any(p.endswith("/package-lock.json") for p in a.uploaded)
         a.uploaded.clear()
         import tempfile
 
@@ -156,6 +151,9 @@ def test_mixin_with_mocked_harbor() -> None:
 
 
 def test_make_config() -> None:
+    import json
+
+    assert make_config.TESTED_PI == json.loads((ROOT / "config" / "tested-versions.json").read_text())["pi"]
     ns = types.SimpleNamespace(
         tasks_dir="/data/tasks",
         tasks="a,b",

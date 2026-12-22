@@ -83,6 +83,7 @@ gufo_alive(){ kill -0 "$(cat "$S/pid.g1")" 2>/dev/null; }
 echo "== Strata aaaa serving, the tag moved to bbbb: pull, restart on the new digest, acceptance passes"
 STRATA_DRAFTING=dflash2 STRATA_LOOP=on STRATA_VISION=cpu start; check "aaaa is up" 'wait_up'
 check "STRATA_DRAFTING, STRATA_LOOP and STRATA_VISION forward to docker run" 'grep -q -- "-e DRAFTING=dflash2" "$S/last_run_args" && grep -q -- "-e LOOP=on" "$S/last_run_args" && grep -q -- "-e VISION=cpu" "$S/last_run_args"'
+check "Strata's key is not on the docker command line, which any user can read" 'grep -q -- "-e API_KEY " "$S/last_run_args" && ! grep -q "$(cat "$STRATA_DATA/harness-key")" "$S/last_run_args"'
 check "a per-model preset keeps Strata's saved launch from colliding after a model switch" 'grep -q -- "-e PRESET=harness-qwen36-q4" "$S/last_run_args"'
 echo "sha256:bbbb" > "$S/tagref:latest-test"
 runp

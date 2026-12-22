@@ -262,7 +262,7 @@ def _config_menu():
         live, tiny = cache[("live",)]
         ours = [e for e in live if common.PROFILES["engines"][e].get("script")]  # vllm, ollama, lmstudio, your own llama-server: not ours to stop
         if ("pins", eng) not in cache:
-            cache[("pins", eng)] = upkeep.rollback_pins(eng)
+            cache[("pins", eng)] = upkeep.model_pins(eng)
         rb = next(iter(cache[("pins", eng)].values()), None)
         # Seed engine_update from harness-engine-update.json on first draw; refresh slow probes in background so open stays instant.
         check_upd = bool(eng and upd == "1" and upkeep.upgrader(eng))

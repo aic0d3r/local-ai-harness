@@ -12,7 +12,7 @@ Only the container-safe subset of extensions is uploaded to `/tmp/local-ai-harne
 - `extensions/syntax-guard.ts`: immediate single-file syntax check after `edit`/`write` (Python AST, `bash -n`, `gofmt -e`, `node --check`, `bun`, `JSON.parse`).
 - `extensions/image-prune.ts`: stepped sticky batch image pruning (`PI_IMAGE_PRUNE_AT`, default 12, drops older images down to `PI_MAX_HISTORY_IMAGES=4`) so intermediate turns preserve KV prefix cache.
 
-During `install()`, `LocalAiHarness` installs Pi 1.2.0 from `harness_harbor/lock/` via `npm ci --ignore-scripts --no-audit --no-fund` when the requested version matches the lockfile (falling back to Harbor's default `Pi.install()` otherwise), and runs a best-effort install of `semble==0.9.2` + offline model warm when the container has ≥100 source files (`HARNESS_HARBOR_NO_SEMBLE=1` disables this).
+During `install()`, `LocalAiHarness` lets Harbor install Pi (`make_config.py` asks for the version in `config/tested-versions.json`; `--pi-version` overrides it), then runs a best-effort install of `semble==0.9.2` + offline model warm when the container has ≥100 source files (`HARNESS_HARBOR_NO_SEMBLE=1` disables this).
 
 ## Quick local A/B against your local engine
 

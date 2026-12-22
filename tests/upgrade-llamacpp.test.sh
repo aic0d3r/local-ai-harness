@@ -54,6 +54,7 @@ case "$1" in
   stop) alive && { log "stop c1"; kill "$(cat "$S/pid")"; rm -f "$S/pid"; sleep 0.2; }; exit 0 ;;
   run) for a in "$@"; do case "$a" in ghcr.io/*) ref=$a ;; esac; done
        log "run $ref"; echo "$ref" > "$S/c"; echo $$ > "$S/pid"
+       grep -qx "${ref##*@}" "$S/crash" 2>/dev/null && { rm -f "$S/pid"; exit 1; }
        grep -qx "${ref##*@}" "$S/dead" 2>/dev/null && exec sleep 100000
        grep -qx "${ref##*@}" "$S/slow" 2>/dev/null && export FAKE_SLOW=1
        exec python3 "$T/fake.py" "$PORT" ;;
@@ -97,6 +98,10 @@ check "bbbb runs, the pin did not move" '[ "$(serving)" = "$IMG@sha256:bbbb" ] &
 echo "== b13620 never answers: rolled back too"
 release b13620 dddd; echo sha256:dddd > "$S/dead"; runp b13620
 check "exit 1 after the wait, bbbb serving again" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "not answering after 8s" && [ "$(serving)" = "$IMG@sha256:bbbb" ] && up'
+
+echo "== b13625 crashes at start: rolled back at once, not after the wait (scripts/lib-docker.sh wait_engine, every Docker upgrader's)"
+release b13625 abad; echo sha256:abad > "$S/crash"; T0=$SECONDS; LLAMACPP_WAIT_S=60 runp b13625
+check "exit 1 well inside the wait, bbbb serving again" '[ "$RC" = 1 ] && [ $((SECONDS - T0)) -lt 30 ] && echo "$OUT" | grep -q "exited while starting" && [ "$(serving)" = "$IMG@sha256:bbbb" ] && up'
 
 echo "== releases only (no build given): v1.1.0 is in the pinned bbbb, v1.2.0 is not"
 echo v1.1.0 > "$S/release"; echo rev-bbbb > "$S/contains"; printf 'server-vulkan-b13605\nserver-vulkan-b13630\nserver-rocm-b13700\n' > "$S/tags"

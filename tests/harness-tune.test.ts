@@ -57,6 +57,17 @@ test("reset on halogen (262k) restores 202 and the 8192 cap; a 65k day clamps to
 	expect(t.said.at(-1)).toContain("compactAt=49");
 });
 
+test("a settings.json linked from a dotfiles repo stays a link; the file it points to changes", async () => {
+	const t = tune(await ext("osmos", 131072));
+	const real = path.join(agent, "dotfiles-settings.json");
+	fs.renameSync(SETTINGS, real);
+	fs.symlinkSync(real, SETTINGS);
+	await t.run("compactAt", "100");
+	expect(fs.lstatSync(SETTINGS).isSymbolicLink()).toBe(true);
+	expect(JSON.parse(fs.readFileSync(real, "utf8")).compaction.reserveTokens).toBe(31072);
+	fs.rmSync(SETTINGS);
+});
+
 test("set: every key is known, values are bounded, an unknown key is refused", async () => {
 	const t = tune(await ext("osmos", 131072));
 	await t.run("compactAt", "100");

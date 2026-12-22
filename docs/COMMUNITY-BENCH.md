@@ -1,7 +1,7 @@
 # Community benchmark: `./harness bench --share`
 
-The harness is measured on one machine, a Strix Halo. The README lists other hardware once someone with it runs this
-and posts the result. One run takes about 45 seconds. Results: [COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md).
+The harness is measured on one machine, a Strix Halo. Other hardware shows up in
+[COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md) once someone runs this on it and posts the result. One run takes about 45 seconds.
 
 ## Run it
 
@@ -73,7 +73,7 @@ GitHub issue titled `[bench] ...` under your GitHub name, opened with `gh` when 
 prefilled browser page that you submit yourself.
 
 An Action checks the JSON and appends the row to `data/community-bench.jsonl`. It then regenerates
-[COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md) and the README's hardware lines, and closes the issue. It rejects rows with
+[COMMUNITY-RESULTS.md](COMMUNITY-RESULTS.md) and the table in [FACTS.md](FACTS.md), and closes the issue. It rejects rows with
 missing fields, numbers out of range, or a speed that is not the mean of its runs. To withdraw a row, comment `/remove` on
 its issue (you or a maintainer).
 

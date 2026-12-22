@@ -45,6 +45,11 @@ assert stat.S_IMODE(os.stat(p).st_mode) == 0o600 and json.load(open(p)) == {"a":
 open(p + ".tmp", "w").write("{half")
 jsonio.put(p, {"a": 4})
 assert json.load(open(p)) == {"a": 4} and open(p + ".tmp").read() == "{half"  # unique temp names: a stale one is never reused
+# a linked config (a dotfiles repo) stays a link: the file it points to is written
+real = os.path.join(d, "dotfiles.json"); link = os.path.join(d, "settings.json")
+open(real, "w").write("{}"); os.symlink(real, link)
+jsonio.put(link, {"a": 5})
+assert os.path.islink(link) and json.load(open(real)) == {"a": 5}
 # no temp file of ours is ever left behind
 assert sorted(os.listdir(os.path.dirname(p))) == ["models.json", "models.json.tmp"], os.listdir(os.path.dirname(p))
 print("ok")

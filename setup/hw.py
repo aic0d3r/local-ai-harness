@@ -372,6 +372,13 @@ def find_shared_gguf(model, extra_dir="", alt_name="", allow_incomplete=False, e
     return first
 
 
+def _models_root(var):
+    """The folder an engine's launcher keeps its models in: $var, else ~/LLMBench/models when that exists, else ~/models."""
+    home = os.path.expanduser("~")
+    bench = os.path.join(home, "LLMBench", "models")
+    return os.environ.get(var) or (bench if os.path.isdir(bench) else os.path.join(home, "models"))
+
+
 def has_weights(engine, model):
     """True when compatible weights for (engine, model) are already on disk (fast filesystem check, no subprocesses)."""
     if not model:
@@ -420,16 +427,16 @@ def has_weights(engine, model):
         done = glob.glob(os.path.join(glob.escape(common.strata_data_dir()), "Strata-data", "models", f"{fam}*", "*.done"))
         return any(size.lower() in os.path.basename(f).lower() for f in done)
     if engine == "ciru" and model in ("qwen4-q4", "qwen4-crown", "qwen4-ultra"):
-        croot = os.environ.get("CIRU_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))
+        croot = _models_root("CIRU_MODELS")
         pkg, shard = {"qwen4-ultra": ("Qwen4-35B-A3B-CiruHaloUltra", "Qwen4-35B-A3B-CiruHaloUltra"),
                       "qwen4-crown": ("Qwen4-35B-A3B-Ciru-CROWN", "sovereign78-core-00001-of-00002")}.get(model, ("Qwen4-35B-A3B-Ciru-MASTERCLASS", "winner-v5e-core-00001-of-00002"))
         return os.path.isfile(os.path.join(croot, pkg, "parameter", f"{shard}.gguf"))
     if engine == "ciru" and model in ("mistral-5-nano", "mistral-5-nano-crown"):
-        croot = os.environ.get("CIRU_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))
+        croot = _models_root("CIRU_MODELS")
         pkg = "Mistral-5-Nano-95B-A7B-Ciru-CROWN" if model == "mistral-5-nano-crown" else "Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS"
         return os.path.isfile(os.path.join(croot, pkg, "parameter", "nemochonk-mx.safetensors"))
     if engine == "ciru" and model in ("inkling2-mini", "tess-4.5"):
-        croot = os.environ.get("CIRU_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))
+        croot = _models_root("CIRU_MODELS")
         pkg = "Tess-4.5-26B-A3B-CIRU-Halo-Agent-gfx1151" if model == "tess-4.5" else "Inkling-2-Mini-CIRU-Halo-Agent-gfx1151"
         return os.path.isfile(os.path.join(croot, pkg, "model-00001-of-00001.safetensors"))
     if engine == "gufo" and model in ("inkling2-mini", "deepseek-1214-gufo", "deepseek-1214-gufo-q2", "deepseek-1214-gufo-q4", "mistral-5-nano", "qwen4-q8"):
@@ -438,16 +445,13 @@ def has_weights(engine, model):
                "deepseek-1214-gufo-q4": "*deepseek41-q4*", "mistral-5-nano": "*nemochonk*", "qwen4-q8": "*qwen4*q8*"}[model]
         return os.path.isdir(groot) and bool(glob.glob(os.path.join(glob.escape(groot), "**", pat), recursive=True))
     if engine == "kyojin" and model in ("glm-5.3-flash", "flash-next", "mimo-v2.6-flash"):
-        kbase = os.environ.get("KYOJIN_MODELS") or (os.path.join(home, "LLMBench", "models") if os.path.isdir(os.path.join(home, "LLMBench", "models")) else os.path.join(home, "models"))
+        kbase = _models_root("KYOJIN_MODELS")
         sub = {"flash-next": "qwen38-flash-next-exl3", "mimo-v2.6-flash": "mimo-v2.6-flash"}.get(model, "glm-5.3-flash")
         kdir = os.environ.get("KYOJIN_MODEL_DIR") or os.path.join(kbase, sub)
         return os.path.isfile(os.path.join(kdir, "config.json")) and os.path.isfile(os.path.join(kdir, "model.safetensors.index.json"))
     if engine == "osmos":
         pack = cat.get(model, {}).get("osmos") or ("osmos-evo" if model == "deepseek" else "")
-        odir = os.environ.get("OSMOS_MODELS") or os.path.join(home, "LLMBench", "models")
-        if not os.environ.get("OSMOS_MODELS") and not os.path.isdir(odir):
-            odir = os.path.join(home, "models")
-        return bool(pack and os.path.isfile(os.path.join(odir, pack, "osmos.json")))
+        return bool(pack and os.path.isfile(os.path.join(_models_root("OSMOS_MODELS"), pack, "osmos.json")))
     return False
 
 
@@ -614,7 +618,7 @@ def model_rows(ids, engine, cur, name=None, groups=None):
         ms = groups.get(m, [m])
         if ms and all(has_weights(engine, x) for x in ms):
             if engine == "ciru" and len(ms) == 1 and ms[0].startswith("qwen4"):
-                croot = os.environ.get("CIRU_MODELS") or (os.path.join(os.path.expanduser("~"), "LLMBench", "models") if os.path.isdir(os.path.join(os.path.expanduser("~"), "LLMBench", "models")) else os.path.join(os.path.expanduser("~"), "models"))
+                croot = _models_root("CIRU_MODELS")
                 pkg = {"qwen4-ultra": "Qwen4-35B-A3B-CiruHaloUltra", "qwen4-crown": "Qwen4-35B-A3B-Ciru-CROWN"}.get(ms[0], "Qwen4-35B-A3B-Ciru-MASTERCLASS")
                 try:
                     mv = re.search(r"^# .*\b(v\d+(?:\.\d+)+)\b", open(os.path.join(croot, pkg, "README.md")).read(2048), re.M)
@@ -876,10 +880,14 @@ def engine_at(port):
     """Which of the SHARED engines answers on port, None for a server that is none of them. What the server calls itself decides
     (owned_by, /health's service), then the image of the container on the port; fields like max_context are the last resort,
     because engines copy them from each other. One answer per port, so two engines can never both claim it."""
-    said = ""
+    said, lists = "", False  # lists: /v1/models names a model, so this is a model server at all
     for path, pick in (("/v1/models", lambda d: next((m["owned_by"] for m in d["data"] if m.get("owned_by")), "")), ("/health", lambda d: d.get("service"))):
+        if said:
+            break
         try:
-            said = said or str(pick(json.load(common.http(f"http://127.0.0.1:{port}{path}"))) or "").lower()
+            d = json.load(common.http(f"http://127.0.0.1:{port}{path}"))
+            lists = lists or path == "/v1/models" and bool(d["data"][0]["id"])
+            said = str(pick(d) or "").lower()
         except (OSError, ValueError, LookupError, AttributeError, TypeError):
             pass
     if said == "llamacpp":  # every llama.cpp build says so: ours is the one in our container
@@ -889,7 +897,8 @@ def engine_at(port):
     ours = next((e for e in SHARED if common.PROFILES["engines"][e]["port"] == port and engine_containers(e)), None)
     if ours or maya_at(port):
         return ours or "maya"
-    return None if said else "strata"  # Strata before 0.2 gives no name; a server with a name we do not know is not ours to stop
+    # Strata before 0.2 gives no name; a server with a name we do not know, or a web page on the port, is not ours to stop
+    return "strata" if lists and not said else None
 
 
 def identify(name, port):

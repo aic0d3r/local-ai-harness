@@ -86,8 +86,8 @@ versions and unused weights.
 
 Use pi directly, drive Claude Code, Codex CLI, OpenCode, or Aider over `./harness serve`, or connect from desktop and
 phone via [Paseo](https://github.com/getpaseo/paseo). After an agent reads outside web or MCP content, `taint-gate`
-requires explicit approval before risky shell or network actions, letting you run abliterated weights with a check on
-side effects.
+runs risky shell commands in a sandbox with no network or write access, and refuses edits to credentials and startup
+files. It prompts you only when `bwrap` is missing. Set it to `ask` in `./harness config` to approve each call yourself.
 
 ### How it compares to Ollama, LM Studio, llama-swap, and Harbor
 
@@ -166,7 +166,7 @@ Windows was tested on a VM against a stub engine. Native launchers for Windows a
 ```
 
 For security testing or blunt copy, flip a switch in `./harness config` to load abliterated weights for Flash-Next,
-Qwen3.8-27B, Qwen4-35B-A3B (halogen, gufo, strix-llama.cpp), DeepSeek-V4.1-Flash, or Inkling 2 Mini (CIRU, osmos); `taint-gate` still asks before risky commands
+Qwen3.8-27B, Qwen4-35B-A3B (halogen, gufo, strix-llama.cpp), DeepSeek-V4.1-Flash, or Inkling 2 Mini (CIRU, osmos); `taint-gate` still sandboxes risky commands
 ([details](docs/ENGINES.md#abliterated-models)).
 
 For desktop and phone access, [Paseo](https://github.com/getpaseo/paseo) runs pi across desktop, iOS, Android, and web
@@ -213,11 +213,8 @@ On Strix Halo, setup asks which model you want and picks its fastest engine. Lea
 Terminal-Bench v2.1 and knowledge tests; see [CIRU notes](docs/ENGINES.md#ciru-inkling-2-mini-and-qwen4-35b-a3b) for measured speeds and
 quantization details.
 
-<!-- community-bench:start -->
-Community-reported, not verified here ([all results](docs/COMMUNITY-RESULTS.md); `./harness bench --share` adds yours):
-
-- Strix Halo, 128 GB unified: 174.4 t/s decode on code, halogen v0.23.8 · halogen-qwen4-35b-a3b (n=1)
-<!-- community-bench:end -->
+[docs/COMMUNITY-RESULTS.md](docs/COMMUNITY-RESULTS.md) lists speeds other people measured on their own hardware; we
+don't verify them. `./harness bench --share` adds yours.
 
 Measured and reported models on Strix Halo 128 GB ([all benchmarks](docs/BENCHMARKS.md#engines-on-strix-halo)):
 
