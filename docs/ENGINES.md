@@ -310,6 +310,12 @@ bandwidth-weighted multi-GPU pipeline splitting (`--devices 0,1` / `auto`, `OSMO
 Libosmos v0.35.1 hardens the `FQ4` `W4A8` WMMA (`kernels/fq4.hip`) and `attn_df16` split-K merge
 (`kernels/attn_core_draft_g16.h`) kernels with uniform-wave WMMA loops, 16-byte aligned LDS, double-buffered `sXs`, and
 full-wave `merge_wave_g` (0-ULP bit-exact with v0.35.0, 0 spills, lower VGPR pressure; no CLI, pack, or layout changes).
+Libosmos v0.35.2 is a full-engine, serving-layer, and OpenAI API hardening and code-collapse pass across all 8 model
+families (0-ULP bit-exact with v0.35.1, 0 spills across 3,718 HIP kernels, 0 leaked GPU bytes, 0 ASan/LSan/UBSan/TSan
+findings; no pack, model, or installer layout changes). It adds SRPT prefill scheduling, opt-in shared-prefix slot
+checkpointing for coding agents and compacted chats (`--slot-shared` / `osmos.json` `"slots": {"shared": true}`,
+toggled via `OSMOS_SLOT_SHARED=1|0`), and stricter `osmos-api` config validation (rejecting `kv_q8` + `kv_q4` together;
+`OSMOS_KV_Q4=1` strips `kv_q8` in `server/osmos-budget.py`).
 
 For **Meta Muse-Glimmer-1.5-30B** (libosmos v0.33.0+, `muse-glimmer` architecture, `muse-glimmer-1.5` pack, Apache 2.0),
 libosmos pins Meta's official GGUFs directly by SHA-256 (`15.7 GB` INT4-QAT `Q4_K` trunk repacked in-place to tiled `FQ4`

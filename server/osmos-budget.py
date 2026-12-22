@@ -102,6 +102,16 @@ def cpu_threads_override():
     return int(raw) if raw.isdigit() and 0 <= int(raw) <= 64 else None
 
 
+def slot_shared_override():
+    """opt-in shared-prefix slot checkpointing (libosmos v0.35.2+): OSMOS_SLOT_SHARED=1|on|true|yes -> True, 0|off|false|no -> False, else None."""
+    raw = os.environ.get("OSMOS_SLOT_SHARED", "").strip().lower()
+    if raw in ("1", "on", "true", "yes"):
+        return True
+    if raw in ("0", "off", "false", "no"):
+        return False
+    return None
+
+
 def room(cfg):
     """What a sizing can fill, measured the way fit_room bounds it: GPU memory free, or RAM available past the kept."""
     gpu = 0
@@ -186,6 +196,7 @@ def pick(cfg_path, osmos_dir):
     kvq4 = kv_q4_override()
     if kvq4 is True:
         run["kv_q4"] = True
+        run.pop("kv_q8", None)     # libosmos v0.35.2+: osmos-api refuses kv_q8 + kv_q4 together
     elif kvq4 is False:
         run.pop("kv_q4", None)
     dev = devices_override()
@@ -197,6 +208,17 @@ def pick(cfg_path, osmos_dir):
             run["cpu_threads"] = ct
         else:
             run.pop("cpu_threads", None)
+    ss = slot_shared_override()
+    if ss is True:
+        slots = dict(run["slots"]) if isinstance(run.get("slots"), dict) else {}
+        slots["shared"] = True
+        run["slots"] = slots
+    elif ss is False and isinstance(run.get("slots"), dict) and "shared" in run["slots"]:
+        slots = {k: v for k, v in run["slots"].items() if k != "shared"}
+        if slots:
+            run["slots"] = slots
+        else:
+            run.pop("slots", None)
     why = None
     # libosmos v0.34.0+: --int4 (full, not "dense") takes all routed experts as W4H32 or refuses, skipping auto-sizing
     if not (mode() == "auto" or cfg.get("budget_gib") or cfg.get("drafted_budget_gib") or run.get("int4") is True):  # else sizing asked for, or the user's budget
@@ -269,6 +291,7 @@ if __name__ == "__main__":
         old_kvq4 = os.environ.pop("OSMOS_KV_Q4", None)
         old_dev = os.environ.pop("OSMOS_DEVICES", None)
         old_ct = os.environ.pop("OSMOS_CPU_THREADS", None)
+        old_ss = os.environ.pop("OSMOS_SLOT_SHARED", None)
         try:
             assert fill_default() == 14  # sidecar never asked: it may wake (~6 GiB over the 8 GiB desktop reserve)
             open(SIDECAR, "w").write("0")
@@ -311,8 +334,8 @@ if __name__ == "__main__":
             assert p_i4off == RUN and "int4" not in json.load(open(p_i4off))
             os.environ.pop("OSMOS_INT4", None)
             assert pick(c, d) == (c, None)  # int4: true in osmos.json skips sizing message too
-            # libosmos v0.35.0+: OSMOS_KV_Q4, OSMOS_DEVICES, OSMOS_CPU_THREADS
-            json.dump({"model": "m", "fill_gib": 6, "parallel": 2, "kv_q4": True, "cpu_threads": 16}, open(c, "w"))
+            # libosmos v0.35.0+: OSMOS_KV_Q4, OSMOS_DEVICES, OSMOS_CPU_THREADS; v0.35.2+: kv_q8+kv_q4 conflict, OSMOS_SLOT_SHARED
+            json.dump({"model": "m", "fill_gib": 6, "parallel": 2, "kv_q4": True, "kv_q8": True, "cpu_threads": 16}, open(c, "w"))
             os.environ["OSMOS_KV_Q4"] = "0"
             os.environ["OSMOS_DEVICES"] = "0,1"
             os.environ["OSMOS_CPU_THREADS"] = "0"
@@ -321,9 +344,18 @@ if __name__ == "__main__":
             assert p_v35 == RUN and "kv_q4" not in r_v35 and r_v35.get("devices") == "0,1" and "cpu_threads" not in r_v35
             os.environ["OSMOS_KV_Q4"] = "1"
             os.environ["OSMOS_CPU_THREADS"] = "24"
+            os.environ["OSMOS_SLOT_SHARED"] = "1"
             r_v35b = json.load(open(pick(c, d)[0]))
-            assert r_v35b.get("kv_q4") is True and r_v35b.get("cpu_threads") == 24
-            for k_env in ("OSMOS_KV_Q4", "OSMOS_DEVICES", "OSMOS_CPU_THREADS"):
+            assert r_v35b.get("kv_q4") is True and "kv_q8" not in r_v35b and r_v35b.get("cpu_threads") == 24
+            assert r_v35b.get("slots") == {"shared": True}
+            json.dump({"model": "m", "fill_gib": 6, "parallel": 2, "slots": {"cap": 8, "shared": True}}, open(c, "w"))
+            os.environ["OSMOS_SLOT_SHARED"] = "0"
+            r_v35c = json.load(open(pick(c, d)[0]))
+            assert r_v35c.get("slots") == {"cap": 8}
+            json.dump({"model": "m", "fill_gib": 6, "parallel": 2, "slots": {"shared": True}}, open(c, "w"))
+            r_v35d = json.load(open(pick(c, d)[0]))
+            assert "slots" not in r_v35d
+            for k_env in ("OSMOS_KV_Q4", "OSMOS_DEVICES", "OSMOS_CPU_THREADS", "OSMOS_SLOT_SHARED"):
                 os.environ.pop(k_env, None)
         finally:
             if old_par is not None:
@@ -338,4 +370,6 @@ if __name__ == "__main__":
                 os.environ["OSMOS_DEVICES"] = old_dev
             if old_ct is not None:
                 os.environ["OSMOS_CPU_THREADS"] = old_ct
+            if old_ss is not None:
+                os.environ["OSMOS_SLOT_SHARED"] = old_ss
         print("ok")
