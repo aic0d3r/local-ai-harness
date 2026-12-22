@@ -867,19 +867,32 @@ def maya_at(port):
         return False
 
 
-def identify(name, port):
-    """Several engines share :8080 (strata / maya / strix-llama.cpp / llama.cpp / gufo): tell them apart by what answers."""
-    if name in ("llamacpp", "llama-server", "gufo"):  # llama.cpp tags its models owned_by=llamacpp, gufo owned_by=gufo; Strata also serves /props, so that is no tell
+SHARED = ("strata", "maya", "gufo", "llamacpp", "llama-server")  # the engines on :8080
+
+
+def engine_at(port):
+    """Which of the SHARED engines answers on port, None for a server that is none of them. What the server calls itself decides
+    (owned_by, /health's service), then the image of the container on the port; fields like max_context are the last resort,
+    because engines copy them from each other. One answer per port, so two engines can never both claim it."""
+    said = ""
+    for path, pick in (("/v1/models", lambda d: next((m["owned_by"] for m in d["data"] if m.get("owned_by")), "")), ("/health", lambda d: d.get("service"))):
         try:
-            owner = any(m.get("owned_by") == ("gufo" if name == "gufo" else "llamacpp") for m in json.load(common.http(f"http://127.0.0.1:{port}/v1/models"))["data"])
-        except (OSError, ValueError, LookupError):
-            return False
-        return owner if name == "gufo" or not owner else strix_container(port) == (name == "llamacpp")
-    if name == "maya":
-        return maya_at(port)
-    if name == "strata":
-        return not identify("llamacpp", port) and not identify("llama-server", port) and not identify("gufo", port) and not identify("maya", port)
-    return True
+            said = said or str(pick(json.load(common.http(f"http://127.0.0.1:{port}{path}"))) or "").lower()
+        except (OSError, ValueError, LookupError, AttributeError, TypeError):
+            pass
+    if said == "llamacpp":  # every llama.cpp build says so: ours is the one in our container
+        return "llamacpp" if strix_container(port) else "llama-server"
+    if said in SHARED:
+        return said
+    ours = next((e for e in SHARED if common.PROFILES["engines"][e]["port"] == port and engine_containers(e)), None)
+    if ours or maya_at(port):
+        return ours or "maya"
+    return None if said else "strata"  # Strata before 0.2 gives no name; a server with a name we do not know is not ours to stop
+
+
+def identify(name, port):
+    """True when the server on port is engine name; an engine with a port of its own is taken at its word."""
+    return name not in SHARED or engine_at(port) == name
 
 
 def running_engines():

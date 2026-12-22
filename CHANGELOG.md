@@ -7,6 +7,8 @@
 
 ### Fixed
 - A running Strata v0.2.37 was taken for Maya, so `./harness use` tried to stop Maya and failed with "a container that is not maya's holds :8080". Strata's `/health` now sends `max_context` as Maya's does; the harness and `scripts/upgrade-maya.sh` also read the `service` name.
+- The engines that share `:8080` are told apart by the name the server gives, then by its container image, and by reply fields last. A server with a name the harness does not know is no longer taken for Strata, so it is never stopped as one.
+- A failed switch said an engine "was stopped for it" even when stopping it was the step that failed.
 
 ## 2.24.1 - 2026-12-22
 

@@ -50,6 +50,8 @@ assert not any("404" in t.replace(url, "") for _, t in r), r  # the random port 
 OWNER["v"] = "gufo"
 r = d.check(url)
 assert r[0][0] == "warn" and "gufo answers" in r[0][1] and len(r) == 1, r  # no model-id complaint about another engine's list
+OWNER["v"] = "strata"  # Strata 0.2.37 names itself
+assert d.check(url)[0][0] == "ok"
 s.shutdown()
 r = d.check(url)  # down: warns, no crash
 assert r[0][0] == "warn" and "nothing answers" in r[0][1], r

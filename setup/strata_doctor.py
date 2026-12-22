@@ -78,7 +78,8 @@ def check(url):
     try:
         data = served(url)
         ids = [m["id"] for m in data]
-        other = next((m["owned_by"] for m in data if m.get("owned_by") in ("gufo", "llamacpp")), None)
+        other = next((m["owned_by"] for m in data if m.get("owned_by") not in (None, "", "strata")), None) or \
+            ("maya" if any(i.startswith("maya-") for i in ids) else None)  # Maya sends no owned_by
         out.append(("warn", f"{other} answers on {url}, not Strata (they share :8080; one at a time)") if other else ("ok", f"Strata answers on {url}: {', '.join(ids) or 'no model'}"))
         if other:
             ids = []  # the model-id comparison below is only about Strata

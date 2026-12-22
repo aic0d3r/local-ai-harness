@@ -735,6 +735,13 @@ def prepare_start(plan, running, say=lambda key: None):
                                 **with_env(**extra_env)))
 
 
+def stopped_note(stop):
+    """' X was stopped for it: ...' for the engines of a failed plan that really are down; the stop itself may be what failed."""
+    up = {x["engine"] for x in _hw.running_engines()}
+    down = [common.ename(e) for e in stop or [] if e not in up]
+    return f" {', '.join(down)} was stopped for it: ./start.sh brings the saved engine back." if down else ""
+
+
 def start_engine(engine, running, plan=None, wait_s=900):
     """Start an engine we ship a launcher for (halogen, gufo, osmos); asks first unless given a plan. -> True once it answers."""
     plan = plan or plan_start(engine, running)
@@ -1559,7 +1566,7 @@ def cmd_setup(a):
     stopped = plan and plan.get("stop")
     if plan and not prepare_start(plan, {x["engine"]: x for x in d["engines"]}, say):
         tracker.fail()
-        sys.exit(f"\n! a step before starting {common.ename(eng)} failed (output above); nothing was started." + (f" {', '.join(map(common.ename, stopped))} was stopped for it: ./start.sh brings the saved engine back." if stopped else "")
+        sys.exit(f"\n! a step before starting {common.ename(eng)} failed (output above); nothing was started." + stopped_note(stopped)
                  + " Re-run ./setup.sh to resume: downloads continue where they stopped.")
     if upgrade and not (osmos_upgrade_first or strata_upgrade_in_install):  # a gufo upgrade needs halogen already stopped; the upgraders start/restart the server themselves
         say("upgrade") if steps else print(f"\n== upgrading {common.ename(eng)} ==")
@@ -1617,7 +1624,7 @@ def cmd_use(a):
             if not prepare_start(plan, {x["engine"]: x for x in d["engines"]}, say):
                 tracker.fail()
                 sys.exit(f"\n! a step before starting {common.ename(eng)} failed (output above); nothing was started."
-                         + (f" {', '.join(map(common.ename, stopped))} was stopped for it: ./start.sh brings the saved engine back." if stopped else "")
+                         + stopped_note(stopped)
                          + f" Re-run ./harness use {a.target} to resume: downloads continue where they stopped.")
             say("start")
             eng, mod = bring_up(d, eng, plan, True, want_mod)

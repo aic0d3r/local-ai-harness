@@ -192,6 +192,10 @@ try:
 finally:
     builtins.open = real_open
 assert m["ram_total"] == 0 and not m["gpu"] and h.fmt_free(m) == "n/a" and h.fmt_free(h.mem_pools()) != "n/a", m
+# a failed plan names only the engines that really went down: the failed step can be the stop itself
+real_up, h._hw.running_engines = h._hw.running_engines, lambda: [{"engine": "maya"}]
+assert h.stopped_note(["maya"]) == h.stopped_note(None) == "" and h.stopped_note(["maya", "gufo"]).startswith(" gufo was stopped")
+h._hw.running_engines = real_up
 # a real gufo (owned_by=gufo) is detected as gufo, not strata, and its context_length is read
 GUFO = True
 assert [e["engine"] for e in h.detect()["engines"] if e["port"] == srv.server_port] == ["gufo"]
@@ -1035,11 +1039,12 @@ h.bring_up = lambda d, e, p, y: calls.append(f"start plan={p is not None}") or (
 h.finish = lambda e, m, no_tune, launch=False, share=False: calls.append(f"probe={not no_tune}")
 real_cap, h.capacity = h.capacity, lambda: {"gpu_name": "t", "vram_gb": 0, "fast_gb": 8, "disk_free_gb": 500}  # keeps lspci out of the recorded calls
 real_run, h.subprocess.run = h.subprocess.run, lambda *a, **k: calls.append("upgrade" if a[0][0] == "bash" else " ".join(a[0][:3])) or types.SimpleNamespace(returncode=0)
+real_ec, h.engine_containers = h.engine_containers, lambda e: []  # detection asks docker about the mock: not a recorded call
 real_home, os.environ["HOME"] = os.environ["HOME"], tempfile.mkdtemp()  # the pull log goes to ~/.cache: keep it off the real one
 h.cmd_setup(argparse.Namespace(yes=False, verbose=False, reconfigure=False, no_tune=False))
 os.environ["HOME"] = real_home
 h.subprocess.run, h.subprocess.Popen = real_run, real_popen
-h.capacity = real_cap
+h.capacity, h.engine_containers = real_cap, real_ec
 for n, f in saved.items(): setattr(h, n, f)
 # the gufo image is pulled in the background from the start (before install and downloads), not by the upgrade after them
 assert calls == ["restart_offer", "agent", "update_offer", "plan_start ask=False", "docker pull ghcr.io/gufo-org/toolboxes/gufo-runtime:2",

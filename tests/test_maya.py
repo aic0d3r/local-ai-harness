@@ -108,7 +108,7 @@ assert subprocess.run(["python3", os.path.join(ROOT, "setup/harness.py"), "model
 
 # detection on a shared :8080: Maya's /health max_context tells it from gufo/llama.cpp; Strata 0.2.37+ sends it too, with its service name
 class Mock(http.server.BaseHTTPRequestHandler):
-    strata = False
+    strata, reply = False, None  # reply: (/health, model entry) of another server
     def log_message(self, *a): pass
     def do_GET(self):
         o = {"status": "ok", "max_context": 131072, "version": "1.2.35"} if self.path == "/health" else \
@@ -117,6 +117,8 @@ class Mock(http.server.BaseHTTPRequestHandler):
         if self.strata:
             o = {"status": "ok", "max_context": 131072, "model": "nemochonk-compact", "service": "strata"} if self.path == "/health" else \
                 {"data": [{"id": "nemochonk-compact"}]}
+        if self.reply:
+            o = self.reply[0] if self.path == "/health" else {"data": [{"id": "m", **self.reply[1]}]}
         b = json.dumps(o).encode(); self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Mock)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -130,6 +132,23 @@ try:
     assert h.server_ctx(port) == 131072 and h.server_input(port) == ["text", "image"]
     Mock.strata = True
     assert not h._hw.maya_at(port) and h._hw.identify("strata", port) and not h._hw.identify("maya", port)
+    # every engine on the port: its name wins over fields it shares with another, and exactly one engine (or none) claims it
+    real_tool, image = h.common.tool, ""
+    h.common.tool = lambda *a, **k: types.SimpleNamespace(returncode=0, stdout=("c1\n" if a[1] == "ps" and any(x.startswith("publish=") for x in a) and image else
+                                                                             "c1\n" if a[1] == "ps" and "strix-llama" in image else image if a[1] == "inspect" else ""))
+    try:
+        mc = {"status": "ok", "max_context": 4096, "model_label": "x"}  # Maya's markers, on everybody
+        for want, health, model, image in (
+                ("strata", mc, {"owned_by": "strata"}, ""), ("gufo", mc, {"owned_by": "gufo"}, ""), ("llama-server", mc, {"owned_by": "llamacpp"}, ""),
+                ("llamacpp", mc, {"owned_by": "llamacpp"}, "ghcr.io/halo-box/strix-llama.cpp:x"), ("maya", mc, {}, ""),
+                ("maya", {"service": "maya"}, {}, ""), ("strata", {**mc, "service": "strata"}, {}, ""),
+                ("gufo", mc, {}, "ghcr.io/gufo-org/toolboxes/gufo-runtime:x"), ("strata", mc, {}, "ghcr.io/niko1221/strata:x"),
+                ("strata", {"ok": 1}, {}, ""), (None, {"ok": 1}, {"owned_by": "vllm"}, ""), (None, {"ok": 1}, {"owned_by": "somebody"}, "")):
+            Mock.reply = (health, model)
+            got = [e for e in h._hw.SHARED if h._hw.identify(e, port)]
+            assert got == ([want] if want else []), (want, got, health, model, image)
+    finally:
+        h.common.tool = real_tool
 finally:
     for e, p in saved.items(): h.PROFILES["engines"][e]["port"] = p
     srv.shutdown()
