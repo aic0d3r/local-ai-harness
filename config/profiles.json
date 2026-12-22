@@ -540,6 +540,12 @@
           "min_ram_gb": 32,
           "reported": true,
           "why": "~106.0 t/s greedy / 90.4 t/s sampled session decode (167.1 t/s at S=8, 98.0% GSM8K, 92.1% HumanEval) and 613 / 413 / 329 t/s prefill (4K / 128K / 256K) in 23.1 GiB all-resident at 1M ctx (FQ4 W4A8 trunk + DFlash-2 B=16, Q4_1 global KV), muse-glimmer-1.5 (libosmos v0.34.1+, Strix Halo 128 GB; reported, not measured here)"
+        },
+        {
+          "engine": "strata",
+          "min_ram_gb": 16,
+          "reported": true,
+          "why": "Strata 0.2.38+ (--family glimmer, GSQ-RCO IQ3_S 12.52 GiB / IQ2_XS 10.23 GiB / Unsloth UD-Q4_K_XL 14.61 GiB, DFlash-2 + ViT-G/14 vision, 128K default / 1M max ctx; reported 55 / 35 t/s chat and 108-193 t/s code edits on Strix Halo, 180-210 t/s chat on RTX 5090, 137-191 t/s on RTX 4090; reported, not measured here)"
         }
       ]
     },
@@ -1634,19 +1640,76 @@
       "min_ram_gb": 64
     },
     "muse-glimmer-1.5": {
-      "label": "Muse-Glimmer-1.5-30B (Meta dense 30B INT4-QAT, Apache 2.0, 1M ctx, DFlash-2 B=16, ViT-G/14 --vision; osmos 0.33.0+: muse-glimmer-1.5, 17.6 GB + optional 1.7 GB vision, 23.1 GiB all-resident at 1M ctx on v0.34.1+, ~106.0 t/s greedy / 90.4 t/s sampled session, 167.1 t/s S=8, 98.0% GSM8K)",
+      "label": "Muse-Glimmer-1.5-30B (Meta dense 30B, Apache 2.0, 1M ctx, DFlash-2, ViT-G/14 vision; osmos 0.33.0+: muse-glimmer-1.5, 17.6 GB + optional 1.7 GB vision, 23.1 GiB all-resident at 1M ctx on v0.34.1+, ~106.0 t/s greedy / 90.4 t/s sampled session, 167.1 t/s S=8, 98.0% GSM8K; Strata 0.2.38+: GSQ-RCO-IQ3_S 12.52 GiB + DFlash-2 1.53 GiB + vision 1.91 GiB, 128K-1M ctx)",
       "tags": {
-        "osmos": "30B dense, 1M, DFlash2"
+        "osmos": "30B dense, 1M, DFlash2",
+        "strata": "vision, 1M"
       },
       "engines": [
-        "osmos"
+        "osmos",
+        "strata"
+      ],
+      "served": [
+        "muse-glimmer",
+        "glimmer-gsq-rco-iq3_s"
       ],
       "osmos": "muse-glimmer-1.5",
       "osmos_min": "0.33.0",
       "osmos_gb": 18,
+      "strata": [
+        "glimmer",
+        "GSQ-RCO-IQ3_S"
+      ],
+      "strata_min": "0.2.38",
+      "strata_gb": 16,
+      "strata_label": "Muse-Glimmer-1.5-30B, IQ3_S",
+      "run": "run-glimmer-gsq-rco-iq3_s.sh",
+      "ram_gb": 16,
       "ctx": 1048576,
       "download_gb": 18,
-      "min_ram_gb": 32
+      "min_ram_gb": 16
+    },
+    "muse-glimmer-1.5-iq2_xs": {
+      "label": "Muse-Glimmer-1.5-30B, IQ2_XS (ISTA-DASLab GSQ-RCO 2.50 bpw, 10.23 GiB + DFlash-2 + vision, fits 11-12 GB GPUs, 128K-1M ctx; Strata 0.2.38+)",
+      "tags": {
+        "strata": "12 GB GPU"
+      },
+      "engines": [
+        "strata"
+      ],
+      "served": [
+        "glimmer-gsq-rco-iq2_xs"
+      ],
+      "strata": [
+        "glimmer",
+        "GSQ-RCO-IQ2_XS"
+      ],
+      "strata_min": "0.2.38",
+      "run": "run-glimmer-gsq-rco-iq2_xs.sh",
+      "ctx": 1048576,
+      "ram_gb": 16,
+      "download_gb": 14
+    },
+    "muse-glimmer-1.5-q4": {
+      "label": "Muse-Glimmer-1.5-30B, UD-Q4_K_XL (Unsloth 4-bit dynamic quant, 14.61 GiB + DFlash-2 + vision, 20-24 GB+ GPUs, 128K-1M ctx; Strata 0.2.38+)",
+      "tags": {
+        "strata": "4-bit"
+      },
+      "engines": [
+        "strata"
+      ],
+      "served": [
+        "glimmer-ud-q4_k_xl"
+      ],
+      "strata": [
+        "glimmer",
+        "UD-Q4_K_XL"
+      ],
+      "strata_min": "0.2.38",
+      "run": "run-glimmer-ud-q4_k_xl.sh",
+      "ctx": 1048576,
+      "ram_gb": 24,
+      "download_gb": 18
     },
     "minimax-m3.1-flash": {
       "label": "MiniMax-M3.1-Flash (428B MoE; Maya-XS 93 GB, ~128 GB memory, 1M ctx, vision)",
@@ -2077,7 +2140,7 @@
       }
     },
     "muse-glimmer": {
-      "match": "muse-glimmer",
+      "match": "muse-glimmer|^glimmer-",
       "reasoning": true,
       "compat": {
         "thinkingFormat": "openai"

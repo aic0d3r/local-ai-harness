@@ -17,7 +17,7 @@ llama.cpp).
 | **halogen** (recommended) | NPU+GPU engine, Qwen3.8-Flash-Next (125B), Qwen4-35B-A3B, Qwen3.8-27B, plus Flint 1.1 and Inkling 2 Mini previews, no network needed to run | just works, **262k ctx** x 4 slots |
 | **strix-llama.cpp (halo-box fork, Vulkan)** | Docker image via `server/start-qwen36.sh` (nothing to build), release zips or source; full control, MTP/DFlash2 spec decode, vision, local GGUFs, no network needed to run, **262k ctx** max | Qwen3.6-35B-A3B (85 t/s with MTP), Qwen3.8-27B, tuning: see [the llama.cpp path](LLAMACPP.md) |
 | **gufo** | open engine, Flash-Next, Qwen4-35B-A3B (Q4/Q8), Qwen3.8-27B, Inkling 2 Mini, Mistral 5 Nano, and DeepSeek-V4.1-Flash-1214 (streamed), vision | open-source Flash-Next, the **27B**, streamed DeepSeek-1214 |
-| **Strata** | Docker image or source, ISTA and `.strata` packs; NVIDIA and AMD desktop GPUs too | open source, smaller boxes, Inkling 2 Mini, Qwen4, Mistral 5 Nano, Ling 3.2 Air |
+| **Strata** | Docker image or source, ISTA and `.strata` packs; NVIDIA and AMD desktop GPUs too | open source, smaller boxes, Inkling 2 Mini, Qwen4, Mistral 5 Nano, Muse-Glimmer-1.5, Ling 3.2 Air |
 | **Maya** | source checkout + its own setup, OpenAI/Anthropic APIs on :8080; NVIDIA and AMD desktop GPUs, multi-GPU, Intel Arc | big models on desktop cards: GLM-5.3, GLM-5.3-Flash, DeepSeek-V4.1-Flash-1214, MiniMax-M3.1-Flash, Hy4-Flash, Ling 3.2 Air, Inkling 2 Small ([below](#maya-big-models-on-nvidia-and-amd-desktop-gpus)) |
 | **osmos** (libosmos) | streams experts from the SSD | DeepSeek-V4.1-Flash-1214, Mistral 5 Nano/Flash, Muse-Glimmer-1.5, Qwen4 (Q4/FP8/GSQ/osmos35b), Inkling 2 Mini/Small, MiniCPM5 at up to **1M ctx** |
 | **CIRU** | vLLM 0.34 ROCm + CIRU's native gfx1151 HIP kernels + Inco AI's DFlash 2 drafter for Inkling 2 Mini; `hrx-loom` for Qwen4-35B-A3B and Mistral 5 Nano; Strix Halo only | the fastest **Inkling 2 Mini** (1M ctx), **Qwen4-35B-A3B** (262K ctx), and **Mistral 5 Nano** (1M ctx), vision ([below](#ciru-inkling-2-mini-and-qwen4-35b-a3b)) |
@@ -29,7 +29,7 @@ Flash-Next: halogen (NPU + 110 GB RAM) > gufo > Strata > Maya > Kyojin (`Qwen3.8
 Hy4-Flash: Strata (`SQ-64`/`SQ-96`/`SQ-128`) > Maya (osmos retired `hy4-flash` in v0.34.3; Kyojin's Hy4-flash path is source-only and not in its Docker image); GLM-5.3-Flash: Kyojin (110 GB RAM, reported) > Maya; GLM-5.3 (744B): Maya (192 GB+);
 Mistral 5 Nano: osmos (`nemochonk-nano`) > CIRU (`MASTERCLASS`/`CROWN`, `hrx-loom`) > gufo (`nemochonk-nano-95b-a7b-q4`, MTP) > Maya > Strata (`Ultra`/`Compact`); Mistral 5 Flash: osmos (64 GB+ RAM, `nemochonk-flash`, 422B streamed, 1M ctx, reported);
 Ling-3.2-air: Strata (`SQ-96`, 80.88 GiB) > Maya (`Maya-S/M/L`); MiMo-V2.6-Flash: Kyojin (`MiMo-V2.6-Flash-MOPD-EXL3-Yamz`, 110 GB RAM); MiniCPM5-15B-A2.5B: osmos (`minicpm5`, 512K ctx);
-Muse-Glimmer-1.5-30B: osmos (32 GB+ RAM, `muse-glimmer-1.5`, 1M ctx, DFlash-2, reported);
+Muse-Glimmer-1.5-30B: osmos (32 GB+ RAM, `muse-glimmer-1.5`, 1M ctx, DFlash-2, reported) > Strata (`0.2.38+`, `GSQ-RCO-IQ3_S`/`IQ2_XS`/`UD-Q4_K_XL`, DFlash-2 + vision, reported);
 Inkling 2 Mini: CIRU > osmos > Strata > gufo > Maya > halogen (`0.20.7-inkling-preview`, reported); Flint: strix-llama.cpp > halogen (`0.21.0-flint-preview`, Flint 1.1); Ornith: strix-llama.cpp > Strata; Tess 4.5: CIRU; Inkling 2 Small: osmos > Maya.
 The 27B order is measured here (2026-11-18, `bench-v1`, UD-Q4_K_XL + DFlash2, 262k ctx, back to back): gufo 0.32.0 decodes
 40.2 t/s code / 30.2 prose / 28.0 at 8K / 21.6 at 32K and prefills 453-464 (401 at 32K); halo-box llama.cpp with
@@ -556,6 +556,7 @@ for you). The list is `config/profiles.json` (`catalog`):
 | `inkling2-mini-liberated-s` | osmos | osmos's `inkling-2-mini-liberated-s` pack: s3bo2a10's uncensored Inkling, NVFP4 core + Q2_0 outer layers, 1M context; smaller than the stock pack | 13 GB download |
 | `hy4-flash` | osmos | Hy4-Flash Q3_K + DFly2 drafter (`hy4-flash` pack), 1M context streaming from SSD, text only (`libosmos` rejects image inputs); measured here at 29.5 t/s decode, 506.9 t/s prefill at 2K; thinking levels `none`, `low`, `high`, `max`. Deprecated for new installs in libosmos v0.34.3+ (existing installs still run) | 157 GB pack (`start-osmos.sh --install`, osmos <=0.34.2), 110 GB+ RAM |
 | `hy4-flash-sq64` / `-sq96` / `-sq128` | Strata | Hy4-Flash native Strata builds (`0.2.25+`) with DFly2 and vision, 128K default context (`run-hy4-flash-sq-64/96/128.sh`); not measured here | 64 / 96 / 128 GB RAM + 8+ GB GPU, 131 / 158 / 182 GB download |
+| `muse-glimmer-1.5` / `-iq2_xs` / `-q4` | osmos, Strata (`0.2.38+`) | Meta Muse-Glimmer 1.5 30B (dense 30B, Apache 2.0, DFlash-2 + ViT-G/14 vision, 128K-1M ctx). osmos (`0.33.0+`): Meta INT4-Q4_K repacked to FQ4 W4A8 (`18 GB`). Strata (`0.2.38+`, `--family glimmer`, `strata-glimmer` `0.1.90`): ISTA-DASLab `GSQ-RCO-IQ3_S` (`12.52 GiB`, default), `GSQ-RCO-IQ2_XS` (`10.23 GiB`, 11-12 GB cards), and Unsloth `UD-Q4_K_XL` (`14.61 GiB`) plus `1.53 GiB` DFlash-2 and `1.91 GiB` Q8_0 vision (`run-glimmer-*.sh`); not measured here | 16 / 16 / 24 GB RAM, 16 / 14 / 18 GB download |
 | `glm-5.3-flash` | Kyojin | GLM-5.3-Flash EXL3 (320B MoE, 18B active, `glm-5.3-exl3`) with MTP + DFlash2 drafting and vision, 131K-512K context; reported ~27.4-36.8 t/s decode, 633 t/s prefill at 8K (not measured here) | 100.1 GB weights + ~11 GB container, 128 GB Strix Halo |
 
 Strata installs the non-default rows through its own `setup.sh --family F --model SIZE` (`scripts/install-strata.sh`,
@@ -603,6 +604,22 @@ DeepSeek V4 Flash and added DeepSeek V4.1 Flash, and `0.43.0` moved it to the `1
 Strix Halo), `deepseek-1214-gufo-q2` (`deepseek41-q2`, `UD-Q2_K_XL` 334.8 GB for 192 GB Gorgon Halo or two Strix Halo
 hosts), and `deepseek-1214-gufo-q4` (`deepseek41-q4`, `UD-Q4_K_XL` 506.9 GB). `server/start-gufo-flashnext.sh --install`
 fetches and checks each build through `gufo model install`.
+
+**Meta Muse-Glimmer 1.5 30B on Strata `0.2.38+`.** Strata `0.2.38` adds the unified `strata-glimmer` (`0.1.90`) engine
+across NVIDIA (CUDA 12/13, DGX Spark), AMD (Linux HIP `halo`/`rx9070`/`rx7900`/`rx6000` and Windows HIP), Intel Arc
+(SYCL), and Apple Silicon (Metal). `muse-glimmer-1.5` (`GSQ-RCO-IQ3_S`, 12.52 GiB, `run-glimmer-gsq-rco-iq3_s.sh`),
+`muse-glimmer-1.5-iq2_xs` (`GSQ-RCO-IQ2_XS`, 10.23 GiB, `run-glimmer-gsq-rco-iq2_xs.sh`), and `muse-glimmer-1.5-q4`
+(`UD-Q4_K_XL`, 14.61 GiB, `run-glimmer-ud-q4_k_xl.sh`) are wired into Strata's catalog (`--family glimmer`, DFlash-2
+1.53 GiB + SuffixDrafter on by default, ViT-G/14 Q8_0 Vision 1.91 GiB auto-routed to CPU on `<23.5 GiB` discrete GPUs
+and GPU on `>=23.5 GiB` / UMA, 128K default / 1M max ctx; override with `STRATA_VISION=cpu|gpu|off` and
+`STRATA_DRAFTING=auto|dflash2|off`). Note that upstream `0.2.38` does not yet pre-bundle `strata-glimmer` inside its
+Docker image build script (`tools/docker/fetch-engines.py`), so Docker containers fetch the signed `strata-glimmer`
+component from the release feed on start. `0.2.38` also fixes single-pass `strata update`, a Qwen4 thinking-to-code
+fenced-block stall, and stale-server restart warnings; all existing engines are untouched. `models.muse-glimmer`
+matches `osmos-muse-glimmer-1.5`, `muse-glimmer`, and `glimmer-*` with Meta's sampling (`temperature: 1.0`,
+`top_p: 0.95`, `top_k: 64`) and Harmony ATEM thinking levels (`low` / `medium` / `high` / `xhigh`). Reported `v0.2.38`
+chat / code-edit speeds: 55 / 108-193 t/s (`IQ2_XS`) and 35 t/s (`IQ3_S`) on Strix Halo, 180-210 / 367-1,635 t/s on
+RTX 5090, 137-191 / 361-1,172 t/s on RTX 4090, and 104-133 / 201-536 t/s on AMD R9700 (not measured here).
 
 **NemoChonk-Nano-95B-A7B on Strata `0.2.36+`, gufo `0.44.0+`, and CIRU `hrx-loom`.** Strata `0.2.36` upgrades `strata-nemochonk` to `0.1.87`
 across NVIDIA (CUDA 12/13, DGX Spark), AMD Linux & Windows (per-family HIP builds including Strix Halo `halo`, RDNA4
