@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Local AI Harness logo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1b1613"/>
+      <stop offset="100%" stop-color="#100d0b"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="52%" r="48%">
+      <stop offset="0%" stop-color="#ff7a1a" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#ff7a1a" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Rounded obsidian badge -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)" stroke="#332a24" stroke-width="6"/>
+
+  <!-- Hardware pins / harness lugs (2 per side, crisp down to 20px) -->
+  <g fill="#9e9287">
+    <!-- Top -->
+    <rect x="190" y="64" width="30" height="54" rx="11"/>
+    <rect x="292" y="64" width="30" height="54" rx="11"/>
+    <!-- Bottom -->
+    <rect x="190" y="394" width="30" height="54" rx="11"/>
+    <rect x="292" y="394" width="30" height="54" rx="11"/>
+    <!-- Left -->
+    <rect x="64" y="190" width="54" height="30" rx="11"/>
+    <rect x="64" y="292" width="54" height="30" rx="11"/>
+    <!-- Right -->
+    <rect x="394" y="190" width="54" height="30" rx="11"/>
+    <rect x="394" y="292" width="54" height="30" rx="11"/>
+  </g>
+
+  <!-- Hardware die / harness frame -->
+  <rect x="114" y="114" width="284" height="284" rx="48" fill="#14100d" stroke="#f5f2ed" stroke-width="26"/>
+  <rect x="127" y="127" width="258" height="258" rx="36" fill="url(#glow)"/>
+
+  <!-- Terminal prompt >_ in hero.png signature orange -->
+  <g fill="none" stroke="#ff7a1a" stroke-width="32" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 180 202 L 244 256 L 180 310"/>
+    <line x1="270" y1="310" x2="332" y2="310"/>
+  </g>
+</svg>

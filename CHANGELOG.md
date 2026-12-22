@@ -3,14 +3,20 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
-## Unreleased
+## 2.25.0 - 2026-12-22
+
+halogen 0.23.13, Strata v0.2.38, osmos v0.35.2, security and sandbox hardening, compact edit diffs, and project logo.
 
 ### Added
+- Project logo in `docs/brand/logo.svg` and `docs/brand/logo.png`.
 - `./harness prune` is in the setup and `./harness config` `── tools` menu, with the old `reclaim` row merged onto it and free disk space on the row and inside prune. The ticker shows the ticked count, their total and free space now → after, and asks to confirm the deletion (default No).
 - Muse-Glimmer 1.5 30B on Strata v0.2.38+, in three sizes: `muse-glimmer-1.5` (IQ3_S, 16 GB RAM), `muse-glimmer-1.5-iq2_xs` (for 12 GB cards) and `muse-glimmer-1.5-q4`. Not measured here.
 - `OSMOS_SLOT_SHARED=1` turns on osmos v0.35.2's shared-prefix cache, which reuses the system prompt and tools across new chats. Off by default.
 
 ### Changed
+- Bumped halogen's Qwen4 default to `0.23.13` (faster prefill and decode; defaults to `drafter-v2`, opt-in `HALOGEN_DRAFTER=block`).
+- `scripts/watch-engines.py` tracks `strix-llama.cpp` by GitHub releases only instead of daily GHCR rebuilds.
+- `tool-hardening` returns compact new-file-numbered edit diffs (`HARNESS_EDIT_SNIPPET_CHARS`, default 800) and provides a fallback `GIT_CONFIG_GLOBAL` (including the user's real gitconfig) so bare containers do not fail `git commit`; `tool-trim` adds `grep -n` and `sed -n` hints to trimmed output markers.
 - The bench bot no longer writes to the README. Anybody can open a `[bench]` issue and nobody reviews its text before the bot commits it, so community speeds now stay in `docs/COMMUNITY-RESULTS.md` and `docs/FACTS.md`.
 - `harness_harbor/make_config.py` asks for the pi version in `config/tested-versions.json`. The bundled pi 1.2.0 lockfile is gone; no default run used it.
 - `server/start-halogen.sh` starts Flint, Inkling, Qwen3.8-27B and Qwen4 through one code path. A second start follows the running server's log, as Flash-Next's did, and Flint refuses to start on a half-finished download.
