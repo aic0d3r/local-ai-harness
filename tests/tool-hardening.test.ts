@@ -6,6 +6,7 @@ import * as path from "node:path";
 import {
 	clampToTrialBudget,
 	closestMatch,
+	compactDiff,
 	EDIT_SNIPPET_CHARS,
 	editFailureNote,
 	formatEditResult,
@@ -28,13 +29,28 @@ const isAlive = (pid: number) => {
 	}
 };
 
-test("shellEnv sets AGENT=1 and NO_COLOR=1, drops FORCE_COLOR/CLICOLOR_FORCE, and keeps TERM", () => {
+test("shellEnv sets AGENT=1 and NO_COLOR=1, drops FORCE_COLOR/CLICOLOR_FORCE, keeps TERM, and writes fallback gitconfig", () => {
 	const env = shellEnv({ TERM: "xterm-256color", FORCE_COLOR: "1", CLICOLOR_FORCE: "1", PATH: "/usr/bin" });
 	expect(env.AGENT).toBe("1");
 	expect(env.NO_COLOR).toBe("1");
 	expect(env.FORCE_COLOR).toBeUndefined();
 	expect(env.CLICOLOR_FORCE).toBeUndefined();
 	expect(env.TERM).toBe("xterm-256color");
+	expect(env.GIT_CONFIG_GLOBAL).toBeUndefined();
+
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "th-git-"));
+	try {
+		const withGit = shellEnv({ HOME: "/tmp/fakehome", PATH: "/usr/bin" }, dir);
+		expect(withGit.GIT_CONFIG_GLOBAL).toBe(path.join(dir, "gitconfig"));
+		const cfg = fs.readFileSync(withGit.GIT_CONFIG_GLOBAL!, "utf8");
+		expect(cfg).toContain("name = agent");
+		expect(cfg).toContain("path = /tmp/fakehome/.gitconfig");
+		// existing GIT_CONFIG_GLOBAL is preserved
+		const custom = shellEnv({ HOME: "/tmp/fakehome", GIT_CONFIG_GLOBAL: "/custom/gitconfig" }, dir);
+		expect(custom.GIT_CONFIG_GLOBAL).toBe("/custom/gitconfig");
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test("clampToTrialBudget leaves normal sessions alone and reserves wrap-up margin late in a trial", () => {
@@ -103,13 +119,31 @@ test("missing required args fail loud with unknown and expected params", () => {
 	expect(() => prepareWriteArgs({ path: "a.ts" })).toThrow(/write: missing required argument "content"/);
 });
 
-test("edit result formats compact diff and caps huge diffs", () => {
-	const short = formatEditResult("a.ts", 2, " 1 -old\n 1 +new");
+test("edit result formats compact new-file-numbered diff and caps huge diffs", () => {
+	const raw = [
+		" 1 ctx0",
+		" 2 ctx1",
+		"-3 old1",
+		"+3 new1",
+		"+4 new2",
+		" 4 ctx2",
+		" 5 ctx3",
+	].join("\n");
+	const compact = compactDiff(raw);
+	expect(compact).not.toContain("old1");
+	expect(compact).not.toContain("ctx0");
+	expect(compact).not.toContain("ctx3");
+	expect(compact).toContain(" 2 ctx1");
+	expect(compact).toContain("+3 new1");
+	expect(compact).toContain("+4 new2");
+	expect(compact).toContain(" 5 ctx2"); // renumbered from old line 4 to new line 5
+
+	const short = formatEditResult("a.ts", 2, raw);
 	expect(short).toContain("Edited a.ts (2 replacements)");
-	expect(short).toContain("1 +new");
+	expect(short).toContain("+3 new1");
 	expect(formatEditResult("a.ts", 1, "")).toBeUndefined();
 
-	const huge = formatEditResult("a.ts", 1, "x".repeat(EDIT_SNIPPET_CHARS + 500))!;
+	const huge = formatEditResult("a.ts", 1, `+1 ${"x".repeat(EDIT_SNIPPET_CHARS + 500)}`)!;
 	expect(huge).toContain("diff cut; read the file to see the rest");
 	expect(huge.length).toBeLessThan(EDIT_SNIPPET_CHARS + 200);
 });

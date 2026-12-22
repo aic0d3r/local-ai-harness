@@ -30,7 +30,8 @@ export function trim(text: string, savedTo: string): { text: string; cut: boolea
 	const lines = clean(text).split("\n").map((l) => (l.length > LIMITS.lineChars ? (lineCut = true, `${l.slice(0, LIMITS.lineChars)} [line cut, ${l.length} chars; full original output: ${savedTo}]`) : l));
 	const joined = lines.join("\n");
 	if (lines.length <= LIMITS.lines && joined.length <= LIMITS.chars) return { text: joined, cut: lineCut };
-	const markerFor = (omitted: number) => `[tool-trim: ${omitted} middle lines omitted of ${lines.length}; full original output: ${savedTo}]`;
+	const markerFor = (omitted: number) =>
+		`[tool-trim: ${omitted} middle lines omitted of ${lines.length}; full output: ${savedTo} (grep -n PATTERN ${savedTo} or sed -n 'START,ENDp' ${savedTo})]`;
 	// Start from the head/tail limits and shrink until lines plus the marker fit the character limit too.
 	let h = Math.min(LIMITS.head, lines.length);
 	let t = Math.min(LIMITS.tail, lines.length - h);

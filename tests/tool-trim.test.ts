@@ -18,6 +18,7 @@ test("long output keeps the first and last lines and points at the saved origina
 	expect(out[LIMITS.head - 1]).toBe(`line ${LIMITS.head - 1}`);
 	expect(out.at(-1)).toBe("line 999");
 	expect(r.text).toContain("/tmp/saved.txt");
+	expect(r.text).toContain("grep -n PATTERN /tmp/saved.txt");
 	expect(r.text).toContain(`${1000 - LIMITS.head - LIMITS.tail} middle lines omitted`);
 });
 

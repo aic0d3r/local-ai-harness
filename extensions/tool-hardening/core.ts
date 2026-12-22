@@ -1,7 +1,7 @@
 // Pure helpers for tool-hardening: argument normalization, loud missing-arg errors, edit/image
 // formatting, and background-safe POSIX shell execution (adapted from huggingface/oppi findings).
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, unlinkSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const DEFAULT_TIMEOUT_S = positiveNum("HARNESS_BASH_TIMEOUT", positiveNum("PI_BASH_TIMEOUT", 300));
@@ -19,7 +19,7 @@ export function clampToTrialBudget(timeoutS: number, trialTimeoutS: number, elap
 	const cap = remainingS > reserveS + 15 ? Math.floor(remainingS - reserveS) : Math.max(15, Math.floor(remainingS * 0.5));
 	return Math.min(timeoutS, cap);
 }
-export const EDIT_SNIPPET_CHARS = 3_000;
+export const EDIT_SNIPPET_CHARS = positiveNum("HARNESS_EDIT_SNIPPET_CHARS", 800);
 export const KILL_GRACE_MS = 2_000;
 const MAX_OUTPUT_BYTES = 2 * 1024 ** 3; // on disk, checked once a second: only a runaway loop gets here
 const MAX_READ_BYTES = 2 * 1024 * 1024; // cap in-memory read so a runaway command cannot OOM the session
@@ -129,13 +129,55 @@ export function labelImageBlocks<T extends { type?: string; text?: string }>(blo
 	);
 }
 
+/**
+ * Cut Pi's diff to what the model does not already have: `+` lines and 1 line of context on each side,
+ * renumbered to the new file (dropping `-` lines the model already sent as oldText).
+ */
+export function compactDiff(diff: string, limit = EDIT_SNIPPET_CHARS): string {
+	let shift = 0;
+	const lines = diff
+		.split("\n")
+		.filter((line) => line !== "")
+		.map((line) => {
+			const m = /^([ +-])(\s*)(\d+)( .*|)$/.exec(line);
+			if (!m) return line;
+			if (m[1] === "+") shift++;
+			else if (m[1] === "-") shift--;
+			else return ` ${String(Number(m[3]) + shift).padStart(m[2].length + m[3].length, " ")}${m[4]}`;
+			return line;
+		});
+	const kind = (line: string) => (line.startsWith("+") ? "+" : line.startsWith("-") ? "-" : " ");
+	const keep = lines.map((line, i) => {
+		const k = kind(line);
+		if (k === "+") return true;
+		if (k === "-" || /^\s+\.\.\.\s*$/.test(line)) return false;
+		const changed = (j: number) => j >= 0 && j < lines.length && kind(lines[j]) !== " ";
+		return changed(i - 1) || changed(i + 1);
+	});
+	const out: string[] = [];
+	let gap = false;
+	lines.forEach((line, i) => {
+		if (!keep[i]) {
+			gap = out.length > 0;
+			return;
+		}
+		if (gap && kind(line) !== "+" && out[out.length - 1] !== "...") out.push("...");
+		gap = false;
+		out.push(line);
+	});
+	let text = out.join("\n");
+	if (text.length > limit) {
+		const cut = text.lastIndexOf("\n", limit);
+		text = `${text.slice(0, cut > limit / 2 ? cut : limit)}\n[... diff cut; read the file to see the rest]`;
+	}
+	return text;
+}
+
 export function formatEditResult(filePath: string, editCount: number, diff?: string): string | undefined {
 	if (!diff) return undefined;
-	const snippet =
-		diff.length > EDIT_SNIPPET_CHARS
-			? `${diff.slice(0, EDIT_SNIPPET_CHARS)}\n[... diff cut; read the file to see the rest]`
-			: diff;
-	return `Edited ${filePath} (${editCount} replacement${editCount === 1 ? "" : "s"}). Changed lines (- old, + new):\n${snippet}`;
+	const header = `Edited ${filePath} (${editCount} replacement${editCount === 1 ? "" : "s"}).`;
+	const snippet = compactDiff(diff);
+	return snippet ? `${header} New lines (+):\n${snippet}` : header;
 }
 
 const lineKey = (line: string) => line.trim().replace(/\s+/g, " ");
@@ -288,13 +330,29 @@ export interface ShellRun {
 
 let runSeq = 0;
 
-/** Clean non-color agent shell env so test runners emit compact output without breaking TERM-sensitive tools. */
-export function shellEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+/**
+ * Clean non-color agent shell env so test runners emit compact output without breaking TERM-sensitive tools.
+ * When `outDir` is given and GIT_CONFIG_GLOBAL is unset, provides a fallback git identity before including
+ * the user's real gitconfig so user settings always win while bare containers never fail `git commit`.
+ */
+export function shellEnv(base: NodeJS.ProcessEnv = process.env, outDir?: string): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = { ...base };
 	delete env.FORCE_COLOR;
 	delete env.CLICOLOR_FORCE;
 	if (!env.AGENT) env.AGENT = "1";
 	if (!env.NO_COLOR) env.NO_COLOR = "1";
+	if (outDir && !env.GIT_CONFIG_GLOBAL) {
+		try {
+			mkdirSync(outDir, { recursive: true, mode: 0o700 });
+			const file = join(outDir, "gitconfig");
+			const home = (env.HOME || "/root").replace(/[\r\n]/g, "");
+			const xdg = env.XDG_CONFIG_HOME ? env.XDG_CONFIG_HOME.replace(/[\r\n]/g, "") : "";
+			const real = [xdg ? join(xdg, "git", "config") : join(home, ".config", "git", "config"), join(home, ".gitconfig")];
+			const includes = real.map((p) => `[include]\n\tpath = ${p}\n`).join("");
+			writeFileSync(file, `[user]\n\tname = agent\n\temail = agent@localhost\n${includes}`, { mode: 0o600 });
+			env.GIT_CONFIG_GLOBAL = file;
+		} catch {}
+	}
 	return env;
 }
 
@@ -321,7 +379,7 @@ export async function runPosixShell(
 	const maxBytes = opts?.maxOutputBytes ?? MAX_OUTPUT_BYTES;
 	const fd = openSync(outputFile, "a", 0o600); // append: after a truncate a job writes from 0 again, not past a hole
 	const started = Date.now();
-	const child = spawn("bash", ["-c", command], { cwd, detached: true, stdio: ["ignore", fd, fd], env: shellEnv(opts?.env ?? process.env) });
+	const child = spawn("bash", ["-c", command], { cwd, detached: true, stdio: ["ignore", fd, fd], env: shellEnv(opts?.env ?? process.env, outDir) });
 
 	let exited = false;
 	let timedOut = false;
