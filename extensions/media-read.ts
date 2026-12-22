@@ -31,6 +31,8 @@ const MEDIA_TYPES: Record<string, MediaSpec> = {
 const MAX_MB = Number(process.env.PI_MAX_MEDIA_MB ?? 25);
 const MAX_HISTORY_MEDIA = Number(process.env.PI_MAX_HISTORY_MEDIA ?? 2);
 const MARKER_RE = /\[media:([a-z0-9_-]+)\]/g;
+// pi's api names whose request payloads injectMediaIntoPayload can write: any other sends nothing
+const MEDIA_APIS = new Set(["openai-completions", "google-generative-ai", "google-vertex"]);
 
 export function mediaSpecForPath(filePath: string): MediaSpec | undefined {
 	return MEDIA_TYPES[extname(filePath).toLowerCase()];
@@ -180,13 +182,20 @@ export default function mediaRead(pi: ExtensionAPI) {
 			},
 			required: ["path"],
 		} as any,
-		execute: async (_callId: string, args: { path: string }, _signal: unknown, _onUpdate: unknown, ctx: { cwd?: string }) => {
+		execute: async (_callId: string, args: { path: string }, _signal: unknown, _onUpdate: unknown, ctx: { cwd?: string; model?: { api?: string } }) => {
 			const rawPath = String(args.path ?? "").replace(/^@/, "");
 			const absPath = resolve(ctx?.cwd || process.cwd(), rawPath);
 			const spec = mediaSpecForPath(absPath);
 			if (!spec) {
 				return {
 					content: [{ type: "text", text: `Unsupported media extension for ${rawPath}. Supported: ${Object.keys(MEDIA_TYPES).join(", ")}` }],
+					isError: true,
+				};
+			}
+			const api = ctx?.model?.api;
+			if (api && !MEDIA_APIS.has(api)) {
+				return {
+					content: [{ type: "text", text: `Cannot attach ${rawPath}: the current model's API (${api}) cannot carry ${spec.kind}. read_media works with OpenAI Chat Completions and Gemini models.` }],
 					isError: true,
 				};
 			}

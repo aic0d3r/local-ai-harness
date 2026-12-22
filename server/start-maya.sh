@@ -91,6 +91,8 @@ if [ -z "$CFG" ]; then
   echo "Maya has no config for $MODEL ($CFG_NAME) in $DIR: scripts/install-maya.sh sets it up (or ./harness use maya)" >&2
   exit 1
 fi
+. "$HERE/../scripts/lib-docker.sh"
+refuse_second_copy Maya "$DIR" maya.py maya.sh serve/server.py
 export MAYA_NO_OPEN="${MAYA_NO_OPEN:-1}"  # background service: do not pop a browser tab
 cd "$DIR" || exit 1
 exec bash "$DIR/maya.sh" --config "$CFG" --port "$PORT"

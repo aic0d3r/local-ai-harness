@@ -1,11 +1,14 @@
 """setup/apiproxy.py: Anthropic Messages and Responses requests through the bridge to a mock chat-completions-only engine."""
-import json, os, sys, threading, urllib.error, urllib.request, http.server
+import json, os, sys, threading, time, urllib.error, urllib.request, http.client, http.server
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "setup"))
 import apiproxy as p
 
 SEEN = []  # chat requests the engine got
 TOOL = {"on": False}  # the engine answers with a tool call instead of text
+BUSY = {"delta": None}  # the engine keeps streaming this delta for 5 s
+BLIND = {"on": False, "why": "image input is not supported"}  # the engine takes no images
+HUNGUP = threading.Event()  # set when the bridge drops such a stream
 
 
 class Engine(http.server.BaseHTTPRequestHandler):
@@ -17,6 +20,9 @@ class Engine(http.server.BaseHTTPRequestHandler):
         assert self.headers.get("Authorization") == "Bearer k", self.headers
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         SEEN.append(req)
+        if BLIND["on"] and "image_url" in json.dumps(req["messages"]):  # a text-only llama.cpp
+            b = json.dumps({"error": {"message": BLIND["why"]}}).encode()
+            self.send_response(500); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
         usage = {"prompt_tokens": 11, "completion_tokens": 3}
         if not req["stream"]:
             msg = {"role": "assistant", "content": None, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "Bash", "arguments": '{"command":"ls"}'}}]} \
@@ -24,6 +30,14 @@ class Engine(http.server.BaseHTTPRequestHandler):
             b = json.dumps({"choices": [{"message": msg, "finish_reason": "tool_calls" if TOOL["on"] else "stop"}], "usage": usage}).encode()
             self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
         self.send_response(200); self.end_headers()
+        if BUSY["delta"]:
+            chunk = f"data: {json.dumps({'choices': [{'delta': BUSY['delta']}]})}\n\n".encode()
+            try:
+                for _ in range(500):
+                    self.wfile.write(chunk); time.sleep(0.01)
+            except OSError:
+                HUNGUP.set()
+            return
         if TOOL["on"]:  # name and id first, arguments in pieces, as llama.cpp streams them
             chunks = [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "apply_patch", "arguments": ""}}]}}]},
                       {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": '{"input": "*** Begin'}}]}}]},
@@ -75,6 +89,26 @@ assert [m["role"] for m in r["messages"]] == ["system", "system", "user", "assis
 assert json.loads(r["messages"][3]["tool_calls"][0]["function"]["arguments"]) == {"input": "*** Begin Patch"} and r["max_tokens"] == 5
 assert r["tools"][0]["function"]["parameters"]["required"] == ["input"] and len(r["tools"]) == 1
 
+# images a tool returned: chat takes none in a tool message, so they follow in a user message, after the whole run of tool messages
+PNG = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAA"}}
+URL = "data:image/png;base64,AAA"
+use = [{"type": "tool_use", "id": i, "name": "Read", "input": {}} for i in ("u1", "u2")]
+res = [{"type": "tool_result", "tool_use_id": "u1", "content": [PNG]}, {"type": "tool_result", "tool_use_id": "u2", "content": [{"type": "text", "text": "b"}]}]
+for turns in ([{"role": "user", "content": res + [{"type": "text", "text": "look"}]}],
+              [{"role": "user", "content": res[:1]}, {"role": "user", "content": res[1:]}, {"role": "user", "content": "look"}]):
+    m = p.anthropic_to_chat({"messages": [{"role": "assistant", "content": use}] + turns}, "m")["messages"]
+    assert [x["role"] for x in m] == ["assistant", "tool", "tool", "user"], m
+    assert m[1] == {"role": "tool", "tool_call_id": "u1", "content": ""} and m[2]["content"] == "b", m
+    assert m[3]["content"] == [{"type": "image_url", "image_url": {"url": URL}}, {"type": "text", "text": "look"}], m
+calls = [{"type": "function_call", "call_id": i, "name": "view_image", "arguments": "{}"} for i in ("c1", "c2")]
+outs = [{"type": "function_call_output", "call_id": "c1", "output": [{"type": "input_image", "image_url": URL}]},
+        {"type": "reasoning", "summary": []},
+        {"type": "custom_tool_call_output", "call_id": "c2", "output": "b"}]
+for tail in ([], [{"type": "function_call", "call_id": "c3", "name": "f"}]):
+    m = p.responses_to_chat({"input": calls + outs + tail}, "m")["messages"]
+    assert [x["role"] for x in m] == ["assistant", "tool", "tool", "user"] + ["assistant"] * len(tail), m
+    assert set(m[1]) == {"role", "tool_call_id", "content"} and m[3]["content"] == [{"type": "image_url", "image_url": {"url": URL}}], m
+
 # Anthropic over HTTP: ?beta=true, any model name goes to the served model, plain and streamed
 a = json.loads(post("/v1/messages?beta=true", {"model": "claude-sonnet-4-5", "max_tokens": 50, "messages": [{"role": "user", "content": "hi"}]}))
 assert a["content"] == [{"type": "text", "text": "hi"}] and a["stop_reason"] == "end_turn" and a["usage"] == {"input_tokens": 11, "output_tokens": 3}, a
@@ -104,6 +138,19 @@ assert [e for e, _ in ev] == ["response.created", "response.output_item.added", 
 assert ev[-2][1]["item"]["content"][0]["text"] == "hello"
 nr = json.loads(post("/v1/responses", {"model": "gpt-5", "input": "hi"}, ("Authorization", "Bearer k")))
 assert nr["output"][0]["content"][0]["text"] == "hi" and nr["status"] == "completed", nr
+
+# a client that hangs up (Esc) while the engine only reasons, or only writes tool arguments, is noticed: the engine stream is dropped
+for path, delta in (("/v1/messages", {"reasoning_content": "hm"}), ("/v1/responses", {"reasoning": "hm"}),
+                    ("/v1/responses", {"tool_calls": [{"index": 0, "function": {"arguments": "x"}}]})):
+    BUSY["delta"] = delta
+    HUNGUP.clear()
+    conn = http.client.HTTPConnection("127.0.0.1", br.server_port)
+    conn.request("POST", path, json.dumps({"stream": True, "messages": [], "input": "hi"}), {"x-api-key": "k"})
+    resp = conn.getresponse()
+    resp.readline()
+    resp.close()
+    assert HUNGUP.wait(3), (path, delta)
+BUSY["delta"] = None
 
 # pass-through, the count estimate, and the engine's key guarding the bridge
 assert json.loads(urllib.request.urlopen(urllib.request.Request(B + "/v1/models", headers={"Authorization": "Bearer k"})).read())["data"][0]["id"] == "served-model"
@@ -144,6 +191,9 @@ def broken():
     yield f"data: {json.dumps(half)}\n".encode()
     raise ConnectionResetError("engine gone")
 assert list(p.events(broken()))[-1][0] == "error"
+think = {"choices": [{"delta": {"reasoning_content": "hm"}}]}
+assert ("ping", {"type": "ping"}) in reply("claude", think, length)
+assert [ev for ev, _ in reply("codex", think, length)][:2] == ["response.created", "response.in_progress"]
 assert next(d for ev, d in reply("claude", cut, length) if ev == "message_delta")["delta"]["stop_reason"] == "max_tokens"
 out = reply("codex", cut, whole, length)
 assert out[-1][0] == "response.incomplete" and out[-1][1]["response"]["incomplete_details"] == {"reason": "max_output_tokens"}, out[-1]
@@ -152,6 +202,20 @@ nr = {"choices": [{"message": {"content": "x", "tool_calls": [{"id": "a", "funct
 assert p.chat_to_anthropic(nr, "m")["stop_reason"] == "max_tokens"
 r = p.chat_to_response(nr, "m", set())
 assert r["status"] == "incomplete" and [i["type"] for i in r["output"]] == ["message"], r
+
+# a text-only engine: the turn goes through with a note in the image's place, not an error on this and every later turn
+BLIND["on"] = True
+r = json.loads(post("/v1/messages", {"max_tokens": 50, "messages": [{"role": "user", "content": [PNG, {"type": "text", "text": "what is it"}]}]}))
+assert r["content"] == [{"type": "text", "text": "hi"}], r
+assert SEEN[-1]["messages"][0]["content"] == "[image left out: the engine refused it]\nwhat is it", SEEN[-1]
+BLIND["why"], sent = "failed to find a memory slot", len(SEEN)  # any other error reaches the client, image and all
+try:
+    post("/v1/messages", {"max_tokens": 50, "messages": [{"role": "user", "content": [PNG]}]})
+    raise AssertionError("an unrelated 500 was retried without the image")
+except urllib.error.HTTPError as e:
+    assert e.code == 500 and b"memory slot" in e.read()
+assert len(SEEN) == sent + 1
+BLIND["on"] = False
 
 # _pass() swallows client disconnect and still closes the upstream response
 closed = []

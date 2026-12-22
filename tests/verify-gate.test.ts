@@ -26,6 +26,16 @@ function harness() {
 	return handlers;
 }
 
+test("edits and test runs made inside codemode count", () => {
+	let h = harness();
+	h.tool_result({ toolName: "edit", input: { path: "a.ts" }, parentToolCallId: "c1" });
+	expect(h.agent_before_settle({ outcome: "completed" }, { hasUI: false })?.continue).toBe(true);
+	h = harness();
+	h.tool_result({ toolName: "edit", input: { path: "a.ts" } });
+	h.tool_result({ toolName: "bash", input: { command: "bun test" }, parentToolCallId: "c1" });
+	expect(h.agent_before_settle({ outcome: "completed" }, { hasUI: false })).toBeUndefined();
+});
+
 test("fires once in headless runs after an unverified edit, never with a UI or after a check", () => {
 	let h = harness();
 	h.tool_result({ toolName: "edit", input: { path: "a.ts" } });

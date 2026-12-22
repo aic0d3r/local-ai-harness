@@ -1,12 +1,46 @@
 // runs in its own process, started by tests/harness-status.test.ts: ten test files mock the same bare specifier in one
-// process, and CI linked this extension's FooterComponent against another file's getAgentDir-only mock
+// process, and CI once linked this extension against another file's getAgentDir-only mock
 // (harness-status: the footer names the model pi selected; a pack osmos serves beside DeepSeek is not DeepSeek)
 import { expect, mock, test } from "bun:test";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 
-mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => "/tmp", FooterComponent: class { render() { return []; } } }));
+const AGENT = fs.mkdtempSync(path.join(os.tmpdir(), "hs-agent-"));
+fs.writeFileSync(path.join(AGENT, "harness-update-check"), "1\n");
+fs.writeFileSync(path.join(AGENT, "harness-sidecar"), "1\n");
+process.on("exit", () => fs.rmSync(AGENT, { recursive: true, force: true }));
+mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => AGENT }));
 mock.module("@earendil-works/pi-tui", () => ({ truncateToWidth: (s: string) => s, visibleWidth: (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "").length }));
-const { footerLabel, updateHint, lengthHint, orderStatuses, packStatuses, isLocalModel, sumBranchUsage } = await import("../extensions/harness-status/index.ts");
+const { default: harnessStatus, footerLabel, updateHint, lengthHint, isLocalModel, sumBranchUsage } = await import("../extensions/harness-status/index.ts");
 const { fmtK, renderCustomFooter, renderGradientRule, stripAnsi } = await import("../extensions/harness-status/footer.ts");
+
+test("background checks: no update check without a UI, and one that outlives its session does not crash pi", async () => {
+	let release!: () => void;
+	const gate = new Promise<void>((r) => (release = r));
+	const realFetch = globalThis.fetch;
+	globalThis.fetch = (async () => { await gate; throw new Error("down"); }) as any;
+	const on: Record<string, any> = {};
+	let execs = 0, stale = false;
+	harnessStatus({ on: (e: string, h: any) => (on[e] = h), registerCommand() {}, exec: async () => { execs++; await gate; return { code: 0 }; } } as any);
+	const ui = { setStatus() {}, notify() {}, theme: { fg: (_c: string, t: string) => t } };
+	// as pi does: every access through an ended session's ctx throws
+	const ctx = (hasUI: boolean) => ({ hasUI, model: { provider: "halogen", id: "m" }, sessionManager: {}, get ui() { if (stale) throw new Error("This extension ctx is stale"); return ui; } });
+	try {
+		await on.session_start({}, ctx(false));
+		expect(execs).toBe(0);
+		await on.session_shutdown({}, ctx(false));
+		const live = ctx(true);
+		await on.session_start({}, live);
+		expect(execs).toBe(1);
+		await on.session_shutdown({}, live);
+		stale = true;
+		release();
+		await new Promise((r) => setTimeout(r, 20)); // an unhandled rejection from poll, scPoll or the check fails the test here
+	} finally {
+		globalThis.fetch = realFetch;
+	}
+});
 
 test("engine update hint: the saved line's versions, only for the engine in use, none when current", () => {
 	const saved = { engine: "strata", line: "strata v0.2.22 → v0.2.23 · notes: https://x" };
@@ -33,14 +67,6 @@ test("footer label: only the engine's primary model uses model_label + weights; 
 	expect(footerLabel({ id: "osmos-qwen38-ud-iq3_xxs", name: "qwen38-ud-iq3_xxs (osmos)" }, osmos, "stock")).toBe("qwen38-ud-iq3_xxs (osmos)");
 	expect(footerLabel({ id: "halogen-qwen3.8-flash-next", name: "halogen Qwen3.8-Flash-Next" }, halogen, "abliterated")).toBe("Qwen3.8-Flash-Next (halogen .hgn) · abliterated");
 	expect(footerLabel({ id: "halogen-flint", name: "halogen-flint (halogen)" }, halogen, "stock")).toBe("halogen-flint (halogen)");
-});
-
-test("footer statuses: quota first, lint/sidecar hidden until /footer, whole items wrap instead of truncating", () => {
-	const st = new Map([["halogen", "h"], ["prompt-lint", "lint"], ["speed", "s"], ["pi-usage", "q"], ["sidecar", "sc"]]);
-	expect(orderStatuses(st, false)).toEqual({ shown: ["q", "s", "h"], hidden: 2 });
-	expect(orderStatuses(st, true).shown).toEqual(["q", "s", "h", "lint", "sc"]);
-	const plain = (l: string[]) => l.map((x) => x.replace(/\x1b\[[0-9;]*m/g, ""));
-	expect(plain(packStatuses(["aaaa", "bbbb", "cccc"], 12))).toEqual(["aaaa │ bbbb", "cccc"]);
 });
 
 test("output-cap notice: says the turn was cut off mid-thought and how to fix it, Flash-Next without /tune", () => {

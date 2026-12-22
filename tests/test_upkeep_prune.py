@@ -1,5 +1,7 @@
 """Regression tests for setup/upkeep.py pruning: osmos symlink targets, halogen dirs, Strata models, CIRU DFlash2, Flash-Next sidecars."""
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -7,6 +9,7 @@ import tempfile
 
 AGENT = tempfile.mkdtemp()
 os.environ["PI_CODING_AGENT_DIR"] = AGENT
+os.environ.pop("NO_COLOR", None)  # the colour grading below is what is under test
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "setup"))
 
 import common  # noqa: E402
@@ -16,7 +19,7 @@ import upkeep  # noqa: E402
 W = tempfile.mkdtemp()
 real_env = {k: os.environ.get(k) for k in ("STRATA_DATA", "OSMOS_MODELS", "HALOGEN_MODELS")}
 real_attrs = {
-    "common": {n: getattr(common, n) for n in ("launcher_out", "halogen_ckpt", "halogen_models_dir", "saved_engine", "engine_model", "weights_pref", "sidecar_on")},
+    "common": {n: getattr(common, n) for n in ("tool", "launcher_out", "halogen_ckpt", "halogen_models_dir", "saved_engine", "engine_model", "weights_pref", "sidecar_on")},
     "upkeep": {n: getattr(upkeep, n) for n in ("osmos_models_dir", "sidecar_ggufs", "prune_plans")},
     "hw": {n: getattr(_hw, n) for n in ("running_engines", "sidecar_up")},
 }
@@ -134,6 +137,14 @@ try:
     common.tool = fake_tool
     _, h_dirs = upkeep.prune_plan("halogen")
     assert h_dirs == [os.path.join(oroot, "halogen-qwen3.8-flash-next/npu-0.22.2-failed")], h_dirs
+    # mid-upgrade the pin is still the old tag: its NPU copy (and the half-copied .part) is the rollback, not an old backup
+    cur = re.search(r"^DEFAULT_TAG=([0-9.a-z]+)", open(os.path.join(common.REPO, "server", "start-halogen.sh")).read(), re.M).group(1)
+    staged = [os.path.join(oroot, f"halogen-qwen3.8-flash-next/npu-{cur}-{s}") for s in ("backup", "backup.part")]
+    for d in staged:
+        os.makedirs(d)
+    assert upkeep.prune_plan("halogen")[1] == h_dirs, upkeep.prune_plan("halogen")[1]
+    for d in staged:
+        os.rmdir(d)
 
     # Case B: osmos active on osmos-evo-1017 -> osmos-evo must NOT count/delete shared derived or ds-repo targets!
     osmos_plan = {l: b for _, l, _, b, _ in upkeep.weight_plan(["osmos"], live={"osmos"})}
@@ -164,7 +175,6 @@ try:
     # a Maya models dir that is a shared models folder (MAYA_MODELS_DIR=~/models): none of its folders become Maya's to delete
     os.makedirs(maya_dir)
     open(os.path.join(maya_dir, "maya.py"), "w").write("")
-    import json
     json.dump({"installer": {"models_dir": oroot}, "args": []}, open(os.path.join(maya_dir, "maya-x.json"), "w"))
     assert upkeep.maya_model_dirs() == ([], []), upkeep.maya_model_dirs()
     shutil.rmtree(maya_dir)
@@ -259,6 +269,56 @@ try:
         assert any(c[:6] == ("docker", "run", "--rm", "--user", "0:0", "--entrypoint") and c[-1] == "/target/qwen4-35b-a3b" for c in docker_calls), docker_calls
     finally:
         common.tool = real_tool
+
+    # (Case G leaves Case A's docker stub calling itself; from here: no docker, everything else real)
+    common.tool = lambda name, *a, **k: subprocess.CompletedProcess((name, *a), 0, "", "") if name == "docker" else real_attrs["common"]["tool"](name, *a, **k)
+
+    # Case H: HALOGEN_MODELS=/big/models/ (trailing slash): the launcher answers with '//'; weights in use are still in use
+    hs = os.path.join(W, "slash")
+    ht4 = os.path.join(hs, "halogen-qwen4-35b-a3b-ht4")
+    os.makedirs(ht4)
+    open(os.path.join(ht4, "m.hgn"), "wb").write(b"x")
+    common.halogen_models_dir = lambda: hs + "/"
+    common.halogen_ckpt = lambda: f"{hs}//halogen-qwen4-35b-a3b-ht4/m.hgn"
+    common.launcher_out = lambda script, *a, **e: common.halogen_ckpt() if "start-halogen" in script else fake_launcher(script, *a, **e)
+    offered = lambda engine: [x[2] for x in upkeep.weight_plan(["halogen"], live={engine})]
+    assert ht4 not in offered("halogen"), offered("halogen")
+    assert ht4 in offered("ciru"), offered("ciru")
+    common.halogen_models_dir, common.halogen_ckpt = lambda: hroot, lambda: ""
+
+    # Case I: your own HF cache snapshot is links into blobs/ that other tools read: never a weight set
+    snap = os.path.join(W, "hub/models--org--name/snapshots/abc123")
+    os.makedirs(snap)
+    open(os.path.join(W, "blob"), "wb").write(b"x")
+    os.symlink(os.path.join(W, "blob"), os.path.join(snap, "q.gguf"))
+    common.launcher_out = lambda script, *a, **e: os.path.join(snap, "q.gguf") if "start-qwen36" in script else fake_launcher(script, *a, **e)
+    found = [x[2] for x in upkeep.weight_sets() if "snapshots" in x[2]]
+    assert not found, found
+    common.launcher_out = fake_launcher
+
+    # Case J: a models folder of your own with no osmos pack has no osmos orphans; with packs, derived/ (a name anyone uses)
+    # counts only where libosmos left its stamp (<file>.sha256, the bare hash), engram/ only its <name>-NofM.gguf copies
+    own = os.path.join(W, "own-models")
+    stamp = "a" * 64 + "\n"
+    for rel, text in (("derived/my-finetune/model.safetensors", "w"), ("derived/my-finetune/model.safetensors.sha256", "a" * 64 + "  model.safetensors\n"),
+                      ("derived/notes.gguf", "w"), ("engram/mine.gguf", "w"), ("derived/old.gguf", "w"), ("derived/old.gguf.sha256", stamp),
+                      ("derived/set/a.gguf", "w"), ("derived/set/a.gguf.sha256", stamp), ("p/osmos.json", "{}")):
+        fp = os.path.join(own, rel)
+        os.makedirs(os.path.dirname(fp), exist_ok=True)
+        open(fp, "w").write(text)
+    assert upkeep._osmos_orphans(own, []) == [], upkeep._osmos_orphans(own, [])
+    got = [os.path.relpath(x, own) for _, x in upkeep._osmos_orphans(own, [os.path.join(own, "p")])]
+    assert got == ["derived/old.gguf", "derived/set"], got
+
+    # Case K: a custom endpoint saved under an engine's provider name keeps that engine's weights, even with its server down
+    spack = os.path.join(sroot, "Strata-data/models/custom-served")
+    os.makedirs(spack)
+    open(os.path.join(spack, "w.bin"), "wb").write(b"x")
+    common.saved_engine = lambda: "custom"
+    common.jput(os.path.join(AGENT, "harness-profile.json"), {"engine": "custom", "provider": "strata", "url": "http://127.0.0.1:9"})
+    assert upkeep.weight_plan(["strata"]) == [], upkeep.weight_plan(["strata"])
+    upkeep.prune(["strata"], yes=True)
+    assert os.path.exists(spack), "prune deleted the weights the custom endpoint serves"
 
     print("ok: test_upkeep_prune passed!")
 finally:

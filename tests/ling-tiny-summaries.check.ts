@@ -18,6 +18,7 @@ globalThis.fetch = (async () => ({ ok: true })) as any; // the sidecar's health 
 
 const compactExt = (await import("../extensions/ling-tiny-compaction.ts")).default;
 const branchExt = (await import("../extensions/ling-tiny-branch-summary.ts")).default;
+const commitExt = (await import("../extensions/ling-tiny-commit.ts")).default;
 const { ev } = await import("../extensions/harness-profile/index.ts");
 
 const bind = (ext: any, event: string) => {
@@ -77,6 +78,35 @@ test("compaction: falls back cleanly on empty or thrown sidecar response", async
 	const evObj = { preparation: { messagesToSummarize: [{ text: "x" }], turnPrefixMessages: [], tokensBefore: 10, firstKeptEntryId: "k1" }, signal: new AbortController().signal };
 	expect(await onCompact(evObj, mkCtx("halogen", async () => ({ content: [{ type: "text", text: "   " }] })))).toBeUndefined();
 	expect(await onCompact(evObj, mkCtx("halogen", async () => { throw new Error("sidecar 500"); }))).toBeUndefined();
+});
+
+test("a sidecar reply that errored, was aborted or was cut off is not used as a summary", async () => {
+	const compaction = { preparation: { messagesToSummarize: [{ text: "x" }], turnPrefixMessages: [], tokensBefore: 10, firstKeptEntryId: "k1" }, signal: new AbortController().signal };
+	const tree = { preparation: { entriesToSummarize: [{ id: "n1" }], oldLeafId: "n1", targetId: "n0", userWantsSummary: true }, signal: new AbortController().signal };
+	const full = [{ id: "n1", message: { role: "user", content: [{ type: "text", text: "hi" }] } }];
+	for (const stopReason of ["error", "aborted", "length"]) {
+		const partial = async () => ({ content: [{ type: "text", text: "half a summ" }], stopReason });
+		expect(await onCompact(compaction, mkCtx("halogen", partial))).toBeUndefined();
+		expect(await onTree(tree, mkCtx("halogen", partial, full))).toBeUndefined();
+	}
+});
+
+test("commit: a message cut off at the token limit is not committed", async () => {
+	const git: string[] = [];
+	let tool: any;
+	commitExt({
+		on() {}, registerCommand() {}, registerTool: (t: any) => (tool = t),
+		exec: async (_c: string, args: string[]) => { git.push(args[0]); return { code: 0, stdout: args.includes("--stat") ? "a.ts | 1 +" : "", stderr: "" }; },
+	} as any);
+	const health = globalThis.fetch;
+	globalThis.fetch = (async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: "Add a thing\n\nBecause the" }, finish_reason: "length" }] }) })) as any;
+	try {
+		const r = await tool.execute("id", {}, undefined, undefined, { model: { provider: "halogen" }, ui: { notify() {} } });
+		expect(r.content[0].text).toContain("cut off");
+		expect(git).not.toContain("commit");
+	} finally {
+		globalThis.fetch = health;
+	}
 });
 
 test("branch summary: hydrates stubs, truncates over 420k, and returns summary shape", async () => {

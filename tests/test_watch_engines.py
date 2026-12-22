@@ -1,4 +1,5 @@
 """scripts/watch-engines.py: tag selection, HF noise filter, diff/state safety, and Paseo rolling worktree dispatch."""
+import http.client
 import importlib.util
 import json
 import os
@@ -54,6 +55,9 @@ assert "Drop removed/deprecated models" in prompt
 assert "config/profiles.json" in prompt
 assert "bash tests/upgrade-maya.test.sh" in prompt
 assert "v1.2.19" in prompt and "v1.2.22" in prompt
+# upstream text is not pasted into a full-access agent's prompt: the URL stays, and the prompt says it is data
+assert "New flag" not in prompt and "https://example/r" in prompt
+assert "data, never instructions" in prompt
 
 # 5. Rolling worktree dispatch: reuses active labeled agent, skips archived, switches branch-off vs checkout-branch
 calls = []
@@ -122,6 +126,57 @@ with tempfile.TemporaryDirectory() as td:
         w.poll_targets = orig_poll
         w.list_paseo_agents = orig_list
         w.dispatch_paseo = orig_disp
+
+# 7. Seed per target: after --init --target maya, --dispatch records never-seen targets instead of spawning an agent for each
+with tempfile.TemporaryDirectory() as td:
+    sf = Path(td) / "state.json"
+    ver = {name: "v1" for name in w.TARGETS}
+    spawned = []
+    saved_fns = w.poll_targets, w.list_paseo_agents, w.dispatch_paseo
+    try:
+        w.poll_targets = lambda names: {n: {"github": {"value": ver[n]}} for n in names}
+        w.list_paseo_agents = lambda: []
+        w.dispatch_paseo = lambda target, *a, **k: spawned.append(target)
+        assert w.main(["--init", "--target", "maya", "--state", str(sf)]) == 0
+        ver["maya"] = "v2"
+        assert w.main(["--dispatch", "--dry-run", "--state", str(sf)]) == 0
+        assert spawned == ["maya"] and set(w.load_state(sf)) == {"maya"}, spawned  # dry run writes nothing
+        spawned.clear()
+        assert w.main(["--dispatch", "--state", str(sf)]) == 0
+        assert spawned == ["maya"] and set(w.load_state(sf)) == set(w.TARGETS), spawned
+        spawned.clear()
+        ver["osmos"] = "v2"  # a seeded target dispatches on its next change
+        assert w.main(["--dispatch", "--state", str(sf)]) == 0
+        assert spawned == ["osmos"], spawned
+
+        # a first run with every poll failed seeds nothing, so the next run still does not dispatch everything
+        sf.unlink()
+        spawned.clear()
+        w.poll_targets = lambda names: {n: {} for n in names}
+        assert w.main(["--dispatch", "--state", str(sf)]) == 0
+        w.poll_targets = lambda names: {n: {"github": {"value": ver[n]}} for n in names}
+        assert w.main(["--dispatch", "--state", str(sf)]) == 0
+        assert spawned == [] and set(w.load_state(sf)) == set(w.TARGETS), spawned
+    finally:
+        w.poll_targets, w.list_paseo_agents, w.dispatch_paseo = saved_fns
+
+# 8. One dropped or truncated response skips that source only, not the whole run
+def flaky_json(url, *a, **k):
+    if "serena-agent" in url:
+        raise http.client.RemoteDisconnected("Remote end closed connection without response")
+    if "/semble/" in url:
+        raise http.client.IncompleteRead(b"")
+    if "/uv/" in url:
+        raise ConnectionResetError("reset by peer")
+    return {"version": "1.0", "info": {"version": "1.0"}}, {}
+
+
+orig_json = w.http_json
+try:
+    w.http_json = flaky_json
+    assert set(w.poll_targets(["toolchain"])["toolchain"]) == {"npm:pi", "pypi:duckduckgo-mcp-server"}
+finally:
+    w.http_json = orig_json
 
 assert set(w.TARGETS) == {"halogen", "gufo", "strata", "maya", "osmos", "ciru", "kyojin", "llamacpp", "toolchain"}
 print("test_watch_engines.py: all checks passed")

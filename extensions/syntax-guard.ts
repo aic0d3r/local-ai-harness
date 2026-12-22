@@ -13,10 +13,11 @@ import { ev } from "./harness-profile/index.ts";
 
 const PY = "import ast,sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])";
 // shortcut: bun's transpiler is the TS/JS parser; node --check handles plain JS everywhere (including containers without bun).
-const BUN = ["bun", "build", "--no-bundle"];
+// no checker may run project code: bun expands macros even without bundling, python would import a project ast.py (-I)
+const BUN = ["bun", "build", "--no-bundle", "--no-macros"];
 const NODE = ["node", "--check"];
 const CHECKS: Record<string, string[]> = {
-	py: [process.platform === "win32" ? "python" : "python3", "-c", PY], // python3 is only the Store stub on Windows
+	py: [process.platform === "win32" ? "python" : "python3", "-I", "-c", PY], // python3 is only the Store stub on Windows
 	sh: ["bash", "-n"],
 	bash: ["bash", "-n"],
 	go: ["gofmt", "-e"],
@@ -24,6 +25,9 @@ const CHECKS: Record<string, string[]> = {
 	js: NODE, mjs: NODE, cjs: NODE,
 };
 const SKIP_PATH = /(^|[\\/])(node_modules|dist|build|vendor)[\\/]/; // whole directory names, matched below the session cwd
+
+// these take comments (JSONC), so JSON.parse would call a valid one broken
+const JSONC = /(^|[\\/])(((tsconfig|jsconfig)[^\\/]*|\.?devcontainer)\.json|\.vscode[\\/][^\\/]*\.json)$/i;
 
 // full command to syntax-check this file, or undefined when its type has no checker
 export function checkCommand(file: string, cwd = ""): string[] | undefined {
@@ -61,7 +65,7 @@ export default function syntaxGuard(pi: ExtensionAPI) {
 
 		let err = "";
 		try {
-			if (/\.json$/i.test(file) && !SKIP_PATH.test(path.relative(ctx.cwd, file))) {
+			if (/\.json$/i.test(file) && !JSONC.test(file) && !SKIP_PATH.test(path.relative(ctx.cwd, file))) {
 				err = jsonError(fs.readFileSync(file, "utf8"));
 			} else {
 				const cmd = checkCommand(file, ctx.cwd);
@@ -71,6 +75,8 @@ export default function syntaxGuard(pi: ExtensionAPI) {
 				if (code === 0 || code === 127) return;
 				// bun prints the transpiled source to stdout on success only, so errors are in stderr
 				err = (stderr || stdout).replace(/\x1b\[[0-9;]*m/g, "").trim();
+				// not syntax errors: a file that uses a macro (it parsed), and JSX in .js, which node cannot read
+				if (/^error: Macros are disabled/m.test(err) || (/\.js$/i.test(file) && /^SyntaxError: Unexpected token '<'$/m.test(err))) return;
 			}
 		} catch {
 			return; // a broken or missing checker must never eat a good edit

@@ -395,10 +395,10 @@ def _config_menu():
             if not names:
                 status = ("info", "nothing the harness started is running")
             elif tui.ask_yn(f"Stop {', '.join(names)}? frees the GPU memory; a pi session using it loses its engine until ./start.sh", True):
-                for e in ours:
-                    _h.stop_engine(e, live)
+                failed = [common.ename(e) for e in ours if not _h.stop_engine(e, live)]
                 _hw.stop_sidecar()
-                status = ("ok", f"stopped · {_hw.mem_after_stop()}")
+                status = ("warn", f"could not stop {', '.join(failed)}") if failed else ("ok", f"stopped · {_hw.mem_after_stop()}")
+                pause_next = bool(failed)  # the redraw would clear the reason stop_engine printed
         elif k == "engine":
             eng, mod = _h.pick_target(_hw.detect(), False, esc=tui.BACK, engine_first=True)  # the row says engine: the engine menu, not the model one
             if eng is tui.BACK:
@@ -541,6 +541,7 @@ def _config_menu():
                     _h.apply(eng, p.get("model"), tuned)
                     pause_next = True
                 else:
+                    st = common.jget(common.EXTRAS, {})  # the restart took a while: put back only the preset
                     if prev is None: st.pop("ciru_preset", None)
                     else: st["ciru_preset"] = prev
                     common.jput(common.EXTRAS, st)

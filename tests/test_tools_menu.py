@@ -1,5 +1,6 @@
 """python3 tests/test_tools_menu.py - the `── tools` group and the menu `next` hint."""
 import os, sys, tempfile
+os.environ.pop("NO_COLOR", None)  # the colour asserts below need it unset
 
 AGENT = tempfile.mkdtemp()
 os.environ["PI_CODING_AGENT_DIR"] = AGENT
@@ -213,3 +214,48 @@ _st_out = _buf.decode("utf-8", "replace")
 assert "── recent replies" in _st_out and "38;2;255;122;26" in _st_out and "36m" in _st_out, _st_out
 
 print("ok: tools group, setup config entry, instant config cache, TUI styling, and setup speedups")
+
+# [running-row] ./harness config: a stop that fails says so (it reported "stopped")
+import contextlib, io  # noqa: E402
+
+
+def menu(row, engine, **stubs):
+    """One pick of `row` in ./harness config, every question answered -> the output."""
+    common.jput(os.path.join(AGENT, "harness-profile.json"), {"engine": engine, "model": "m", "provider": engine})
+    todo, out = [row], io.StringIO()
+    def choose(q, opts, *a, **kw):
+        if q != "Change which setting?":
+            return next(o for o in opts if o.startswith("interactive "))
+        if not todo:
+            return "done"
+        want = todo.pop()
+        return next(o for o in opts if o.startswith(want))
+    reals.clear()
+    stub(hw, running_engines=lambda: [{"engine": engine, "port": 8080, "models": ["m"]}], sidecar_up=lambda: False,
+         measured=lambda e, m=None: (None, {}), stop_sidecar=lambda: None, mem_after_stop=lambda: "")
+    stub(upkeep, rollback_pins=lambda e: {}, prune_plans=lambda repos: ({}, 0), weight_plan=lambda engs, live=None: [],
+         installed_version=lambda e: "v1", engine_update=lambda e: "")
+    stub(config_menu.versions, stale=lambda *a, **k: [])
+    stub(tui, choose=choose, ask_yn=lambda *a, **k: True)
+    stub(harness, **stubs)
+    try:
+        with contextlib.redirect_stdout(out):
+            config_menu._config_menu()
+    finally:
+        for (mod, k), v in reals.items():
+            setattr(mod, k, v)
+    return out.getvalue()
+
+
+out = menu("running ", "gufo", stop_engine=lambda e, r: False)
+assert "could not stop gufo" in out and "stopped ·" not in out, out
+
+# [preset] a failed CIRU preset restart puts back the preset only: what was set during the restart stays
+open(common.MODEL_FILE, "w").write("qwen4-q4\n")
+if os.path.exists(common.EXTRAS):
+    os.remove(common.EXTRAS)
+def slow_plan(e, running, **kw):
+    common.jput(common.EXTRAS, {**common.jget(common.EXTRAS, {}), "sandbox": "off"})  # set in another terminal meanwhile
+out = menu("preset ", "ciru", plan_start=slow_plan)
+assert "restart failed" in out and common.jget(common.EXTRAS) == {"sandbox": "off"}, (common.jget(common.EXTRAS), out)
+print("ok: config menu reports a failed stop; a failed preset restart keeps other answers")

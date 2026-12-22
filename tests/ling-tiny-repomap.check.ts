@@ -166,6 +166,29 @@ test("session_start clears cached in-memory map so switching sessions starts fre
 	}
 });
 
+test("a cut-off or failed map is neither injected nor cached, so the next session builds it again", async () => {
+	const repo = path.join(fakeHome, "proj-cut");
+	fs.mkdirSync(repo, { recursive: true });
+	const origCwd = process.cwd();
+	process.chdir(repo);
+	try {
+		for (const stopReason of ["length", "error", "aborted", "stop"]) {
+			const before = setupHandler(() => "a.ts\n");
+			const opts: any = { sections: {} };
+			await before({ systemPromptOptions: opts }, {
+				model: { provider: "halogen" },
+				sessionManager: { getBranch: () => [] },
+				modelRegistry: { find: () => ({ id: "ling3.0-tiny" }), complete: async () => ({ content: [{ type: "text", text: `map ending in ${stopReason}` }], stopReason }) },
+				ui: { notify: () => {} },
+			});
+			if (stopReason === "stop") expect(opts.sections.repo_map).toContain("map ending in stop");
+			else expect(opts.sections.repo_map).toBeUndefined();
+		}
+	} finally {
+		process.chdir(origCwd);
+	}
+});
+
 test("non-git folder returns early without waking the sidecar", async () => {
 	const dir = path.join(fakeHome, "not-a-git-repo");
 	fs.mkdirSync(dir, { recursive: true });

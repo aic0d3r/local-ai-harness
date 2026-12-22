@@ -26,6 +26,7 @@ case "$PACK" in *inkling*|qwen38*|qwen4*|osmos35b*|minicpm5*|hy4*|*-1214*|nemoch
 MANIFEST=$OSMOS_DIR/tools/install/packs.json
 
 # explicit q5k-dense preference: OSMOS_Q5K_DENSE=1|0|on|off|true|false, else harness-extras.json's osmos_q5k_dense; empty = unset
+# A saved answer is a ./harness config row's: q5k-dense is not on the plain Nano packs, q8-dense is only on them
 q5k_dense_pref() {
   local raw="${OSMOS_Q5K_DENSE:-}"
   if [ -n "$raw" ]; then
@@ -35,6 +36,7 @@ q5k_dense_pref() {
     esac
     return
   fi
+  case "$PACK" in nemochonk-nano|nemochonk-nano-liberated) return ;; esac
   python3 - "$AGENT_DIR/harness-extras.json" <<'PY' 2>/dev/null
 import json, sys
 try:
@@ -63,6 +65,7 @@ q8_dense_pref() {
     esac
     return
   fi
+  case "$PACK" in nemochonk-nano|nemochonk-nano-liberated) ;; *) return ;; esac
   python3 - "$AGENT_DIR/harness-extras.json" <<'PY' 2>/dev/null
 import json, sys
 try:
@@ -159,11 +162,7 @@ if [ "${1:-}" = --install ]; then
     osmos-evo-1214-s|ud-iq1_m-1214|ud-q2_k_xl-1214)
       [ "$q5k_p" != no ] && pack_has_q5k && { iflags+=(--q5k-dense); added_dense=1; } ;;
     nemochonk-flash|nemochonk-nano-liberated-q1)
-      if [ "$q5k_p" = yes ] && pack_has_q5k; then
-        iflags+=(--q5k-dense); added_dense=1
-      elif [ "$q5k_p" != no ] && ! { [ -n "${OSMOS_Q8_DENSE:-}" ] && [ "$q8_p" = yes ]; } && pack_has_q5k; then
-        iflags+=(--q5k-dense); added_dense=1
-      fi ;;
+      { [ "$q5k_p" = yes ] || { [ "$q5k_p" != no ] && [ "$q8_p" != yes ]; }; } && pack_has_q5k && { iflags+=(--q5k-dense); added_dense=1; } ;;
     *)
       [ "$q5k_p" = yes ] && pack_has_q5k && { iflags+=(--q5k-dense); added_dense=1; } ;;
   esac

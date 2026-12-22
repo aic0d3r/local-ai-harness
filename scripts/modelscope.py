@@ -48,9 +48,12 @@ def parse(argv):
 
 
 def wanted(paths, files, inc, exc):
-    """hf's selection: the named files, else what --include matches (all without one), minus --exclude"""
-    pick = [p for p in paths if p in files] if files else [p for p in paths if not inc or any(fnmatch.fnmatch(p, g) for g in inc)]
-    return [p for p in pick if not any(fnmatch.fnmatch(p, g) for g in exc)]
+    """hf's selection: the named files and folders ("tokenizer/"), else what --include matches (all without one), minus --exclude"""
+    def hit(p, pats):  # as hf: a pattern ending in / means everything under it
+        return any(fnmatch.fnmatch(p, g + "*" if g.endswith("/") else g) for g in pats)
+    folders = [f for f in files if f.endswith("/")]
+    pick = [p for p in paths if p in files or hit(p, folders)] if files else [p for p in paths if not inc or hit(p, inc)]
+    return [p for p in pick if not hit(p, exc)]
 
 
 def partial(local_dir, path, sha):

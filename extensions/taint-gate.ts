@@ -11,7 +11,8 @@
  *     sending data out (curl -d/-F/-T/POST, nc, scp, rsync, ssh, git push to a URL, force-push), piping into a shell,
  *     downloading then running it, piping into an interpreter, a shell reading <(curl …), adding a git remote,
  *     reading or writing credentials (.env, ~/.ssh, ~/.aws, .netrc, auth.json), writing shell startup
- *     files / git hooks / .git/config / cron / user systemd units, git options that run a command later, recursive rm outside the project. (Other file edits outside the project
+ *     files / git hooks / .git/config / cron / user systemd units, pi's own settings and extensions (they can switch this gate off),
+ *     git options that run a command later, recursive rm outside the project. (Other file edits outside the project
  *     are allowed; `npm install` and plain GET requests are not gated, to keep prompts rare.)
  *   no UI to ask (print mode, subagents) -> the call is blocked with the reason.
  *
@@ -30,7 +31,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as piAgent from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { isOutsideContent, subagentSawOutside, ev, isLocalOnlyFetch, setBashWrap, markTainted } from "./harness-profile/index.ts";
+import { isOutsideContent, subagentSawOutside, ev, isLocalOnlyFetch, setBashWrap, markTainted, quotedAt, setGateOff } from "./harness-profile/index.ts";
 
 
 // shortcut: regex heuristics on the command string. A determined agent can obfuscate around them
@@ -40,7 +41,9 @@ import { isOutsideContent, subagentSawOutside, ev, isLocalOnlyFetch, setBashWrap
 // rules keep the raw command: a quoted path is still a path (`rm -rf "~"`).
 // $( ) and backticks run inside double quotes too: echo "$(curl … | sh)" is a pipe into a shell, not data
 const runsString = /\b(ba|z|da)?sh\s+-\w*c\b|\beval\b|\bxargs\b|\b(python3?|node|perl|ruby|php)\s+-[cer]\b|\$\(|`/;
-const emptyQuotes = (s: string) => s.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, '""');
+// one pass with escapes and comments: the apostrophe in `# don't` or `don\'t` opens no string that would swallow a later `| sh`
+const emptyQuotes = (s: string) =>
+	s.replace(/\\.|'[^']*'|"(?:[^"\\]|\\.)*"|(?<=^|[\s;&|(])#[^\n]*/g, (m) => (m[0] === "\\" ? m : m[0] === "#" ? "" : '""'));
 const SEND: [RegExp, string][] = [
 	[/\bcurl\b[^|;&\n]*(\s-[a-zA-Z]*[dFT]\b|\s-X\s*(POST|PUT|PATCH|DELETE)\b|--data|--form|--upload-file|--json|--request\s*(POST|PUT|PATCH|DELETE)\b)/, "uploads data with curl"],
 	[/\bwget\b[^|;&\n]*(--post-data|--post-file|--method)/i, "uploads data with wget"],
@@ -86,6 +89,14 @@ const ENV_DUMP = /(^|[;&|(\n]\s*|\bsudo\s+|\bcommand\s+|\S*\/bin\/)(printenv|env
 const RM_RECURSIVE = /\brm\s+(?:-\S+\s+)*(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b[^;&|\n]*/g;
 const WIPE = /\b(mkfs(\.\w+)?|dd\s+[^|;&\n]*of=\/dev\/)\b/;
 
+const piAgentDir = (): string => (piAgent as any).getAgentDir?.() || path.join(os.homedir(), ".pi", "agent");
+// pi's own config, global or a project's .pi/: where this gate's off switch is saved, and what pi loads and runs next time
+const PI_CONFIG = /^(harness-extras\.json|settings\.json|mcp\.json|extensions)(\/|$)/;
+const PI_CONFIG_ANYWHERE = /\/\.pi\/(agent\/)?(harness-extras\.json|settings\.json|mcp\.json|extensions)(\/|$)/i;
+const isPiConfig = (file: string) => PI_CONFIG_ANYWHERE.test(file.replace(/\\/g, "/")) || PI_CONFIG.test(path.relative(piAgentDir(), file).replace(/\\/g, "/"));
+// commands that put a file somewhere without a redirect, cp or mv
+const PUTS = /\b(curl|wget|git\s+clone|tar|unzip|rsync|dd|patch|touch)\b/;
+
 const TMPDIR = process.env.TMPDIR || os.tmpdir();
 // ~, $HOME and ${HOME} (quoted or not) name the home folder, which is outside every project
 const resolveFrom = (base: string, p: string) => path.resolve(base, p.replace(/^["']|["']$/g, "").replace(/^(~|\$(?:\{HOME\}|HOME))(?=[\\/]|$)/, os.homedir()));
@@ -112,28 +123,6 @@ const hasRemoteRsync = (cmd: string) =>
 			});
 	});
 
-/** Is idx inside a quoted span? A quoted `rm` is data (grep pattern, commit message) unless the command runs a string. */
-const quotedAt = (s: string, idx: number) => {
-	let q: string | null = null;
-	for (let i = 0; i < idx; i++) {
-		const c = s[i];
-		if (q === "'") {
-			if (c === "'") q = null;
-			continue;
-		}
-		if (c === "\\") {
-			i++;
-			continue;
-		}
-		if (q === '"') {
-			if (c === '"') q = null;
-			continue;
-		}
-		if (c === "'" || c === '"') q = c;
-	}
-	return q !== null;
-};
-
 /** Why this call is risky right after outside content, or null. Exported for tests. */
 export function riskyAfterOutside(toolName: string, input: any, cwd: string): string | null {
 	if (toolName === "bash") {
@@ -155,13 +144,20 @@ export function riskyAfterOutside(toolName: string, input: any, cwd: string): st
 		// bare `cd` (no path, e.g. `cd && rm -rf .` or `cd; rm -rf .`) moves to $HOME. A cd starts a command after ; & | or a
 		// newline, inside ( ) or { }, after then/do/else; pushd moves the same way
 		const cds = [...cmd.matchAll(/(?:^|[;&|\n({]{1,2}\s*|\b(?:then|do|else)\s+)(?:cd|pushd)(?:\s+-[LP]+)*(?:\s+--)?(?:\s+("[^"]+"|'[^']+'|[^;&|\s)]+))?(?=\s*(?:$|[;&|\n)]))/g)];
+		const folderAt = (i: number) => {
+			const hit = cds.filter((c) => c.index! < i).pop();
+			return hit ? resolveFrom(cwd, hit[1] ?? "~") : cwd;
+		};
+		// each word as a path (quotes dropped), from the folder an earlier cd named
+		const namesPiConfig = () => [...cmd.matchAll(/[^\s;&|<>()=`]+/g)].some((w) =>
+			isPiConfig(resolveFrom(folderAt(w.index!), w[0].replace(/["']/g, "").replace(/\$\{?PI_CODING_AGENT_DIR\}?/, piAgentDir()))));
 		for (const rm of cmd.matchAll(RM_RECURSIVE)) {
 			if (!runs && quotedAt(cmd, rm.index!)) continue;
-			const hit = cds.filter((c) => c.index! < rm.index!).pop();
-			const dir = hit ? (hit[1] ?? "~") : undefined;
 			const targets = rm[0].split(/\s+/).slice(1).filter((a) => a && !a.startsWith("-"));
-			if (targets.some((t) => t === "*" || t === "/" || !inside(t, dir ? resolveFrom(cwd, dir) : cwd, cwd))) return "deletes recursively outside the project";
+			if (targets.some((t) => t === "*" || t === "/" || !inside(t, folderAt(rm.index!), cwd))) return "deletes recursively outside the project";
 		}
+		// last: "don't ask again" for this reason must not cover a command that is also risky for another one
+		if ((WRITEISH.test(cmd) || PUTS.test(cmd)) && namesPiConfig()) return "changes pi's settings or extensions";
 		return null;
 	}
 	// a child pi starts untainted, so delegating is the way around this gate
@@ -178,6 +174,7 @@ export function riskyAfterOutside(toolName: string, input: any, cwd: string): st
 		if (!p) return null;
 		if (SECRET.test(p) || (toolName !== "read" && toolName !== "grep" && DOTENV.test(p))) return "touches credentials";
 		if (toolName !== "read" && toolName !== "grep" && STARTUP.test(p)) return "changes a shell startup file, git hook or cron job";
+		if (toolName !== "read" && toolName !== "grep" && isPiConfig(resolveFrom(cwd, p))) return "changes pi's settings or extensions";
 	}
 	return null;
 }
@@ -214,13 +211,20 @@ export function wrapBwrap(
 ): string {
 	const exists = opts.exists ?? fs.existsSync;
 	const home = opts.home ?? os.homedir();
-	const tmp = opts.tmpdir ?? TMPDIR;
+	// bwrap refuses to mount on a symlink (a ~/.netrc kept in dotfiles): mount on what it points to, which covers both names
+	const real = (p: string) => {
+		try {
+			return fs.realpathSync(p);
+		} catch {
+			return p;
+		}
+	};
+	const tmp = real(opts.tmpdir ?? TMPDIR);
 	const args = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"];
-	const dirs = [cwd];
-	try {
-		const real = fs.realpathSync(cwd);
-		if (real !== cwd) dirs.push(real);
-	} catch {}
+	const dirs = [real(cwd)];
+	// a symlinked cwd is mounted under its link name too only where a tmpfs took the link away
+	const hidden = opts.strict ? ["/tmp", "/run", tmp] : opts.tainted ? ["/run"] : [];
+	if (dirs[0] !== cwd && (!fs.lstatSync(cwd, { throwIfNoEntry: false })?.isSymbolicLink() || hidden.some((h) => cwd.startsWith(h + path.sep)))) dirs.unshift(cwd);
 	if (opts.strict) {
 		// /run too: its unix sockets ignore --unshare-net (docker.sock is root, systemd-resolved leaks DNS, dbus, ssh-agent)
 		args.push("--tmpfs", "/tmp", "--tmpfs", "/run");
@@ -249,10 +253,10 @@ export function wrapBwrap(
 		if (!opts.relaxed && !opts.strict) args.push("--unshare-net");
 		for (const rel of SECRET_DIRS) {
 			const p = path.join(home, rel);
-			if (exists(p)) args.push("--tmpfs", p);
+			if (exists(p)) args.push("--tmpfs", real(p));
 		}
 		for (const p of secretFiles(home, opts.agentDir)) {
-			if (exists(p)) args.push("--ro-bind", "/dev/null", p);
+			if (exists(p)) args.push("--ro-bind", "/dev/null", real(p));
 		}
 	}
 	args.push("--chdir", cwd, "--die-with-parent", "--", "bash", "-c", command);
@@ -303,6 +307,7 @@ export default function taintGate(pi: ExtensionAPI) {
 	let tainted: string | null = null; // the tool that brought outside content in
 	const setTainted = (t: string | null) => { tainted = t; markTainted(!!t); };
 	setTainted(inherited);
+	setGateOff(false); // a /reload forgets the session override
 	let asked = 0, allowed = 0, blocked = 0, contained = 0;
 	let gateOverride: GateMode | null = null;
 	const approvedCalls = new Set<string>(); // toolCallIds the user approved while tainted; never leaks to another call
@@ -373,7 +378,7 @@ export default function taintGate(pi: ExtensionAPI) {
 	let sandboxOverride: SandboxMode | null = null;
 	const extras = (): any => {
 		try {
-			return JSON.parse(fs.readFileSync(path.join((piAgent as any).getAgentDir?.() || path.join(os.homedir(), ".pi", "agent"), "harness-extras.json"), "utf8"));
+			return JSON.parse(fs.readFileSync(path.join(piAgentDir(), "harness-extras.json"), "utf8"));
 		} catch {
 			return {};
 		}
@@ -441,6 +446,7 @@ export default function taintGate(pi: ExtensionAPI) {
 			const a = String(args ?? "").trim().toLowerCase();
 			if (a === "ask" || a === "contain" || a === "off") {
 				gateOverride = a;
+				setGateOff(a === "off");
 				if (a === "off") { setTainted(null); approvedCalls.clear(); }
 			} else if (a) return `unknown mode "${a}" — use: contain | ask | off`;
 			const whyAsk = gateMode() === "contain" && sandboxMode() === "off"

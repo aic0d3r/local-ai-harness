@@ -28,6 +28,17 @@ test("stale MCP servers, missing tools and missing paths are flagged; live ones 
 	expect(f.every((x) => x.del)).toBe(true);
 });
 
+test("a path written with arguments or a line number is checked as the path", () => {
+	const there = new Set(["~/bin/check", "~/proj/main.py", "~/My Notes/a.md"]);
+	const f = lint([src("A.md", [
+		"- run `~/bin/check --all` before pushing",
+		"- the loop is at `~/proj/main.py:12`, the parser at `~/proj/main.py:40-52` and `~/proj/main.py:40:7`",
+		"- notes in `~/My Notes/a.md` and `~/My Notes/a.md:3`",
+		"- the old one: `~/bin/gone --all` and `~/proj/gone.py:12`",
+	].join("\n"))], { ...env, exists: (p) => there.has(p) });
+	expect(f.map((x) => [x.line, x.msg])).toEqual([[4, "path ~/bin/gone --all does not exist; path ~/proj/gone.py:12 does not exist"]]);
+});
+
 test("tool names are not checked for a server whose tools have not loaded yet", () => {
 	expect(lint([src("A.md", "- mcp__serena__anything")], { ...env, tools: [] })).toEqual([]);
 });

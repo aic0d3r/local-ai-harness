@@ -6,8 +6,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { type ExtensionAPI, FooterComponent, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { profile, sidecarOn, weights, ev } from "../harness-profile/index.ts";
 import { fmtTurn, renderCustomFooter } from "./footer.ts";
 import { otherOwner } from "./session-lock.ts";
@@ -24,6 +23,9 @@ const LOCAL_PROVIDERS = new Set(["halogen", "strata", "gufo", "llamacpp", "llama
 const LOCAL_HOST = /^https?:\/\/(localhost|127(?:\.\d{1,3}){3}|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:\/|$)/i;
 export const isLocalModel = (m?: { provider?: string; baseUrl?: string } | null): boolean =>
 	!!m && (LOCAL_PROVIDERS.has(m.provider ?? "") || (typeof m.baseUrl === "string" && LOCAL_HOST.test(m.baseUrl)));
+
+// background work can outlive its session (/new, print mode exiting): touching the stale ctx then throws, which crashes pi
+const background = (p: Promise<unknown>) => void p.catch(() => {});
 
 // Sum branch usage while deduplicating antigravity ACP's intermediate running estimates (cacheRead === 0) within a turn,
 // which are superseded by the turn-end exact usage (cacheRead > 0) and otherwise inflate input/output and drag cache% down.
@@ -58,19 +60,8 @@ export const sumBranchUsage = (entries: any[]) => {
 	return { input, output, cacheRead, cacheWrite, cost, cacheHitPercent: cacheRead > 0 && cacheDenom > 0 ? (cacheRead / cacheDenom) * 100 : undefined };
 };
 
-// pi's footer prints model.id on the right and offers no hook for it: wrap its render once and swap "(provider) id" for the label.
-// The label lives on globalThis so a /reload updates it without wrapping twice.
+// the model name the footer shows instead of the served id; on globalThis so a /reload keeps it
 const FOOTER_LABEL = Symbol.for("harness-status.footer-label");
-export const swapModel = (line: string, provider: string, id: string, text: string, width: number) => {
-	for (const old of [`(${provider}) ${id}`, id]) {
-		const i = line.lastIndexOf(old);
-		if (i < 0) continue;
-		// eat the padding in front so the right edge stays put; truncate when it is not enough
-		const pad = line.slice(0, i).match(/ *$/)![0].length, eat = Math.max(0, Math.min(text.length - old.length, pad - 2));
-		return truncateToWidth(line.slice(0, i - eat) + text + line.slice(i + old.length), width, "");
-	}
-	return line;
-};
 // the engine's model_label + weights stand in for the primary model they name (halogen's Flash-Next, osmos's DeepSeek);
 // secondary models and packs (halogen-flint, osmos-qwen38-ud-iq3_xxs, inkling-2-mini) keep the name /model lists them under.
 export const footerLabel = (m: { id: string; name: string }, e: { model_label: string }, weights: string) =>
@@ -85,49 +76,8 @@ export const lengthHint = (m: { model?: string; usage?: { output?: number }; con
 	return `Reply cut off at the ${m.usage?.output ?? "?"}-token output cap${thinking ? " while still thinking" : ""}. ` +
 		(m.model === "halogen-qwen3.8-flash-next" ? "halogen Flash-Next caps output at 8192: lower the thinking level" : "Raise it with /tune maxTokens <n> or lower the thinking level") + ', then say "continue".';
 };
-// Compact footer: token/cache counters and the housekeeping statuses are hidden until /footer; the rest is ordered by use
-// and packed into whole items per line instead of one alphabetical run that truncates mid-item.
+// /footer: the compact footer hides token counters and housekeeping statuses until then
 const FOOTER_FULL = Symbol.for("harness-status.footer-full");
-const HIDDEN = new Set(["prompt-lint", "sidecar"]);
-const ORDER = ["pi-usage", "speed", "halogen", "turn-timer", "engine-update"];
-const SEP = "\x1b[2m \u2502 \x1b[22m";
-export const packStatuses = (items: string[], width: number) => {
-	const lines: string[] = [];
-	let cur = "";
-	for (const it of items) {
-		const next = cur ? cur + SEP + it : it;
-		if (cur && visibleWidth(next) > width) { lines.push(cur); cur = it; } else cur = next;
-	}
-	if (cur) lines.push(cur);
-	return lines.map((l) => truncateToWidth(l, width, "..."));
-};
-export const orderStatuses = (st: Map<string, string>, full: boolean) => {
-	const rank = (k: string) => { const i = ORDER.indexOf(k); return i < 0 ? ORDER.length : i; };
-	const all = [...st].filter(([, t]) => t).sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b));
-	const shown = all.filter(([k]) => full || !HIDDEN.has(k)).map(([, t]) => t.replace(/[\r\n\t]/g, " ").replace(/ +/g, " ").trim());
-	return { shown, hidden: all.length - shown.length };
-};
-const proto: any = FooterComponent.prototype;
-if (!proto[FOOTER_LABEL]) {
-	proto[FOOTER_LABEL] = true;
-	const render = proto.render;
-	proto.render = function (this: any, width: number) {
-		const full = !!(globalThis as any)[FOOTER_FULL], stats = this.getSessionStats;
-		// zeroed token counters make pi's own render skip the ↑ ↓ R W CH parts; cost and context stay
-		if (!full && stats) this.getSessionStats = function (this: any) { const s = stats.call(this); return { ...s, usageTotals: { ...s.usageTotals, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }; };
-		let lines: string[];
-		try { lines = render.call(this, width); } finally { delete this.getSessionStats; }
-		const l = (globalThis as any)[FOOTER_LABEL], m = this.session?.state?.model;
-		if (l && m?.provider === l.provider && lines[1]) lines[1] = swapModel(lines[1], m.provider, m.id, l.text, width);
-		const st = this.footerData?.getExtensionStatuses?.();
-		if (st?.size && lines.length > 2) {
-			const { shown, hidden } = orderStatuses(st, full);
-			if (hidden) shown.push(`\x1b[2m+${hidden} hidden (/footer)\x1b[22m`);
-			lines = [...lines.slice(0, 2), ...packStatuses(shown, width)];
-		}
-		return lines;
-	};
-}
 
 export default function harnessStatus(pi: ExtensionAPI) {
 	let timer: ReturnType<typeof setInterval> | undefined;
@@ -217,8 +167,8 @@ export default function harnessStatus(pi: ExtensionAPI) {
 			}
 			return void redraw();
 		}
-		void poll(ctx);
-		timer = setInterval(() => void poll(ctx), 5000);
+		background(poll(ctx));
+		timer = setInterval(() => background(poll(ctx)), 5000);
 		timer.unref?.();
 	};
 	// sidecar badge, any provider: llama-server sleeps (model unloaded) after 10 min idle, wakes on the next request
@@ -307,6 +257,7 @@ export default function harnessStatus(pi: ExtensionAPI) {
 	const lockFor = (f: string) => path.join(getAgentDir(), "session-locks", `${path.basename(f)}.pid`);
 	// only with the update check on (./harness config); an answer older than an hour is asked again in the background
 	const engineHint = async (ctx: any) => {
+		if (!ctx.hasUI) return; // nothing would show it, and print mode exits before the check is back
 		const read = (f: string) => { try { return fs.readFileSync(f, "utf8"); } catch { return ""; } };
 		if (read(path.join(getAgentDir(), "harness-update-check")).trim() !== "1") return ctx.ui.setStatus("engine-update", undefined);
 		let age = Infinity;
@@ -376,7 +327,7 @@ export default function harnessStatus(pi: ExtensionAPI) {
 	pi.on("session_start", async (_e: any, ctx: any) => {
 		turnStart = undefined;
 		installFooter(ctx);
-		void engineHint(ctx);
+		background(engineHint(ctx));
 		const f = ctx.sessionManager?.getSessionFile?.();
 		if (f) {
 			lock = lockFor(f);
@@ -387,8 +338,8 @@ export default function harnessStatus(pi: ExtensionAPI) {
 		sync(ctx.model, ctx);
 		scStop(ctx);
 		if (!sidecarOn()) return;
-		void scPoll(ctx);
-		scTimer = setInterval(() => void scPoll(ctx), 10_000);
+		background(scPoll(ctx));
+		scTimer = setInterval(() => background(scPoll(ctx)), 10_000);
 		scTimer.unref?.();
 	});
 	pi.on("model_select", async (e: any, ctx: any) => sync(e.model, ctx));

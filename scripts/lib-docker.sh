@@ -31,6 +31,29 @@ wait_engine() {
   done
   [ -t 1 ] && printf '\r\033[K'; up
 }
+# checkout_pids DIR SCRIPT...: pids of the python / sh processes running one of DIR's SCRIPTs (a --no-start setup aside: it
+# serves nothing). Maya and Strata open their port only once the model is loaded, so the port misses one still loading.
+checkout_pids() {
+  python3 - "$@" <<'PY'
+import os, re, sys
+ours = {os.path.realpath(os.path.join(sys.argv[1], f)) for f in sys.argv[2:]}
+for pid in filter(str.isdigit, os.listdir("/proc")):
+    try:
+        argv = os.fsdecode(open(f"/proc/{pid}/cmdline", "rb").read()).split("\0")
+        script = next((a for a in argv[1:] if a and not a.startswith("-")), "")
+        if re.fullmatch(r"python[\d.]*|(ba|da)?sh", os.path.basename(argv[0])) and "--no-start" not in argv \
+                and os.path.realpath(os.path.join(os.readlink(f"/proc/{pid}/cwd"), script)) in ours:
+            print(pid)
+    except OSError:
+        pass
+PY
+}
+# refuse_second_copy NAME DIR SCRIPT...: exit 1 while a NAME from DIR runs. The 5 s: one just stopped may still be exiting.
+refuse_second_copy() {
+  local name=$1 p _; shift
+  for _ in 1 2 3 4 5; do p=$(checkout_pids "$@" | tr '\n' ' '); [ -n "$p" ] || return 0; sleep 1; done
+  echo "$name from $1 is already loading or running (pid ${p% }): wait for it, or stop it with scripts/stop-all.sh" >&2; exit 1
+}
 # contig_units: free memory in contiguous 2 MiB units (order-9 x1, order-10 x2, ...; order-9 alone false-positives when free
 # memory coalesces upward). Under MIN_UNITS a large context wedges the GPU allocator (halogen, gufo).
 MIN_UNITS=1000

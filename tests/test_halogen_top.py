@@ -122,6 +122,7 @@ def _frame(raw):
 
 _pid, _fd = pty.fork()
 if _pid == 0:
+    os.environ.pop("NO_COLOR", None)  # the colours are under test, whatever the caller's shell says
     os.environ["COLORTERM"] = "truecolor"
     os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp()
     os.execvp("bash", ["bash", os.path.join(ROOT, "scripts/halogen-top.sh"), f"http://127.0.0.1:{_srv.server_port}", "0.2"])

@@ -190,4 +190,34 @@ except OSError:
 os.waitpid(pid, 0)
 assert b"\r\x1b[K  ! f-00001-of-00002.gguf: the server stopped sending; hf resumes it" in out and b"\r\x1b[K  something else" in out, out
 assert b"Trying to resume" not in out and b"read operation" not in out and b"acquire lock" not in out, out
+
+# 8. osmos: --install and the first start pick the same dense overlay. The saved q5k / q8 answers are each one ./harness config
+#    row that only some packs show; another model's answer must not make the start fetch a second overlay (or strip the first)
+lib, models, agent = (os.path.join(T, "osmos", d) for d in ("lib", "models", "agent"))
+for d in (f"{lib}/tools/install", f"{lib}/bin", agent):
+    os.makedirs(d)
+for p, body in ((f"{lib}/tools/install/osmos_install.py", "import sys; print('install:' + ' '.join(sys.argv[1:]))\n"),
+                (f"{lib}/bin/osmos-api", "print('served')\n")):
+    open(p, "w").write("#!/usr/bin/env python3\n" + body)
+    os.chmod(p, 0o755)
+json.dump({"packs": {p: {"dense_q5k": "q5k", "dense_q8": "q8"} for p in ("nemochonk-flash", "nemochonk-nano-liberated")},
+           "files": {k: {"repo": "o/r", "path": f"{k}.gguf", "bytes": 1, "sha256": "0"} for k in ("q5k", "q8")}},
+          open(f"{lib}/tools/install/packs.json", "w"))
+for pack, saved, keep, other in (("nemochonk-flash", {"osmos_q8_dense": True}, "q5k", "q8"),
+                                 ("nemochonk-flash", {"osmos_q8_dense": False}, "q5k", "q8"),
+                                 ("nemochonk-nano-liberated", {"osmos_q5k_dense": False}, "q8", "q5k")):
+    d = os.path.join(models, pack)
+    os.makedirs(d, exist_ok=True)
+    json.dump(saved, open(f"{agent}/harness-extras.json", "w"))
+    oenv = dict(env, OSMOS_DIR=lib, OSMOS_MODELS=models, OSMOS_PACK=pack, PI_CODING_AGENT_DIR=agent, XDG_CACHE_HOME=f"{T}/osmos/cache")
+    for k in ("OSMOS_Q5K_DENSE", "OSMOS_Q8_DENSE", "OSMOS_INT4", "OSMOS_WEIGHTS"):
+        oenv.pop(k, None)
+    osmos = lambda *a: subprocess.run(["bash", f"{REPO}/server/start-osmos.sh", *a], env=oenv, capture_output=True, text=True, timeout=30)
+    r = osmos("--install")
+    assert f"--{keep}-dense" in r.stdout and f"--{other}-dense" not in r.stdout, (pack, saved, r.stdout, r.stderr)
+    for f in ("m.gguf", f"{keep}.gguf"):  # what that install leaves on disk
+        open(f"{d}/{f}", "w").write("x")
+    json.dump({"model": f"{d}/m.gguf", "overlay": f"{d}/{keep}.gguf"}, open(f"{d}/osmos.json", "w"))
+    r = osmos()
+    assert r.stdout.strip() == "served" and json.load(open(f"{d}/osmos.json"))["overlay"] == f"{d}/{keep}.gguf", (pack, saved, r.stdout, r.stderr)
 print("ok")

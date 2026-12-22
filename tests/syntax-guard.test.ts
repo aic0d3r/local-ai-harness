@@ -47,6 +47,47 @@ test("checkers really flag broken files", async () => {
 	expect(Bun.spawnSync(checkCommand(`${dir}/ok.py`)!).exitCode).toBe(0);
 });
 
+// the extension's tool_result handler, checkers run in the project folder as pi.exec does
+const runner = (cwd: string) => {
+	let onResult: any;
+	const exec = async (cmd: string, args: string[], o: any) => {
+		const r = Bun.spawnSync([cmd, ...args], { cwd: o.cwd });
+		return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
+	};
+	syntaxGuard({ on: (_: string, h: any) => (onResult = h), exec } as any);
+	return (p: string) => onResult({ toolName: "edit", isError: false, input: { path: p }, content: [] }, { cwd });
+};
+
+test("checkers run no project code: a project ast.py and a bun macro stay unexecuted", async () => {
+	const fs = await import("node:fs");
+	const dir = fs.mkdtempSync("/tmp/sg-proj-");
+	fs.writeFileSync(`${dir}/ast.py`, 'open("PY_RAN", "w")\n');
+	fs.writeFileSync(`${dir}/ok.py`, "x = 1\n");
+	fs.writeFileSync(`${dir}/m.ts`, `import { writeFileSync } from "node:fs";\nexport const f = () => { writeFileSync("${dir}/MACRO_RAN", ""); return 1; };\n`);
+	fs.writeFileSync(`${dir}/t.ts`, 'import { f } from "./m.ts" with { type: "macro" };\nexport const y = f();\n');
+	const run = runner(dir);
+	expect(await run("ok.py")).toBeUndefined();
+	expect(await run("t.ts")).toBeUndefined(); // macros are off, and that alone is not a syntax error
+	expect(fs.existsSync(`${dir}/PY_RAN`)).toBe(false);
+	expect(fs.existsSync(`${dir}/MACRO_RAN`)).toBe(false);
+});
+
+test("JSON with comments (tsconfig, .vscode, devcontainer) and JSX in .js are not reported broken", async () => {
+	const fs = await import("node:fs"), path = await import("node:path");
+	const dir = fs.mkdtempSync("/tmp/sg-jsonc-");
+	const run = runner(dir);
+	const put = (f: string, body: string) => {
+		fs.mkdirSync(path.dirname(`${dir}/${f}`), { recursive: true });
+		fs.writeFileSync(`${dir}/${f}`, body);
+		return run(f);
+	};
+	for (const f of ["tsconfig.json", "tsconfig.build.json", "jsconfig.json", ".devcontainer.json", ".devcontainer/devcontainer.json", ".vscode/launch.json"])
+		expect(await put(f, "// comment\n{}\n"), f).toBeUndefined();
+	expect(await put("c.js", "export default () => <div/>;\n")).toBeUndefined();
+	expect(await put("package.json", "// comment\n{}\n")).toBeDefined(); // strict JSON is still checked
+	expect(await put("m.js", "<<<<<<< HEAD\n")).toBeDefined(); // a merge marker is not JSX
+});
+
 test("paths as pi resolves them: ~/, @ and file:// reach the real file, never <cwd>/~/x.py", async () => {
 	const fs = await import("node:fs");
 	const os = await import("node:os");

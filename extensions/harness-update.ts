@@ -67,7 +67,7 @@ const staleToolsNote = async (repo: string): Promise<string> => {
 		return items.length ? ` Outdated CLI tools: ${items.join(", ")} (run ./harness config or ./setup.sh --install-tools).` : "";
 	} catch { return ""; }
 };
-// ff-only to the release tag + installer; throws on a dirty tree. A failed refresh resets to the old commit and re-installs it.
+// ff-only to the release tag + installer; throws on a dirty tree. A failed refresh goes back to the old commit and re-installs it.
 const apply = async (repo: string, { tag, n }: { tag: string; n: number }) => {
 	if (await git(repo, "status", "--porcelain")) throw new Error(`${repo} has uncommitted changes: commit or stash, then retry`);
 	const old = await git(repo, "rev-parse", "HEAD");
@@ -76,7 +76,12 @@ const apply = async (repo: string, { tag, n }: { tag: string; n: number }) => {
 	try {
 		await run(cmd, args, { timeout: 300000 });
 	} catch (e) {
-		await git(repo, "reset", "--hard", "--quiet", old); // tree was clean before the merge: nothing of the user's is lost
+		try {
+			// --keep, not --hard: the refresh can take minutes, and an edit made meanwhile must not be erased
+			await git(repo, "reset", "--keep", "--quiet", old);
+		} catch (kept) {
+			throw new Error(`refresh failed on ${tag} and the checkout is still on it: not rolled back to ${old.slice(0, 7)}, so your edits stay (${why(kept).split("\n")[0]}). Refresh error: ${why(e)}`);
+		}
 		await run(cmd, args, { timeout: 300000 }).catch(() => {});
 		throw new Error(`refresh failed on ${tag}, rolled back to ${old.slice(0, 7)}: ${why(e)}`);
 	}

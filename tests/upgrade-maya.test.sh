@@ -12,6 +12,7 @@ check() { if eval "$2"; then echo "  ok   $1"; else echo "  FAIL $1"; fails=$((f
 if (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null; then echo "port $PORT is already in use" >&2; exit 2; fi
 
 T=$(mktemp -d); S=$T/state
+mkdir -p "$T/bin"; printf '#!/bin/sh\nexit 0\n' > "$T/bin/docker"; chmod +x "$T/bin/docker"; export PATH="$T/bin:$PATH"  # never the real docker
 trap '[ -f "$S/pid" ] && kill "$(cat "$S/pid")" 2>/dev/null; pkill -f "$T/" 2>/dev/null; rm -rf "$T"' EXIT
 # HARNESS_SKIP_ENGINE_CHECK: engines running on this box for real are not part of the test
 export HARNESS_SKIP_ENGINE_CHECK=1 HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" MAYA_DIR="$T/maya" MAYA_PORT=$PORT MAYA_POLL_S=1 MAYA_WAIT_S=8
@@ -51,19 +52,22 @@ class H(http.server.BaseHTTPRequestHandler):
         else:
             n = 300
         self.send({"choices": [{"message": {"content": "OK"}}], "usage": {"completion_tokens": n}})
+time.sleep(float(os.environ.get("FAKE_LOAD_S", "1.5")))  # like Maya: the port opens only once the model is loaded
 http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
 PY
 
-# the fake repo: v1.1 normal + local-edit file, v1.2 slow decode, v1.3 dead start, v1.4 conflicting edit
+# the fake repo: v1.1 normal + local-edit file, v1.2 slow decode, v1.3 dead start, v1.4 conflicting edit, v1.5 never loads
 cd "$T" || exit 1
 mkdir src && cd src && git init -q
-printf '# fake maya\n' > maya.py
+printf 'import runpy\nrunpy.run_path("%s", run_name="__main__")\n' "$T/fake_maya.py" > maya.py
 cat > maya.sh <<SH
 #!/bin/sh
+cd "\$(dirname "\$0")" || exit 1
 mode=\$(cat MODE 2>/dev/null || echo normal)
 [ "\$mode" = dead ] && exit 1
 [ "\$mode" = slow ] && export FAKE_SLOW=1
-exec python3 "$T/fake_maya.py" "\$@"
+[ "\$mode" = hang ] && export FAKE_LOAD_S=600
+exec python3 maya.py "\$@"
 SH
 chmod +x maya.sh
 printf '#!/bin/sh\nexit 0\n' > setup.sh
@@ -72,6 +76,7 @@ rel() { echo "$1" > VERSION; [ -n "${2:-}" ] && printf '%s\n' "$2" > MODE || pri
 rel 1.0.0
 sed -i 's/^top$/top-1.1/' host.txt; rel 1.1.0
 git checkout -q -b broken v1.1.0; rel 1.2.0 slow; rel 1.3.0 dead; git checkout -q main
+git checkout -q -b hang v1.1.0; rel 1.5.0 hang; git checkout -q main
 git checkout -q -b conflict v1.1.0; sed -i 's/^edit-me$/release-edit/' host.txt; rel 1.4.0; git checkout -q main
 git clone -q --bare "$T/src" "$T/origin.git"
 git clone -q "$T/origin.git" "$MAYA_DIR"
@@ -84,6 +89,8 @@ up(){ curl -sf -m 2 "http://127.0.0.1:$PORT/health" | grep -q max_context; }
 start(){ setsid nohup bash "$REPO/server/start-maya.sh" > "$T/start.log" 2>&1 < /dev/null & }
 wait_up(){ for _ in $(seq 1 40); do up && return 0; sleep 0.25; done; return 1; }
 run(){ bash "$REPO/scripts/upgrade-maya.sh" "$@" 2>&1; }
+maya_procs(){ pgrep -cf "maya\.py --config $MAYA_DIR/"; }
+second(){ timeout 30 bash "$REPO/server/start-maya.sh" 2>&1; }
 
 start
 check "v1.0.0 is up" 'wait_up'
@@ -120,6 +127,25 @@ OUT=$(run v1.3.0); RC=$?
 check "exit 1 and v1.1.0 serving again" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "v1.1.0 is serving again" && up'
 check "checkout is on v1.1.0" '[ "$(git -C "$MAYA_DIR" describe --tags)" = v1.1.0 ]'
 
+echo "== a release still loading at the timeout is stopped before the old one starts again"
+cp -r "$MAYA_DIR" "$T/other-maya"  # someone else's Maya, also still loading: not ours to stop
+(cd "$T/other-maya" && FAKE_LOAD_S=600 exec setsid python3 maya.py --config "$T/other-maya/x.json" --port $((PORT+1))) >/dev/null 2>&1 & OTHERMAYA=$!
+OUT=$(run v1.5.0); RC=$?
+check "exit 1 and v1.1.0 serving again" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "v1.1.0 is serving again" && up'
+check "the loading v1.5.0 is gone: one Maya from this checkout" '[ "$(maya_procs)" = 1 ]'
+check "a Maya from another checkout is left alone" 'kill -0 "$OTHERMAYA"'
+kill "$OTHERMAYA"
+
+echo "== a second start-maya.sh is refused while Maya serves, and while it is still loading"
+OUT=$(second); RC=$?
+check "refused while serving" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "already loading or running" && [ "$(maya_procs)" = 1 ]'
+pkill -f "maya\.py --config $MAYA_DIR/"; sleep 0.5
+FAKE_LOAD_S=600 start; sleep 1.5
+OUT=$(second); RC=$?
+check "refused while loading" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "already loading or running" && [ "$(maya_procs)" = 1 ]'
+pkill -f "maya\.py --config $MAYA_DIR/"; sleep 0.5
+start; wait_up
+
 echo "== another server on the port is neither stopped nor taken for Maya"
 P=$(ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)
 [ -n "$P" ] && kill "$P" 2>/dev/null; sleep 0.5
@@ -146,8 +172,8 @@ check "other server still alive and checkout unchanged" 'kill -0 "$(cat "$S/pid"
 
 echo "== a container on the port (root's docker-proxy: ss shows no pid) is not taken for Maya either"
 kill "$(cat "$S/pid")" 2>/dev/null; sleep 0.3
-mkdir -p "$T/bin"; printf '#!/bin/sh\n[ "$1 $2" = "ps -q" ] && echo c0ffee\n' > "$T/bin/docker"; chmod +x "$T/bin/docker"
-OUT=$(PATH="$T/bin:$PATH" run v1.0.0); RC=$?
+printf '#!/bin/sh\n[ "$1 $2" = "ps -q" ] && echo c0ffee\n' > "$T/bin/docker"
+OUT=$(run v1.0.0); RC=$?
 check "exit 1 naming the other server, checkout unchanged" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "something else serves" && [ "$(git -C "$MAYA_DIR" describe --tags)" = v1.1.0 ]'
 
 echo; [ "$fails" = 0 ] && echo "all checks passed" || { echo "$fails check(s) failed"; exit 1; }

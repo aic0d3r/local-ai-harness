@@ -28,7 +28,7 @@ import {
 import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { type AgentConfig, type AgentScope, discoverAgents } from "./agents.ts";
-import { isTainted } from "../harness-profile/index.ts";
+import { isTainted, markTainted, subagentSawOutside } from "../harness-profile/index.ts";
 import { capThinking, exitCodeOf, formatParallelLive, formatParallelPerf, isEmptyOrFailed, killedNote, withPrevious, workersFor } from "./result.ts";
 
 const MAX_PARALLEL_TASKS = 8;
@@ -230,6 +230,9 @@ function isFailedResult(result: SingleResult): boolean {
 }
 
 function getResultOutput(result: SingleResult): string {
+	// cut off at the output cap: a failure, but what it did write still reaches the parent
+	if (result.exitCode === 0 && result.stopReason === "length")
+		return `${getFinalOutput(result.messages)}\n\n[cut off at the output token limit: this answer is incomplete]`.trim();
 	if (isFailedResult(result)) {
 		return result.errorMessage || result.stderr || getFinalOutput(result.messages) || "(empty response: 0 output tokens)";
 	}
@@ -613,8 +616,9 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			// Project agents are repo content. The model cannot switch the question off (it is not a parameter), and with no
-			// one to ask (print mode, a nested run) they are refused rather than run unconfirmed.
-			if ((agentScope === "project" || agentScope === "both") && !ctx.isProjectTrusted()) {
+			// one to ask (print mode, a nested run) they are refused rather than run unconfirmed. Project trust is no answer:
+			// pi calls a repo whose only .pi content is agents/ trusted without ever asking.
+			if (agentScope === "project" || agentScope === "both") {
 				const requestedAgentNames = new Set<string>();
 				if (params.chain) for (const step of params.chain) requestedAgentNames.add(step.agent);
 				if (params.tasks) for (const t of params.tasks) requestedAgentNames.add(t.agent);
@@ -675,6 +679,8 @@ export default function (pi: ExtensionAPI) {
 						makeDetails("chain"),
 					);
 					results.push(result);
+					// the next step reads this answer as {previous}, and taint-gate hears of it only after the whole chain
+					if (subagentSawOutside({ results: [result] })) markTainted(true);
 
 					const isError = isFailedResult(result);
 					if (isError) {

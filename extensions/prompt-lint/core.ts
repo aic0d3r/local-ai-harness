@@ -12,6 +12,7 @@ export const BUDGET = 0.1; // instruction files above this share of the cold pro
 const MCP = /mcp__([A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*)__(\w*)/g;
 const TICKED = /`([^`\n]+)`/g;
 const MIN_WORDS = 8, SIMILAR = 0.8;
+const unline = (p: string) => p.replace(/(:\d+(-\d+)?)+$/, ""); // file.py:12, file.py:12:5, file.py:40-52
 
 /** Markdown blocks: a list item or paragraph with its wrapped lines, one table row, or one code fence. Headings are never blocks. */
 export function blocks(text: string): Block[] {
@@ -58,7 +59,9 @@ export function lint(sources: Source[], env: Env): Finding[] {
 			for (const [, p] of b.text.matchAll(TICKED)) {
 				// only literal home or multi-segment absolute paths (`/plan` is a slash command); placeholders, globs and
 				// project-relative paths can't be checked here
-				if (!/^(~\/\S|\/[^/\s]+\/)/.test(p) || /[*<>{}…$]|\.\.\./.test(p) || env.exists(p)) continue;
+				if (!/^(~\/\S|\/[^/\s]+\/)/.test(p) || /[*<>{}…$]|\.\.\./.test(p)) continue;
+				// written as it is used (`~/bin/check --all`, `main.py:12`); the whole text goes first, for a path with spaces
+				if ([p, unline(p), unline(p.split(/\s/)[0])].some((c) => env.exists(c))) continue;
 				why.push(`path ${p} does not exist`);
 			}
 			const uniq = [...new Set(why)];

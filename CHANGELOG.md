@@ -13,6 +13,10 @@
 - The bench bot no longer writes to the README. Anybody can open a `[bench]` issue and nobody reviews its text before the bot commits it, so community speeds now stay in `docs/COMMUNITY-RESULTS.md` and `docs/FACTS.md`.
 - `harness_harbor/make_config.py` asks for the pi version in `config/tested-versions.json`. The bundled pi 1.2.0 lockfile is gone; no default run used it.
 - `server/start-halogen.sh` starts Flint, Inkling, Qwen3.8-27B and Qwen4 through one code path. A second start follows the running server's log, as Flash-Next's did, and Flint refuses to start on a half-finished download.
+- A project agent from `.pi/agents` now asks before every run, in trusted projects too, and print mode refuses it. pi counts a repo whose only `.pi` content is `agents/` as trusted without asking you.
+- `./harness use` without a terminal no longer stops or downloads anything unless you pass `--yes`.
+- `./harness prune` lists Maya models only from Maya's own `Maya-data/models` folder, and osmos leftovers only while a pack is installed.
+- The engine watcher keeps upstream release notes out of the update agent's prompt and tells it to treat upstream text as data. Seeding one target no longer launches an agent for each of the others.
 
 ### Fixed
 - `./harness` stopped with a `SyntaxError` on Python older than 3.12 (Debian 12 has 3.11). CI now starts it on 3.11.
@@ -32,6 +36,21 @@
 - A running Strata v0.2.37 was taken for Maya, so `./harness use` tried to stop Maya and failed with "a container that is not maya's holds :8080". Strata's `/health` now sends `max_context` as Maya's does; the harness and `scripts/upgrade-maya.sh` also read the `service` name.
 - The engines that share `:8080` are told apart by the name the server gives, then by its container image, and by reply fields last. A server with a name the harness does not know is no longer taken for Strata, so it is never stopped as one.
 - A failed switch said an engine "was stopped for it" even when stopping it was the step that failed.
+- `syntax-guard` ran project code: a project `ast.py` on every Python check, and bun macros on TypeScript. It also reported `tsconfig.json` with comments and `.js` with JSX as broken.
+- After outside content, `taint-gate` let the agent edit the file that turns the gate off, and pi's settings, MCP config and extensions. `gh repo view`, `gh search`, `gh run view` and `git -C … pull` did not count as outside content, and neither did an earlier step of a subagent chain.
+- With `~/.netrc` or another secret file symlinked, every sandboxed command failed.
+- `work-guard` blocked arrows such as `->` in commit messages and grep patterns. `verify-gate` missed edits and test runs made inside codemode.
+- `./harness prune` offered weights in use when the models folder ended in a slash. It also offered your own folders, your Hugging Face cache snapshots, a custom endpoint's weights and the NPU rollback copy of a running halogen upgrade.
+- `scripts/uninstall.sh` backed up only the link of a symlinked config and then edited the file behind it.
+- Switching engines could kill another server on `:8080`, start a second model beside one still loading in a container, or say "stopped" after a failed stop. Maya now gets 180 seconds to stop instead of 60.
+- Ctrl-C or a timeout while Maya or a source Strata was loading left the new copy running beside the old one, and a second start loaded a second copy.
+- A cancelled setup could undo sandbox and taint-gate settings saved meanwhile. `setup --yes` could switch from your saved engine to another one.
+- Upgrading a Docker Strata that had never started rolled back a healthy image. A download that fell back to ModelScope skipped whole folders. osmos could fetch two dense overlays for one model.
+- `./harness serve` dropped images returned by tools, and Esc did not stop an engine that was still thinking. A text-only engine gets a note in place of a tool's image.
+- A slow engine update check crashed `pi -p`, so a subagent that had succeeded was reported as failed. A subagent reply or sidecar summary cut off at its token limit counted as complete.
+- A failed `/harness-update` erased edits made while it ran. `read_media` claimed to attach files it dropped. `/trim` called paths with arguments or a line number missing.
+- Bench submissions that arrived together could be lost.
+- Four tests failed with `NO_COLOR` set.
 
 ## 2.24.1 - 2026-12-22
 

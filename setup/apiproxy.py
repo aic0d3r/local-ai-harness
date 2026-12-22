@@ -36,6 +36,40 @@ def _user_content(blocks):
     return "\n".join(p["text"] for p in parts) if all(p["type"] == "text" for p in parts) else parts
 
 
+def _images(c):
+    """The image parts of a tool result."""
+    return (_user_content([x for x in c if x.get("type") in ("image", "input_image")]) or []) if isinstance(c, list) else []
+
+
+def _hoist_images(msgs):
+    """A chat tool message takes text only: the images on it ("images") go into a user message after the whole run of tool
+    messages, which must stay together right after the assistant's tool_calls."""
+    out, pics = [], []
+    for m in msgs:
+        pics += m.pop("images", [])
+        if pics and m["role"] == "user":  # one user turn: some chat templates refuse two in a row
+            c = m["content"]
+            m["content"], pics = pics + ([{"type": "text", "text": c}] if isinstance(c, str) else c), []
+        elif pics and m["role"] != "tool":
+            out.append({"role": "user", "content": pics})
+            pics = []
+        out.append(m)
+    return out + [{"role": "user", "content": pics}] if pics else out
+
+
+def _drop_images(msgs):
+    """Put a note where each image was, -> whether there was any. A text-only engine refuses them, and they stay in the history."""
+    found = False
+    for m in msgs:
+        if isinstance(m["content"], list):
+            for i, part in enumerate(m["content"]):
+                if part["type"] == "image_url":
+                    m["content"][i], found = {"type": "text", "text": "[image left out: the engine refused it]"}, True
+            if all(part["type"] == "text" for part in m["content"]):  # such an engine may take no list at all
+                m["content"] = "\n".join(part["text"] for part in m["content"])
+    return found
+
+
 def _args(s):
     try:
         v = json.loads(s or "{}")
@@ -63,12 +97,13 @@ def anthropic_to_chat(b, model):
                      for x in c if x.get("type") == "tool_use"]
             msgs.append({"role": "assistant", "content": _text(c) or (None if calls else ""), **({"tool_calls": calls} if calls else {})})
         else:  # tool results first: chat wants them right after the assistant turn that called the tools
-            msgs += [{"role": "tool", "tool_call_id": x["tool_use_id"], "content": ("Error: " if x.get("is_error") else "") + _text(x.get("content"))}
+            msgs += [{"role": "tool", "tool_call_id": x["tool_use_id"], "content": ("Error: " if x.get("is_error") else "") + _text(x.get("content")),
+                      "images": _images(x.get("content"))}
                      for x in c if x.get("type") == "tool_result"]
             rest = _user_content([x for x in c if x.get("type") != "tool_result"])
             if rest:
                 msgs.append({"role": "user", "content": rest})
-    out = {"model": model, "messages": msgs, "stream": bool(b.get("stream"))}
+    out = {"model": model, "messages": _hoist_images(msgs), "stream": bool(b.get("stream"))}
     if b.get("max_tokens"):
         out["max_tokens"] = b["max_tokens"]
     if b.get("stop_sequences"):
@@ -123,6 +158,8 @@ def anthropic_stream(evts, model, send):
                 st["tools"] = True
             if piece:
                 send("content_block_delta", {"type": "content_block_delta", "index": st["idx"], "delta": {"type": "input_json_delta", "partial_json": piece}})
+        elif e[0] == "ping":
+            send("ping", {"type": "ping"})
         elif e[0] == "error":
             send("error", {"type": "error", "error": {"type": "api_error", "message": e[1]}})
         else:
@@ -152,8 +189,8 @@ def responses_to_chat(b, model):
                 msgs.append({"role": "assistant", "content": None, "tool_calls": [call]})
         elif t in ("function_call_output", "custom_tool_call_output"):
             o = it.get("output")
-            msgs.append({"role": "tool", "tool_call_id": it["call_id"], "content": o if isinstance(o, str) else _text(o)})
-    out = {"model": model, "messages": msgs, "stream": bool(b.get("stream"))}
+            msgs.append({"role": "tool", "tool_call_id": it["call_id"], "content": o if isinstance(o, str) else _text(o), "images": _images(o)})
+    out = {"model": model, "messages": _hoist_images(msgs), "stream": bool(b.get("stream"))}
     if b.get("max_output_tokens"):
         out["max_tokens"] = b["max_output_tokens"]
     tools = []
@@ -219,7 +256,8 @@ def chat_to_response(r, model, custom):
 
 def responses_stream(evts, model, custom, send):
     rid, mid, text, calls = _id("resp"), _id("msg"), "", {}
-    send("response.created", {"type": "response.created", "response": {"id": rid, "object": "response", "status": "in_progress", "model": model, "output": []}})
+    started = {"id": rid, "object": "response", "status": "in_progress", "model": model, "output": []}
+    send("response.created", {"type": "response.created", "response": started})
     for e in evts:
         if e[0] == "text":
             if not text:
@@ -227,10 +265,12 @@ def responses_stream(evts, model, custom, send):
                                                     "item": {"type": "message", "id": mid, "status": "in_progress", "role": "assistant", "content": []}})
             text += e[1]
             send("response.output_text.delta", {"type": "response.output_text.delta", "item_id": mid, "output_index": 0, "content_index": 0, "delta": e[1]})
-        elif e[0] == "tool":
-            _, i, tid, name, piece = e
-            c = calls.setdefault(i, {"id": None, "name": "", "arguments": ""})
-            c["id"], c["name"], c["arguments"] = c["id"] or tid, c["name"] or name or "", c["arguments"] + piece
+        elif e[0] in ("tool", "ping"):  # nothing to show yet, but only a write notices a client that hung up
+            if e[0] == "tool":
+                _, i, tid, name, piece = e
+                c = calls.setdefault(i, {"id": None, "name": "", "arguments": ""})
+                c["id"], c["name"], c["arguments"] = c["id"] or tid, c["name"] or name or "", c["arguments"] + piece
+            send("response.in_progress", {"type": "response.in_progress", "response": started})
         elif e[0] == "error":
             send("response.failed", {"type": "response.failed", "response": {"id": rid, "object": "response", "status": "failed", "model": model, "output": [],
                                                                              "error": {"code": "server_error", "message": e[1]}}})
@@ -244,7 +284,8 @@ def responses_stream(evts, model, custom, send):
 
 # ---------- shared ----------
 def events(resp):
-    """Chat completion SSE -> ('text', s) / ('tool', index, id, name, args piece), then ('end', finish_reason, usage), or ('error', message)
+    """Chat completion SSE -> ('text', s) / ('tool', index, id, name, args piece) / ('ping',) while it only reasons,
+    then ('end', finish_reason, usage), or ('error', message)
     when the engine reports one or its stream stops with neither a finish_reason nor [DONE]: it died, and half a reply is not a whole one."""
     fin, usage, done = None, {}, False
     try:
@@ -267,6 +308,8 @@ def events(resp):
             usage = d.get("usage") or usage
             for c in d.get("choices") or []:
                 dl = c.get("delta") or {}
+                if dl.get("reasoning_content") or dl.get("reasoning"):
+                    yield ("ping",)
                 if dl.get("content"):
                     yield "text", dl["content"]
                 for t in dl.get("tool_calls") or []:
@@ -357,8 +400,19 @@ class Bridge(BaseHTTPRequestHandler):
             return self._err(anth, 400, f"could not translate the request: {e!r}")
         if req["stream"]:
             req["stream_options"] = {"include_usage": True}
+        def ask():
+            return self._up("POST", "/v1/chat/completions", json.dumps(req).encode())
         try:
-            up = self._up("POST", "/v1/chat/completions", json.dumps(req).encode())
+            try:
+                up = ask()
+            except urllib.error.HTTPError as e:
+                with e:
+                    why = e.read()
+                # only a refusal of the image: after any other error a vision model must not answer without having seen it
+                if e.code not in (400, 422, 500) or not any(w in why.lower() for w in (b"image", b"multimodal", b"vision", b"string")) \
+                        or not _drop_images(req["messages"]):
+                    return self._err(anth, e.code, why.decode(errors="replace")[:2000])
+                up = ask()
         except urllib.error.HTTPError as e:
             with e:
                 return self._err(anth, e.code, e.read().decode(errors="replace")[:2000])

@@ -29,7 +29,7 @@ export default function verifyGate(pi: ExtensionAPI) {
 	// so resetting on agent_start would re-fire it forever.
 	let fired = false;
 	pi.on("tool_result", (event: any) => {
-		if (!event.parentToolCallId) tracker.observe(String(event.toolName ?? ""), event.input);
+		tracker.observe(String(event.toolName ?? ""), event.input); // calls made from codemode scripts count too
 	});
 	pi.on("agent_before_settle", (event: any, ctx: any) => {
 		if (ctx?.hasUI || fired || !tracker.dirty || event.outcome !== "completed") return;

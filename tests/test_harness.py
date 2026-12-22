@@ -1,5 +1,6 @@
 """python3 tests/test_harness.py - wizard core against a mock OpenAI server (no real engine needed)."""
 import json, os, pty, re, shutil, subprocess, sys, tempfile, threading, time, types, http.server, urllib.request
+os.environ.pop("NO_COLOR", None)  # the colour asserts below need it unset
 
 AGENT = tempfile.mkdtemp()
 os.environ["PI_CODING_AGENT_DIR"] = AGENT
@@ -3323,3 +3324,110 @@ try:
 finally:
     shutil.rmtree(hw_tmp, ignore_errors=True)
 print("ok: audit regression checks")
+
+# ---- audit: switching engines (consent, stopping what is really there, loading containers, unattended pick, saved answers)
+def _proc(out="", rc=0): return subprocess.CompletedProcess((), rc, out, "")
+
+
+@contextlib.contextmanager
+def _patched(**stubs):
+    saved = {n: getattr(h, n) for n in stubs}
+    try:
+        for n, v in stubs.items():
+            setattr(h, n, v)
+        yield
+    finally:
+        for n, v in saved.items():
+            setattr(h, n, v)
+
+
+# [use-consent] no terminal and no --yes: `use` of a down engine stops and downloads nothing (docs/SETUP.md)
+ran, real_in = [], h.sys.stdin
+with _patched(detect=lambda: {"engines": []}, plan_start=lambda e, r, **kw: {"stop": ["halogen"], "download": True, "weights": None},
+              prepare_start=lambda *a: ran.append("prepare") or True, bring_up=lambda d, e, p, y, mod="", esc=None: (e, "m"),
+              install_extensions=lambda *a, **k: ran.append("wire") or True, finish=lambda *a, **k: ran.append("finish"), sidecar_up=lambda: False):
+    h.sys.stdin = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            h.cmd_use(types.SimpleNamespace(target="gufo", yes=False, no_tune=True, verbose=False))
+        raise AssertionError(f"ran without consent: {ran}")
+    except SystemExit as e:
+        assert "nothing changed" in str(e) and "--yes" in str(e) and not ran, (e, ran)
+    finally:
+        h.sys.stdin = real_in
+
+# [stop] stopping an engine: the list of what runs is a snapshot, docker can fail, Maya takes minutes
+box, kills, clock = {}, [], [0.0]
+
+
+def _fake_tool(*a, **k):
+    if a[0] == "ss":
+        up = box["listen"] and not (kills and clock[0] >= box["free_after"])
+        return _proc('LISTEN 0 1 127.0.0.1:8080 users:(("x",pid=4242,fd=3))\n' if up else "")
+    return _proc(rc=box["stop_rc"] if a[:2] == ("docker", "stop") else 0)
+
+
+def _stop(**state):
+    box.update(listen=False, free_after=0, cids=[[]], stop_rc=0, at="gufo")
+    box.update(state); kills.clear(); clock[0] = 0.0
+    with contextlib.redirect_stdout(io.StringIO()):
+        return h.stop_engine("gufo", {})
+
+
+real_kill, real_sleep = os.kill, time.sleep
+with _patched(tool=_fake_tool, engine_containers=lambda e: box["cids"].pop(0) if len(box["cids"]) > 1 else box["cids"][0],
+              engine_at=lambda p: box["at"], gtt_gb=lambda: 0, mem_after_stop=lambda: ""):
+    os.kill, time.sleep = (lambda p, s: kills.append(p)), (lambda s: clock.__setitem__(0, clock[0] + s))
+    try:
+        assert _stop() is True and not kills, "it already exited: nothing to stop, the switch goes on"
+        assert _stop(listen=True, at="llama-server", free_after=1) is False and not kills, "another server on :8080 was killed"
+        assert _stop(listen=True, free_after=150) is True and kills == [4242], "Maya needs up to 150 s to let go"
+        assert _stop(cids=[["c1"]], stop_rc=1) is False, "docker stop failed and the container still runs"
+        assert _stop(cids=[["c1"], []], stop_rc=1) is True, "the container ended by itself meanwhile"
+        # a failed stop: the caller's list (stopped_note reads it) keeps only what did stop
+        box.update(cids=[["c1"]], stop_rc=1)
+        stops = ["gufo"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert h.prepare_start({"stop": stops, "download": False, "weights": None}, {}) is False and stops == [], stops
+    finally:
+        os.kill, time.sleep = real_kill, real_sleep
+
+# [loading] a container still loading answers no HTTP: it is stopped all the same, or two models load
+with _patched(engine_containers=lambda e: ["c1"] if e == "gufo" else [], maya_installed=lambda: True, sidecar_up=lambda: False):
+    with contextlib.redirect_stdout(io.StringIO()):
+        plan = h.plan_start("maya", {}, ask_start=False, ask=False)
+    assert plan["stop"] == ["gufo"], plan["stop"]
+
+# [unattended] setup --yes / no terminal keeps the saved engine while it runs; halogen first only without one
+up2 = {"engines": [{"engine": e, "port": 0, "models": ["m"]} for e in ("ollama", "gufo", "halogen")]}
+with _patched(saved_engine=lambda: "gufo"):
+    assert h.pick_engine(up2, True) == ("gufo", None), h.pick_engine(up2, True)
+with _patched(saved_engine=lambda: None):
+    assert h.pick_engine(up2, True) == ("halogen", None)
+
+# [answers] a cancelled wizard puts back its own keys only: sandbox and taint_gate set meanwhile stay
+real_agent, h.AGENT = h.AGENT, tempfile.mkdtemp()
+ex = f"{h.AGENT}/harness-extras.json"
+real_ex, h.common.EXTRAS = h.common.EXTRAS, ex
+try:
+    h.jput(ex, {"voice": False})
+    snap = h.snapshot_answers()
+    h.jput(ex, {"voice": True, "ciru_preset": "64gb", "sandbox": "off", "taint_gate": "ask"})
+    h.restore_answers(snap)
+    assert h.jget(ex) == {"voice": False, "sandbox": "off", "taint_gate": "ask"}, h.jget(ex)
+    os.remove(ex)
+    snap = h.snapshot_answers()  # no file yet: what the wizard created goes again
+    h.jput(ex, {"voice": True})
+    h.restore_answers(snap)
+    assert not os.path.exists(ex)
+    # the answer to a question is added to the file as it is after the question, not before it
+    real_in = h.sys.stdin
+    with _patched(ask_yn=lambda q, *a, **k: h.jput(ex, {"sandbox": "off"}) or True):
+        h.sys.stdin = types.SimpleNamespace(isatty=lambda: True)
+        try:
+            assert h.ask_once("voice", "?", False) is True and h.jget(ex) == {"sandbox": "off", "voice": True}, h.jget(ex)
+        finally:
+            h.sys.stdin = real_in
+finally:
+    h.AGENT, h.common.EXTRAS = real_agent, real_ex
+print("ok: use asks before stopping, stop_engine stops only what is there, loading containers, saved engine, own answers")

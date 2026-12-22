@@ -19,16 +19,20 @@ trap 'for p in "$S"/pid.*; do [ -f "$p" ] && kill "$(cat "$p")" 2>/dev/null; don
 # HARNESS_SKIP_ENGINE_CHECK: engines running on this box for real are not part of the test
 export HARNESS_SKIP_ENGINE_CHECK=1 HOME="$T/home" PI_CODING_AGENT_DIR="$T/agent" STRATA_DATA="$T/data" STRATA_PORT=$PORT FAKE_STATE=$S
 export STRATA_POLL_S=1 STRATA_WAIT_S=8 STRATA_MODEL=qwen36-q4 STRATA_IMAGE=ghcr.io/niko1221/strata:latest-test
+unset API_KEY
 mkdir -p "$HOME" "$PI_CODING_AGENT_DIR" "$STRATA_DATA" "$S" "$T/bin"
 
 # the "engine" behind docker run: /v1/models, and a chat completion that answers OK and reports 1 token; FAKE_SLOW makes the
-# decode check fail (a 1.5 s reply for 1 token = 0.7 t/s, below the 15 t/s floor)
+# decode check fail (a 1.5 s reply for 1 token = 0.7 t/s, below the 15 t/s floor). With API_KEY set (the Docker route) it wants it
 cat > "$T/fake_strata.py" <<'PY'
 import http.server, json, os, sys, time
 port, slow = int(sys.argv[1]), os.environ.get("FAKE_SLOW") == "1"
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
+        key = os.environ.get("API_KEY")
+        if key and self.headers.get("Authorization") != f"Bearer {key}":
+            self.send_response(401); self.end_headers(); return
         b = json.dumps({"data": [{"id": "stub-model"}]}).encode()
         self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_POST(self):
@@ -72,7 +76,7 @@ esac
 DK
 chmod +x "$T/bin/docker"; export PATH="$T/bin:$PATH"
 echo "sha256:aaaa" > "$S/tagref:latest-test"; docker pull ghcr.io/niko1221/strata:latest-test
-up(){ curl -sf -m 2 "http://127.0.0.1:$PORT/v1/models" >/dev/null; }
+up(){ curl -sf -m 2 -H "Authorization: Bearer $(cat "$STRATA_DATA/harness-key" 2>/dev/null)" "http://127.0.0.1:$PORT/v1/models" >/dev/null; }
 wait_up(){ for _ in $(seq 1 40); do up && return 0; sleep 0.25; done; return 1; }
 start(){ setsid nohup bash "$REPO/server/start-strata.sh" > "$T/start.log" 2>&1 < /dev/null & }
 run(){ bash "$REPO/scripts/upgrade-strata.sh" "$@" 2>&1; }
@@ -126,6 +130,7 @@ check "the gufo container was never stopped in any scenario" '! grep -q "^stop g
 echo "== Strata down under a TTY with HARNESS_INDENT: says starting and surfaces download progress"
 docker stop c1 >/dev/null 2>&1; docker stop g1 >/dev/null 2>&1; sleep 0.5
 echo "sha256:ff00" > "$S/tagref:latest-test"; touch "$S/dl"
+rm -f "$STRATA_DATA/harness-key"  # never started: no key yet, the first start writes it
 OUT_PTY=$(HARNESS_INDENT="  " python3 -c 'import os, pty, select, subprocess, sys
 m, s = pty.openpty()
 p = subprocess.Popen(["bash", sys.argv[1]], stdin=s, stdout=s, stderr=s, close_fds=True)
@@ -165,9 +170,9 @@ git -C "$SR" config user.name t
 cat > "$SR/setup.py" <<'PY'
 # stub
 PY
-cat > "$SR/update.sh" <<'SH'
+cat > "$SR/update.sh" <<SH
 #!/bin/sh
-git checkout -q v2
+git checkout -q "\$(cat "$T/next" 2>/dev/null || echo v2)"
 SH
 cat > "$SR/setup.sh" <<'SH'
 #!/bin/sh
@@ -185,24 +190,38 @@ echo v1 > "$SR/ver"
 chmod +x "$SR/update.sh" "$SR/setup.sh" "$SR/run-unsloth-ud-q4_k_xl.sh"
 git -C "$SR" add -A && git -C "$SR" commit -qm v1 && git -C "$SR" tag v1
 echo v2 > "$SR/ver" && git -C "$SR" add ver && git -C "$SR" commit -qm v2 && git -C "$SR" tag v2
+echo v3 > "$SR/ver" && git -C "$SR" add ver && git -C "$SR" commit -qm v3 && git -C "$SR" tag v3
 git -C "$SR" checkout -q -B main v1
 # run stub server as serve/server.py so upgrade-strata.sh recognizes its /proc/$PID/cmdline
 mkdir -p "$SR/serve"
 cat > "$SR/serve/server.py" <<PY
 import os, sys, time
-if open("$SR/ver").read().strip() == "v2":
+open(f"$S/pid.srv{os.getpid()}", "w").write(str(os.getpid()))
+ver = open("$SR/ver").read().strip()
+if ver == "v2":
     os.environ["FAKE_SLOW"] = "1"
 else:
-    time.sleep(1.2)
+    time.sleep(600 if ver == "v3" else 1.2)  # v3 never gets as far as opening its port
 exec(open("$T/fake_strata.py").read(), {"__name__": "__main__", "sys": sys})
 PY
 setsid nohup bash -c "cd '$SR' && exec python3 serve/server.py $PORT" > "$T/src-start.log" 2>&1 < /dev/null &
 check "source Strata v1 is up" 'wait_up'
 OUT_SRC=$(STRATA_SOURCE=1 STRATA_DIR="$SR" STRATA_IMAGE= STRATA_POLL_S=1 STRATA_WAIT_S=8 bash "$REPO/scripts/upgrade-strata.sh" 2>&1); RC_SRC=$?
 OUTS+=("$OUT_SRC")
-p_src=$(ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2 || true)
-[ -n "$p_src" ] && echo "$p_src" > "$S/pid.src"
 check "source rollback exits 1 after v2 fails decode" '[ "$RC_SRC" = 1 ] && echo "$OUT_SRC" | grep -q "rolling back to v1"'
 check "rolled-back source server is already answering when upgrade-strata.sh exits" 'echo "$OUT_SRC" | grep -q "v1 is serving again" && up'
+src_alive(){ local f n=0; for f in "$S"/pid.srv*; do kill -0 "$(cat "$f")" 2>/dev/null && n=$((n+1)); done; echo "$n"; }
+
+echo "== a source release still loading at the timeout is stopped before the old one starts again"
+echo v3 > "$T/next"
+OUT_SRC=$(STRATA_SOURCE=1 STRATA_DIR="$SR" STRATA_IMAGE= bash "$REPO/scripts/upgrade-strata.sh" 2>&1); RC_SRC=$?
+OUTS+=("$OUT_SRC")
+check "exit 1, v1 serving again" '[ "$RC_SRC" = 1 ] && echo "$OUT_SRC" | grep -q "v1 is serving again" && up'
+check "the loading v3 is gone: one server" '[ "$(src_alive)" = 1 ]'
+
+echo "== a second source start is refused"
+OUT_SRC=$(STRATA_SOURCE=1 STRATA_DIR="$SR" STRATA_IMAGE= timeout 30 bash "$REPO/server/start-strata.sh" 2>&1); RC_SRC=$?
+OUTS+=("$OUT_SRC")
+check "exit 1, says so, one server" '[ "$RC_SRC" = 1 ] && echo "$OUT_SRC" | grep -q "already loading or running" && [ "$(src_alive)" = 1 ]'
 
 echo; [ "$fails" = 0 ] && echo "all checks passed" || { echo "$fails check(s) failed"; echo "--- outputs:"; for o in "${OUTS[@]}"; do echo "$o" | grep -v '^      waiting' | tail -12; echo ---; done; exit 1; }

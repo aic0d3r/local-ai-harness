@@ -48,8 +48,8 @@ export const weights = (): string => {
 // shared by auto-guard (optional NPU screen) and taint-gate (confirm risky actions afterwards)
 const NET_TOOL = /^(webfetch|websearch|fetch|fetch_url|read_url|browser|list_mcp_resources|read_mcp_resource|list_mcp_resource_templates)$/;
 const NET_MCP = /^mcp__(ddg|jina|firecrawl|exa|brave|tavily|perplexity|context7|playwright|browserless|http)[_t]/;
-/** bash that pulled bytes from elsewhere: its stdout carries remote text. */
-const NET_BASH = /\b(curl|wget|lynx|httpie|ssh|scp|rsync|git\s+(clone|fetch|pull)|npm\s+(view|show|info)|pip(?:3)?\s+download|docker\s+pull|gh\s+(issue|pr|api|gist|release))\b|https?:\/\//i;
+/** bash that pulled bytes from elsewhere: its stdout carries remote text. git may carry options first (-C dir, -c k=v). */
+const NET_BASH = /\b(curl|wget|lynx|httpie|ssh|scp|rsync|git(?:\s+(?:-[Cc]|--git-dir|--work-tree|--namespace)\s+(?:"[^"]*"|'[^']*'|[^\s"';&|])+|\s+(?!-[Cc]\s)-(?:"[^"]*"|'[^']*'|[^\s"';&|])+)*\s+(clone|fetch|pull)|npm\s+(view|show|info)|pip(?:3)?\s+download|docker\s+pull|gh\s+(issue|pr|api|gist|release|search|repo\s+(view|clone)|run\s+view))\b|https?:\/\//i;
 
 /** semble indexes the local project, or clones the git repo it is given: then its hits are a stranger's text. */
 const SEMBLE = /^mcp__semble[_t]/;
@@ -123,6 +123,34 @@ export function subagentSawOutside(details: any): boolean {
 	return false;
 }
 
+/** Is idx inside a quoted span? A quoted `rm` or `>` is data (grep pattern, commit message) unless the command runs a string.
+ *  Shared by taint-gate and work-guard. */
+export const quotedAt = (s: string, idx: number) => {
+	let q: string | null = null;
+	for (let i = 0; i < idx; i++) {
+		const c = s[i];
+		if (q === "'") {
+			if (c === "'") q = null;
+			continue;
+		}
+		if (c === "\\") {
+			i++;
+			continue;
+		}
+		if (q === '"') {
+			if (c === '"') q = null;
+			continue;
+		}
+		// a comment's apostrophe (# don't) opens no string
+		if (c === "#" && (i === 0 || /[\s;&|(]/.test(s[i - 1]))) {
+			const nl = s.indexOf("\n", i);
+			if (nl < 0) break;
+			i = nl;
+		} else if (c === "'" || c === '"') q = c;
+	}
+	return q !== null;
+};
+
 /** true when the session's model is the local engine this harness was set up for (false on cloud hybrid turns) */
 export const isMain = (ctx: any): boolean => ctx?.model?.provider === profile().provider;
 
@@ -132,7 +160,9 @@ export const setBashWrap = (fn: BashWrapFn | null) => { (globalThis as any).__ha
 export const getBashWrap = (): BashWrapFn | null => (globalThis as any).__harnessBashWrap ?? null;
 /** taint-gate's taint, for the subagent extension: a child started while tainted gets PI_TAINTED=1. globalThis for the same reason. */
 export const markTainted = (on: boolean) => { (globalThis as any).__harnessTainted = on; };
-export const isTainted = (): boolean => !!(globalThis as any).__harnessTainted;
+// /taint-gate off lasts one session and only the gate knows it: it says so here, and a child is not started tainted
+export const setGateOff = (off: boolean) => { (globalThis as any).__harnessGateOff = off; };
+export const isTainted = (): boolean => !!(globalThis as any).__harnessTainted && !(globalThis as any).__harnessGateOff;
 export const wrapBash = (command: string, cwd: string, callId?: string): string => {
 	const fn = getBashWrap();
 	return fn ? fn(command, cwd, callId) : command;

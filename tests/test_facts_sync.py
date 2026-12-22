@@ -15,6 +15,16 @@ sync_facts = importlib.util.module_from_spec(spec)
 assert spec.loader is not None
 spec.loader.exec_module(sync_facts)
 
+# our own table: the bench-ingest bot rewrites the medians in docs/COMMUNITY-RESULTS.md
+COMMUNITY = """## Medians
+
+### Strix Halo — 128 GB unified
+
+| Engine | Model | Quant | Code t/s | Prose t/s | Prefill t/s | @depth t/s | Power | n |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| gufo v0.40.0 | qwen4-q4 (MTP 12-04) | UD-Q4_K_XL | 99.1 | 84.9 | 2567.4 | 91.6 | 70W | 1 |
+"""
+
 
 def test_repo_facts_in_sync() -> None:
     res = subprocess.run([sys.executable, str(SCRIPT), "--check"], capture_output=True, text=True)
@@ -25,11 +35,9 @@ def test_sync_text_updates_stale_numbers_and_keeps_prose() -> None:
     facts = (ROOT / "docs/FACTS.md").read_text(encoding="utf-8")
     benchmarks = (ROOT / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
     engines = (ROOT / "docs/ENGINES.md").read_text(encoding="utf-8")
-    community = (ROOT / "docs/COMMUNITY-RESULTS.md").read_text(encoding="utf-8")
 
     bumped_bench = benchmarks.replace("**95.6 t/s**", "**99.9 t/s**").replace("**71.6 t/s**", "**75.0 t/s**")
-    bumped_comm = community.replace("| qwen4-q4 (MTP 12-04) | UD-Q4_K_XL | 96.6 |", "| qwen4-q4 (MTP 12-04) | UD-Q4_K_XL | 99.1 |")
-    updated = sync_facts.sync_text(facts, bumped_bench, engines, bumped_comm)
+    updated = sync_facts.sync_text(facts, bumped_bench, engines, COMMUNITY)
 
     assert "99.9 / 64.8 t/s" in updated
     assert "halogen 0.21.0: 75.0 t/s short" in updated
@@ -41,9 +49,8 @@ def test_sync_text_updates_stale_numbers_and_keeps_prose() -> None:
 def test_sync_text_rejects_missing_markers() -> None:
     benchmarks = (ROOT / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
     engines = (ROOT / "docs/ENGINES.md").read_text(encoding="utf-8")
-    community = (ROOT / "docs/COMMUNITY-RESULTS.md").read_text(encoding="utf-8")
     try:
-        sync_facts.sync_text("# no markers\n", benchmarks, engines, community)
+        sync_facts.sync_text("# no markers\n", benchmarks, engines, COMMUNITY)
     except ValueError as err:
         assert "Missing" in str(err)
     else:
@@ -54,8 +61,7 @@ def test_sync_text_handles_backslashes_literally() -> None:
     facts = (ROOT / "docs/FACTS.md").read_text(encoding="utf-8")
     benchmarks = (ROOT / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
     engines = (ROOT / "docs/ENGINES.md").read_text(encoding="utf-8")
-    community = (ROOT / "docs/COMMUNITY-RESULTS.md").read_text(encoding="utf-8")
-    bs_comm = community.replace("| qwen4-q4 (MTP 12-04) |", r"| qwen4\1\g<x> |")
+    bs_comm = COMMUNITY.replace("| qwen4-q4 (MTP 12-04) |", r"| qwen4\1\g<x> |")
     updated = sync_facts.sync_text(facts, benchmarks, engines, bs_comm)
     assert r"qwen4\1\g<x>" in updated
 

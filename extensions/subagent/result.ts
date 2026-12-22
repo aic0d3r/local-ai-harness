@@ -5,7 +5,7 @@
 /** The exit code the parent reports for a child pi that ended with `code` (null when a signal killed it). 124 = timed out. */
 export const exitCodeOf = (code: number | null, timedOut: boolean): number => (timedOut ? 124 : (code ?? 1));
 
-/** True when a finished subagent produced an error, was aborted, or exited 0 with no output tokens and no text. */
+/** True when a finished subagent produced an error, was aborted or cut off, or exited 0 with no output tokens and no text. */
 export const isEmptyOrFailed = (
 	exitCode: number,
 	stopReason: string | undefined,
@@ -16,6 +16,7 @@ export const isEmptyOrFailed = (
 	exitCode !== 0 ||
 	stopReason === "error" ||
 	stopReason === "aborted" ||
+	stopReason === "length" ||
 	turns === 0 ||
 	(outputTokens === 0 && !finalOutput.trim());
 

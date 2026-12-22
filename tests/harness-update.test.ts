@@ -25,8 +25,10 @@ const release = (msg: string, tag: string) => {
 };
 sh(tmp, "init", "-q", "--bare", "-b", "main", origin);
 sh(tmp, "clone", "-q", origin, work);
-// stands in for `harness refresh`: fails on the "bad" release, so the rollback has something to undo
-fs.writeFileSync(path.join(work, "harness"), "#!/bin/sh\nd=\"$(dirname \"$0\")\"; touch \"$d/setup-ran\"; ! grep -qx bad \"$d/f\"\n");
+// stands in for `harness refresh`: fails on the "bad" release, so the rollback has something to undo.
+// <tmp>/edit names a tracked file to change (once) while it runs, as a user with the repo open would
+fs.writeFileSync(path.join(work, "harness"), "#!/bin/sh\nd=\"$(dirname \"$0\")\"; touch \"$d/setup-ran\"\n[ -f \"$d/../edit\" ] && { printf '\\nmine\\n' >> \"$d/$(cat \"$d/../edit\")\"; rm \"$d/../edit\"; }\n! grep -qx bad \"$d/f\"\n");
+fs.writeFileSync(path.join(work, "notes"), "n\n");
 release("one", "v1.0.0");
 sh(tmp, "clone", "-q", origin, clone);
 fs.writeFileSync(path.join(agent, "harness-repo"), clone + "\n");
@@ -115,6 +117,27 @@ test("failed refresh rolls back to the old commit and re-installs it", async () 
 	expect(fs.readFileSync(path.join(clone, "f"), "utf8")).toBe("two");
 	fs.rmSync(path.join(clone, "setup-ran"));
 	expect(sh(clone, "status", "--porcelain")).toBe("");
+});
+
+test("an edit made while the refresh ran survives the rollback", async () => {
+	const before = sh(clone, "rev-parse", "HEAD");
+	const edit = path.join(tmp, "edit");
+	// a file the release leaves alone: rolled back around the edit
+	fs.writeFileSync(edit, "notes");
+	await cmds["harness-update"]("", ctx);
+	expect(notes.at(-1)).toContain("refresh failed on v1.2.0, rolled back to");
+	expect(sh(clone, "rev-parse", "HEAD")).toBe(before);
+	expect(fs.readFileSync(path.join(clone, "notes"), "utf8")).toContain("mine");
+	sh(clone, "checkout", "-q", "notes");
+	fs.rmSync(path.join(clone, "setup-ran"));
+	// a file the release changed: nothing to roll back around, so it stays where it is and says so
+	fs.writeFileSync(edit, "f");
+	await cmds["harness-update"]("", ctx);
+	expect(notes.at(-1)).toContain("refresh failed on v1.2.0 and the checkout is still on it: not rolled back");
+	expect(sh(clone, "rev-parse", "HEAD")).not.toBe(before);
+	expect(fs.readFileSync(path.join(clone, "f"), "utf8")).toContain("mine");
+	fs.rmSync(path.join(clone, "setup-ran"));
+	sh(clone, "reset", "-q", "--hard", before.trim()); // the temp clone, for the tests below
 });
 
 test("HARNESS_AUTOUPDATE=1 applies at startup", async () => {

@@ -37,6 +37,13 @@ test("quoted text is data: grep/echo/commit messages that mention sed -i pass, a
 	expect(blocksBashEdit(`find . -name '*.go' | xargs sed -i 's/a/b/'`, PROJ)).toBe(true);
 });
 
+test("a redirect inside quotes is data: arrows in commit messages and grep patterns", () => {
+	for (const c of [`git commit -m "move helpers -> utils.py"`, `grep -rn "=> index.ts" docs/`, `grep -n 'tee out.py' notes`, `git commit -m 'a > b.py'`])
+		expect(blocksBashEdit(c, PROJ), c).toBe(false);
+	for (const c of [`bash -c "echo x > a.py"`, `echo "a -> b" > a.py`, `echo x > "a.py"`, "# don't\necho x > a.py", "python3 gen.py > 'a.py'"])
+		expect(blocksBashEdit(c, PROJ), c).toBe(true);
+});
+
 test("lets scratch work, reads and build/test commands through", () => {
 	expect(blocksBashEdit("cd /tmp; python3 - <<'PY'\nopen('p.py','w').write(s)\nPY", PROJ)).toBe(false);
 	expect(blocksBashEdit("cd /tmp && sed -i s/a/b/ scratch.py", PROJ)).toBe(false);

@@ -79,6 +79,8 @@ export default function (pi: ExtensionAPI) {
 		});
 		if (!tinyRes.ok) throw new Error(`sidecar HTTP ${tinyRes.status}`);
 		const tinyJson: any = await tinyRes.json();
+		if (tinyJson?.choices?.[0]?.finish_reason === "length") // half a message would be committed as it stands
+			throw new Error("the sidecar's message was cut off at its token limit: retry, or give the exact message (`message`)");
 		ev({ c: "commit", ok: true, ms: Date.now() - t0, tokIn: tinyJson?.usage?.prompt_tokens, tokOut: tinyJson?.usage?.completion_tokens });
 		return tidyMessage(String(tinyJson?.choices?.[0]?.message?.content ?? "").replace(/^```[a-z]*\n?|```$/gm, ""));
 	};

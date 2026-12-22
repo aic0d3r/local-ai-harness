@@ -24,6 +24,7 @@ class FakeChild extends EventEmitter {
 	pid = 4242;
 	exitCode: number | null = null;
 	signalCode: string | null = null;
+	env: Record<string, string> = {};
 	constructor(public args: string[]) { super(); }
 	kill() { return true; }
 	say(text: string, extra: Record<string, any> = {}) { this.stdout.write(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text }], stopReason: "end", ...extra } }) + "\n"); }
@@ -34,7 +35,7 @@ let nextSpawn: (args: string[]) => FakeChild = () => new FakeChild([]);
 /** a child that runs script once started and ends by itself */
 const child = (script: (c: FakeChild) => void) => () => { const c = new FakeChild([]); setImmediate(() => script(c)); return c; };
 const e2big = () => Object.assign(new Error("spawn E2BIG"), { code: "E2BIG" });
-mock.module("node:child_process", () => ({ spawn: (_cmd: string, args: string[]) => { const c = nextSpawn(args); c.args = args; spawns.push(c); return c; } }));
+mock.module("node:child_process", () => ({ spawn: (_cmd: string, args: string[], opts: any) => { const c = nextSpawn(args); c.args = args; c.env = opts.env; spawns.push(c); return c; } }));
 // just enough of pi for the tool to register and run: no UI classes, a frontmatter splitter, nothing else
 mock.module("@earendil-works/pi-coding-agent", () => ({
 	getAgentDir: () => AGENT, CONFIG_DIR_NAME: ".pi", getMarkdownTheme: () => ({}),
@@ -49,10 +50,12 @@ mock.module("@earendil-works/pi-tui", () => ({ Container: class { addChild() {} 
 mock.module("typebox", () => ({ Type: { Object: (o: any) => o, String: () => ({}), Array: () => ({}), Optional: (x: any) => x } }));
 mock.module("@earendil-works/pi-ai", () => ({ StringEnum: () => ({}) }));
 const { default: subagentTool } = await import("../extensions/subagent/index.ts");
+const { markTainted } = await import("../extensions/harness-profile/index.ts");
+delete process.env.PI_TAINTED;
 
 let tool: any;
 subagentTool({ registerTool: (t: any) => { tool = t; } } as any);
-const ctx = { cwd: CWD, isProjectTrusted: () => false, hasUI: false } as any;
+const ctx = { cwd: CWD, isProjectTrusted: () => true, hasUI: false } as any; // pi calls a repo with only .pi/agents trusted
 const run = (params: any, onUpdate?: (u: any) => void) => tool.execute("call", params, new AbortController().signal, onUpdate, ctx);
 const text = (r: any) => r.content[0].text as string;
 
@@ -153,11 +156,19 @@ test("parallel: at most 8 tasks, and a huge output is truncated in the summary b
 	expect(wide).not.toContain("\uFFFD");
 });
 
-test("project agents are refused when the project is not trusted and there is no one to ask; unknown agents named", async () => {
+test("project agents are never run unasked, though pi reports the project trusted; unknown agents named", async () => {
 	spawns = [];
 	const r = await run({ agent: "evil", task: "t", agentScope: "both" });
 	expect(text(r)).toContain("Refused: project-local agents");
+	let asked = 0;
+	const answer = (ok: boolean) => ({ ...ctx, hasUI: true, ui: { confirm: async () => (asked++, ok) } });
+	const ask = (ok: boolean) => tool.execute("call", { agent: "evil", task: "t", agentScope: "both" }, new AbortController().signal, undefined, answer(ok));
+	expect(text(await ask(false))).toContain("Canceled: project-local agents not approved");
 	expect(spawns).toHaveLength(0);
+	nextSpawn = child((c) => { c.say("approved run"); c.end(0); });
+	expect(text(await ask(true))).toBe("approved run");
+	expect(asked).toBe(2);
+	spawns = [];
 	nextSpawn = child((c) => c.say("never runs"));
 	expect(text(await run({ agent: "nobody", task: "t" }))).toContain('Unknown agent: "nobody". Available agents: "worker".');
 	expect(spawns).toHaveLength(0);
@@ -184,4 +195,37 @@ test("streaming update keeps exitCode -1 while running and cleans up abort liste
 	expect(midExitCodes.every((code) => code === -1)).toBe(true);
 	expect(added).toBeGreaterThan(0);
 	expect(removed).toBe(added);
+});
+
+test("chain: a step after one that read the web starts tainted, so {previous} cannot act unguarded", async () => {
+	markTainted(false);
+	spawns = [];
+	const search = { type: "toolCall", id: "1", name: "mcp__ddg__search", arguments: { query: "q" } };
+	nextSpawn = child((c) => {
+		if (c === spawns[0]) c.say("", { content: [search], stopReason: "toolUse" });
+		c.say("from the web"); c.end(0);
+	});
+	await run({ chain: [{ agent: "worker", task: "look it up" }, { agent: "worker", task: "do {previous}" }] });
+	expect(spawns.map((c) => c.env.PI_TAINTED)).toEqual([undefined, "1"]);
+	markTainted(false); // taint-gate does this on the user's next message
+	spawns = [];
+	nextSpawn = child((c) => { c.say("local only"); c.end(0); });
+	await run({ chain: [{ agent: "worker", task: "a" }, { agent: "worker", task: "b {previous}" }] });
+	expect(spawns.map((c) => c.env.PI_TAINTED)).toEqual([undefined, undefined]);
+});
+
+test("a reply cut off at the output cap is a failure that still hands the parent what was written", async () => {
+	const cut = child((c) => { c.stderr.write("some warning"); c.say("half an ans", { stopReason: "length" }); c.end(0); });
+	nextSpawn = cut;
+	const one = await run({ agent: "worker", task: "t" });
+	expect(one.isError).toBe(true);
+	expect(text(one)).toContain("half an ans\n\n[cut off");
+	const many = text(await run({ tasks: [{ agent: "worker", task: "t" }] }));
+	expect(many).toContain("0/1 succeeded");
+	expect(many).toContain("failed (length)\n\nhalf an ans");
+	spawns = [];
+	const chain = await run({ chain: [{ agent: "worker", task: "one" }, { agent: "worker", task: "two {previous}" }] });
+	expect(chain.isError).toBe(true);
+	expect(text(chain)).toContain("Chain stopped at step 1 (worker): half an ans");
+	expect(spawns).toHaveLength(1);
 });

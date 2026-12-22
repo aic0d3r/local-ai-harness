@@ -419,7 +419,7 @@ def _halogen_npus():
     for p in cands:
         if p and (rp := os.path.realpath(p)) not in seen:
             seen.add(rp)
-            out.append(p)
+            out.append(os.path.normpath(p))
     return out
 
 
@@ -492,8 +492,12 @@ def prune_plan(eng):
     dirs = []
     if eng == "halogen":
         prev = pins.get("HALOGEN_IMAGE_TAG", (None, None))[1]
+        # and the tag in force: upgrade-halogen.sh copies npu/ to npu-<it>-backup(.part) before the pin moves, as its rollback
+        m = re.search(r"^DEFAULT_TAG=([0-9.a-z]+)", open(os.path.join(common.REPO, ROLLBACK_PINS[eng][0])).read(), re.M)
+        cur = m and pin_value("HALOGEN_IMAGE_TAG", m.group(1))
         for npu in _halogen_npus():
-            dirs += [d for d in glob.glob(f"{glob.escape(npu)}-*") if os.path.isdir(d) and d != f"{npu}-{prev}-backup"
+            keep_dirs = (f"{npu}-{prev}-backup", f"{npu}-{cur}-backup", f"{npu}-{cur}-backup.part")
+            dirs += [d for d in glob.glob(f"{glob.escape(npu)}-*") if os.path.isdir(d) and d not in keep_dirs
                      and re.search(r"-(backup|failed|backup\.part)$", d)]
         dirs = list(dict.fromkeys(dirs))
     return imgs, dirs
@@ -563,8 +567,23 @@ def _osmos_targets(pack_dir, root):
     return out
 
 
+def _osmos_made(path):
+    """libosmos leaves <file>.sha256 (the bare hash, no file name as sha256sum writes) beside each file it makes under derived/.
+    A folder is its own when every file in it has one."""
+    def stamped(f):
+        try:
+            return bool(re.fullmatch(r"[0-9a-f]{64}\n?", open(f + ".sha256").read(66)))
+        except (OSError, ValueError):
+            return False
+    files = [path] if os.path.isfile(path) else [os.path.join(dp, f) for dp, _, fns in os.walk(path) for f in fns if not f.endswith((".sha256", ".lock"))]
+    return bool(files) and all(map(stamped, files))
+
+
 def _osmos_orphans(root, packs):
-    """Top-level entries in OSMOS_STORES with no target referenced by any osmos pack on disk."""
+    """Top-level entries libosmos made in OSMOS_STORES with no target referenced by any osmos pack on disk. None without a
+    pack: then nothing says root is libosmos's (derived/ and engram/ in ~/models may be yours)."""
+    if not packs:
+        return []
     referenced = {os.path.realpath(t) for p in packs for t in _osmos_targets(p, root)}
     out = []
     for store_name in OSMOS_STORES:
@@ -574,6 +593,8 @@ def _osmos_orphans(root, packs):
         real_store = os.path.realpath(store)
         for entry in sorted(glob.glob(os.path.join(glob.escape(store), "*"))):
             if os.path.islink(entry) or entry.endswith(".sha256"):
+                continue
+            if store_name == "derived" and not _osmos_made(entry) or store_name == "engram" and not re.search(r"-\d+of\d+\.gguf$", entry):
                 continue
             if not os.path.realpath(entry).startswith(real_store + os.sep):
                 continue
@@ -608,13 +629,14 @@ def shared_model_roots():
 
 
 def maya_model_dirs():
-    """-> (all top-level model folders under Maya's models roots, folders referenced by an installed config).
-    Never includes the checkout, dot dirs, the shared refusal-directions folder, or anything in a shared models folder (MAYA_MODELS_DIR=~/models
-    would make every model there a Maya one)."""
+    """-> (all top-level model folders under Maya's own models roots, folders referenced by an installed config).
+    Own = Maya's default layout, .../Maya-data/models: a folder you chose (MAYA_MODELS_DIR, --models-dir) can hold anything of yours, so
+    nothing in it is listed; what a config loads there still counts as used. Never includes the checkout, dot dirs, the shared
+    refusal-directions folder, or anything in a shared models folder."""
     d = common.launcher_out("server/start-maya.sh", "--print-dir")
     if not d or not os.path.isdir(d):
         return [], []
-    roots, used_real = set(), set()
+    roots, refs = set(), set()
     for p in glob.glob(os.path.join(glob.escape(d), "maya-*.json")):
         if p.endswith(".shared-settings.json"):
             continue
@@ -633,11 +655,11 @@ def maya_model_dirs():
             except ValueError:
                 continue
             if rel not in (".", "..") and not rel.startswith(".." + os.sep):
-                used_real.add(os.path.realpath(os.path.join(root, rel.split(os.sep)[0])))
+                refs.add(os.path.join(root, rel.split(os.sep)[0]))
     top = []
-    shared = shared_model_roots()
+    shared = {os.path.realpath(p) for p in shared_model_roots()}
     for root in sorted(roots):
-        if not os.path.isdir(root) or root in shared:
+        if not os.path.isdir(root) or not root.endswith(os.sep + os.path.join("Maya-data", "models")) or os.path.realpath(root) in shared:
             continue
         for name in sorted(os.listdir(root)):
             p = os.path.join(root, name)
@@ -647,8 +669,7 @@ def maya_model_dirs():
                 continue  # never the checkout
             top.append(p)
     by_real = {os.path.realpath(p): p for p in top}
-    used = [by_real[r] for r in used_real if r in by_real]
-    return top, used
+    return top, [by_real.get(os.path.realpath(u), u) for u in sorted(refs) if os.path.isdir(u)]
 
 
 def weight_sets(maya_top=None):
@@ -679,7 +700,8 @@ def weight_sets(maya_top=None):
         "ql": ("server/start-qwen36.sh", "--print-lora", {**q_env, "LLAMACPP_FAMILY": "flash-next"}),
         **{f"q:{f}": ("server/start-qwen36.sh", "--print-model", {**q_env, "LLAMACPP_FAMILY": f}) for f in ("qwen36", "flint-q4", "ornith-q4", "qwen4-q4")},
     }
-    out = dict(zip(probes, common.pmap(lambda a: common.launcher_out(a[0], a[1], **a[2]), probes.values())))
+    # normpath, not realpath (HF caches are links): a folder from your env or a saved file may end in '/', and a launcher answers '//'
+    out = {k: v and os.path.normpath(v) for k, v in zip(probes, common.pmap(lambda a: common.launcher_out(a[0], a[1], **a[2]), probes.values()))}
     masterclass = _set_dir(out["cm"])  # its parent is the models folder start-ciru.sh resolves (CIRU_MODELS, ~/LLMBench/models, ~/models)
     stock = common.halogen_ckpt()
     hdirs = _halogen_dirs()
@@ -722,7 +744,7 @@ def weight_sets(maya_top=None):
              ("llamacpp", "Flash-Next abliterated LoRA", out["ql"], ("llamacpp",))]
     sets += [("llamacpp", f"{os.path.basename(d)} GGUF", d, ("llamacpp", "strata") if f in ("qwen36", "ornith-q4") else ("llamacpp",))
              for f in ("qwen36", "flint-q4", "ornith-q4") for d in (_set_dir(out[f"q:{f}"]),)
-             if d and not d.startswith(common.strata_data_dir()) and d not in roots]  # a GGUF under Strata's data dir is Strata's; a QWEN36_GGUF placed in a models root is yours, not a set
+             if d and not d.startswith(os.path.normpath(common.strata_data_dir())) and d not in roots]  # a GGUF under Strata's data dir is Strata's; a QWEN36_GGUF placed in a models root is yours, not a set
     q4d = _set_dir(out["q:qwen4-q4"])
     q4d = os.path.dirname(q4d) if os.path.basename(q4d) == "UD-Q4_K_XL" else q4d  # keep MTP/ and mmproj-BF16.gguf in the same weight set
     if q4d and q4d not in roots:
@@ -739,16 +761,25 @@ def weight_sets(maya_top=None):
     sets += [("maya", f"model {os.path.basename(p)}", p, ("maya",)) for p in (maya_model_dirs()[0] if maya_top is None else maya_top)]
     sets += [("sidecar", "Ling-3.0-tiny GGUF", f, ("sidecar",)) for f in sidecar_ggufs()]
     seen, unique = set(), []
-    for s in sets:
-        if s[2] and os.path.exists(s[2]) and (rp := os.path.realpath(s[2])) not in seen:
+    for e, l, p, r in sets:
+        p = p and os.path.normpath(p)
+        if p and "/models--" in p and "/snapshots/" in p + "/":
+            continue  # your Hugging Face cache: a snapshot is links into blobs/ that your other tools read
+        if p and os.path.exists(p) and (rp := os.path.realpath(p)) not in seen:
             seen.add(rp)
-            unique.append(s)
+            unique.append((e, l, p, r))
     return unique
+
+
+def saved_weights_engine():
+    """The engine whose weights the saved choice keeps. A custom endpoint is saved as 'custom': its provider names the engine it points at."""
+    ep = common.custom_endpoint()
+    return ep["provider"] if ep else common.saved_engine()
 
 
 def in_use_engines():
     """The saved engine and the running ones: their weights stay, whoever's download they read."""
-    return {e for e in (common.saved_engine(), *(x["engine"] for x in _hw.running_engines())) if e}
+    return {e for e in (saved_weights_engine(), *(x["engine"] for x in _hw.running_engines())) if e}
 
 
 def weight_plan(engs, live=None):
@@ -785,7 +816,8 @@ def weight_plan(engs, live=None):
              "osmos": lambda: [os.path.join(osmos_models_dir(), common.launcher_out("server/start-osmos.sh", "--print-pack"))]}
     used = [p for e in live for p in loads.get(e, lambda: [])()] + (sidecar_ggufs() if common.sidecar_on() or _hw.sidecar_up() else [])
     used += maya_used  # configured Maya models stay, whichever engine is active
-    fn_base = os.path.dirname(_set_dir(common.launcher_out("server/start-gufo-flashnext.sh", "--print-model", GUFO_MODEL="", GUFO_MODELS_DIR="", GUFO_27B_DIR="", GUFO_WEIGHTS="stock", GUFO_QUANT=common.DEFAULT_QUANT)))
+    used = [os.path.normpath(u) for u in used if u]  # as weight_sets spells its paths
+    fn_base = os.path.dirname(os.path.normpath(_set_dir(common.launcher_out("server/start-gufo-flashnext.sh", "--print-model", GUFO_MODEL="", GUFO_MODELS_DIR="", GUFO_27B_DIR="", GUFO_WEIGHTS="stock", GUFO_QUANT=common.DEFAULT_QUANT))))
     if fn_base and any(u and (u.startswith(fn_base + "/") and not u.endswith("HUIHUI-V2-Qwen3.8-Flash-Next-LoRA-F32.gguf")) for u in used):
         used += [os.path.join(fn_base, f) for f in ("mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf", "mmproj-BF16.gguf")]
     sets = weight_sets(maya_top=maya_top)
@@ -836,7 +868,7 @@ def prune(engs, yes=False, weights=True):
         if b >= 20 * 10**9:
             return tui.paint("33", s)
         return s if b >= 5 * 10**9 else tui.paint("2", s)
-    saved, running = common.saved_engine(), {x["engine"] for x in _hw.running_engines()}
+    saved, running = saved_weights_engine(), {x["engine"] for x in _hw.running_engines()}
     live = {saved} | (running - {None})
     plans, _ = prune_plans(engs)
     unused = weight_plan(engs, live=live) if weights else []  # [(engine, label, path, bytes, readers)]

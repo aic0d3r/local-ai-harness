@@ -84,7 +84,7 @@ Optional / situational:
   force-push, `curl | sh` or into `python3`/`node`, `bash|python3|node <(curl …)`, `bash -c "$(curl …)"`, `python3 -c "$(curl …)"`, a bare `$(curl …)`, `source <(curl …)`, `. <(curl …)`,
   download-then-run (also with `source` or `.`),
   `git remote add`, `git config` keys that run a command later (`core.fsmonitor`, `core.hooksPath`, `alias.*`), `env`/`printenv`
-  run as a command, credentials (writing `.env`; reading it is fine), shell startup files, git hooks and `.git/config`, cron and systemd user units, recursive `rm` outside the project (a `cd` earlier in the same command counts). A best-effort check on the command text (base64 or variables get around
+  run as a command, credentials (writing `.env`; reading it is fine), shell startup files, git hooks and `.git/config`, cron and systemd user units, changes to pi's `harness-extras.json`, `settings.json`, `mcp.json` or `extensions/` (in the agent folder or `.pi/`), recursive `rm` outside the project (a `cd` earlier in the same command counts). A best-effort check on the command text (base64 or variables get around
   it; quoted text is data unless the command runs a string, `sh -c`/`eval`/`xargs`/`python -c`/`$( )`), not a guarantee. Not gated, to
   keep prompts rare: `npm install`, plain GET requests. By default (`taint_gate=contain`) nobody is asked: a risky bash call
   runs in a strict bwrap jail for that call (files read-only, project included; private `/tmp`; no network; env cut to
@@ -103,7 +103,7 @@ Optional / situational:
 - `media-read.ts` - native video and audio input without waiting for pi core support (`#3200`).
   Registers `read_media` for `.mp4`/`.webm`/`.mov`/`.mkv`/`.avi` and `.wav`/`.mp3`/`.ogg`/`.flac`/`.m4a`/`.aac`,
   blocks `read` from dumping binary for those extensions, and injects `video_url` / `input_audio` (OpenAI Chat Completions)
-  or `inlineData` (Gemini) via `before_provider_request`. Bytes stay in memory (not session JSONL), capped by
+  or `inlineData` (Gemini) via `before_provider_request`. On other model APIs (Anthropic, OpenAI Responses) `read_media` returns an error. Bytes stay in memory (not session JSONL), capped by
   `PI_MAX_MEDIA_MB` (default 25) per file and `PI_MAX_HISTORY_MEDIA` (default 2) per request; only those newest files stay in memory.
 - `context-prune.ts`, `npu-triage.ts`, `ling-tiny-triage.ts` - deleted
   (last in commit `5bc375f` under `extensions/optional/`; 0.0k saved / 0 firings across all in-session A/Bs;
@@ -201,8 +201,9 @@ prompt itself is never changed, so the prompt cache stays warm. Off: `PROMPT_LIN
 
 After every `edit`/`write`, runs a single-file syntax check and appends the error to
 that tool result, so a broken edit is fixed on the next turn. Checkers: `python3` ast
-(`.py`), `bash -n` (`.sh .bash`), `bun build --no-bundle` (`.ts .tsx .js .jsx .mjs .cjs`),
-`JSON.parse` (`.json`). Syntax only, by design: no type/lint pass, so no project config
+(`.py`), `bash -n` (`.sh .bash`), `gofmt -e` (`.go`), `node --check` (`.js .mjs .cjs`, JSX in `.js` ignored),
+`bun build --no-bundle --no-macros` (`.ts .tsx .mts .jsx`), `JSON.parse` (`.json`, except `tsconfig*`, `jsconfig*`,
+`devcontainer.json` and `.vscode/`, which allow comments). No checker runs project code. Syntax only, by design: no type/lint pass, so no project config
 and no false positives from missing deps. A missing checker is silent. Cost: one
 subprocess per edit. Off switch: `SYNTAX_GUARD_DISABLED=1`.
 
@@ -257,8 +258,8 @@ subprocess per edit. Off switch: `SYNTAX_GUARD_DISABLED=1`.
 ## Other extensions
 
 - `harness-profile/` - shared helper, not a feature: loads the active engine profile from `<agent dir>/harness-profile.json` (legacy halogen defaults if absent) and registers no tools or commands; imported by almost every other extension here.
-- `harness-status/` - `/usage` runs `scripts/usage-stats.py` inside pi; a footer status shows halogen load from `:8731/metrics` (hidden when unreachable); on any other engine a `speed` footer times each reply client-side (logged to `harness-speed.jsonl` for `./harness monitor`); and a session already open in another live pi process (Paseo's background agent, a second terminal) gets a warning at start, from a pid lock in `<agent dir>/session-locks/`. While the engine update check is on, the footer also shows a newer engine release (`↑ strata v0.2.22 → v0.2.23`), re-checked in the background when the last check is over an hour old. The footer is compact by default: token/cache counters and the `prompt-lint`/`sidecar` statuses are hidden (`+N hidden`), quota and speed come first, and statuses wrap by whole item instead of truncating; `/footer` toggles the full view.
-- `harness-update.ts` - once-a-day notice when a newer harness release (`vX.Y.Z` tag) is out; `/harness-update` applies it (fast-forward to the tag only, refuses on a dirty tree, then `./harness refresh` re-installs for the engine you saved, and a failed refresh resets to the previous commit and re-installs that; `HARNESS_NO_UPDATE_CHECK=1` turns the daily `git fetch` off). On the 3rd session it asks once for a GitHub star, skipped if `gh api user/starred/...` shows you already starred it; off with `HARNESS_NO_STAR=1` or when `CI` is set.
+- `harness-status/` - `/usage` runs `scripts/usage-stats.py` inside pi; a footer status shows halogen load from `:8731/metrics` (hidden when unreachable); on any other engine a `speed` footer times each reply client-side (logged to `harness-speed.jsonl` for `./harness monitor`); and a session already open in another live pi process (Paseo's background agent, a second terminal) gets a warning at start, from a pid lock in `<agent dir>/session-locks/`. While the engine update check is on, the footer also shows a newer engine release (`↑ strata v0.2.22 → v0.2.23`), re-checked in the background when the last check is over an hour old. The footer is compact by default: one row, fitted by priority. Token and cost counters and the `sidecar` status show only in the full view, which `/footer` toggles.
+- `harness-update.ts` - once-a-day notice when a newer harness release (`vX.Y.Z` tag) is out; `/harness-update` applies it (fast-forward to the tag only, refuses on a dirty tree, then `./harness refresh` re-installs for the engine you saved, and a failed refresh goes back to the previous commit and re-installs that, unless you edited a file the release changed while it ran, in which case the checkout stays on the new tag and the error says so; `HARNESS_NO_UPDATE_CHECK=1` turns the daily `git fetch` off). On the 3rd session it asks once for a GitHub star, skipped if `gh api user/starred/...` shows you already starred it; off with `HARNESS_NO_STAR=1` or when `CI` is set.
 - `tool-hardening/` - wraps Pi's four built-in tools (`bash`, `read`, `edit`, `write`): accepts cross-harness arg aliases (`file_path`, `cmd`, `old_string`, `timeoutSeconds`) with loud missing-arg errors, returns a compact diff after `edit`, labels `read` images with their file path, and runs POSIX `bash` with a default 300s timeout (`HARNESS_BASH_TIMEOUT`) and file-backed stdio so `&` background jobs survive completion and foreground timeouts. Off switch: `TOOL_HARDENING_DISABLED=1`.
 - `tool-trim/` - keeps big tool output out of context: cleans and caps long bash output (full text saved to a file) and turns identical re-reads of unchanged files into a pointer. Off switch: `TOOL_TRIM_DISABLED=1`.
 - `turn-timer.ts` - per-turn elapsed wall time in the footer.

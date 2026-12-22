@@ -17,8 +17,9 @@ refuse_if_other_engine strata
 IMAGE=$(STRATA_FLOAT=1 bash "$REPO/server/start-strata.sh" --print-image)
 if [ -n "$IMAGE" ]; then
   . "$REPO/scripts/lib-pins.sh"
-  KEY=$(cat "${STRATA_DATA:-${XDG_CACHE_HOME:-$HOME/.cache}/local-ai-harness/strata-data}/harness-key" 2>/dev/null)
-  up(){ curl -sf -m 3 -K - "$URL/v1/models" >/dev/null 2>&1 <<< "header = \"Authorization: Bearer $KEY\""; }  # on stdin: arguments show in `ps`
+  # read on each use: a Strata that never started has no key file yet, its first start writes it
+  key(){ cat "${STRATA_DATA:-${XDG_CACHE_HOME:-$HOME/.cache}/local-ai-harness/strata-data}/harness-key" 2>/dev/null; }
+  up(){ curl -sf -m 3 -K - "$URL/v1/models" >/dev/null 2>&1 <<< "header = \"Authorization: Bearer $(key)\""; }  # on stdin: arguments show in `ps`
   stop_it(){ local ids; ids=$(container_ids "$PORT" strata); [ -z "$ids" ] || docker stop -t 30 $ids >/dev/null 2>&1; }
   start_it(){ STRATA_IMAGE="$IMAGE" setsid nohup bash "$REPO/server/start-strata.sh" > "$1" 2>&1 < /dev/null & SPID=$!; }
   wait_strata(){
@@ -81,7 +82,7 @@ if [ -n "$IMAGE" ]; then
   fi
   echo "${P}[3/3] answer + decode check"
   # the image serves only with its key: without it the battery is a 401, and every upgrade "failed" and rolled back
-  STRATA_KEY="$KEY" python3 "$REPO/scripts/engine-acceptance.py" "$URL" 15 || rollback "acceptance failed (log: $DLOG.server)"
+  STRATA_KEY="$(key)" python3 "$REPO/scripts/engine-acceptance.py" "$URL" 15 || rollback "acceptance failed (log: $DLOG.server)"
   # float on the tag again (drops a rollback pin); the digest that ran before is the ./harness config rollback
   pin_set STRATA_IMAGE "$IMAGE" "$IMAGE" "$([ "$OLD" != "$NEWD" ] && echo "$OLD")" || echo "${P}      WARN: could not write $PINS"
   # keep only the new image and the rollback: older ones go
@@ -98,6 +99,7 @@ if [ -z "$PID" ]; then
   setsid nohup bash "$REPO/server/start-strata.sh" > "$LOG.start" 2>&1 < /dev/null &
   wait_engine Strata "$WAIT" $!
   PID=$(ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)
+  [ -n "$PID" ] || tail -3 "$LOG.start"
 fi
 if [ -z "$PID" ] || ! tr '\0' ' ' < "/proc/$PID/cmdline" 2>/dev/null | grep -q 'serve/server.py'; then
   echo "FAIL: Strata is not running on :$PORT - start it first (the upgrade restarts it the same way)"; exit 1
@@ -113,11 +115,12 @@ OLD=$(git -C "$DIR" rev-parse HEAD)
 CUR=$(git -C "$DIR" describe --tags 2>/dev/null || echo "${OLD:0:9}")
 BRANCH=$(git -C "$DIR" symbolic-ref --short -q HEAD || echo main)
 
+# jobs: the server this script started opens its port only once loaded, so the port alone misses it on Ctrl-C or a timeout
 stop(){
-  local p; p=$(ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)
-  [ -n "$p" ] && kill "$p" 2>/dev/null
-  for _ in $(seq 1 30); do ss -ltnH "sport = :$PORT" | grep -q . || return 0; sleep 2; done
-  [ -n "$p" ] && kill -9 "$p" 2>/dev/null; sleep 2
+  local p; p="$(ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2) $(jobs -pr)"
+  kill $p 2>/dev/null
+  for _ in $(seq 1 30); do [ -z "$(ss -ltnH "sport = :$PORT")$(jobs -pr)" ] && return 0; sleep 2; done
+  kill -9 $p 2>/dev/null; sleep 2
 }
 # BROWSER=true: Strata's --open would pop a browser tab on every restart
 start(){ { cd "$DIR" && exec env BROWSER=true setsid nohup "${CMD[@]}"; } > "$1" 2>&1 < /dev/null & }

@@ -198,7 +198,7 @@ assert h.common.maya_supports_ablation("glm-5.3-flash") and h.common.maya_suppor
 assert not h.common.maya_supports_ablation("hy4-flash") and not h.common.maya_supports_ablation("flash-next")
 
 # prune inventory: configured model folders stay in use; an unreferenced folder under Maya's models dir is offered
-MODELS = f"{T}/maya-models"
+MODELS = f"{T}/Maya-data/models"  # Maya's default: beside its checkout
 os.makedirs(f"{MODELS}/Maya-S/pack"); os.makedirs(f"{MODELS}/old-model/pack")
 open(f"{MODELS}/Maya-S/pack/model.gguf", "w").write("x")
 open(f"{MODELS}/old-model/pack/model.gguf", "w").write("y")
@@ -211,6 +211,17 @@ plan = h.upkeep.weight_plan(["maya"], live={"maya"})
 assert [os.path.basename(x[2]) for x in plan] == ["old-model"], plan
 freed = h.upkeep.prune(["maya"], yes=True)
 assert freed > 0 and not os.path.exists(f"{MODELS}/old-model") and os.path.isdir(f"{MODELS}/Maya-S"), freed
+
+# a models folder you chose (MAYA_MODELS_DIR) can hold anything: nothing in it is offered, what Maya's config loads still counts
+# as used. Same for Maya-data/models linked to your shared models folder
+MINE, LINKED = f"{T}/my-disk", f"{T}/linked/Maya-data/models"
+os.makedirs(f"{MINE}/Maya-S/pack"); os.makedirs(f"{MINE}/family-photos")
+os.makedirs(f"{T}/models/your-model"); os.makedirs(os.path.dirname(LINKED)); os.symlink(f"{T}/models", LINKED)
+for root in (MINE, LINKED):
+    json.dump({"installer": {"models_dir": root}, "args": ["--glm-pack", f"{root}/Maya-S/pack"]},
+              open(f"{MDIR}/maya-maya-s-v2-iq2_xxs.json", "w"))
+    top, used = h.upkeep.maya_model_dirs()
+    assert not [p for p in top if p.startswith(root)] and used == [f"{root}/Maya-S"] * (root == MINE), (top, used)
 
 # config menu: Maya ablation sits under 'what runs' right after weights, and choices_items lists it after weights
 saved = {n: getattr(h, n) for n in ("active", "running_engines", "sidecar_up", "rollback_pins", "prune_plans", "weight_plan", "choose",

@@ -56,9 +56,12 @@ export async function tinySummary(pi: any, ctx: any, o: {
 			{ maxTokens: o.maxTokens, signal: o.signal, cacheRetention: "none", sessionId: uuidv7() },
 		);
 		const summary = response.content.filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n");
-		if (!summary.trim()) {
-			ev({ c: o.c, ok: false, ms: Date.now() - t0, why: "empty" });
-			if (!o.signal.aborted) ctx.ui.notify(`${MODEL} ${what} was empty, using default`, "warning");
+		// complete() reports a failed or cut-off reply in the message rather than throwing: part of a summary is not one
+		const bad = response.stopReason === "error" ? String(response.errorMessage || "error") : response.stopReason === "aborted" ? "aborted"
+			: response.stopReason === "length" ? "cut off" : summary.trim() ? "" : "empty";
+		if (bad) {
+			ev({ c: o.c, ok: false, ms: Date.now() - t0, why: bad.slice(0, 120) });
+			if (!o.signal.aborted) ctx.ui.notify(`${MODEL} ${what} was ${bad === "cut off" || bad === "empty" ? bad : `no use (${bad})`}, using default`, "warning");
 			return;
 		}
 		ev({ c: o.c, ok: true, ms: Date.now() - t0, tokIn: response.usage?.input, tokOut: response.usage?.output });

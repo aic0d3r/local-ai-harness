@@ -65,6 +65,12 @@ assert ms.main(["o/r", "sub/a.gguf", "b.gguf", "--local-dir", d]) == 2  # a.gguf
 d2 = tempfile.mkdtemp()
 assert ms.main(["o/r", "sub/a.gguf", "--local-dir", d2]) == 0
 assert open(f"{d2}/sub/a.gguf", "rb").read() == A
+# a folder argument ("tokenizer/", as download-halogen.sh passes it) means every file under it, as in hf
+d3 = tempfile.mkdtemp()
+assert ms.main(["o/r", "sub/", "--local-dir", d3]) == 0
+assert os.path.isfile(f"{d3}/sub/a.gguf"), "folder argument dropped"
+assert ms.wanted(["a", "t/x", "t/y/z", "tt"], ["a", "t/"], [], []) == ["a", "t/x", "t/y/z"]
+assert ms.wanted(["a", "t/x", "u/x"], [], ["t/", "u/"], ["u/"]) == ["t/x"]
 # ModelScope's list claims the right hash but its bytes are wrong: deleted, never moved into place
 MS_SHA["b.gguf"] = sha(B)
 assert ms.main(["o/r", "--include", "*.gguf", "--local-dir", d]) == 1

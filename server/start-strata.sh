@@ -110,6 +110,8 @@ fi
 # -- a source install: its own run script against its own packs
 if [ -z "$IMAGE" ]; then
   [ -n "${DIR:-}" ] || { echo "Strata source checkout not found (looked in \$STRATA_DIR, ~/coding/Strata, ~/Strata, ~/strata, ~/src/Strata): scripts/install-strata.sh" >&2; exit 1; }
+  . "$HERE/../scripts/lib-docker.sh"
+  refuse_second_copy Strata "$DIR" serve/server.py  # before the rebuild below deletes a pack it may be loading
   BUILT=$(cat "$DIR/.harness-weights" 2>/dev/null || echo abliterated)
   if [ "$OWN" = 0 ] && [ -f "$DIR/$RUN" ] && [ "$BUILT" != "$WEIGHTS" ]; then
     # rebuild in place: the other answer's pack must go first, Strata reuses a finished pack by name

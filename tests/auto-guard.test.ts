@@ -28,6 +28,13 @@ test("isOutsideContent: network tools and fetching bash are outside, local reads
 	expect(isOutsideContent("codemode", { code: 'return await tools.bash({command:"grep -rn foo src/"})' })).toBe(false);
 });
 
+test("isOutsideContent: gh reads and git behind global options fetch; ordinary local git does not", () => {
+	for (const command of ["gh repo view o/r", "gh search issues x", "gh run view 1 --log", "git -C dir pull", "git -c k=v fetch", 'git -C "my dir" -c a.b="c d" --no-pager pull', "git --git-dir /x/.git fetch"])
+		expect(isOutsideContent("bash", { command }), command).toBe(true);
+	for (const command of ["git -C dir log", "git -c k=v commit -m 'fetch'", "git -C fetch status", "git config pull.rebase true", "git log --grep pull", "git --no-pager diff"])
+		expect(isOutsideContent("bash", { command }), command).toBe(false);
+});
+
 test("screenWindow: null on ordinary output, a window around the signal", () => {
 	expect(screenWindow("function add(a, b) { return a + b; }\n".repeat(10))).toBeNull();
 	expect(screenWindow("short")).toBeNull(); // below the length floor: no NPU call

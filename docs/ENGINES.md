@@ -209,8 +209,9 @@ setup with `--setup --ablation on|off` (a few KB direction file, no model downlo
 `scripts/upgrade-maya.sh [tag]` fetches tags, checks out the release, restarts Maya (Maya recompiles changed engine
 sources at start), runs `scripts/engine-acceptance.py` (answer + decode above 15 t/s) and rolls back on failure. A
 passing upgrade writes `MAYA_TAG` and `PREV_MAYA_TAG` to `harness-pins`, so `./harness config` offers the rollback.
-`./harness prune maya` lists model folders under Maya's models directory that no installed `maya-*.json` config
-references; configured model folders and the checkout are never offered. `./harness monitor` runs
+`./harness prune maya` lists model folders in Maya's default models folder (`Maya-data/models`) that no installed
+`maya-*.json` config references; configured model folders and the checkout are never offered, and a models folder you chose
+yourself (`MAYA_MODELS_DIR`, `--models-dir`) is never listed. `./harness monitor` runs
 `scripts/halogen-top.sh --maya`, which reads Maya's `/metrics/prometheus` (llama-server names plus `maya:*` counters).
 Reported user speeds on desktop cards (self-reported, mixed Maya releases and quants): GLM-5.3-Flash 27 t/s on one RTX
 3090, 44-45 t/s on two R9700s, 148.6 t/s on two RTX 5090s plus an RTX 4090; DeepSeek-V4.1-Flash 44 t/s on an RTX 4090

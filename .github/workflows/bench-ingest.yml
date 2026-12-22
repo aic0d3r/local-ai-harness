@@ -10,15 +10,17 @@ on:
 permissions:
   contents: write
   issues: write
-concurrency:
-  group: bench-ingest  # one at a time: each run rewrites the same files
-  cancel-in-progress: false
 jobs:
   ingest:
     if: startsWith(github.event.issue.title, '[bench]') && !github.event.issue.pull_request && (github.event_name == 'issues' || startsWith(github.event.comment.body, '/remove'))
     runs-on: ubuntu-latest
+    concurrency:  # on the job: a comment its `if` skips must not take a pending run's place
+      group: bench-ingest  # one at a time: each run rewrites the same files
+      queue: max  # by default only one run waits and a newer one cancels it
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}  # the event's commit is stale once an earlier run has pushed
       - name: Validate and apply
         id: ingest
         run: |

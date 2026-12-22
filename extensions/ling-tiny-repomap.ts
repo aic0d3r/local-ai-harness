@@ -92,7 +92,11 @@ ${inventory}
 					sessionId: uuidv7(),
 				},
 			);
-	ev({ c: "repomap", ok: true, ms: Date.now() - t0, tokIn: response.usage?.input, tokOut: response.usage?.output });
+	// complete() reports a failed or cut-off reply in the message rather than throwing: a partial map would be cached as whole
+	const bad = response.stopReason === "length" ? "reply cut off at the output limit"
+		: response.stopReason === "error" || response.stopReason === "aborted" ? response.errorMessage || `reply ${response.stopReason}` : "";
+	ev({ c: "repomap", ok: !bad, ms: Date.now() - t0, tokIn: response.usage?.input, tokOut: response.usage?.output });
+	if (bad) throw new Error(bad); // both callers report it, neither caches
 	const map = response.content
 		.filter((c): c is { type: "text"; text: string } => c.type === "text")
 		.map((c) => c.text)

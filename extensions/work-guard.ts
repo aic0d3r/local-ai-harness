@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { ev } from "./harness-profile/index.ts";
+import { ev, quotedAt } from "./harness-profile/index.ts";
 // same event log as the other extensions; scripts/usage-stats.py counts it
 
 const SRC = "(go|py|ts|tsx|js|jsx|mjs|rs|c|h|cpp|java|kt|swift|rb|php|css|scss|html|vue|svelte|astro|lua|sh)";
@@ -18,8 +18,9 @@ const BASH_EDIT = [
 	// a source file opened for writing, or Path(...).write_text. No bare `.write(` rule: `open('out.txt','w')` and a
 	// heredoc comment saying `# don't call .write(` were blocked as source edits.
 	new RegExp(`\\bopen\\(\\s*['"][^'"]*\\.${SRC}['"]\\s*,\\s*['"][wa]\\+?['"]\\)|\\bPath\\(\\s*['"][^'"]*\\.${SRC}['"]\\s*\\)\\.write_text\\(`),
-	new RegExp(`(>>?|\\btee\\s+(-a\\s+)?)\\s*["']?(?!/tmp/|/dev/)[^\\s"'|;&]*\\.${SRC}\\b`),
 ];
+// a shell redirect or tee into a source file; counted only where the > or tee is not quoted text
+const REDIRECT = new RegExp(`(>>?|\\btee\\s+(-a\\s+)?)\\s*["']?(?!/tmp/|/dev/)[^\\s"'|;&]*\\.${SRC}\\b`, "g");
 // [\\/]: tool paths use backslashes on native Windows
 export const UI_PATH = /\.(css|scss|sass|less|html|vue|svelte|astro|tsx|jsx)$|(^|[\\/])(gui|ui|views?|components?|pages?|widgets?|screens?)[\\/]/i;
 export const SKILL = /ui-ux-work[\\/]SKILL\.md$/;
@@ -38,6 +39,7 @@ const stripHeredocs = (cmd: string) => cmd.replace(/<<-?['"]?(\w+)['"]?[\s\S]*?\
 
 // quoted text is data (a grep pattern, a commit message, an echo), so `grep "sed -i" f` is not a sed edit; the sed and perl rules
 // look at the command with quotes emptied. When the command runs a string (sh -c, eval, xargs) the quotes are the program, keep them.
+// The redirect rule reads the quotes itself: a quoted target (> "a.py") is still a file.
 const runsString = /\b(ba|z|da)?sh\s+-\w*c\b|\beval\b|\bxargs\b/;
 const emptyQuotes = (s: string) => s.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, '""');
 
@@ -50,8 +52,10 @@ export const blocksBashEdit = (cmd: string, cwd = ""): boolean => {
 	const runsPython = /^\s*python3?\b/.test(cmd) || /(^|\||&&|;)\s*python3?\s/.test(cmd);
 	// text quoted in a sed pattern or a heredoc body is data, not an edit: only python actually being run may match that rule
 	const probe = runsPython ? cmd : stripHeredocs(cmd);
-	const bare = runsString.test(probe) ? probe : emptyQuotes(probe);
-	return BASH_EDIT.some((r, i) => (i === 2 ? runsPython : true) && r.test(i < 2 ? bare : probe));
+	const runs = runsString.test(probe);
+	const bare = runs ? probe : emptyQuotes(probe);
+	return BASH_EDIT.some((r, i) => (i === 2 ? runsPython && r.test(probe) : r.test(bare)))
+		|| [...probe.matchAll(REDIRECT)].some((m) => runs || !quotedAt(probe, m.index!));
 };
 
 export default function workGuard(pi: ExtensionAPI) {

@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -74,6 +75,38 @@ try:
     assert p.returncode == 0, p.stdout + p.stderr
     assert not os.listdir(unit_dir), "setup.sh --uninstall left ling-tiny.service"
     assert not os.path.exists(os.path.join(norm_ag, "harness-maya-size"))
+
+    # 1c. configs linked from a dotfiles repo: uninstall writes and deletes through the links, so the backup holds the content and the
+    #     printed restore command brings it back. A dangling link elsewhere does not block it; your own linked files stay out of it
+    link_home, link_ag, dot = (os.path.join(TMP, n) for n in ("link-home", "link-agent", "dotfiles"))
+    theme = open(os.path.join(REPO, "config", "themes", "opencode.json")).read()
+    files = {"settings.json": '{"defaultThinkingLevel": "medium", "mine": 1}\n', "models.json": '{"providers": {"halogen": {}}}\n',
+             "mcp.json": '{"mcpServers": {}}\n', "extensions/taint-gate.ts": "// edited\n", "extensions/subagent/index.ts": "// sub\n",
+             "extensions/optional/x.ts": "// opt\n", "extensions/mine.ts": "// my own\n", "prompts/plan.md": "my plan\n",
+             "themes/opencode.json": theme}
+    for rel, text in files.items():
+        os.makedirs(os.path.dirname(os.path.join(dot, rel)), exist_ok=True)
+        open(os.path.join(dot, rel), "w").write(text)
+    os.makedirs(os.path.join(link_ag, "skills"))
+    os.makedirs(link_home)
+    os.symlink("/nowhere/at/all", os.path.join(link_ag, "skills", "gone"))
+    linked = ("settings.json", "models.json", "mcp.json", "extensions", "prompts", "themes")
+    for n in linked:
+        os.symlink(os.path.join(dot, n), os.path.join(link_ag, n))
+    env = {k: v for k, v in os.environ.items() if k not in ("PI_HOME", "PI_CODING_AGENT_DIR")}
+    env.update(HOME=link_home, PI_CODING_AGENT_DIR=link_ag)
+    p = subprocess.run(["bash", os.path.join(REPO, "scripts", "uninstall.sh"), "--yes"], env=env, capture_output=True, text=True)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "defaultThinkingLevel" not in open(os.path.join(dot, "settings.json")).read()  # written through the link
+    assert not os.path.exists(os.path.join(dot, "extensions", "taint-gate.ts"))  # deleted through the link
+    [backup] = [os.path.join(link_home, f) for f in os.listdir(link_home) if f.endswith(".tar.gz")]
+    members = subprocess.run(["tar", "tzf", backup], capture_output=True, text=True).stdout.split()
+    assert not any("mine.ts" in m for m in members), members
+    flags, into = re.search(r"restore: tar xzf it with (.*?)-C (\S+?)\)", p.stdout).groups()
+    subprocess.run(["tar", "xzf", backup, *flags.split(), "-C", into], check=True)
+    for rel, text in files.items():
+        assert os.path.isfile(os.path.join(dot, rel)) and open(os.path.join(dot, rel)).read() == text, f"not restored: {rel}"
+    assert all(os.path.islink(os.path.join(link_ag, n)) for n in linked)
 
     # 2. ciru-abliterate.py: rejects bad stock/tensor hashes and patches synthetic safetensors atomically
     spec = importlib.util.spec_from_file_location("ciru_abliterate", os.path.join(REPO, "scripts", "ciru-abliterate.py"))

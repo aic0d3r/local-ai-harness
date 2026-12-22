@@ -76,6 +76,7 @@ test("empty or failed subagent detection catches exit-0 with 0 tokens and no tex
 	expect(isEmptyOrFailed(1, "stop", 1, 50, "err")).toBe(true);
 	expect(isEmptyOrFailed(0, "error", 1, 50, "err")).toBe(true);
 	expect(isEmptyOrFailed(0, "aborted", 1, 50, "")).toBe(true);
+	expect(isEmptyOrFailed(0, "length", 1, 50, "half an ans")).toBe(true); // cut off at the output cap
 });
 
 test("parallel perf summary: wall time, aggregate output t/s, and cache hit %", () => {
@@ -109,5 +110,5 @@ test("the tool against a fake pi child (its own process: mock.module is process-
 	const out = p.stdout.toString() + p.stderr.toString();
 	if (p.exitCode !== 0) console.log(out);
 	expect(p.exitCode).toBe(0);
-	expect(out).toContain("9 pass");
+	expect(out).toContain("11 pass");
 }, 30_000);

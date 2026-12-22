@@ -1,4 +1,4 @@
-// run: bun test tests/   (ling-tiny-compaction + ling-tiny-branch-summary in their own process: mock.module is process-wide)
+// run: bun test tests/   (ling-tiny-compaction, -branch-summary and -commit's cut-off reply in their own process: mock.module is process-wide)
 import { expect, test } from "bun:test";
 
 test("ling-tiny compaction and branch-summary in their own process", () => {
@@ -10,5 +10,5 @@ test("ling-tiny compaction and branch-summary in their own process", () => {
 	const out = p.stdout.toString() + p.stderr.toString();
 	if (p.exitCode !== 0) console.log(out);
 	expect(p.exitCode).toBe(0);
-	expect(out).toContain("8 pass");
+	expect(out).toContain("10 pass");
 }, 30_000);

@@ -1,6 +1,9 @@
 // run: bun test tests/media-read.test.ts
 import { expect, test } from "bun:test";
-import { injectMediaIntoPayload, keepNewest, mediaSpecForPath, type MediaEntry } from "../extensions/media-read.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import mediaRead, { injectMediaIntoPayload, keepNewest, mediaSpecForPath, type MediaEntry } from "../extensions/media-read.ts";
 
 const mkStore = (...entries: MediaEntry[]) => new Map(entries.map((e) => [e.id, e]));
 
@@ -90,6 +93,26 @@ test("injects inlineData into the existing Gemini functionResponse user turn and
 test("returns undefined when no active markers exist", () => {
 	const store = mkStore(vid("m1"));
 	expect(injectMediaIntoPayload({ messages: [{ role: "user", content: "hello" }] }, store)).toBeUndefined();
+});
+
+test("read_media says so when the model's API cannot carry the file, instead of claiming it is attached", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "media-"));
+	writeFileSync(join(dir, "a.mp4"), "x");
+	let tool: any;
+	mediaRead({ registerTool: (t: any) => (tool = t), on() {} } as any);
+	const read = (api: string) => tool.execute("c", { path: "a.mp4" }, undefined, undefined, { cwd: dir, model: { api } });
+	try {
+		for (const api of ["anthropic-messages", "openai-responses", "openai-codex-responses", "bedrock-converse-stream", "mistral-conversations"]) {
+			const r = await read(api);
+			expect(r.isError).toBe(true);
+			expect(r.content[0].text).toContain(api);
+			expect(r.content[0].text).not.toContain("[media:");
+		}
+		for (const api of ["openai-completions", "google-generative-ai", "google-vertex"])
+			expect((await read(api)).content[0].text).toContain("[media:");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test("keeps only the newest max files in memory (insertion order is transcript order)", () => {

@@ -50,26 +50,16 @@ move(){  # carry local edits over a checkout; on a conflict undo and leave the c
   git -C "$DIR" reset -q --hard; co "$here"; git -C "$DIR" stash pop -q; return 1
 }
 
+. "$REPO/scripts/lib-docker.sh"
 port_pid(){ ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2; }
 maya_health(){ curl -sf -m 3 "$URL/health" >/dev/null 2>&1 || curl -sf -m 3 "$URL/v1/models" >/dev/null 2>&1; }
-maya_marker(){
-  curl -sf -m 3 "$URL/health" 2>/dev/null | python3 -c 'import json,sys; h=json.load(sys.stdin); sys.exit(0 if isinstance(h,dict) and h.get("service","maya")=="maya" and ("max_context" in h or "model_label" in h) else 1)' 2>/dev/null
-}
-is_maya_pid(){
-  local pid=$1 cwd cmd
-  [ -n "$pid" ] || return 1
-  cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null || true)
-  cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)
-  [ "$cwd" = "$DIR" ] && return 0
-  case "$cmd" in *maya.py*|*maya.sh*|*--engine\ maya*|*"$DIR"*) return 0 ;; esac
-  maya_marker
-}
+maya_pids(){ checkout_pids "$DIR" maya.py maya.sh serve/server.py; }  # this checkout's only: never another Maya
+# by process, loading or serving; jobs: the launcher this script just started may not be Maya yet
 stop(){
-  local p; p=$(port_pid)
-  [ -n "$p" ] && is_maya_pid "$p" || p=""
-  if [ -n "$p" ]; then kill "$p" 2>/dev/null; fi
-  for _ in $(seq 1 30); do [ -z "$(port_pid)" ] && return 0; sleep 2; done
-  p=$(port_pid); [ -n "$p" ] && kill -9 "$p" 2>/dev/null; sleep 2
+  local p; p="$(maya_pids) $(jobs -pr)"
+  kill $p 2>/dev/null
+  for _ in $(seq 1 30); do [ -z "$(maya_pids)$(jobs -pr)" ] && return 0; sleep 2; done
+  p="$(maya_pids) $(jobs -pr)"; kill -9 $p 2>/dev/null; sleep 2
   return 0
 }
 start(){ setsid nohup bash "$START" > "$1" 2>&1 < /dev/null & }
@@ -93,10 +83,9 @@ wait_up(){
 
 # another server on the port (Strata/gufo share :8080) must not be stopped or pass for Maya. A container's listener is root's
 # docker-proxy, which ss shows without a pid: ask docker for the port too
-. "$REPO/scripts/lib-docker.sh"
 refuse_if_other_engine maya
 P=$(port_pid)
-if { [ -n "$P" ] && ! is_maya_pid "$P"; } || [ -n "$(docker ps -q --filter "publish=$PORT" 2>/dev/null)" ]; then
+if { [ -n "$P" ] && ! grep -qx "$P" <<< "$(maya_pids)"; } || [ -n "$(docker ps -q --filter "publish=$PORT" 2>/dev/null)" ]; then
   echo "FAIL: something else serves :$PORT - stop it first (./harness config, running)"; exit 1
 fi
 

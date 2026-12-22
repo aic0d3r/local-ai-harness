@@ -35,7 +35,28 @@ echo "[1/8] backup -> $BACKUP"
 # one tar call: a second `czf` would truncate the first archive (backup lost)
 AGPARENT=$(dirname "$AG"); AGREL=$(basename "$AG")  # tar members are relative to the folder above the agent dir, wherever it is
 TAR_ARGS=(-C "$AGPARENT")
-for p in extensions prompts skills themes progress settings.json models.json mcp.json; do [ -e "$AG/$p" ] && TAR_ARGS+=("$AGREL/$p"); done  # only what exists: a missing member makes tar fail
+LINKED=()  # configs that are symlinks (a dotfiles repo): step 5 writes through the link, so the backup needs the content
+for p in extensions prompts skills themes progress settings.json models.json mcp.json; do
+  [ -e "$AG/$p" ] || continue  # only what exists: a missing member makes tar fail
+  if [ -L "$AG/$p" ]; then
+    case "$p" in
+      *.json) LINKED+=("$p"); continue ;;
+      extensions|prompts|themes) continue ;;  # a linked folder: only what steps 3-4 delete through it, below
+    esac
+  fi
+  TAR_ARGS+=("$AGREL/$p")
+done
+# tar reads through a linked folder on the way to a member, so name what gets deleted (not tar -h: it follows every link,
+# fails on a dangling one and drags linked trees in)
+OURS=()
+if [ -L "$AG/extensions" ]; then
+  for p in "$REPO"/extensions/*.ts "$REPO"/extensions/*/; do OURS+=("extensions/$(basename "$p")"); done
+  OURS+=(extensions/optional extensions/pi-rtk-optimizer)
+fi
+if [ -L "$AG/prompts" ]; then for p in "$REPO"/templates/*.md; do OURS+=("prompts/$(basename "$p")"); done; fi
+[ -L "$AG/themes" ] && OURS+=(themes/opencode.json)
+# the ${x[@]+...} form: bash < 4.4 (macOS) calls an empty array unbound under set -u
+for p in ${OURS[@]+"${OURS[@]}"}; do [ -e "$AG/$p" ] && TAR_ARGS+=("$AGREL/$p"); done
 [ -f "$HOME/.config/systemd/user/ling-tiny.service" ] && TAR_ARGS+=(-C "$HOME/.config/systemd/user" ling-tiny.service)
 # every state file the harness writes into the agent dir (wizard answers, tuning, markers, logs); one list for backup and removal
 STATE=(harness-profile.json harness-tuned.json harness-extras.json harness-sidecar harness-agent harness-update-check harness-update-stamp
@@ -47,6 +68,17 @@ STATE=(harness-profile.json harness-tuned.json harness-extras.json harness-sidec
 for f in "${STATE[@]}"; do [ -f "$AG/$f" ] && TAR_ARGS+=(-C "$AGPARENT" "$AGREL/$f"); done
 [ -f "$AG/rag-index.py" ] && TAR_ARGS+=(-C "$AGPARENT" "$AGREL/rag-index.py") # own -C: tar applies earlier -C to later members
 [ -f "$AGPARENT/speak.json" ] && TAR_ARGS+=(-C "$AGPARENT" speak.json)  # setup leaves an existing one alone, so it may be yours; step 2 removes it
+RESTORE=""  # extra tar flags for the restore hint
+if [ "${#LINKED[@]}" -gt 0 ]; then
+  STAGE=$(mktemp -d) || { echo "backup failed - nothing was removed"; exit 1; }  # owner only: models.json can hold keys
+  trap 'rm -rf "$STAGE"' EXIT
+  mkdir "$STAGE/$AGREL"; TAR_ARGS+=(-C "$STAGE")  # last: a -C applies to every member after it
+  for p in "${LINKED[@]}"; do
+    cp -p "$AG/$p" "$STAGE/$AGREL/$p" || { echo "backup failed - nothing was removed"; exit 1; }
+    TAR_ARGS+=("$AGREL/$p")
+  done
+  RESTORE="--overwrite --dereference "  # writes through your links instead of replacing them
+fi
 tar czf "$BACKUP" "${TAR_ARGS[@]}" || { echo "backup failed - nothing was removed"; rm -f "$BACKUP"; exit 1; }
 PROFILE_JSON=$(cat "$AG/harness-profile.json" 2>/dev/null); export PROFILE_JSON
 HARNESS_PKGS=$(cat "$AG/harness-packages" 2>/dev/null); export HARNESS_PKGS  # the pi packages setup installed (adopt.py), read before step 3
@@ -170,5 +202,5 @@ fi
 echo "[8/8] notes"
 echo "      halogen container/checkpoint: untouched (docker stop <id> + rm the model dir if desired)"
 echo "      vm-compact.timer (sudo): sudo rm /etc/systemd/system/vm-compact.{service,timer} && sudo systemctl daemon-reload"
-echo "      backup: $BACKUP (restore: tar xzf it with -C $AGPARENT)"
+echo "      backup: $BACKUP (restore: tar xzf it with $RESTORE-C $AGPARENT)"
 echo "DONE - the harness is removed (restart any running pi session). pi itself, mcp.json and your own models.json entries are left as they were."

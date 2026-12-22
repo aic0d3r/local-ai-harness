@@ -209,8 +209,10 @@ def cmd_detect(_):
 
 
 def heap_holder(running):
-    """Every engine we ship a launcher for that is up: only one stays loaded, so starting another stops these first."""
-    return [e for e in running if common.PROFILES["engines"].get(e, {}).get("script")]
+    """Every engine we ship a launcher for that is up: only one stays loaded, so starting another stops these first.
+    A running container counts too: still loading, it answers no HTTP yet but already takes the memory."""
+    up = [e for e in running if common.PROFILES["engines"].get(e, {}).get("script")]
+    return up + [e for e in common.ENGINE_REPOS if e not in running and _hw.engine_containers(e)]
 
 
 STRIX_ONLY = _hw.STRIX_ONLY  # built for gfx1151 only (docs/ENGINES.md)
@@ -322,17 +324,24 @@ def engine_menu(running, esc=None, start=None):
                 return ports[pick]
 
 
-def stop_process(port):
-    """SIGTERM the process listening on port (ours only: ss shows pids of the current user), wait until it lets go."""
-    pids = set(re.findall(r"pid=(\d+)", common.tool("ss", "-ltnpH", f"sport = :{port}").stdout))
-    if not pids:
+def stop_process(engine, port):
+    """SIGTERM the process listening on port (ours only: ss shows pids of the current user), wait until it lets go.
+    -> True once nothing listens, also when nothing did to begin with."""
+    r = common.tool("ss", "-ltnpH", f"sport = :{port}")
+    if not r.returncode and not r.stdout.strip():  # without ss (exit 127) we cannot tell
+        return True
+    pids = set(re.findall(r"pid=(\d+)", r.stdout))
+    # what the caller saw running is a snapshot: a shared port may be another server's by now
+    if not pids or engine in _hw.SHARED and _hw.engine_at(port) != engine:
         return False
     for p in pids:
         try:
             os.kill(int(p), 15)
+        except ProcessLookupError:
+            pass  # exited meanwhile
         except OSError:
             return False
-    for _ in range(30):
+    for _ in range(90):  # 180 s: Maya finishes its request and saves the conversation first (its own limit is 150 s)
         if not common.tool("ss", "-ltnH", f"sport = :{port}").stdout.strip():
             return True
         time.sleep(2)
@@ -343,12 +352,14 @@ def stop_engine(engine, running):
     port = common.PROFILES["engines"][engine]["port"]
     cid = _hw.engine_containers(engine)
     if cid:
-        common.tool("docker", "stop", "-t", "30", *cid)
+        if common.tool("docker", "stop", "-t", "30", *cid).returncode and _hw.engine_containers(engine):  # gone by itself = stopped
+            print(f"  docker could not stop {common.ename(engine)}; stop it yourself")
+            return False
     elif common.tool("docker", "ps", "-q", "--filter", f"publish={port}").stdout.split():  # a container that is not ours holds the port
         print(f"  a container that is not {common.ename(engine)}'s holds :{port}; stop it yourself")
         return False
-    elif not stop_process(port):  # Strata runs as a plain process, not a container
-        print(f"  could not find what serves {common.ename(engine)} on :{port}; stop it yourself")
+    elif not stop_process(engine, port):  # Strata runs as a plain process, not a container
+        print(f"  could not stop {common.ename(engine)} on :{port} (it did not let go, or something else holds the port); stop it yourself")
         return False
     # the ling-tiny sidecar is a GPU llama-server holding ~8 GiB too (measured: GTT 9.7 -> 1.5 GiB when stopped);
     # it restarts on demand, so stopping it here frees the memory for the next engine
@@ -696,8 +707,10 @@ def prepare_start(plan, running, say=lambda key: None):
         return {"env": {**os.environ, **merged}} if merged else {}
     if stop:
         say("stop")
-    if any(not stop_engine(e, running) for e in stop or []):
-        return False
+    for i, e in enumerate(stop or []):
+        if not stop_engine(e, running):
+            del stop[i:]  # the callers hold this list for stopped_note: leave only what did stop
+            return False
     if plan.pop("qwen4_mtp", False) and failed("qwen4_mtp", ["bash", os.path.join(common.REPO, "scripts", "update-qwen4-mtp.sh"), "--yes"]):
         return False
     if dl and failed("download", ["bash", os.path.join(common.REPO, "scripts", "download-halogen.sh"), "--yes"]):
@@ -882,6 +895,7 @@ def ask_osmos_q5k(upgrading=""):
     if ver < upkeep._ver("0.30.2"):
         return False
     on = tui.ask_yn("Enable Q5_K dense overlay for faster decode? 4.25 GB download, -0.8 GiB VRAM, +7-10% decode", True)
+    st = common.jget(common.EXTRAS, {})
     st["osmos_q5k_dense"] = bool(on)
     common.jput(common.EXTRAS, st)
     return bool(on)
@@ -917,10 +931,11 @@ def pick_engine(d, yes, want=None, on_pick=None, esc=None, engine_first=False, a
             plan = plan_start(eng, running, ask=ask) or not_started(eng, esc)
             return (tui.BACK, None) if plan is tui.BACK else (eng, plan)
         return eng, None
-    if yes or not sys.stdin.isatty():  # unattended: only what is already up, halogen first
+    if yes or not sys.stdin.isatty():  # unattended: only what is already up, the saved engine first, then halogen
         if not running:
             sys.exit("no engine answering on the usual ports. Start one (see docs/ENGINES.md, or `./setup.sh --halogen auto`), then re-run.")
-        return next(iter(sorted(running, key=lambda e: e != "halogen"))), None
+        saved = common.saved_engine()
+        return min(running, key=lambda e: (e != saved, e != "halogen")), None
     if not running and not common.saved_engine():
         yours = [common.ename(e) for e, c in common.PROFILES["engines"].items() if not c.get("script")]
         print("\n".join(textwrap.wrap("No engine is running yet. The one you pick is downloaded, installed and started for you, "
@@ -1085,9 +1100,11 @@ def ask_once(key, question, reconfigure):
     st = common.jget(common.EXTRAS, {})
     if (key in st and not reconfigure) or not sys.stdin.isatty():
         return bool(st.get(key))
-    st[key] = tui.ask_yn(question)
+    on = tui.ask_yn(question)
+    st = common.jget(common.EXTRAS, {})  # again: ./harness config may have written it while the question waited
+    st[key] = on
     common.jput(common.EXTRAS, st)
-    return st[key]
+    return on
 
 
 def serena_languages(root="."):
@@ -1349,6 +1366,8 @@ def finish(eng, mod, no_tune, launch=False, share=False):
 ANSWER_FILES = ("harness-agent", "harness-sidecar", "harness-extras.json", "harness-update-check", "harness-weights",
                 "harness-model", "harness-quant", "harness-pick.json")
 
+WIZARD_EXTRAS = ("voice", "ciru_preset", "osmos_q5k_dense")  # the keys of harness-extras.json those questions write
+
 
 UNDO = None  # the answers as they were before the questions; cleared once the user says Continue
 _UNDO_ARMED = False  # True while cmd_setup is collecting answers; UNDO snapshots lazily on first write
@@ -1391,7 +1410,16 @@ def restore_answers(snap):
             cur = None
         if cur == txt:
             continue  # leave untouched files alone (no spurious writes/mtime bumps)
-        if txt is None:
+        if f == "harness-extras.json":  # ./harness config keeps sandbox, taint_gate... here too: put back only our keys
+            old, now = json.loads(txt or "{}"), common.jget(p, {})
+            back = {k: v for k, v in now.items() if k not in WIZARD_EXTRAS}
+            back.update((k, old[k]) for k in WIZARD_EXTRAS if k in old)
+            if txt is None and not back:
+                if os.path.exists(p):
+                    os.remove(p)
+            elif back != now:
+                common.jput(p, back)
+        elif txt is None:
             if os.path.exists(p):
                 os.remove(p)
         else:
@@ -1604,12 +1632,14 @@ def cmd_use(a):
     want_mod = (a.target or "").partition("/")[2]
     mod = bring_up(d, eng, None, True, want_mod)[1] if not plan else None
     steps = plan_steps(eng, plan, a.no_tune, show_running=False)
-    if plan and not a.yes and sys.stdin.isatty():
+    if plan and not a.yes:
         print("\n" + tui.paint("1", "about to") + "\n" + "\n".join(
             textwrap.fill(s, tui.term_width(), initial_indent=f"  {n}. ", subsequent_indent="     ")
             for n, (_, s) in enumerate(steps, 1)))
         if plan.get("tip"):
             print("\n" + plan["tip"])
+        if not sys.stdin.isatty():  # no one to ask is not a yes: nothing is stopped or downloaded
+            sys.exit(f"nothing changed: no terminal to confirm this. ./harness use {a.target} --yes does it without asking")
         if not tui.ask_yn("Continue?", True):
             sys.exit("nothing changed")
     tracker = _step_tracker = tui.StepTracker(steps)
