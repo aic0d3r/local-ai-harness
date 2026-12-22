@@ -112,9 +112,8 @@ TARGETS: dict[str, dict] = {
     },
     "llamacpp": {
         "sources": [
+            # Releases only: upgrade-llamacpp.sh tracks GitHub releases, and halo-box rebuilds the same b<N> GHCR tag daily.
             {"id": "github", "kind": "gh_release", "repo": "halo-box/strix-llama.cpp"},
-            {"id": "ghcr:vulkan", "kind": "ghcr_prefix", "repo": "halo-box/strix-llama.cpp", "prefix": "server-vulkan-b"},
-            {"id": "ghcr:rocm", "kind": "ghcr_prefix", "repo": "halo-box/strix-llama.cpp", "prefix": "server-rocm-b"},
             {"id": "hf:qwen4", "kind": "hf", "repo": "unsloth/Qwen4-35B-A3B-GGUF"},
             {"id": "hf:ornith", "kind": "hf", "repo": "ornith-ai/Ornith-1.5-35B-A3B-GGUF"},
             {"id": "hf:flint", "kind": "hf", "repo": "ggml-org/Flint-GGUF"},
