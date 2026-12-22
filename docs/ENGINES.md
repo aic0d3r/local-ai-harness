@@ -329,6 +329,12 @@ pass (0-ULP bit-exact; no CLI, pack, or layout changes): lifts reported Muse-Gli
 for cancelled long reads on `reads_apart` families, restores Muse-Glimmer SWA rollback reach (2048–4096 tokens, 0 extra
 VRAM) with Slots preservation on deep rollbacks, and fixes non-uniform trunk + `FQ4` drafter buffers plus GGUF/tokenizer
 and HIP `Q3_K`/`IQ3` GEMM coverage.
+Libosmos v0.35.5 upgrades Mistral 5 / NemoChonk `--q8-dense` and `--q5k-dense` overlays automatically at load time (zero
+re-download; no CLI, pack, or layout changes) by keeping the 5 GDP state-boundary and MoE-latent projections in base
+`BF16` (`+0.26 GiB` on Nano `--q8-dense`, `+0.36 GiB` on Nano `--q5k-dense`; `−30%` mean / `−66%` max KL vs lossless;
+`151.1 t/s` drafted `S=8` via `j_gdp_qo`/`j_moe` decode joins), and hardens Mistral 5 tool-call parsing in `osmos-api`
+(leading-whitespace headers, space-trimmed tool names, preserving complete calls on `max_tokens` truncation with
+`finish_reason: "length"`, and `"call_id"` alias support in orphan/loop matching).
 
 For **Meta Muse-Glimmer-1.5-30B** (libosmos v0.33.0+, `muse-glimmer` architecture, `muse-glimmer-1.5` pack, Apache 2.0),
 libosmos pins Meta's official GGUFs directly by SHA-256 (`15.7 GB` INT4-QAT `Q4_K` trunk repacked in-place to tiled `FQ4`
