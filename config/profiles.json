@@ -275,7 +275,7 @@
         {
           "engine": "strata",
           "reported": true,
-          "why": "Strata 0.2.26+ (--family qwen4-35b-a3b, UD-Q4_K_XL, vision, 1M native context; 0.2.34+ unified main strata engine on AMD/NVIDIA/Intel/Mac with WMMA prefill, Loop on AMD, MTP-4 and opt-in DFlash2; 0.2.35+ adds page-locked RAM-spilled experts, cost-based draft window on RX 6000/7000, and partial on-card K/V cache for 1M ctx on 12 GB AMD cards; reported, not measured here)"
+          "why": "Strata 0.2.26+ (--family qwen4-35b-a3b, UD-Q4_K_XL, vision, 1M native context; 0.2.37+ enables DFlash 2 drafting by default with BF16 selector on >=16 GB GPUs/UMA, universal concurrent CPU-miss MoE + auto KV-spill, <23 GB discrete NVIDIA/AMD CPU Vision default, and zero-env-var CUDA/HIP/SYCL/Metal speedups: reported 2,188 / 2,332 t/s 4K/16K prefill and 98.1 t/s decode@16K on Strix Halo Windows HIP UMA; reported, not measured here)"
         },
         {
           "engine": "llamacpp",
@@ -774,7 +774,7 @@
       "download_gb": 94
     },
     "qwen4-q4": {
-      "label": "Qwen4-35B-A3B, UD-Q4_K_XL (35B MoE, 3B active, 20B n-gram, vision, MTP; halogen 0.23.12: ht4 ~134 t/s + drafter-v2 + dflash2-mixed; CIRU hrx-loom 0.3.0: MASTERCLASS ~153 t/s; gufo 0.40+: built-in MTP ~82 t/s; osmos 0.25+: 1M ctx ~73 t/s; Strata 0.2.26+ (0.2.35+: unified main engine + AMD page-locked spill/1M KV + DFlash2); strix-llama.cpp v1.2.0+: Q8_0 MTP ~55-58 t/s; Maya: FITQ 4.0 bpw / UD-Q4_K_XL MTP 139 t/s on RX 7900 XTX)",
+      "label": "Qwen4-35B-A3B, UD-Q4_K_XL (35B MoE, 3B active, 20B n-gram, vision, MTP; halogen 0.23.12: ht4 ~134 t/s + drafter-v2 + dflash2-mixed; CIRU hrx-loom 0.3.0: MASTERCLASS ~153 t/s; gufo 0.40+: built-in MTP ~82 t/s; osmos 0.25+: 1M ctx ~73 t/s; Strata 0.2.26+ (0.2.37+: DFlash2 default on + universal CPU-miss MoE & auto KV-spill + multi-arch speedups); strix-llama.cpp v1.2.0+: Q8_0 MTP ~55-58 t/s; Maya: FITQ 4.0 bpw / UD-Q4_K_XL MTP 139 t/s on RX 7900 XTX)",
       "tags": {
         "halogen": "vision, draft",
         "ciru": "94.0% BF16, MTP",
