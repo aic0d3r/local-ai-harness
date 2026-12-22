@@ -307,6 +307,9 @@ with zero-regression AMD Strix Halo HIP parity, bandwidth-tiered VRAM → pinned
 bandwidth-weighted multi-GPU pipeline splitting (`--devices 0,1` / `auto`, `OSMOS_DEVICES`), hybrid AVX-512 CPU offload
 (`--cpu-threads N`, `OSMOS_CPU_THREADS`), and native Mistral 5 `Q4_0` paged KV cache (`--kv-q4` / `"kv_q4": true`,
 `OSMOS_KV_Q4=1|0`, cutting 1M KV to ~`3.0 GiB`).
+Libosmos v0.35.1 hardens the `FQ4` `W4A8` WMMA (`kernels/fq4.hip`) and `attn_df16` split-K merge
+(`kernels/attn_core_draft_g16.h`) kernels with uniform-wave WMMA loops, 16-byte aligned LDS, double-buffered `sXs`, and
+full-wave `merge_wave_g` (0-ULP bit-exact with v0.35.0, 0 spills, lower VGPR pressure; no CLI, pack, or layout changes).
 
 For **Meta Muse-Glimmer-1.5-30B** (libosmos v0.33.0+, `muse-glimmer` architecture, `muse-glimmer-1.5` pack, Apache 2.0),
 libosmos pins Meta's official GGUFs directly by SHA-256 (`15.7 GB` INT4-QAT `Q4_K` trunk repacked in-place to tiled `FQ4`
