@@ -83,6 +83,7 @@ gufo_alive(){ kill -0 "$(cat "$S/pid.g1")" 2>/dev/null; }
 echo "== Strata aaaa serving, the tag moved to bbbb: pull, restart on the new digest, acceptance passes"
 STRATA_DRAFTING=dflash2 STRATA_LOOP=on STRATA_VISION=cpu start; check "aaaa is up" 'wait_up'
 check "STRATA_DRAFTING, STRATA_LOOP and STRATA_VISION forward to docker run" 'grep -q -- "-e DRAFTING=dflash2" "$S/last_run_args" && grep -q -- "-e LOOP=on" "$S/last_run_args" && grep -q -- "-e VISION=cpu" "$S/last_run_args"'
+check "a per-model preset keeps Strata's saved launch from colliding after a model switch" 'grep -q -- "-e PRESET=harness-qwen36-q4" "$S/last_run_args"'
 echo "sha256:bbbb" > "$S/tagref:latest-test"
 runp
 check "exits 0 and says OK" '[ "$RC" = 0 ] && echo "$OUT" | grep -q "^OK: Strata .*updated and answering"'
@@ -144,6 +145,11 @@ docker stop c1 >/dev/null 2>&1; sleep 0.5
 PULLS=$(grep -c '^pull ' "$S/log"); echo "sha256:ffff" > "$S/tagref:latest-test"
 runp
 check "exit 1, names the other server, nothing pulled, gufo kept" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "something else serves" && [ "$(grep -c "^pull " "$S/log")" = "$PULLS" ] && gufo_alive'
+
+echo "== a different saved model gets its own launch preset"
+STRATA_MODEL=mistral-5-nano-compact start; check "another model is up" 'wait_up'
+check "the other model uses its own preset" 'grep -q -- "-e PRESET=harness-mistral-5-nano-compact" "$S/last_run_args"'
+docker stop c1 >/dev/null 2>&1; sleep 0.5
 
 echo "== source rollback waits until the restored server answers before exiting"
 docker stop c1 >/dev/null 2>&1 || true

@@ -85,6 +85,10 @@ case "${1:-}" in
 esac
 
 RUN=$(python3 "$HERE/../setup/harness.py" model-info "$MODEL" run 2>/dev/null) && OWN=1 || { OWN=0; RUN=run-unsloth-ud-q4_k_xl.sh; }
+# One launch preset per model: Strata refuses a saved launch whose model differs (e.g. its default "docker" preset),
+# so switching models with one fixed preset failed at the next start/upgrade.
+MODEL_KEY=$MODEL; [ "$OWN" = 1 ] || MODEL_KEY=flash-next
+PRESET=${STRATA_PRESET:-harness-$MODEL_KEY}
 
 case "${1:-}" in
   # upgrade-strata.sh's preflight: the shards the Docker route reads (a source install runs its finished pack)
@@ -145,6 +149,7 @@ docker rm -f "strata-$PORT" >/dev/null 2>&1
 ARGS=(--rm -i --name "strata-$PORT"
   --ulimit memlock=-1:-1 --shm-size 2g --stop-timeout 120
   -p "127.0.0.1:$PORT:8080" -v "$DATA":/data -e "API_KEY=$(cat "$KEYFILE")"
+  -e "PRESET=$PRESET"
   -e "PARALLEL=${STRATA_PARALLEL:-1}")  # one slot: the MoE prompt chunk grows 1024 -> 4096, measured 479 -> 692 t/s prefill
 [ -n "${STRATA_SET:-}" ] && ARGS+=(-e "STRATA_SET=$STRATA_SET")  # advanced engine settings (strata launch --set), e.g. prefill=4096
 [ -n "${STRATA_DRAFTING:-}" ] && ARGS+=(-e "DRAFTING=$STRATA_DRAFTING")  # auto | mtp | dflash2 | off (0.2.33+: dflash2; 0.2.36+: mtp wired for NemoChonk DMTP-5)

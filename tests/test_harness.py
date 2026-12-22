@@ -2961,6 +2961,7 @@ os.chmod(f"{fake_bin}/docker", 0o755)
 r_st = subprocess.run(["bash", f"{repo}/server/start-strata.sh"], capture_output=True, text=True,
                       env={**sw_env, "PATH": f"{fake_bin}:{os.environ['PATH']}", "STRATA_DIR": "", "STRATA_SOURCE": "0", "STRATA_IMAGE": "ghcr.io/niko1221/strata:test", "STRATA_MODEL": "qwen4-q4"})
 assert "reusing existing weights:" in r_st.stdout and "-e MODEL_PATH=/models/snapshots/abc123/UD-Q4_K_XL" in r_st.stdout and f"-v {sw}/hf-hub/models--unsloth--Qwen4-35B-A3B-GGUF:/models:ro" in r_st.stdout, r_st.stdout + r_st.stderr
+assert "-e PRESET=harness-qwen4-q4" in r_st.stdout, r_st.stdout + r_st.stderr  # per-model preset: Strata refuses another model's saved launch
 print("ok: shared compatible GGUF detection and Strata MODEL_PATH reuse")
 
 # ---------- per-engine pack label/size, weight-reuse note, and setup step progress ----------
