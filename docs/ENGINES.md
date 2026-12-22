@@ -317,6 +317,12 @@ findings; no pack, model, or installer layout changes). It adds SRPT prefill sch
 checkpointing for coding agents and compacted chats (`--slot-shared` / `osmos.json` `"slots": {"shared": true}`,
 toggled via `OSMOS_SLOT_SHARED=1|0`), and stricter `osmos-api` config validation (rejecting `kv_q8` + `kv_q4` together;
 `OSMOS_KV_Q4=1` strips `kv_q8` in `server/osmos-budget.py`).
+Libosmos v0.35.3 is an NVIDIA Blackwell (`sm_120` / `sm_120a`, CUDA 13.0) performance pass with zero AMD Strix Halo HIP
+regressions (0-ULP bit-exact; no CLI, pack, or layout changes): double-buffered VRAM expert staging (`Ds4StageRing`) and
+P2P multi-GPU handoff for 768B DeepSeek-V4.1-Flash, dual-micro-batch multi-GPU pipeline overlap (`PipeDriver`) on Qwen4
+and Mistral 5, discrete-GPU-only Phase-2 partial-chunk prefill packing (unified APUs keep v0.35.2 short-turn TTFT),
+CUDA-graph decode capture across Qwen4, Muse-Glimmer-1.5, and Mistral 5, and a zero-spill / `ldmatrix.x4` / TMA `FQ4`
+prefill kernel pass.
 
 For **Meta Muse-Glimmer-1.5-30B** (libosmos v0.33.0+, `muse-glimmer` architecture, `muse-glimmer-1.5` pack, Apache 2.0),
 libosmos pins Meta's official GGUFs directly by SHA-256 (`15.7 GB` INT4-QAT `Q4_K` trunk repacked in-place to tiled `FQ4`
