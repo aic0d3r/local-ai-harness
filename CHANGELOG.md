@@ -3,6 +3,11 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## Unreleased
+
+### Fixed
+- A running Strata v0.2.37 was taken for Maya, so `./harness use` tried to stop Maya and failed with "a container that is not maya's holds :8080". Strata's `/health` now sends `max_context` as Maya's does; the harness and `scripts/upgrade-maya.sh` also read the `service` name.
+
 ## 2.24.1 - 2026-12-22
 
 Strata upgrades work again after a model switch, plus halogen 0.23.12, Strata v0.2.37 and pi 1.11.0.

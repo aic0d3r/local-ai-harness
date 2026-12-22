@@ -168,7 +168,7 @@ cd Strata && ROCM_PATH=/nonexistent ./setup.sh --yes --family unsloth --model UD
 [Project Maya](https://github.com/mw00/project-maya) (MIT) runs big MoE models on NVIDIA and AMD cards, with experts
 spread across VRAM, RAM and the SSD. It serves an OpenAI-compatible API at `http://127.0.0.1:8080/v1` and Anthropic's at
 `/v1/messages`, so it also shares `:8080` with Strata, gufo and llama.cpp; the harness tells it apart by its `/health`
-(`max_context`). On Strix Halo Maya is slower than CIRU, osmos and halogen, so the Strix Halo routes stay as they are.
+(`max_context`, and no other `service` name). On Strix Halo Maya is slower than CIRU, osmos and halogen, so the Strix Halo routes stay as they are.
 On desktop NVIDIA and AMD cards it is the engine for the big models the harness otherwise offers only on Strix Halo:
 
 | catalog | Maya setup id | files |

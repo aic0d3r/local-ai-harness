@@ -850,9 +850,12 @@ def strix_container(port):
 
 
 def maya_at(port):
-    """True when :port answers Project Maya's /health (its max_context field), or lists a maya-* model id."""
+    """True when :port answers Project Maya's /health (its max_context field), or lists a maya-* model id.
+    Strata 0.2.37+ sends max_context too, but names itself in service."""
     try:
         h = json.load(common.http(f"http://127.0.0.1:{port}/health"))
+        if isinstance(h, dict) and h.get("service", "maya") != "maya":
+            return False
         if isinstance(h, dict) and ("max_context" in h or "model_label" in h):
             return True
     except Exception:

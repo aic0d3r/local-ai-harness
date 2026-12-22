@@ -106,13 +106,17 @@ assert subprocess.run(["python3", os.path.join(ROOT, "setup/harness.py"), "model
 assert subprocess.run(["python3", os.path.join(ROOT, "setup/harness.py"), "model-info", "hy4-flash", "maya_ablate"],
                       capture_output=True, text=True, env=os.environ).stdout.strip() == "0"
 
-# detection on a shared :8080: Maya's /health max_context tells it from Strata/gufo/llama.cpp
+# detection on a shared :8080: Maya's /health max_context tells it from gufo/llama.cpp; Strata 0.2.37+ sends it too, with its service name
 class Mock(http.server.BaseHTTPRequestHandler):
+    strata = False
     def log_message(self, *a): pass
     def do_GET(self):
         o = {"status": "ok", "max_context": 131072, "version": "1.2.35"} if self.path == "/health" else \
             {"data": [{"id": "maya-maya-s-v2-iq2_xxs", "meta": {"n_ctx": 131072}, "context_length": 131072,
                        "architecture": {"input_modalities": ["text", "image"]}}]}
+        if self.strata:
+            o = {"status": "ok", "max_context": 131072, "model": "nemochonk-compact", "service": "strata"} if self.path == "/health" else \
+                {"data": [{"id": "nemochonk-compact"}]}
         b = json.dumps(o).encode(); self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Mock)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -124,6 +128,8 @@ try:
     assert not h._hw.identify("gufo", port) and not h._hw.identify("llamacpp", port) and not h._hw.identify("llama-server", port)
     assert h.served_models(port, "maya") == ["maya-maya-s-v2-iq2_xxs"]
     assert h.server_ctx(port) == 131072 and h.server_input(port) == ["text", "image"]
+    Mock.strata = True
+    assert not h._hw.maya_at(port) and h._hw.identify("strata", port) and not h._hw.identify("maya", port)
 finally:
     for e, p in saved.items(): h.PROFILES["engines"][e]["port"] = p
     srv.shutdown()

@@ -267,6 +267,16 @@ export interface ShellRun {
 
 let runSeq = 0;
 
+/** Clean non-color agent shell env so test runners emit compact output without breaking TERM-sensitive tools. */
+export function shellEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+	const env: NodeJS.ProcessEnv = { ...base };
+	delete env.FORCE_COLOR;
+	delete env.CLICOLOR_FORCE;
+	if (!env.AGENT) env.AGENT = "1";
+	if (!env.NO_COLOR) env.NO_COLOR = "1";
+	return env;
+}
+
 /**
  * Run a bash command with file-backed stdout/stderr so background jobs (`&`, nohup, setsid)
  * neither block completion nor die of SIGPIPE, and survive foreground timeouts.
@@ -282,7 +292,7 @@ export async function runPosixShell(
 	const outputFile = join(outDir, `bash-${process.pid}-${Date.now()}-${++runSeq}.log`);
 	const fd = openSync(outputFile, "w", 0o600);
 	const started = Date.now();
-	const child = spawn("bash", ["-c", command], { cwd, detached: true, stdio: ["ignore", fd, fd], env: process.env });
+	const child = spawn("bash", ["-c", command], { cwd, detached: true, stdio: ["ignore", fd, fd], env: shellEnv() });
 	closeSync(fd);
 
 	let exited = false;

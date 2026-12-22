@@ -126,7 +126,7 @@ P=$(ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -oE 'pid=[0-9]+' | head -1 | c
 python3 "$T/fake_maya.py" --port "$PORT" >/dev/null 2>&1 & OTHER=$!
 echo "$OTHER" > "$S/pid"
 sleep 0.5
-# make it answer like a llama/Strata server (no max_context, cwd outside the Maya checkout)
+# make it answer like a llama/Strata server (Strata 0.2.37+ sends max_context too, cwd outside the Maya checkout)
 kill "$OTHER" 2>/dev/null; sleep 0.2
 cat > "$T/other.py" <<'PY'
 import http.server, json, sys
@@ -134,7 +134,7 @@ port = int(sys.argv[1])
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
-        b = json.dumps({"data": [{"id": "stub-model"}]}).encode(); self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+        b = json.dumps({"status": "ok", "max_context": 131072, "service": "strata"} if self.path == "/health" else {"data": [{"id": "stub-model"}]}).encode(); self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
 PY
 python3 "$T/other.py" "$PORT" >/dev/null 2>&1 & OTHER=$!

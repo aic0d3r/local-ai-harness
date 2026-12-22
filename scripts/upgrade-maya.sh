@@ -53,7 +53,7 @@ move(){  # carry local edits over a checkout; on a conflict undo and leave the c
 port_pid(){ ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2; }
 maya_health(){ curl -sf -m 3 "$URL/health" >/dev/null 2>&1 || curl -sf -m 3 "$URL/v1/models" >/dev/null 2>&1; }
 maya_marker(){
-  curl -sf -m 3 "$URL/health" 2>/dev/null | python3 -c 'import json,sys; h=json.load(sys.stdin); sys.exit(0 if isinstance(h,dict) and ("max_context" in h or "model_label" in h) else 1)' 2>/dev/null
+  curl -sf -m 3 "$URL/health" 2>/dev/null | python3 -c 'import json,sys; h=json.load(sys.stdin); sys.exit(0 if isinstance(h,dict) and h.get("service","maya")=="maya" and ("max_context" in h or "model_label" in h) else 1)' 2>/dev/null
 }
 is_maya_pid(){
   local pid=$1 cwd cmd

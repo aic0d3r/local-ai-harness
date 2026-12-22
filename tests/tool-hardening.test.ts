@@ -16,6 +16,7 @@ import {
 	prepareReadArgs,
 	prepareWriteArgs,
 	runPosixShell,
+	shellEnv,
 } from "../extensions/tool-hardening/core.ts";
 
 const isAlive = (pid: number) => {
@@ -26,6 +27,15 @@ const isAlive = (pid: number) => {
 		return false;
 	}
 };
+
+test("shellEnv sets AGENT=1 and NO_COLOR=1, drops FORCE_COLOR/CLICOLOR_FORCE, and keeps TERM", () => {
+	const env = shellEnv({ TERM: "xterm-256color", FORCE_COLOR: "1", CLICOLOR_FORCE: "1", PATH: "/usr/bin" });
+	expect(env.AGENT).toBe("1");
+	expect(env.NO_COLOR).toBe("1");
+	expect(env.FORCE_COLOR).toBeUndefined();
+	expect(env.CLICOLOR_FORCE).toBeUndefined();
+	expect(env.TERM).toBe("xterm-256color");
+});
 
 test("clampToTrialBudget leaves normal sessions alone and reserves wrap-up margin late in a trial", () => {
 	expect(clampToTrialBudget(300, 0, 500)).toBe(300); // daily mode: disabled
