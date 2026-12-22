@@ -1247,6 +1247,9 @@ assert "~14-18 GB" in next(r for r in models if r.startswith("Muse-Glimmer-1.5-3
 assert h.catalog_id("nemochonk-ultra") == "mistral-5-nano" and h.catalog_id("nemochonk-compact") == "mistral-5-nano-compact"
 assert h.catalog_id("glimmer-gsq-rco-iq3_s") == "muse-glimmer-1.5" and h.catalog_id("glimmer-gsq-rco-iq2_xs") == "muse-glimmer-1.5-iq2_xs"
 assert h.catalog_id("glimmer-ud-q4_k_xl") == "muse-glimmer-1.5-q4" and h.catalog_id("muse-glimmer") == "muse-glimmer-1.5"
+# one catalog entry, two minimums: Strata's IQ3_S fits 16 GB, osmos's pack needs 32
+_fit = lambda e, gb: h._hw.model_fits(e, "muse-glimmer-1.5", {"ram_gb": gb, "gpu": "amd"}, {"gpu_name": "Strix Halo", "vram_gb": 0})  # noqa: E731
+assert _fit("osmos", 16) == (False, 32) and _fit("osmos", 32) == (True, 32) and _fit("strata", 16) == (True, 16)
 assert "~24-39 GB" in next(r for r in models if r.startswith("Qwen3.6")), models
 assert [q for q, _ in asked] == ["Which model for strata?", "Which Qwen3.6-35B-A3B for strata?"] * 2, asked
 # CIRU's Qwen4 quant menu names its own build (MASTERCLASS), not the shared catalog quant (UD-Q4_K_XL)

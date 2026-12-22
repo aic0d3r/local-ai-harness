@@ -5,7 +5,12 @@
 
 ## Unreleased
 
+### Added
+- Muse-Glimmer 1.5 30B on Strata v0.2.38+, in three sizes: `muse-glimmer-1.5` (IQ3_S, 16 GB RAM), `muse-glimmer-1.5-iq2_xs` (for 12 GB cards) and `muse-glimmer-1.5-q4`. Not measured here.
+- `OSMOS_SLOT_SHARED=1` turns on osmos v0.35.2's shared-prefix cache, which reuses the system prompt and tools across new chats. Off by default.
+
 ### Fixed
+- `OSMOS_KV_Q4=1` drops `kv_q8` from the osmos config, because osmos v0.35.2 refuses to start with both set.
 - A running Strata v0.2.37 was taken for Maya, so `./harness use` tried to stop Maya and failed with "a container that is not maya's holds :8080". Strata's `/health` now sends `max_context` as Maya's does; the harness and `scripts/upgrade-maya.sh` also read the `service` name.
 - The engines that share `:8080` are told apart by the name the server gives, then by its container image, and by reply fields last. A server with a name the harness does not know is no longer taken for Strata, so it is never stopped as one.
 - A failed switch said an engine "was stopped for it" even when stopping it was the step that failed.

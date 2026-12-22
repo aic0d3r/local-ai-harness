@@ -1656,6 +1656,7 @@
       "osmos": "muse-glimmer-1.5",
       "osmos_min": "0.33.0",
       "osmos_gb": 18,
+      "osmos_ram_gb": 32,
       "strata": [
         "glimmer",
         "GSQ-RCO-IQ3_S"

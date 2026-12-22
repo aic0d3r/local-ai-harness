@@ -280,6 +280,8 @@ def model_fits(engine, model, hw=None, cap=None):
     need = cat.get("min_ram_gb") or 0
     if engine == "strata":
         need = max(need, cat.get("ram_gb") or 0)
+    elif engine == "osmos":
+        need = max(need, cat.get("osmos_ram_gb") or 0)
     elif engine == "maya":
         opts = cat.get("maya_opts") or []
         if opts:
