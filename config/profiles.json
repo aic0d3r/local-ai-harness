@@ -254,7 +254,7 @@
           "engine": "halogen",
           "needs": "npu",
           "reported": true,
-          "why": "~134 t/s sampled decode (161 greedy) with draft head, ~3,400 t/s prefill at 8K / 3,300 at 32K, vision (halogen 0.22.3; 0.22.4's drafter-v2 adds ~4% greedy / ~5% sampled; 0.23.5 adds up to 10% faster prefill and 64-stream drafting; 0.23.6 adds the dflash2-mixed block drafter beside drafter-v2; 0.23.7 fixes a concurrent sampled strict-tools crash; 0.23.8 speeds up long-prompt prefill; 0.23.9 speeds up prose/long-prompt drafting and fixes a short-reply thinking exit; 0.23.10 speeds up long prompts and fixes draft acceptance reporting; 0.23.11 updates Loom programs with optional on-disk prompt cache and chat/image/reasoning/tool-call fixes, Qwen4 unchanged; Strix Halo 128 GB; reported, not measured here)"
+          "why": "~134 t/s sampled decode (161 greedy) with draft head, ~3,400 t/s prefill at 8K / 3,300 at 32K, vision (halogen 0.22.3; 0.22.4's drafter-v2 adds ~4% greedy / ~5% sampled; 0.23.5 adds up to 10% faster prefill and 64-stream drafting; 0.23.6 adds the dflash2-mixed block drafter beside drafter-v2; 0.23.7 fixes a concurrent sampled strict-tools crash; 0.23.8 speeds up long-prompt prefill; 0.23.9 speeds up prose/long-prompt drafting and fixes a short-reply thinking exit; 0.23.10 speeds up long prompts and fixes draft acceptance reporting; 0.23.11 updates Loom programs with optional on-disk prompt cache and chat/image/reasoning/tool-call fixes; 0.23.12 deduplicates shared Loom prompts and fixes Loom streaming, disconnects, count_tokens, and metrics, Qwen4 unchanged; Strix Halo 128 GB; reported, not measured here)"
         },
         {
           "engine": "ciru",
@@ -774,7 +774,7 @@
       "download_gb": 94
     },
     "qwen4-q4": {
-      "label": "Qwen4-35B-A3B, UD-Q4_K_XL (35B MoE, 3B active, 20B n-gram, vision, MTP; halogen 0.23.11: ht4 ~134 t/s + drafter-v2 + dflash2-mixed; CIRU hrx-loom 0.3.0: MASTERCLASS ~153 t/s; gufo 0.40+: built-in MTP ~82 t/s; osmos 0.25+: 1M ctx ~73 t/s; Strata 0.2.26+ (0.2.35+: unified main engine + AMD page-locked spill/1M KV + DFlash2); strix-llama.cpp v1.2.0+: Q8_0 MTP ~55-58 t/s; Maya: FITQ 4.0 bpw / UD-Q4_K_XL MTP 139 t/s on RX 7900 XTX)",
+      "label": "Qwen4-35B-A3B, UD-Q4_K_XL (35B MoE, 3B active, 20B n-gram, vision, MTP; halogen 0.23.12: ht4 ~134 t/s + drafter-v2 + dflash2-mixed; CIRU hrx-loom 0.3.0: MASTERCLASS ~153 t/s; gufo 0.40+: built-in MTP ~82 t/s; osmos 0.25+: 1M ctx ~73 t/s; Strata 0.2.26+ (0.2.35+: unified main engine + AMD page-locked spill/1M KV + DFlash2); strix-llama.cpp v1.2.0+: Q8_0 MTP ~55-58 t/s; Maya: FITQ 4.0 bpw / UD-Q4_K_XL MTP 139 t/s on RX 7900 XTX)",
       "tags": {
         "halogen": "vision, draft",
         "ciru": "94.0% BF16, MTP",
