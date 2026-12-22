@@ -323,6 +323,12 @@ P2P multi-GPU handoff for 768B DeepSeek-V4.1-Flash, dual-micro-batch multi-GPU p
 and Mistral 5, discrete-GPU-only Phase-2 partial-chunk prefill packing (unified APUs keep v0.35.2 short-turn TTFT),
 CUDA-graph decode capture across Qwen4, Muse-Glimmer-1.5, and Mistral 5, and a zero-spill / `ldmatrix.x4` / TMA `FQ4`
 prefill kernel pass.
+Libosmos v0.35.4 is an AMD Strix Halo (`gfx1151`) Muse-Glimmer-1.5 `W4A8` (`FQ4`) verify/prefill and engine-hardening
+pass (0-ULP bit-exact; no CLI, pack, or layout changes): lifts reported Muse-Glimmer-1.5 session decode to `114.1` greedy
+/ `95.3` sampled t/s (`174.4 t/s` S=8, `662 / 599 / 480 t/s` prefill at 4K / 32K / 128K), adds 16K-token read checkpoints
+for cancelled long reads on `reads_apart` families, restores Muse-Glimmer SWA rollback reach (2048–4096 tokens, 0 extra
+VRAM) with Slots preservation on deep rollbacks, and fixes non-uniform trunk + `FQ4` drafter buffers plus GGUF/tokenizer
+and HIP `Q3_K`/`IQ3` GEMM coverage.
 
 For **Meta Muse-Glimmer-1.5-30B** (libosmos v0.33.0+, `muse-glimmer` architecture, `muse-glimmer-1.5` pack, Apache 2.0),
 libosmos pins Meta's official GGUFs directly by SHA-256 (`15.7 GB` INT4-QAT `Q4_K` trunk repacked in-place to tiled `FQ4`
