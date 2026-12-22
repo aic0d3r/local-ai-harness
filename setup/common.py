@@ -503,6 +503,7 @@ TOOLS = (  # (menu key, command, one-line description): the `── tools` group
     ("bench", "./harness bench", "speed benchmark"),
     ("status", "./harness status", "what is active, is it answering"),
     ("doctor", "./setup.sh --doctor", "health check and live reply"),
+    ("prune", "./harness prune", "old versions, unused weights"),
 )
 SETUP_TOOLS = (("config", "./harness config", "change saved settings and extras"), *TOOLS)
 _after_config = None  # hooked by harness.py so edits made via ./harness config survive Esc in setup
@@ -513,7 +514,8 @@ def tool_rows(include_config=False):
     """The wizard menus' tool rows: (key, aligned label) in TOOLS order (with config first in setup)."""
     items = SETUP_TOOLS if include_config else TOOLS
     w = max(len(k) for k, _, _ in items)
-    return [(k, f"{k:<{w}}  {d}") for k, _, d in items]
+    free = f"{free_gb(os.path.expanduser('~'))} GB free"  # where weights and docker images live
+    return [(k, f"{k:<{w}}  {d}" + (f" · {free}" if k == "prune" else "")) for k, _, d in items]
 
 
 def run_tool(name):

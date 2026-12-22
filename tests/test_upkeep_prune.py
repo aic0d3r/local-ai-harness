@@ -208,10 +208,13 @@ try:
         return [m for m in menu if "pack osmos-evo " in m]
     sys.stdin = types.SimpleNamespace(isatty=lambda: True)
     upkeep.tui.pick_rows = fake_pick
+    asked, real_yn = [], upkeep.tui.ask_yn
+    upkeep.tui.ask_yn = lambda q, default=False, notes=(): (asked.append((q, default, notes)), True)[1]
     try:
         upkeep.prune(["osmos"])
     finally:
-        sys.stdin, upkeep.tui.pick_rows = real_stdin, real_pick
+        sys.stdin, upkeep.tui.pick_rows, upkeep.tui.ask_yn = real_stdin, real_pick, real_yn
+    assert len(asked) == 1 and asked[0][0].startswith("Delete 1 item, ") and asked[0][1] is False and "free" in asked[0][2][0], asked
     assert not os.path.exists(os.path.join(oroot, "osmos-evo"))
     assert os.path.exists(os.path.join(oroot, "osmos-evo-1017"))
     assert os.path.exists(os.path.join(oroot, ".hf/ds-repo/engram.gguf"))
@@ -334,10 +337,12 @@ try:
     upkeep.weight_plan = lambda engs, live=None: [("halogen", "Flash-Next weights", c, 10**9, ("halogen",)) for c in copies]
     sys.stdin = types.SimpleNamespace(isatty=lambda: True)
     upkeep.tui.pick_rows = lambda q, menu, **_: [menu[1]]
+    real_yn = upkeep.tui.ask_yn
+    upkeep.tui.ask_yn = lambda *a, **k: True
     try:
         upkeep.prune(["halogen"])
     finally:
-        upkeep.weight_plan, sys.stdin, upkeep.tui.pick_rows = real_wp, real_stdin, real_pick
+        upkeep.weight_plan, sys.stdin, upkeep.tui.pick_rows, upkeep.tui.ask_yn = real_wp, real_stdin, real_pick, real_yn
     assert [os.path.exists(c) for c in copies] == [False, True], copies
 
     # Case K: a custom endpoint saved under an engine's provider name keeps that engine's weights, even with its server down

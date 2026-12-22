@@ -2155,8 +2155,14 @@ real_stdin, real_fits, real_menu, real_input = h.sys.stdin, h.fits, h.IN_MENU, b
 h.sys.stdin, h.fits, h.IN_MENU = types.SimpleNamespace(isatty=lambda: True), (lambda o: False), True
 answers = iter(["\r", "\x1b", "2 4", "9 x", "all"])
 builtins.input = lambda prompt="": next(answers)
-assert h.prune(h.PRUNE_ENGINES) == 0 and h.prune(h.PRUNE_ENGINES) == 0 and sum(len(fs) for _, _, fs in os.walk(W)) == 11  # nothing ticked, then Esc
-assert h.prune(h.PRUNE_ENGINES) == 2000 and not os.path.exists(f"{W}/models/qwen38-flash-next/UD-Q5_K_XL") and not os.path.exists(f"{W}/models/gufo-models")
+confirmed, real_yn = [], h.tui.ask_yn
+h.tui.ask_yn = lambda q, default=False, notes=(): (confirmed.append((q, default)), True)[1]
+try:
+    assert h.prune(h.PRUNE_ENGINES) == 0 and h.prune(h.PRUNE_ENGINES) == 0 and sum(len(fs) for _, _, fs in os.walk(W)) == 11  # nothing ticked, then Esc
+    assert h.prune(h.PRUNE_ENGINES) == 2000 and not os.path.exists(f"{W}/models/qwen38-flash-next/UD-Q5_K_XL") and not os.path.exists(f"{W}/models/gufo-models")
+finally:
+    h.tui.ask_yn = real_yn
+assert [q for q, _ in confirmed] == ["Delete 2 items, 0 MB?"] and all(d is False for _, d in confirmed), confirmed
 h.sys.stdin, h.fits, h.IN_MENU, builtins.input = real_stdin, real_fits, real_menu, real_input
 assert h.prune(h.PRUNE_ENGINES, yes=True) == 4000
 left = {os.path.relpath(os.path.join(r, f), W) for r, _, fs in os.walk(W) for f in fs}

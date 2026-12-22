@@ -23,7 +23,7 @@ common.jput(os.path.join(AGENT, "harness-profile.json"), {"engine": "custom", "m
 assert common.next_hint() == "next  ./start.sh ~/your-project   start pi on a project"
 
 # tools rows are aligned and each maps back to its command; Ctrl-C in a tool returns to the menu
-assert [k for k, _ in common.tool_rows()] == [k for k, _, _ in common.TOOLS] == ["monitor", "tune", "bench", "status", "doctor"]
+assert [k for k, _ in common.tool_rows()] == [k for k, _, _ in common.TOOLS] == ["monitor", "tune", "bench", "status", "doctor", "prune"]
 assert all(len(r) <= 60 for _, r in common.tool_rows()) and len({r for _, r in common.tool_rows()}) == len(common.TOOLS)
 run, real_run = [], common.subprocess.run
 common.subprocess.run = lambda cmd, **kw: run.append((cmd, kw))
@@ -80,7 +80,7 @@ finally:
 assert calls["live"] == 1, calls
 
 # setup's tools section includes config (hidden inside ./harness config itself), and edits made via config survive Esc in setup
-assert [k for k, _ in common.tool_rows(include_config=True)] == ["config", "monitor", "tune", "bench", "status", "doctor"]
+assert [k for k, _ in common.tool_rows(include_config=True)] == ["config", "monitor", "tune", "bench", "status", "doctor", "prune"]
 assert all(len(r) <= 60 for _, r in common.tool_rows(include_config=True))
 assert not any(o.startswith("config") for o in seen["opts"]), seen["opts"]
 import harness  # noqa: E402

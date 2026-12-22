@@ -351,9 +351,10 @@ def _config_menu():
             *([("upgrade", "upgrade", newer.split(" · ")[0], "restarts, rolls back on failure")] if newer else []),
             *([("upgrade-tools", "upgrade tools", ", ".join(f"{t} {have} → {need}" for t, have, need, _ in stale_tools), "CLI older than tested")] if stale_tools else []),
             *([("rollback", "rollback", f"{common.ename(eng)} {upkeep.pin_label(rb[0])} → {upkeep.pin_label(rb[1])}", "undoes the last upgrade")] if rb else []),
-            *([("prune", "reclaim", f"{old / 1e9:.1f} GB", "old versions, unused weights")] if old else []),
             *([("hints", "sudo hints", "shown", "one-time system tips")] if os.path.exists(hints) else [])],
-            "tools": [(k, k, cmd, desc) for k, cmd, desc in common.TOOLS]}
+            "tools": [(k, k, (f"{old / 1e9:.1f} GB" if old else "-") if k == "prune" else cmd,  # reclaim moved onto the prune row
+                       f"old versions, unused weights · {common.free_gb(os.path.expanduser('~'))} GB free" if k == "prune" else desc)
+                      for k, cmd, desc in common.TOOLS]}
         cells = [c for g in groups.values() for c in g]
         # align column 2 over short values (<=22 chars) so long model/running lines don't push every other row's help off-screen
         w = [max(len(c[1]) for c in cells), max((len(c[2]) for c in cells if c[3] and len(c[2]) <= 22), default=0)]
@@ -393,7 +394,7 @@ def _config_menu():
             return
         k = next(key for key, r in row.items() if r == pick)
         last = (k, row[k])
-        if k in {t[0] for t in common.TOOLS}:
+        if k in {t[0] for t in common.TOOLS} and k != "prune":  # prune stays in-process so Esc means back, like its other rows
             common.run_tool(k)
             if k != "monitor":  # monitor uses alt-screen and restores cleanly on exit
                 pause_next = True

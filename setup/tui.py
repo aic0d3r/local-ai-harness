@@ -298,10 +298,11 @@ def choose(question, options, yes, esc=None, notes=(), headers=(), start=None):
         print(paint("2", f"  type 1-{len(options)}, Enter for 1, or {back2}"))
 
 
-def pick_rows(question, rows, esc=None, notes=()):
+def pick_rows(question, rows, esc=None, notes=(), sizes=None, free=None, fmt=None):
     """Tick any number of rows (./harness prune): interactive checkbox list on a terminal (wide rows clip with '…' instead of
     dropping to numbered input). -> the ticked rows, in the order listed ([] when nothing was ticked: Enter deletes nothing), or esc.
-    rows[0] is the 'everything' row when the caller adds one; this helper does not know."""
+    rows[0] is the 'everything' row when the caller adds one; this helper does not know. sizes (bytes per row) + free (bytes on
+    disk) add a live line: ticked count, their total, and free now -> free after."""
     if not rows:
         return []
     if not sys.stdin.isatty():
@@ -336,6 +337,11 @@ def pick_rows(question, rows, esc=None, notes=()):
                 lines.append((paint(orange(), "> ") if i == cur else "  ") + mark)
             if len(rows) > h:
                 lines.append(paint("2", f"  {top + 1}-{top + h} of {len(rows)}"))
+            if sizes:
+                f = fmt or (lambda b: f"{b / 1e9:.1f} GB")
+                tot = sum(sizes[i] for i in ticked)
+                summary = f"  {len(ticked)} ticked \u00b7 {f(tot)}" + (f" \u00b7 free {f(free)} \u2192 {f(free + tot)}" if free is not None else "")
+                lines.append(paint("1", summary))
             sys.stdout.write((f"\x1b[{drawn}A" if drawn else "") + "".join(f"\r\x1b[K{l}\n" for l in lines))
             sys.stdout.flush()
             drawn = len(lines)

@@ -6,6 +6,7 @@
 ## Unreleased
 
 ### Added
+- `./harness prune` is in the setup and `./harness config` `── tools` menu, with the old `reclaim` row merged onto it and free disk space on the row and inside prune. The ticker shows the ticked count, their total and free space now → after, and asks to confirm the deletion (default No).
 - Muse-Glimmer 1.5 30B on Strata v0.2.38+, in three sizes: `muse-glimmer-1.5` (IQ3_S, 16 GB RAM), `muse-glimmer-1.5-iq2_xs` (for 12 GB cards) and `muse-glimmer-1.5-q4`. Not measured here.
 - `OSMOS_SLOT_SHARED=1` turns on osmos v0.35.2's shared-prefix cache, which reuses the system prompt and tools across new chats. Off by default.
 

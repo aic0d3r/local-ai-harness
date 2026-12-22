@@ -253,7 +253,8 @@ print("ok: shell prompt: default, answers, cancel on Esc / Ctrl-C / Ctrl-D, abor
 # pick_rows (./harness prune): space ticks/unticks, arrows/j/k move, Enter on nothing returns [], Esc backs out or cancels
 PY_PICK = ("import json, sys; sys.path.insert(0, sys.argv[1]); import tui\n"
            "esc = tui.BACK if sys.argv[2] == 'back' else None\n"
-           "r = tui.pick_rows('Delete which?', json.loads(sys.argv[3]), esc=esc)\n"
+           "kw = json.loads(sys.argv[4]) if len(sys.argv) > 4 else {}\n"
+           "r = tui.pick_rows('Delete which?', json.loads(sys.argv[3]), esc=esc, **kw)\n"
            "print('PICKED', 'BACK' if r is tui.BACK else json.dumps(r))")
 rows_json = '["everything (10 GB)", "gufo: set A (6 GB)", "osmos: set B (4 GB)"]'
 rc, out = pty_run([sys.executable, "-c", PY_PICK, os.path.join(ROOT, "setup"), "", rows_json], 80,
@@ -269,7 +270,12 @@ assert rc == 0 and 'PICKED ["gufo: set A (6 GB)", "osmos: set B (4 GB)"]' in out
 wide_json = __import__("json").dumps(["everything \033[1;31m(200.0 GB)\033[0m", "gufo: " + "x" * 95 + " \033[33m(40.0 GB)\033[0m"])
 rc, out = pty_run([sys.executable, "-c", PY_PICK, os.path.join(ROOT, "setup"), "", wide_json], 80, keys=(b"\x1b[B \r",))
 assert rc == 0 and "pick numbers" not in out and "\u2026" in out and 'PICKED ["gufo: ' in out, (rc, out)
-print("ok: pick_rows ticks/unticks with space, handles empty Enter, Esc back, batched keys, and wide/colored rows")
+# live summary: ticked count, their total, and free now -> free after (sizes in bytes)
+sizes_json = __import__("json").dumps({"sizes": [10**10, 6 * 10**9, 4 * 10**9], "free": 100 * 10**9})
+rc, out = pty_run([sys.executable, "-c", PY_PICK, os.path.join(ROOT, "setup"), "", rows_json, sizes_json], 80,
+                  keys=(b"\x1b[B ", b"\r"))
+assert rc == 0 and "1 ticked \u00b7 6.0 GB \u00b7 free 100.0 GB \u2192 106.0 GB" in out, (rc, out)
+print("ok: pick_rows ticks/unticks with space, handles empty Enter, Esc back, batched keys, wide/colored rows and the live size total")
 
 # choose() with gum: wide and ANSI-colored rows stay in arrow mode (clipped with '…') and map back to the exact original option
 wide_opt = "reclaim        \033[33m678.0 GB\033[0m  \033[2m" + "x" * 210 + "\033[0m"

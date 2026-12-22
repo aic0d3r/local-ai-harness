@@ -866,6 +866,14 @@ def _docker_rm_strata(path):
     return not os.path.lexists(path)
 
 
+def _disk_free(path=None):
+    """Bytes free where weights and docker images live (~), or None when the filesystem cannot be read."""
+    try:
+        return shutil.disk_usage(path or os.path.expanduser("~")).free
+    except OSError:
+        return None
+
+
 def prune(engs, yes=False, weights=True):
     """Delete the engines' old images and NPU backups and, with weights, the downloaded weight sets nothing in use loads (weight_plan).
     A terminal ticks the rows to delete (pick_rows: Enter on nothing deletes nothing); no terminal only lists them. yes: every row, no
@@ -897,20 +905,26 @@ def prune(engs, yes=False, weights=True):
     who = lambda e: f"{common.ename(e)} ({', '.join(t for t, ok in (('saved', e == saved), ('running', e in running)) if ok)})"
     in_use = f"in use now: {', '.join(map(who, sorted(ours)))}; {'its' if len(ours) == 1 else 'their'} weights and every engine's version in force and rollback stay" if ours \
         else "nothing of ours is in use; every engine's version in force and rollback stay"
+    free_b = _disk_free()
     if not yes:
         if not sys.stdin.isatty():
             print(f"  {in_use}")
-            print(f"  nothing in use anymore, {size(sum(r[2] for r in rows))}:")
+            print(f"  nothing in use anymore, {size(sum(r[2] for r in rows))}" + (f" \u00b7 {size(free_b)} free" if free_b is not None else "") + ":")
             for e in dict.fromkeys(r[0] for r in rows):
                 print(f"    {common.ename(e)}: " + "; ".join(item(l, s, r) for x, l, s, _, _, r in rows if x == e))
             return print("  ./harness prune --yes deletes them") or 0
         menu = [f"everything {_size_tag(sum(r[2] for r in rows))}"] + [f"{common.ename(e)}: {item(l, s, r)}" for e, l, s, _, _, r in rows]
-        picked = tui.pick_rows("Delete which? only the ticked rows go; Enter on nothing deletes nothing", menu, esc=tui.BACK if tui.IN_MENU else None,
-                           notes=[in_use] + (["a deleted weight set is a fresh download again; gufo's abliterated build is a gated repo"] if unused else []))
+        picked = tui.pick_rows("Delete which? only the ticked rows go; Enter on nothing deletes nothing", menu, esc=tui.BACK,
+                           notes=[in_use] + (["a deleted weight set is a fresh download again; gufo's abliterated build is a gated repo"] if unused else []),
+                           sizes=[sum(r[2] for r in rows), *(r[2] for r in rows)], free=free_b, fmt=size)
         if picked is tui.BACK:
             return 0
         rows = rows if menu[0] in picked else [r for r, m in zip(rows, menu[1:]) if m in picked]
         if not rows:
+            return 0
+        tot = sum(r[2] for r in rows)
+        if not tui.ask_yn(f"Delete {len(rows)} {'item' if len(rows) == 1 else 'items'}, {size(tot)}?", False,
+                          notes=[f"free {size(free_b)} \u2192 {size(free_b + tot)}"] if free_b is not None else []):
             return 0
     freed = 0
     osmos_root = os.path.abspath(osmos_models_dir())
@@ -974,7 +988,8 @@ def prune(engs, yes=False, weights=True):
                             except OSError:
                                 break
                             dp = os.path.dirname(dp)
-    print(f"  freed {size(freed)}")
+    free_after = _disk_free()
+    print(f"  freed {size(freed)}" + (f" \u00b7 {size(free_after)} free" if free_b is not None and free_after is not None else ""))
     return freed
 
 
