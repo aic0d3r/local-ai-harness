@@ -579,9 +579,19 @@ def _osmos_made(path):
     return bool(files) and all(map(stamped, files))
 
 
+def _osmos_unfinished(root):
+    """A libosmos install running or stopped half way: fetch.py downloads into <file>.part (the hf CLI: *.incomplete) under
+    .hf/, and layout.lay makes the pack's folder first, links each file as it lands, and writes osmos.json last."""
+    if any(f.endswith((".part", ".incomplete")) for s in (".hf", ".releases") for _, _, fs in os.walk(os.path.join(root, s)) for f in fs):
+        return True
+    return any(d.name not in OSMOS_STORES and d.is_dir() and not os.path.isfile(os.path.join(d.path, "osmos.json")) and _osmos_targets(d.path, root)
+               for d in os.scandir(root))
+
+
 def _osmos_orphans(root, packs):
     """Top-level entries libosmos made in OSMOS_STORES with no target referenced by any osmos pack on disk. None without a
-    pack: then nothing says root is libosmos's (derived/ and engram/ in ~/models may be yours)."""
+    pack: then nothing says root is libosmos's (derived/ and engram/ in ~/models may be yours). None while an install is
+    unfinished either: its files are referenced by no osmos.json yet."""
     if not packs:
         return []
     referenced = {os.path.realpath(t) for p in packs for t in _osmos_targets(p, root)}
@@ -605,7 +615,7 @@ def _osmos_orphans(root, packs):
                            for dp, _, fns in os.walk(entry) for fn in fns)
             if not used:
                 out.append((store_name, entry))
-    return out
+    return [] if out and _osmos_unfinished(root) else out
 
 
 def _maya_paths(v):
@@ -878,6 +888,8 @@ def prune(engs, yes=False, weights=True):
     rows += [(e, f"NPU backup {os.path.basename(d)}", s, "dir", d, (e,)) for e, (_, dirs) in plans.items() for d, s in dirs.items()]
     rows += [(e, l, max(0, s - sum(b for d, b in backup_dirs.items() if d.startswith(p + "/"))), "weights", p, r) for e, l, p, s, r in unused]
     rows.sort(key=lambda r: r[2], reverse=True)
+    names = [r[:2] for r in rows]  # the picker matches rows back by text: two copies of one set must not read alike
+    rows = [(e, f"{l} in {k.replace(os.path.expanduser('~'), '~', 1)}" if names.count((e, l)) > 1 else l, s, kind, k, r) for e, l, s, kind, k, r in rows]
     if not rows:
         return 0 if yes else print("  nothing old to delete") or 0
     item = lambda l, s, r: f"{l} {_size_tag(s)}" + (f" · also read by {', '.join(map(common.ename, r[1:]))}" if len(r) > 1 else "")  # a row: the set, then who else loads it

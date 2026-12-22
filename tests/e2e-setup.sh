@@ -70,6 +70,13 @@ check "bare setup.sh exits 0" '[ "$RC6" = 0 ]'
 check "halogen + llamacpp-tiny providers, defaults and the NPU extensions are in place" \
   'python3 -c "import json,sys; p=json.load(open(sys.argv[1]+\"/models.json\"))[\"providers\"]; s=json.load(open(sys.argv[1]+\"/settings.json\")); sys.exit(not (\"halogen\" in p and \"llamacpp-tiny\" in p and s[\"defaultProvider\"]==\"halogen\"))" "$HAL" && [ -f "$HAL/extensions/npu-retrieval.ts" ]'
 check "no config temp files left behind" '[ -z "$(find "$H/halogen" -name "*.tmp")" ]'
+echo "== a first run with no terminal and no sidecar model does not record an opt-out"
+NOSC="$H/nosc/agent"
+env -i HOME="$H" PI_HOME="$H/nosc" PATH="$H/bin:/usr/bin:/bin:/usr/local/bin" \
+  bash "$REPO/setup.sh" --strata "http://127.0.0.1:$PORT" < /dev/null >/dev/null 2>&1
+check "harness-sidecar stays unset so the next run retries or asks" '[ ! -e "$NOSC/harness-sidecar" ]'
+rm -rf "$H/nosc"
+
 echo "== a models.json that does not parse is left exactly as it was"
 BAD="$H/bad/agent"; mkdir -p "$BAD"; printf '{ "providers": ' > "$BAD/models.json"
 env -i HOME="$H" PI_HOME="$H/bad" PATH="$H/bin:/usr/bin:/bin:/usr/local/bin" \

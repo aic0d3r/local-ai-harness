@@ -18,6 +18,14 @@ test("source edits arm the gate, test/build commands disarm it, docs and plain s
 	t.observe("edit", { path: "pkg/x.go" });
 	t.observe("bash", { command: "go test ./..." });
 	expect(t.dirty).toBe(false);
+	// Serena edits source through its own tools (relative_path), so they arm the gate too
+	t.observe("mcp__serena__replace_symbol_body", { relative_path: "src/b.py", name_path: "f" });
+	expect(t.dirty).toBe(true);
+	t.observe("bash", { command: "pytest -q" });
+	t.observe("mcp__serena__rename_symbol", { relative_path: "README.md" });
+	expect(t.dirty).toBe(false);
+	t.observe("mcp__serena__find_symbol", { relative_path: "src/a.py" });
+	expect(t.dirty).toBe(false);
 });
 
 function harness() {

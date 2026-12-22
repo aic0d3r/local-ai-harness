@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { ev } from "./harness-profile/index.ts";
+import { editedPath, ev } from "./harness-profile/index.ts";
 // same event log as the other extensions; scripts/usage-stats.py counts it
 
 const PY = "import ast,sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])";
@@ -44,10 +44,9 @@ export function jsonError(text: string): string {
 export default function syntaxGuard(pi: ExtensionAPI) {
 	pi.on("tool_result", async (event, ctx) => {
 		if (process.env.SYNTAX_GUARD_DISABLED) return;
-		if (event.toolName !== "edit" && event.toolName !== "write") return;
 		if (event.isError) return;
-		const target = event.input.path;
-		if (typeof target !== "string") return;
+		const target = editedPath(String(event.toolName ?? ""), event.input);
+		if (target === undefined) return;
 		// the file pi wrote: pi >= 1.11 keeps a leading @ (@types/global.d.ts), while pi <= 1.10 stripped it;
 		// both expand ~/ and decode file:// (<cwd>/~/x.py does not exist, and python failing to open it read as a syntax error)
 		const resolveTarget = (raw: string) => {

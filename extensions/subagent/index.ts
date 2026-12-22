@@ -27,7 +27,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { type AgentConfig, type AgentScope, discoverAgents } from "./agents.ts";
+import { type AgentConfig, type AgentScope, appendSystemPromptFile, discoverAgents } from "./agents.ts";
 import { isTainted, markTainted, subagentSawOutside } from "../harness-profile/index.ts";
 import { capThinking, exitCodeOf, formatParallelLive, formatParallelPerf, isEmptyOrFailed, killedNote, withPrevious, workersFor } from "./result.ts";
 
@@ -311,6 +311,7 @@ type OnUpdateCallback = (partial: AgentToolResult<SubagentDetails>) => void;
 interface DispatchDefaults {
 	model?: string;
 	thinkingLevel?: ThinkingLevel;
+	appendSystemPrompt?: string;
 }
 
 async function runSingleAgent(
@@ -397,6 +398,8 @@ async function runSingleAgent(
 			tmpPromptDir = tmp.dir;
 			tmpPromptPath = tmp.filePath;
 			args.push("--append-system-prompt", tmpPromptPath);
+			// --append-system-prompt turns off pi's own APPEND_SYSTEM.md discovery: pass the file the parent would have loaded
+			if (dispatchDefaults.appendSystemPrompt) args.push("--append-system-prompt", dispatchDefaults.appendSystemPrompt);
 		}
 
 		args.push(`Task: ${task}`);
@@ -584,6 +587,7 @@ export default function (pi: ExtensionAPI) {
 			const dispatchDefaults: DispatchDefaults = {
 				model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined,
 				thinkingLevel: ctx.thinkingLevel,
+				appendSystemPrompt: appendSystemPromptFile(ctx.cwd, !!ctx?.isProjectTrusted?.()),
 			};
 			const discovery = discoverAgents(ctx.cwd, agentScope);
 			const agents = discovery.agents;

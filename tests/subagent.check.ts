@@ -59,6 +59,27 @@ const ctx = { cwd: CWD, isProjectTrusted: () => true, hasUI: false } as any; // 
 const run = (params: any, onUpdate?: (u: any) => void) => tool.execute("call", params, new AbortController().signal, onUpdate, ctx);
 const text = (r: any) => r.content[0].text as string;
 
+test("subagents still get APPEND_SYSTEM.md: the trusted project file, else the agent-dir one", async () => {
+	const projectAppend = path.join(CWD, ".pi", "APPEND_SYSTEM.md"), globalAppend = path.join(AGENT, "APPEND_SYSTEM.md");
+	fs.writeFileSync(projectAppend, "project rules\n");
+	fs.writeFileSync(globalAppend, "global rules\n");
+	const flag = (args: string[]) => args.flatMap((a, i) => (a === "--append-system-prompt" ? [args[i + 1]] : []));
+	try {
+		spawns = [];
+		nextSpawn = child((c) => { c.say("ok"); c.end(0); });
+		await run({ agent: "worker", task: "t" });
+		expect(flag(spawns[0].args).at(-1)).toBe(projectAppend); // trusted project file wins, as in pi
+		ctx.isProjectTrusted = () => false;
+		spawns = [];
+		await run({ agent: "worker", task: "t" });
+		expect(flag(spawns[0].args).at(-1)).toBe(globalAppend);
+	} finally {
+		ctx.isProjectTrusted = () => true;
+		fs.rmSync(projectAppend, { force: true });
+		fs.rmSync(globalAppend, { force: true });
+	}
+});
+
 test("single: a child that cannot be spawned is a failed result, not a rejected call", async () => {
 	nextSpawn = () => { throw e2big(); };
 	const r = await run({ agent: "worker", task: "x".repeat(131072) });

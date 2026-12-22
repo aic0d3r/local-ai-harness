@@ -1065,7 +1065,7 @@ def stop_sidecar():
     """ling-tiny runs as a user service, or as a bare container / llama-server from an older start (as stop-all.sh stops it)."""
     common.tool("systemctl", "--user", "stop", "ling-tiny.service")
     common.tool("docker", "rm", "-f", "ling-tiny")
-    common.tool("pkill", "-f", "--", "-a ling3.0-tiny")
+    common.tool("bash", "-c", '. "$1" && kill $(server_pids sidecar)', "bash", os.path.join(common.REPO, "scripts", "lib-docker.sh"))
 
 
 def ggufs():

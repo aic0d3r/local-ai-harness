@@ -94,3 +94,46 @@ test("the commit tool commits only what is staged; with nothing staged, everythi
 		expect(committed()).toBe("secrets.json");
 	} finally { fs.rmSync(repo, { recursive: true, force: true }); }
 });
+
+test("/commit adds only what the message was written from, and a project's own PROGRESS.md is not skipped", async () => {
+	const { stamp } = await import("../extensions/progress-tracker.ts");
+	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "commit-repo2-"));
+	const run = (cmd: string, args: string[], cwd = repo) => {
+		const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
+		return { code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
+	};
+	const committed = () => run("git", ["show", "--name-only", "--format=", "HEAD"]).stdout.trim();
+	for (const a of [["init", "-q"], ["config", "user.email", "t@example.com"], ["config", "user.name", "t"], ["config", "commit.gpgsign", "false"]]) run("git", a);
+	fs.writeFileSync(path.join(repo, "PROGRESS.md"), "my notes\n");
+	run("git", ["add", "PROGRESS.md"]);
+	run("git", ["commit", "-qm", "init"]);
+	fs.writeFileSync(path.join(repo, "PROGRESS.md"), "my notes, edited\n");
+	let tool: any;
+	const fakeExec = async (cmd: string, args: string[], o?: { cwd?: string }) => {
+		const res = run(cmd, args, o?.cwd);
+		if (args.includes("--others")) fs.writeFileSync(path.join(repo, "late.py"), "half done\n"); // appears while the message is being made
+		return res;
+	};
+	const pi: any = { on() {}, registerCommand() {}, registerTool: (t: any) => (tool = t), exec: fakeExec };
+	commitExt(pi);
+	const ctx = { model: { provider: "cloud" }, ui: { notify() {} } };
+	try {
+		expect((await tool.execute("id", { message: "Update notes", cwd: repo }, undefined, undefined, ctx)).content[0].text).toContain("Committed");
+		expect(committed()).toBe("PROGRESS.md");
+		// a checkpoint the harness wrote is left out, even under PI_PROGRESS_FILE
+		const prev = process.env.PI_PROGRESS_FILE;
+		process.env.PI_PROGRESS_FILE = "PROGRESS.md";
+		try {
+			const own = "harness checkpoint\n";
+			fs.writeFileSync(path.join(repo, "PROGRESS.md"), own);
+			stamp(path.join(repo, "PROGRESS.md"), own);
+			fs.writeFileSync(path.join(repo, "late.py"), "change\n");
+			const out = await tool.execute("id", { message: "x", cwd: repo }, undefined, undefined, ctx);
+			expect(out.content[0].text).toContain("Committed");
+			expect(committed()).toBe("late.py"); // the harness's own PROGRESS.md stayed out
+		} finally {
+			if (prev === undefined) delete process.env.PI_PROGRESS_FILE;
+			else process.env.PI_PROGRESS_FILE = prev;
+		}
+	} finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});

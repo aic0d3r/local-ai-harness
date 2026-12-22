@@ -24,7 +24,7 @@ case "$FAMILY" in
 esac
 
 # loom-serve (Qwen4, Mistral), or vLLM (Inkling): serve.sh execs it as a python process, so only the served name says it is ours
-ciru_pids(){ ps -eo pid=,args= | awk -v me=$$ -v pp=$PPID '$1!=me && $1!=pp && ($0 ~ /\/loom-serve([[:space:]]|$)/ || $0 ~ /served-model-name ciru-/) && !/awk/ {print $1}'; }
+ciru_pids(){ server_pids ciru; }
 up(){ curl -sf -m 3 "$URL/v1/models" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("data") else 1)' 2>/dev/null; }
 
 ARG="${1:-}"

@@ -136,22 +136,22 @@ export default function (pi: ExtensionAPI) {
 	// Expose screening stats via a command
 	pi.registerCommand("guard-stats", {
 		description: "show auto-guard screening stats",
-		handler: async () => {
+		handler: async (_args: string, ctx: any) => {
 			const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : "0%");
-			return [
+			ctx?.ui?.notify?.([ // pi drops what a command handler returns: it has to be shown
 				`messages screened: ${screenCount} | flagged: ${flaggedCount} (${pct(flaggedCount, screenCount)})`,
 				`outside tool results screened: ${toolScreens} | flagged: ${toolFlags} (${pct(toolFlags, toolScreens)})`,
 				`tool-result screen (opt-in tripwire): ${firewall ? "on" : "off"} (weights: ${weights()}; /guard-firewall toggles it)`,
-			].join("\n");
+			].join("\n"), "info");
 		},
 	});
 
 	pi.registerCommand("guard-firewall", {
 		description: "opt-in qwen3guard screen of outside tool results: on | off (default off; tripwire only, see taint-gate)",
-		handler: async (args: string) => {
+		handler: async (args: string, ctx: any) => {
 			const a = String(args || "").trim().toLowerCase();
 			if (a === "on" || a === "off") firewall = a === "on";
-			return `tool-result screen: ${firewall ? "on" : "off"} (PI_GUARD_TOOLRESULTS=1 makes it permanent)`;
+			ctx?.ui?.notify?.(`tool-result screen: ${firewall ? "on" : "off"} (PI_GUARD_TOOLRESULTS=1 makes it permanent)`, "info");
 		},
 	});
 }

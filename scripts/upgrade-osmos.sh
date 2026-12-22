@@ -53,7 +53,8 @@ move(){  # check out $1 carrying local edits over (plain checkout refuses any fi
   co "$1" && git -C "$DIR" stash pop -q && return 0
   git -C "$DIR" reset -q --hard; co "$here"; git -C "$DIR" stash pop -q; return 1  # a failed pop keeps the stash
 }
-PIDS(){ pgrep -f "$DIR/bin/osmos-(api|serve)" 2>/dev/null; }
+. "$REPO/scripts/lib-docker.sh"
+PIDS(){ server_pids osmos "$DIR"; }
 stop(){
   local p; p=$(ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)
   [ -n "$p" ] && PIDS | grep -qx "$p" && kill "$p" 2>/dev/null  # only osmos: another server on :$PORT is not ours to stop
@@ -95,7 +96,6 @@ rollback(){
 TOTAL=5; [ "$BUILD_ONLY" = 1 ] && TOTAL=2
 LIVE=$(PIDS)
 if [ "$BUILD_ONLY" = 0 ]; then
-  . "$REPO/scripts/lib-docker.sh"
   refuse_if_other_engine osmos
   # something on :$PORT that is not osmos would make the new build fail to bind, and its answer pass the checks
   if [ -z "$LIVE" ] && ss -ltnH "sport = :$PORT" 2>/dev/null | grep -q .; then

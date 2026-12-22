@@ -139,6 +139,15 @@ function findNearestProjectAgentsDir(cwd: string): string | null {
 	}
 }
 
+/** The APPEND_SYSTEM.md pi loads for a session: a trusted project file, else the agent-dir one (pi's pick order).
+ *  A child started with --append-system-prompt skips pi's own discovery, so the subagent tool passes this along. */
+export function appendSystemPromptFile(cwd: string, projectTrusted: boolean): string | undefined {
+	const project = path.join(cwd, CONFIG_DIR_NAME, "APPEND_SYSTEM.md");
+	if (projectTrusted && fs.existsSync(project)) return project;
+	const global = path.join(getAgentDir(), "APPEND_SYSTEM.md");
+	return fs.existsSync(global) ? global : undefined;
+}
+
 export function discoverAgents(cwd: string, scope: AgentScope): AgentDiscoveryResult {
 	const userDir = path.join(getAgentDir(), "agents");
 	const projectAgentsDir = findNearestProjectAgentsDir(cwd);

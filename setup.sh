@@ -77,6 +77,7 @@ if [ -n "${UNINSTALL:-}" ]; then
   exec bash "$REPO/scripts/uninstall.sh" ${UNINSTALL_YES:+--yes}
 fi
 . "$REPO/scripts/lib-prompt.sh"
+. "$REPO/scripts/lib-docker.sh"
 # The config folder: pi's own PI_CODING_AGENT_DIR first, then this harness' PI_HOME sandbox variable, then ~/.pi/agent. Resolved once and
 # exported, so adopt.py, mcp.py, the wizard and the launchers write to the same place. PI_HOME is then the folder above it (speak.json).
 AGENT_DIR="${PI_CODING_AGENT_DIR:-${PI_HOME:-$HOME/.pi}/agent}"
@@ -225,6 +226,7 @@ if [ "$DOCTOR" = 1 ]; then
   if [ "$SIDECAR_ON" = 0 ]; then ok "sidecar off (./setup.sh --sidecar turns it on)"
   elif tiny_up;                     then ok "sidecar up (:8090)"
   elif [ -f "$HOME/.config/systemd/user/ling-tiny.service" ]; then ok "sidecar idle (starts on first use)"
+  elif [ -z "$SC_VAL" ]; then warn "sidecar not installed yet - ./setup.sh asks; ./setup.sh --no-sidecar turns it off"
   else fail "sidecar not installed - run ./setup.sh"; fi
   # the active engine (what the wizard set pi up for) decides what "down" means; detect tells gufo/Strata apart on :8080
   read -r ACT _ ACT_MID < <(python3 -c 'import json,sys;p=json.load(open(sys.argv[1]));print(p["engine"],p["provider"],p["model"])' \
@@ -424,7 +426,7 @@ if [ "$SIDECAR_ON" = 0 ]; then
   # it runs as a systemd unit, or as the bare container / llama-server the first run starts (no unit yet): stop all three,
   # as scripts/stop-all.sh does, or stopping the inactive unit said "stopped" while the container kept ~8 GiB
   if tiny_up; then
-    systemctl --user stop ling-tiny.service 2>/dev/null; docker rm -f ling-tiny >/dev/null 2>&1; pkill -f -- '-a ling3.0-tiny' 2>/dev/null
+    systemctl --user stop ling-tiny.service 2>/dev/null; docker rm -f ling-tiny >/dev/null 2>&1; kill $(server_pids sidecar) 2>/dev/null
     ok "sidecar off: stopped the running one (frees ~8 GiB GPU memory)"
     sleep 3; tiny_up && warn "something still answers on :$TINY_PORT - stop it by hand: scripts/stop-all.sh"
   fi
@@ -449,11 +451,12 @@ else
   fi
   # a terminal gets asked; no terminal with a saved answer (the wizard already asked) downloads
   if [ -z "${GGUF:-}" ] && [ -t 0 ]; then
-    prompt_yn "download Ling-3.0-tiny for the sidecar? (~4.5 GB)" y "n = skip; ./setup.sh --no-sidecar turns the sidecar off" || GGUF=skip
+    # only a "no" here is an answer to save; a failed download or a missing tool is retried on the next run
+    prompt_yn "download Ling-3.0-tiny for the sidecar? (~4.5 GB)" y "n = skip; ./setup.sh --no-sidecar turns the sidecar off" \
+      || { GGUF=skip; [ "${SIDECAR_SET:-}" = 1 ] || { mkdir -p "$(dirname "$SC_PREF")"; echo 0 > "$SC_PREF"; }; }
   fi
   if [ "${GGUF:-}" = skip ]; then
     GGUF=""
-    [ "${SIDECAR_SET:-}" = 1 ] || { mkdir -p "$(dirname "$SC_PREF")"; echo 0 > "$SC_PREF"; }
     warn "sidecar download skipped - commits/summaries fall back to the main model until it runs"
   elif [ -z "${GGUF:-}" ]; then
     warn "model not found locally - downloading Ling-3.0-tiny-Q4_K_M.gguf (~4.5 GB, resumable) to ~/.models/ling3.0-tiny/"
@@ -483,7 +486,6 @@ else
     for i in $(seq 1 24); do sleep 5; tiny_up && break; done  # first run may pull the 1.3 GB image
     tiny_up && ok "sidecar started (log: $REPO/ling-tiny.log)" || fail "started but not healthy yet — check $REPO/ling-tiny.log"
   else
-    [ "${SIDECAR_SET:-}" = 1 ] || { mkdir -p "$(dirname "$SC_PREF")"; echo 0 > "$SC_PREF"; }
     warn "fix: get Ling-3.0-tiny-Q4_K_M.gguf (Hugging Face) and docker (or LLAMA_SERVER=<llama-server>), then:"
     warn "  LING_GGUF=<gguf> server/start-ling-tiny.sh"
     [ -z "${GGUF:-}" ] && warn "  (looked in ~/.models/ling3.0-tiny/ and ./models/ling3.0-tiny/)"
@@ -597,9 +599,11 @@ elif [ -n "$HALOGEN_CKPT" ]; then
   # launch it ourselves (new-user path). prompt cache stays ON: never set HALOGEN_PROMPT_CACHE=0.
   if ! command -v docker >/dev/null; then
     fail "docker not found — install docker, re-login, then re-run: ./setup.sh --halogen $HALOGEN_CKPT"
-  elif [ -n "$(docker ps -q --filter publish=8080 2>/dev/null)" ] || pgrep -f 'serve/server.py --engine strata' >/dev/null; then
-    # one big engine at a time: halogen beside gufo/Strata fights over the same GPU heap (device-lost)
-    fail "gufo or Strata holds the GPU memory halogen needs - not launching. stop it first (scripts/stop-all.sh) or switch with ./setup.sh"
+  elif [ -n "$(docker ps -q --filter publish=8080 2>/dev/null)$(for k in strata maya osmos ciru; do server_pids $k; done)" ]; then
+    # one big engine at a time: two on the same GPU heap lose the device. a native one still loading answers no port yet
+    fail "another engine holds the GPU memory halogen needs - not launching. stop it first (scripts/stop-all.sh) or switch with ./setup.sh"
+  elif ! (refuse_if_other_engine halogen); then  # it exits: the subshell keeps the rest of setup running
+    fail "halogen not launched"
   else
     # Qwen4 or Flint saved: the launcher has its own image and files (--check answers 0/1; 2 = the Flash-Next path below)
     OWN=2; [ "$HALOGEN_CKPT" = auto ] && { bash "$REPO/server/start-halogen.sh" --check >/dev/null 2>&1; OWN=$?; }

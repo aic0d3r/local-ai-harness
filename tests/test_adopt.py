@@ -73,6 +73,15 @@ m["apiKey"] = "secret"
 json.dump({"providers": {"strata": m}}, open(os.path.join(AGENT, "models.json"), "w"))
 assert "left untouched" in run(adopt.provider, url, "strata")
 assert json.load(open(os.path.join(AGENT, "models.json")))["providers"]["strata"]["apiKey"] == "secret"
+# a model served again after another one: already listed, it moves to the top and is the default again, the user's edits kept
+for default, want in (("strata", "m1"), ("other", "old-model")):
+    json.dump({"providers": {"strata": dict(m, models=[{"id": "old-model"}, {"id": "m1", "maxTokens": 7}])}}, open(os.path.join(AGENT, "models.json"), "w"))
+    json.dump({"defaultProvider": default, "defaultModel": "old-model", "theme": "x"}, open(os.path.join(AGENT, "settings.json"), "w"))
+    run(adopt.provider, url, "strata")
+    got = json.load(open(os.path.join(AGENT, "models.json")))["providers"]["strata"]["models"]
+    assert got == [{"id": "m1", "maxTokens": 7}, {"id": "old-model"}], got
+    st = json.load(open(os.path.join(AGENT, "settings.json")))
+    assert st["defaultModel"] == want and st["theme"] == "x", st
 # provider() updates an existing provider when the served model id changes, keeping apiKey and updating defaultModel
 m_old = dict(m, models=[{"id": "old-model"}])
 json.dump({"providers": {"strata": m_old}}, open(os.path.join(AGENT, "models.json"), "w"))

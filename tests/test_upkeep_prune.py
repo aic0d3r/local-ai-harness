@@ -310,6 +310,36 @@ try:
     got = [os.path.relpath(x, own) for _, x in upkeep._osmos_orphans(own, [os.path.join(own, "p")])]
     assert got == ["derived/old.gguf", "derived/set"], got
 
+    # Case L: an unfinished osmos install is referenced by no osmos.json yet: its files are not orphans. A .part (fetch.py)
+    # stopped half way, or a pack folder whose links landed but whose osmos.json (written last) has not
+    done = os.path.join(own, "derived/old.gguf")
+    part = os.path.join(own, ".hf/new-repo/shard2.gguf.part")
+    os.makedirs(os.path.dirname(part))
+    open(part, "w").write("w")
+    assert upkeep._osmos_orphans(own, [os.path.join(own, "p")]) == []
+    os.remove(part)
+    os.makedirs(os.path.join(own, "half-laid"))
+    os.symlink(done, os.path.join(own, "half-laid/a.gguf"))
+    assert upkeep._osmos_orphans(own, [os.path.join(own, "p")]) == []
+    open(os.path.join(own, "half-laid/osmos.json"), "w").write("{}")
+    assert upkeep._osmos_orphans(own, [os.path.join(own, "p")])
+
+    # Case M: two copies of one set read alike: ticking one row deletes that one only
+    import types
+    copies = [os.path.join(W, d, "halogen-qwen3.8-flash-next") for d in ("copy-a", "copy-b")]
+    for c in copies:
+        os.makedirs(c)
+    upkeep.prune_plans = lambda engs: ({}, 0)
+    real_wp, real_stdin, real_pick = upkeep.weight_plan, sys.stdin, upkeep.tui.pick_rows
+    upkeep.weight_plan = lambda engs, live=None: [("halogen", "Flash-Next weights", c, 10**9, ("halogen",)) for c in copies]
+    sys.stdin = types.SimpleNamespace(isatty=lambda: True)
+    upkeep.tui.pick_rows = lambda q, menu, **_: [menu[1]]
+    try:
+        upkeep.prune(["halogen"])
+    finally:
+        upkeep.weight_plan, sys.stdin, upkeep.tui.pick_rows = real_wp, real_stdin, real_pick
+    assert [os.path.exists(c) for c in copies] == [False, True], copies
+
     # Case K: a custom endpoint saved under an engine's provider name keeps that engine's weights, even with its server down
     spack = os.path.join(sroot, "Strata-data/models/custom-served")
     os.makedirs(spack)

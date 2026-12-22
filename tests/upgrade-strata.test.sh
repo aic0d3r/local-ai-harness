@@ -151,6 +151,24 @@ docker stop c1 >/dev/null 2>&1; sleep 0.5
 PULLS=$(grep -c '^pull ' "$S/log"); echo "sha256:ffff" > "$S/tagref:latest-test"
 runp
 check "exit 1, names the other server, nothing pulled, gufo kept" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "something else serves" && [ "$(grep -c "^pull " "$S/log")" = "$PULLS" ] && gufo_alive'
+docker stop g1 >/dev/null 2>&1; sleep 0.5  # free the port for the stopped-Strata cases below
+
+echo "== Strata down after a rollback: the old image is the pinned digest, not the moved tag"
+printf 'BASE_STRATA_IMAGE=ghcr.io/niko1221/strata:latest-test\nSTRATA_IMAGE=ghcr.io/niko1221/strata@sha256:bbbb\n' > "$PINS"
+echo "sha256:cccc" > "$S/local:latest-test"  # the tag's local image was the rejected one
+mkdir -p "$T/kfd/1"; printf 'gfx_target_version 110501\n' > "$T/kfd/1/properties"
+echo "sha256:7777" > "$S/tagref:latest-test"; echo "sha256:7777" > "$S/slow"
+OUT=$(KFD_NODES="$T/kfd" STRATA_TAG=latest-test STRATA_IMAGE= bash "$REPO/scripts/upgrade-strata.sh" 2>&1); RC=$?; OUTS+=("$OUT")
+check "a failed upgrade while stopped rolls back to the pinned bbbb, not the tag's cccc" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "rolling back to sha256:bbbb" && [ "$(serving_digest)" = "ghcr.io/niko1221/strata@sha256:bbbb" ]'
+rm -f "$S/slow"; docker stop c1 >/dev/null 2>&1; sleep 0.5
+# a docker run re-created the fake gufo container: drop it so nothing answers on the port for this stopped-Strata case
+kill "$(cut -d'|' -f2 "$S/c.g1" 2>/dev/null)" 2>/dev/null; rm -f "$S/c.g1"
+
+echo "== Strata down and already on the newest image: the rollback offered before stays"
+printf 'BASE_STRATA_IMAGE=ghcr.io/niko1221/strata:latest-test\nSTRATA_IMAGE=ghcr.io/niko1221/strata:latest-test\nPREV_STRATA_IMAGE=ghcr.io/niko1221/strata@sha256:bbbb\n' > "$PINS"
+OUT=$(KFD_NODES="$T/kfd" STRATA_TAG=latest-test STRATA_IMAGE= bash "$REPO/scripts/upgrade-strata.sh" 2>&1); RC=$?; OUTS+=("$OUT")
+check "exits 0 and keeps PREV_STRATA_IMAGE" '[ "$RC" = 0 ] && grep -qx "PREV_STRATA_IMAGE=ghcr.io/niko1221/strata@sha256:bbbb" "$PINS" && up'
+docker stop c1 >/dev/null 2>&1; sleep 0.5
 
 echo "== a different saved model gets its own launch preset"
 STRATA_MODEL=mistral-5-nano-compact start; check "another model is up" 'wait_up'

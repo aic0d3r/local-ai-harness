@@ -36,6 +36,8 @@ jobs:
         run: |
           npm i -g "@earendil-works/pi-coding-agent@$(python3 -c 'import json;print(json.load(open("config/tested-versions.json"))["pi"])')" # the pi --doctor calls tested: bump it there
           bash tests/prompt-stability.sh
+      - name: tool-hardening bash keeps pi's env, prefix, truncation and structured result (real pi + stub engine)
+        run: bash tests/bash-tool.sh
       - name: shellcheck (errors only; the existing warnings are tracked separately)
         run: shellcheck -S error setup.sh start.sh harness scripts/*.sh server/*.sh tests/*.sh
 
@@ -55,6 +57,7 @@ jobs:
       - name: engine upgrade scripts against fakes (upgrade, rollback, local edits)
         run: |
           bash tests/upgrade-osmos.test.sh
+          bash tests/server-pids.test.sh
           bash tests/upgrade-strata.test.sh
           bash tests/strata-flavor.test.sh
           bash tests/upgrade-llamacpp.test.sh

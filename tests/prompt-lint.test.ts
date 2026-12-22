@@ -1,6 +1,6 @@
 // run: bun test tests/   (prompt-lint core: stale refs and duplicates found, hard rules never deleted, diff is deletion-only)
 import { expect, test } from "bun:test";
-import { applyDeletions, blocks, budget, lint, type Source } from "../extensions/prompt-lint/core.ts";
+import { appendSource, applyDeletions, blocks, budget, lint, type Source } from "../extensions/prompt-lint/core.ts";
 
 const env = { servers: { serena: true, playwright: false }, tools: ["mcp__serena__find_symbol"], exists: (p: string) => p === "~/real.json" };
 const src = (name: string, text: string, editable = true, group = "live"): Source => ({ name, text, editable, group });
@@ -75,4 +75,11 @@ test("deletions drop whole blocks, leave no double blank line and list the remov
 	expect(r.text).toBe("# H\n\n- keep\n\n- keep2");
 	expect(r.diff).toBe("-   5 - drop\n-   6   this");
 	expect(applyDeletions("a\n\n\nb", []).text).toBe("a\n\n\nb"); // untouched spacing stays as the user wrote it
+});
+
+test("only the APPEND_SYSTEM.md pi loads is linted: a trusted project copy replaces the agent-dir one", () => {
+	const exists = (p: string) => p === "/proj/.pi/APPEND_SYSTEM.md" || p === "/agent/APPEND_SYSTEM.md";
+	expect(appendSource("/proj", true, "/agent", exists)).toBe("/proj/.pi/APPEND_SYSTEM.md");
+	expect(appendSource("/proj", false, "/agent", exists)).toBe("/agent/APPEND_SYSTEM.md"); // untrusted: the project copy is not loaded
+	expect(appendSource("/proj", true, "/agent", (p) => p === "/agent/APPEND_SYSTEM.md")).toBe("/agent/APPEND_SYSTEM.md");
 });

@@ -15,7 +15,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { applyDeletions, type Block, budget, type Finding, lint, type Source, tok } from "./core.ts";
+import { appendSource, applyDeletions, type Block, budget, type Finding, lint, type Source, tok } from "./core.ts";
 import { ev } from "../harness-profile/index.ts";
 
 const AGENT = getAgentDir();
@@ -34,7 +34,7 @@ function servers(cwd: string): Record<string, boolean> {
 	return out;
 }
 
-function gather(pi: ExtensionAPI, opts: any, systemPrompt: string) {
+function gather(pi: ExtensionAPI, opts: any, systemPrompt: string, trusted = false) {
 	const cwd = opts?.cwd ?? process.cwd();
 	const files = new Map<string, string>(); // source name -> path on disk
 	const sources: Source[] = [];
@@ -45,7 +45,7 @@ function gather(pi: ExtensionAPI, opts: any, systemPrompt: string) {
 		sources.push({ name: pretty(p), text, editable: true, group });
 	};
 	for (const f of opts?.contextFiles ?? []) addFile(f.path, "live");
-	for (const p of [path.join(AGENT, "APPEND_SYSTEM.md"), path.join(cwd, ".pi", "APPEND_SYSTEM.md")]) if (opts?.appendSystemPrompt) addFile(p, "live");
+	if (opts?.appendSystemPrompt) addFile(appendSource(cwd, trusted, AGENT, fs.existsSync), "live"); // only the file pi loads
 	for (const s of opts?.skills ?? []) if (!s.disableModelInvocation) sources.push({ name: `skill:${s.name}`, text: s.description ?? "", editable: false, group: "live" });
 	const repo = read(path.join(AGENT, "harness-repo"))?.trim();
 	if (repo && (cwd + path.sep).startsWith(repo + path.sep)) for (const t of ["AGENTS.md", "APPEND_SYSTEM.md"]) addFile(path.join(repo, "config", t), "template");
@@ -88,7 +88,7 @@ export default function promptLint(pi: ExtensionAPI) {
 		checked = true;
 		try {
 			const known = seen();
-			const fresh = gather(pi, event.systemPromptOptions, ctx.getSystemPrompt()).findings.filter((f) => !known.has(f.id));
+			const fresh = gather(pi, event.systemPromptOptions, ctx.getSystemPrompt(), !!ctx?.isProjectTrusted?.()).findings.filter((f) => !known.has(f.id));
 			if (fresh.length) ctx.ui?.setStatus?.("prompt-lint", `prompt-lint: ${fresh.length} new finding${fresh.length > 1 ? "s" : ""}, run /trim`);
 		} catch {}
 	});
@@ -96,7 +96,7 @@ export default function promptLint(pi: ExtensionAPI) {
 	pi.registerCommand("trim", {
 		description: "Check AGENTS.md, APPEND_SYSTEM and skills for stale, duplicate or oversized instructions; offers a diff",
 		handler: async (_args, ctx: any) => {
-			const g = gather(pi, ctx.getSystemPromptOptions(), ctx.getSystemPrompt());
+			const g = gather(pi, ctx.getSystemPromptOptions(), ctx.getSystemPrompt(), !!ctx?.isProjectTrusted?.());
 			fs.writeFileSync(SEEN, JSON.stringify(g.findings.map((f) => f.id)));
 			ctx.ui.setStatus?.("prompt-lint", undefined);
 

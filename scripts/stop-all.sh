@@ -23,29 +23,23 @@ for e in halogen:8731 gufo:8080 strata:8080 kyojin:8092 strix-llama.cpp:8080; do
   name=${e%%:*}; [ "$name" = strata ] && name=Strata; [ "$name" = kyojin ] && name=Kyojin
   [ -n "$ids" ] && docker stop -t 30 $ids >/dev/null 2>&1 && out+="$name stopped. "
 done
+# stop_server KIND [ARG] (see server_pids): TERM and wait up to 30 s; 1 when none runs
+stop_server() {
+  local p; p=$(server_pids "$@"); [ -n "$p" ] || return 1
+  kill $p 2>/dev/null
+  for _ in $(seq 1 15); do [ -n "$(server_pids "$@")" ] || break; sleep 2; done
+}
 # a Strata source install runs as a plain process (serve/server.py)
-if pkill -f 'serve/server.py --engine strata'; then
-  for _ in $(seq 1 15); do pgrep -f 'serve/server.py --engine strata' >/dev/null || break; sleep 2; done
-  out+="Strata stopped. "
-fi
+stop_server strata && out+="Strata stopped. "
 # Project Maya runs as maya.py (which ends its serve/server.py child when it stops)
-if pkill -f 'maya\.py.*--config|serve/server\.py --engine maya'; then
-  for _ in $(seq 1 15); do pgrep -f 'maya\.py.*--config|serve/server\.py --engine maya' >/dev/null || break; sleep 2; done
-  out+="Maya stopped. "
-fi
+stop_server maya && out+="Maya stopped. "
 # osmos (libosmos): osmos-api + its osmos-serve child, which holds ~91 GiB of GPU memory
-if pkill -f 'bin/osmos-(api|serve)'; then
-  for _ in $(seq 1 15); do pgrep -f 'bin/osmos-(api|serve)' >/dev/null || break; sleep 2; done
-  out+="osmos stopped. "
-fi
+stop_server osmos && out+="osmos stopped. "
 # CIRU: a plain vLLM process (Inkling/Tess) or hrx-loom loom-serve on :18753 (Qwen4)
-if pkill -f "served-model-name ciru-|loom-serve .*--listen=127\\.0\\.0\\.1:${CIRU_PORT:-18753}"; then
-  for _ in $(seq 1 15); do pgrep -f "served-model-name ciru-|loom-serve .*--listen=127\\.0\\.0\\.1:${CIRU_PORT:-18753}" >/dev/null || break; sleep 2; done
-  out+="CIRU stopped. "
-fi
+stop_server ciru "--listen=127.0.0.1:${CIRU_PORT:-18753}" && out+="CIRU stopped. "
 [ -z "$out" ] && out="no engine was running. "
 if systemctl --user is-active --quiet ling-tiny.service 2>/dev/null; then systemctl --user stop ling-tiny.service && out+="ling-tiny stopped. "
-elif docker rm -f ling-tiny 2>/dev/null | grep -q . || pkill -f -- '-a ling3.0-tiny'; then out+="ling-tiny stopped. "; else out+="ling-tiny was not running. "; fi
+elif docker rm -f ling-tiny 2>/dev/null | grep -q . || stop_server sidecar; then out+="ling-tiny stopped. "; else out+="ling-tiny was not running. "; fi
 sleep 3
 gtt=$(cat /sys/class/drm/card*/device/mem_info_gtt_used 2>/dev/null | sort -n | tail -1)
 # >2 GiB still held with nothing running = a previous engine leaked it (halogen issue #79)

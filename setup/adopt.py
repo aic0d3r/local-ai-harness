@@ -138,11 +138,18 @@ def provider(url, eng):
         if P[eng].get("baseUrl") != base:
             P[eng]["baseUrl"] = base
             changed = True
+        moved = P[eng]["models"][0].get("id") != mid  # served again after another model: first, and the default, as a new one is
+        if moved:
+            P[eng]["models"].sort(key=lambda x: x.get("id") != mid)  # stable: the others keep their order
+            if st.get("defaultProvider") == eng:
+                st["defaultModel"] = mid
         if key and P[eng].get("apiKey") != key:
             P[eng]["apiKey"] = key
             print(f"  updated {eng} provider apiKey")
         elif changed:
             print(f"  updated {eng} provider baseUrl")
+        elif moved:
+            print(f"  updated {eng} provider with model {mid}")
         else:
             print(f"  {eng} provider exists - left untouched")
     elif eng in P:

@@ -68,7 +68,9 @@ function current(): Record<string, number> {
 	};
 }
 
-const bounds = (): Record<string, [number, number]> => ({ compactAt: [10, Math.round((ctxWindow() - 10240) / 1000)], maxTokens: [1024, isHalogen() ? 8192 : ctxWindow()], temperature: [0, 2], ubatch: [128, 8192] });
+// a reserve of half the window or more counts as the installer's and the next start resets it (setup/hw.py reserve_is_ours)
+const minCompactAt = () => Math.floor((ctxWindow() - Math.floor(ctxWindow() / 2)) / 1000) + 1;
+const bounds = (): Record<string, [number, number]> => ({ compactAt: [minCompactAt(), Math.round((ctxWindow() - 10240) / 1000)], maxTokens: [1024, isHalogen() ? 8192 : ctxWindow()], temperature: [0, 2], ubatch: [128, 8192] });
 
 export default function (pi: ExtensionAPI) {
 	pi.registerCommand("tune", {

@@ -7,6 +7,12 @@ export type Block = { start: number; end: number; text: string }; // 0-based inc
 export type Finding = { id: string; kind: "stale-mcp" | "stale-path" | "duplicate" | "budget"; source: string; line: number; msg: string; del?: Block };
 export type Env = { servers: Record<string, boolean>; tools: string[]; exists: (p: string) => boolean };
 
+/** The one APPEND_SYSTEM.md pi loads: a trusted project copy replaces the agent-dir one, they are never combined. */
+export function appendSource(cwd: string, trusted: boolean, agentDir: string, exists: (p: string) => boolean): string {
+	const project = `${cwd}/.pi/APPEND_SYSTEM.md`;
+	return trusted && exists(project) ? project : `${agentDir}/APPEND_SYSTEM.md`;
+}
+
 export const PROTECTED = /\b(MUST|NEVER)\b|hard rules?/i;
 export const BUDGET = 0.1; // instruction files above this share of the cold prompt get a warning
 const MCP = /mcp__([A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*)__(\w*)/g;

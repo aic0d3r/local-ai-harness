@@ -24,7 +24,6 @@ import {
 	countLines,
 	DEFAULT_TIMEOUT_S,
 	editFailureNote,
-	formatBashResult,
 	formatEditResult,
 	labelImageBlocks,
 	MAX_TIMEOUT_S,
@@ -32,7 +31,7 @@ import {
 	prepareEditArgs,
 	prepareReadArgs,
 	prepareWriteArgs,
-	runPosixShell,
+	runBashForPi,
 } from "./core.ts";
 import { wrapBash } from "../harness-profile/index.ts";
 
@@ -120,10 +119,23 @@ export default function toolHardening(pi: ExtensionAPI) {
 		},
 	});
 
+	// shellPath/shellCommandPrefix from settings.json: pi only applies them to its own bash tool, and this override replaces it
+	const bashSettings = () => {
+		const s: any = {};
+		for (const f of [path.join(getAgentDir(), "settings.json"), path.join(initCwd, ".pi", "settings.json")]) {
+			try {
+				Object.assign(s, JSON.parse(readFileSync(f, "utf8")));
+			} catch {}
+		}
+		return {
+			shellPath: typeof s.shellPath === "string" && s.shellPath ? s.shellPath.replace(/^~(?=\/)/, process.env.HOME ?? "~") : undefined,
+			commandPrefix: typeof s.shellCommandPrefix === "string" && s.shellCommandPrefix ? s.shellCommandPrefix : undefined,
+		};
+	};
+
 	const originalBash = createBashToolDefinition(initCwd);
 	pi.registerTool({
 		...originalBash,
-		description: `Run a bash command in the working directory and return combined stdout/stderr. Default timeout ${DEFAULT_TIMEOUT_S}s unless timeout is passed; background jobs (cmd > log 2>&1 &) survive completion and timeouts.`,
 		prepareArguments(args: unknown) {
 			const prepared = prepareBashArgs(args);
 			return originalBash.prepareArguments ? originalBash.prepareArguments(prepared) : prepared;
@@ -135,25 +147,18 @@ export default function toolHardening(pi: ExtensionAPI) {
 			}
 			const rawTimeoutS = Math.min(requested ?? DEFAULT_TIMEOUT_S, MAX_TIMEOUT_S);
 			const timeoutS = clampToTrialBudget(rawTimeoutS, trialTimeoutS, (Date.now() - startedMs) / 1000);
+			const settings = bashSettings();
 			// On native Windows, delegate to Pi's Git Bash backend with the default timeout applied.
-			if (process.platform === "win32") {
-				return originalBash.execute(id, { ...params, timeout: timeoutS }, signal, onUpdate, ctx);
-			}
+			if (process.platform === "win32") return createBashToolDefinition(initCwd, settings).execute(id, { ...params, timeout: timeoutS }, signal, onUpdate, ctx);
 			const cwd = ctx?.cwd || initCwd;
 			if (!existsSync(cwd)) throw new Error(`Working directory does not exist: ${cwd}`);
-			const wrappedCommand = wrapBash(params.command, cwd, id);
-			const run = await runPosixShell(wrappedCommand, cwd, timeoutS, outDir, {
-				signal,
-				onProgress: onUpdate
-					? (tail) => onUpdate({ content: [{ type: "text", text: tail }], details: { seconds: 0 } } as any)
-					: undefined,
+			// pi's own tool: its truncation and structured result, shell env, settings and prefix stay; only the process runner and the sandbox wrap are ours
+			const tool = createBashToolDefinition(initCwd, {
+				...settings,
+				operations: { exec: (command, c, o) => runBashForPi(command, c, outDir, { onData: o.onData, signal: o.signal, timeout: o.timeout, env: o.env }) },
+				spawnHook: ({ command, cwd: c, env }) => ({ command: wrapBash(command, c, id), cwd: c, env }),
 			});
-			const { text, isError } = formatBashResult(run, timeoutS);
-			return {
-				content: [{ type: "text" as const, text }],
-				details: { exitCode: run.exitCode, timedOut: run.timedOut, seconds: run.seconds },
-				isError,
-			} as any;
+			return tool.execute(id, { ...params, timeout: timeoutS }, signal, onUpdate, ctx);
 		},
 	});
 }

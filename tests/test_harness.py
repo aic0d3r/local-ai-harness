@@ -93,6 +93,30 @@ json.dump(_mj, open(f"{AGENT}/models.json", "w"))
 h.apply("llamacpp", "Qwen3-8B", {"maxTokens": 4096})
 _p = json.load(open(f"{AGENT}/models.json"))["providers"]["llamacpp"]
 assert [x["id"] for x in _p["models"]] == ["Qwen3-8B", "mine"] and _p["apiKey"] == "sk-mine", _p
+# /tune's maxTokens and temperature and the user's inputLimits survive the next apply; a default apply() wrote itself still updates
+def _tuned(maxt, temp, **more):
+    mj = json.load(open(f"{AGENT}/models.json"))
+    x = mj["providers"]["llamacpp"]["models"][0]
+    x.update(maxTokens=maxt, samplingParams={**x["samplingParams"], "temperature": temp}, **more)
+    h.jput(f"{AGENT}/models.json", mj)
+
+
+def _entry():
+    h.apply("llamacpp", "Qwen3-8B", {})
+    return json.load(open(f"{AGENT}/models.json"))["providers"]["llamacpp"]["models"][0]
+
+
+_def = _entry()
+_tuned(2000, 0.2, inputLimits={"images": {"resize": {"maxWidth": 900}}})
+for _ in range(2):  # twice: the record keeps the harness default, not the carried value
+    x = _entry()
+    assert (x["maxTokens"], x["samplingParams"]["temperature"], x["inputLimits"]["images"]["resize"]["maxWidth"]) == (2000, 0.2, 900), x
+_tuned(1500, 0.5)
+_pf = h.jget(f"{AGENT}/harness-profile.json")
+_pf["wrote"]["llamacpp/Qwen3-8B"] = {"maxTokens": 1500, "temperature": 0.5}  # as an older profile default would have been recorded
+h.jput(f"{AGENT}/harness-profile.json", _pf)
+x = _entry()
+assert (x["maxTokens"], x["samplingParams"]["temperature"]) == (_def["maxTokens"], _def["samplingParams"].get("temperature")), x
 # vision off (./harness config): only where a launcher can leave it out, and pi's entry drops image there
 _saved_model = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
 _si, h._hw.server_input = h._hw.server_input, lambda port: ["text", "image"]
@@ -179,6 +203,53 @@ plan = {"stop": [], "download": False, "weights": None}
 assert h.start_engine("strata", {}, plan, wait_s=0.1) is False, "a llama-server on the port passed for the Strata we launched"
 STRATA = True
 assert h.start_engine("strata", {}, plan) is True
+# a second start while an engine loads launches no second copy and leaves its log; a dead holder is a failure
+import contextlib, fcntl, io
+runs, klog = os.path.join(h.LOGDIR, "runs"), h.common.engine_log("strata")
+open(h.PROFILES["engines"]["strata"]["script"], "w").write(f"#!/bin/sh\necho run >> {runs}\nexec sleep 30\n")
+open(klog + ".lock", "w").close()  # no launcher recorded from the cases above
+STRATA = False
+
+
+def _start(wait_s=0.1):
+    with contextlib.redirect_stdout(io.StringIO()):
+        ok = h.start_engine("strata", {}, plan, wait_s=wait_s)
+    time.sleep(0.2)  # the launcher writes its line
+    return ok, open(runs).read().count("run")
+
+
+def _kill():
+    os.kill(int(open(klog + ".lock").read().split()[0]), 9)
+
+
+assert _start() == (False, 1)  # gave up waiting (as after Ctrl-C): the launcher loads on
+open(klog, "a").write("marker\n")
+assert _start(2) == (False, 1) and "marker" in open(klog).read(), "a second copy was launched over a loading one"
+_kill()
+real_stop = h.stop_process, h.tool, h.engine_containers
+h.stop_process, h.engine_containers = lambda e, p: True, lambda e: []
+h.tool = lambda *a, **k: subprocess.CompletedProcess(a, 0, "", "")
+open(klog + ".lock", "w").write("1 1")
+with contextlib.redirect_stdout(io.StringIO()):
+    assert h.stop_engine("strata", {})
+h.stop_process, h.tool, h.engine_containers = real_stop
+assert os.path.getsize(klog + ".lock") == 0, "a stopped engine still counts as loading"
+assert _start() == (False, 2)
+os.utime(klog, (0, 0))  # silent for longer than wait_s and not answering: hung, it does not block forever
+hung = open(klog + ".lock").read().split()[0]
+assert _start(1) == (False, 3)
+os.kill(int(hung), 9)
+_kill()
+with open(klog + ".lock", "a") as other:  # another start holds the flock ...
+    fcntl.flock(other, fcntl.LOCK_EX)
+    os.truncate(klog + ".lock", 0)
+    assert _start() == (False, 3)
+    threading.Timer(0.5, lambda: fcntl.flock(other, fcntl.LOCK_UN)).start()  # ... and dies with no launcher left
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert h.start_engine("strata", {}, plan, wait_s=10) is False
+    assert "failed to start" in out.getvalue() and open(runs).read().count("run") == 3, out.getvalue()
+STRATA = True
 h.LOGDIR, h.PROFILES["engines"]["strata"]["script"] = LOGDIR, S_SCRIPT
 # no /proc/meminfo (macOS): the memory probes say n/a instead of failing ./harness status and ./harness config
 import builtins
@@ -2222,6 +2293,7 @@ assert h._model_env("osmos", "mistral-5-nano") == {"OSMOS_PACK": "nemochonk-nano
 assert h._model_env("osmos", "deepseek") == {"OSMOS_PACK": "osmos-evo"}
 assert h._model_env("ciru", "qwen4-q4") == {"CIRU_FAMILY": "qwen4-q4"}
 real_mod_file, h.common.MODEL_FILE = h.common.MODEL_FILE, f"{h.AGENT}/harness-model"
+real_logdir, h.LOGDIR = h.LOGDIR, h.AGENT  # the mock launcher's recorded pid stays out of the real cache
 open(h.common.MODEL_FILE, "w").write("qwen4-q4\n")  # simulate concurrent overwrite mid-download
 plan_pin = {"stop": [], "download": False, "weights": None, "engine": "osmos", "model": "mistral-5-nano", "saved_model": "mistral-5-nano", "osmos_pack": "mistral-5-nano"}
 seen_envs, real_run_p, real_popen_p, real_re = [], h.subprocess.run, h.subprocess.Popen, h._hw.running_engines
@@ -2235,6 +2307,7 @@ try:
     assert open(h.common.MODEL_FILE).read().strip() == "mistral-5-nano"
 finally:
     h.subprocess.run, h.subprocess.Popen, h._hw.running_engines, h._hw.answers_ready, h.common.MODEL_FILE = real_run_p, real_popen_p, real_re, real_ready, real_mod_file
+    h.LOGDIR = real_logdir
 h.AGENT = real_agent
 # containers are matched by port and image (the engine's word or its repo's name), not port alone; osmos and CIRU never run in one (docker is stubbed)
 real_run = h.subprocess.run
@@ -2400,7 +2473,7 @@ print("ok: compaction reserve, one rule for apply() and sync_ctx")
 # a box without docker / systemd / procps (Ollama, vLLM, LM Studio, osmos: no container anywhere) used to raise
 # FileNotFoundError out of ./harness status and up; tool() gives exit 127 and no output there
 real_which = h.shutil.which
-h.shutil.which = lambda n: None if n in ("docker", "systemctl", "pkill") else real_which(n)
+h.shutil.which = lambda n: None if n in ("docker", "systemctl", "bash") else real_which(n)  # bash: stop_sidecar would kill a real one
 try:
     r = h.tool("docker", "ps")
     assert r.returncode == 127 and r.stdout == "" and r.stderr == "", r
@@ -2790,6 +2863,35 @@ try:
     with contextlib.redirect_stdout(io.StringIO()):
         h.cmd_config(None)
     assert open(h.common.VISION).read() == "0\n" and h.jget(f"{h.AGENT}/models.json") == mj
+    # a restart that stops the engine and fails to start it brings it back on the reverted setting, and pauses on the error
+    saved_restart = {n: getattr(h, n) for n in ("ask_yn", "plan_start", "stop_engine", "start_engine", "detect")}
+    h.ask_yn, h.plan_start = lambda q, d=False, notes=(): True, lambda e, r, ask_start=True, **kw: {"stop": []}
+    starts, shown = [], []
+    h.stop_engine = lambda e, r: True
+    h.start_engine = lambda e, r, plan=None: starts.append((open(h.common.VISION).read(), h.common.ciru_preset())) or len(starts) > 1
+    real_key, h.tui.key = h.tui.key, lambda: shown.append("key") or "\r"
+    for engine, model, row in (("halogen", "halogen-qwen3.8-flash-next", "vision"), ("ciru", "Qwen4-35B-A3B-Ciru-MASTERCLASS", "preset")):
+        cur.update(engine=engine, model=model)
+        h.detect = lambda e=engine: {"engines": [{"engine": e, "port": 1, "models": []}]}
+        open(h.MODEL_FILE, "w").write("qwen4-q4\n" if engine == "ciru" else "flash-next\n")
+        h.jput(h.common.EXTRAS, {})
+        before = h.common.ciru_preset()
+        picks = iter([lambda o: next(x for x in o if x.lstrip().startswith(row))] +
+                     [lambda o: next(x for x in o if not x.startswith(before + " "))] * (row == "preset"))
+        h.choose = lambda q, o, y, esc=None, notes=(), headers=(), start=None: next(picks, lambda o: esc)(o)
+        starts.clear()
+        shown.clear()
+        with contextlib.redirect_stdout(_Tty()):  # the pause only happens on a terminal
+            h.cmd_config(None)
+        assert len(starts) == 2 and shown, (row, starts, shown)
+        if row == "vision":
+            assert [v for v, _ in starts] == ["1\n", "0\n"], starts
+        else:
+            assert starts[0][1] != before and starts[1][1] == before, starts
+    h.tui.key = real_key
+    for n, f in saved_restart.items():
+        setattr(h, n, f)
+    cur.update(engine="halogen", model="halogen-qwen3.8-flash-next")
     os.remove(h.common.VISION)
     os.remove(h.MODEL_FILE) if saved_mf is None else open(h.MODEL_FILE, "w").write(saved_mf)
     # 4d. parallel row is always shown (unprobed -> auto (4), probed -> auto (N-1)) and offers 1..8

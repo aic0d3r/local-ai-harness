@@ -8,13 +8,13 @@ import {
 	closestMatch,
 	EDIT_SNIPPET_CHARS,
 	editFailureNote,
-	formatBashResult,
 	formatEditResult,
 	labelImageBlocks,
 	prepareBashArgs,
 	prepareEditArgs,
 	prepareReadArgs,
 	prepareWriteArgs,
+	runBashForPi,
 	runPosixShell,
 	shellEnv,
 } from "../extensions/tool-hardening/core.ts";
@@ -137,13 +137,9 @@ test("runPosixShell captures output, exit code, and keeps background jobs alive 
 		expect(ok.timedOut).toBe(false);
 		expect(ok.output).toContain("hello");
 		expect(ok.output).toContain("err");
-		expect(formatBashResult(ok, 10).isError).toBe(false);
 
 		const fail = await runPosixShell("echo bad; exit 7", dir, 10, dir);
 		expect(fail.exitCode).toBe(7);
-		const fmt = formatBashResult(fail, 10);
-		expect(fmt.isError).toBe(true);
-		expect(fmt.text).toContain("[exit code 7]");
 
 		// Background process with no stdout redirect: must neither block return nor die of SIGPIPE
 		const bg = await runPosixShell("sleep 15 & echo $!", dir, 10, dir);
@@ -166,9 +162,6 @@ test("runPosixShell stops a command that floods the disk, and caps a background 
 		expect(res.flooded).toBe(true);
 		expect(res.timedOut).toBe(false);
 		expect(res.seconds).toBeLessThan(10);
-		const fmt = formatBashResult(res, 20);
-		expect(fmt.isError).toBe(true);
-		expect(fmt.text).toContain("[stopped: it printed over 2 GiB");
 		// a job left in the background holds the unlinked file: it lives on, the file is emptied (seen through its own fd)
 		const bg = await runPosixShell("(while :; do head -c 20000 /dev/zero; sleep 0.05; done) & echo $!", dir, 20, dir, { maxOutputBytes: 100_000 });
 		expect(bg.flooded).toBe(false);
@@ -190,10 +183,6 @@ test("runPosixShell timeout stops foreground command while background job surviv
 		const pidFile = path.join(dir, "bg.pid");
 		const res = await runPosixShell(`sleep 20 & echo $! > "${pidFile}"; sleep 20`, dir, 0.4, dir, { killGraceMs: 250 });
 		expect(res.timedOut).toBe(true);
-		const fmt = formatBashResult(res, 0.4);
-		expect(fmt.isError).toBe(true);
-		expect(fmt.text).toContain("timed out after");
-		expect(fmt.text).toContain("background jobs it started are still running");
 
 		bgPid = Number(fs.readFileSync(pidFile, "utf8").trim());
 		expect(bgPid).toBeGreaterThan(0);
@@ -205,3 +194,27 @@ test("runPosixShell timeout stops foreground command while background job surviv
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test("runBashForPi streams the output, passes the env, and reports codes and errors the way pi expects", async () => {
+	if (process.platform === "win32") return;
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "th-pi-"));
+	const chunks: Buffer[] = [];
+	const onData = (b: Buffer) => chunks.push(b);
+	const text = () => Buffer.concat(chunks).toString("utf8");
+	try {
+		expect(await runBashForPi("echo $PI_MODEL; echo err >&2", dir, dir, { onData, env: { ...process.env, PI_MODEL: "m-1" } })).toEqual({ exitCode: 0 });
+		expect(text()).toContain("m-1");
+		expect(text()).toContain("err");
+		expect(await runBashForPi("exit 7", dir, dir, { onData })).toEqual({ exitCode: 7 });
+		await expect(runBashForPi("sleep 20", dir, dir, { onData, timeout: 0.3 })).rejects.toThrow(/^timeout:/);
+		expect(text()).toContain("background jobs it started are still running");
+		const ac = new AbortController();
+		setTimeout(() => ac.abort(), 100);
+		await expect(runBashForPi("sleep 20", dir, dir, { onData, signal: ac.signal })).rejects.toThrow("aborted");
+		chunks.length = 0;
+		expect(await runBashForPi("head -c 300000 /dev/zero", dir, dir, { onData })).toEqual({ exitCode: 0 });
+		expect(Buffer.concat(chunks).length).toBe(300000); // nothing dropped or doubled between polls
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+}, 30_000);

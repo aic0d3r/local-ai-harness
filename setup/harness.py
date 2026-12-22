@@ -61,6 +61,22 @@ def sync_ctx(engine):
         common.jput(os.path.join(common.AGENT, "harness-profile.json"), prof)
 
 
+def keep_user_values(entry, prev, wrote):
+    """Carry what the user set on this model's old entry (/tune, or by hand) onto the rebuilt one. wrote: the defaults apply()
+    wrote last time (harness-profile.json); a value still equal to those is ours and follows the profile."""
+    mt, ctx = prev.get("maxTokens"), prev.get("contextWindow") or entry["contextWindow"]
+    mp = entries.model_profile(entry["id"], common.PROFILES)
+    ours = {wrote["maxTokens"]} if wrote else {entries.default_max_tokens(None, entry["id"], ctx, common.PROFILES),
+                                               min(mp["maxTokens"], max(1024, ctx // 8))}  # no record: today's rule or the older one
+    if mt and mt not in ours:
+        entry["maxTokens"] = mt
+    sampling = prev.get("samplingParams") or {}
+    if sampling.get("temperature") not in (None, wrote.get("temperature", entry["samplingParams"].get("temperature"))):
+        entry["samplingParams"] = {**entry["samplingParams"], **sampling}  # /tune temperature 0 also sets top_p and min_p
+    if "inputLimits" in prev:  # never written here; set-image-limits.py only fills a missing one
+        entry["inputLimits"] = prev["inputLimits"]
+
+
 def apply(engine, model_id, tuned=None):
     tuned = tuned or {}
     e = common.PROFILES["engines"][engine]
@@ -78,11 +94,17 @@ def apply(engine, model_id, tuned=None):
     old = m.get("providers", {}).get(prov)
     ctx = _hw.engine_ctx(engine) or _hw.known_ctx(engine, model_id, old)
     new = _hw.build_entry(engine, model_id, ctx, tuned)
+    entry, name = new["models"][0], f"{prov}/{model_id}"
+    wrote = {**old_prof.get("wrote", {})}
+    was, wrote[name] = wrote.get(name, {}), {"maxTokens": entry["maxTokens"], "temperature": entry["samplingParams"].get("temperature")}
     if old and engine == "halogen":  # setup.sh provisions the halogen provider (its Flash-Next entry): keep it, put this model first
         new = {**old, "models": ([x for x in old.get("models", []) if x.get("id") == model_id] or new["models"])
                + [x for x in old.get("models", []) if x.get("id") != model_id]}
     elif old:  # the user's other models and own key stay; only this model's entry and the URL are ours
         key = new["apiKey"] if common.engine_key(engine) or old.get("apiKey") in (None, "", "dummy") else old["apiKey"]
+        prev = next((x for x in old.get("models", []) if x.get("id") == model_id), None)
+        if prev:
+            keep_user_values(entry, prev, was)
         new = {**old, "baseUrl": new["baseUrl"], "api": new["api"], "apiKey": key,
                "models": new["models"] + [x for x in old.get("models", []) if x.get("id") != model_id]}
     m.setdefault("providers", {})[prov] = new
@@ -99,7 +121,7 @@ def apply(engine, model_id, tuned=None):
     comp.setdefault("enabled", True)  # a user who turned compaction off meant it
     # a /tune reserve that still fits is kept, as sync_ctx keeps it; the profile remembers only what we wrote (the marker of "ours")
     prof = {"engine": engine, "provider": prov, "model": new["models"][0]["id"], "npu": bool(e["npu"]) and common.engine_model(engine) == common.DEFAULT_MODEL if engine == "halogen" else bool(e["npu"]),
-            "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090",
+            "npuUrl": "http://127.0.0.1:8731", "sidecarUrl": "http://127.0.0.1:8090", "wrote": wrote,
             **({"streams": tuned["streams"]} if tuned.get("streams") else {})}  # the subagent extension sizes its parallel runs by it
     if _hw.reserve_is_ours(comp.get("reserveTokens"), ctx, old_prof.get("reserveTokens")):
         comp["reserveTokens"] = reserve
@@ -368,6 +390,10 @@ def stop_engine(engine, running):
         if _hw.gtt_gb() < 3:
             break
         time.sleep(2)
+    try:
+        os.truncate(common.engine_log(engine) + ".lock", 0)  # start_engine's record: what was stopped is not loading
+    except OSError:
+        pass
     print(f"  {_hw.mem_after_stop()}")
     return True
 
@@ -755,13 +781,41 @@ def stopped_note(stop):
     return f" {', '.join(down)} was stopped for it: ./start.sh brings the saved engine back." if down else ""
 
 
+def _proc_start(pid):
+    """Start time of a live process ('' when gone, a zombie, or no /proc): with the pid it names one process."""
+    try:
+        f = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()
+    except (OSError, IndexError):
+        return ""
+    return "" if f[0] == "Z" else f[19]
+
+
 def start_engine(engine, running, plan=None, wait_s=900):
     """Start an engine we ship a launcher for (halogen, gufo, osmos); asks first unless given a plan. -> True once it answers."""
     plan = plan or plan_start(engine, running)
     if plan is None or not prepare_start(plan, running):
         return False
     c = common.PROFILES["engines"][engine]
-    log = open(common.engine_log(engine), "w")
+    # One loading copy per engine. The flock is this process's alone (no launcher child inherits it); after a Ctrl-C the
+    # recorded launcher pid stands in for it, until that process exits, stop_engine stops it, or its log is silent for wait_s.
+    import fcntl
+    lock = open(common.engine_log(engine) + ".lock", "a+")
+
+    def take():
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
+
+    def recorded():
+        lock.seek(0)
+        pid, _, born = lock.read().partition(" ")
+        return int(pid) if born and _proc_start(pid) == born else 0
+
+    mine, proc, pid = take(), None, recorded()
+    if mine and pid and os.path.exists(common.engine_log(engine)) and time.time() - os.path.getmtime(common.engine_log(engine)) >= wait_s:
+        pid = 0  # hung: it must not block every later start
     env = dict(os.environ)
     for k, v in _model_env(engine, plan.get("model")).items():
         env.setdefault(k, v)
@@ -775,7 +829,15 @@ def start_engine(engine, running, plan=None, wait_s=900):
     if fit:  # a 128 GB box gets CIRU's own defaults (1M, 48 GiB); a smaller one a KV pool that fits; explicit values still win
         env.setdefault("CIRU_CTX", str(fit[0]))
         env.setdefault("CIRU_KV_MIB", str(fit[1]))
-    proc = subprocess.Popen(["bash", os.path.join(common.REPO, c["script"])], stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True, env=env)
+    if mine and not pid:
+        lock.truncate(0)
+        log = open(common.engine_log(engine), "w")
+        proc = subprocess.Popen(["bash", os.path.join(common.REPO, c["script"])], stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True, env=env)
+        pid = proc.pid
+        lock.write(f"{pid} {_proc_start(pid)}")
+        lock.flush()
+    else:
+        print(f"  {common.ename(engine)} is already starting{f' (pid {pid}; kill it to start over)' if pid else ''}: waiting for it, not launching a second copy")
     t0 = time.time()
     ready = (common.PROFILES["engines"][engine].get("ready") or "").strip()  # e.g. osmos lists its model while still loading
     try:
@@ -784,7 +846,10 @@ def start_engine(engine, running, plan=None, wait_s=900):
             if {x["engine"]: x["models"] for x in _hw.running_engines()}.get(engine) and not (ready and not _hw.answers_ready(c["port"], ready)):
                 print(f"\r\033[K  {common.ename(engine)} is up after {int(time.time() - t0)}s")  # replaces the waiting line and its log excerpt
                 return True
-            if proc.poll() is not None:  # launchers exec the server: an exited launcher means the start failed
+            if not proc:
+                mine = mine or take()  # the other start ended: its launcher may still be loading
+                pid = recorded()
+            if proc.poll() is not None if proc else mine and not pid:  # launchers exec the server: an exited launcher means the start failed
                 whole = open(common.engine_log(engine)).read()
                 tail = whole.strip().splitlines()[-3:]
                 print(f"\r\033[K  {tui.paint('31', '✗')} {common.ename(engine)} failed to start:" + "".join(f"\n    {l}" for l in tail))
@@ -792,14 +857,14 @@ def start_engine(engine, running, plan=None, wait_s=900):
                 if engine == "strata":
                     print("".join(f"\n  -> {x}" for x in strata_doctor.explain(whole)), end="")
                 return False
-            print("\r\033[K" + wait_line(engine, c["port"], int(time.time() - t0), proc.pid), end="", flush=True)
+            print("\r\033[K" + wait_line(engine, c["port"], int(time.time() - t0), pid), end="", flush=True)
             time.sleep(3)
     except KeyboardInterrupt:
-        print(f"\n  {common.ename(engine)} keeps loading in the background (pid {proc.pid}); log: {common.engine_log(engine)}"
+        print(f"\n  {common.ename(engine)} keeps loading in the background (pid {pid}); log: {common.engine_log(engine)}"
               f"\n  up once this answers: curl -s localhost:{c['port']}/v1/models"
               f"\n  then re-run ./setup.sh for what needs it (model pick, speed probe); it reuses the running {common.ename(engine)}")
         sys.exit(130)  # what is left needs the engine; not_answering's "start it" would start a second one
-    print(f"\r\033[K  {common.ename(engine)} did not answer in {wait_s}s; it may still be loading (pid {proc.pid}), see {common.engine_log(engine)}")
+    print(f"\r\033[K  {common.ename(engine)} did not answer in {wait_s}s; it may still be loading (pid {pid}), see {common.engine_log(engine)}")
     return False
 
 

@@ -48,6 +48,49 @@ for pid in filter(str.isdigit, os.listdir("/proc")):
         pass
 PY
 }
+# server_pids KIND [ARG]: pids of ours whose own program is that server: strata, maya, osmos [its DIR], ciru [loom-serve's
+# --listen=...], sidecar. Read from argv: `pkill -f` also kills a process that only mentions one, such as a pi subagent's task.
+server_pids() {
+  python3 - "$@" <<'PY'
+import os, re, subprocess, sys
+kind, arg = sys.argv[1], (sys.argv[2:] or [""])[0]
+def procs():
+    if os.path.isdir("/proc/self"):
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            try:
+                yield int(pid), os.fsdecode(open(f"/proc/{pid}/cmdline", "rb").read()).rstrip("\0").split("\0")
+            except OSError:
+                pass
+    else:  # macOS has no /proc (Strata and Maya run there too)
+        for line in subprocess.check_output(["ps", "-axo", "pid=,command="], text=True, errors="replace").splitlines():
+            pid, *argv = line.split()
+            yield int(pid), argv
+for pid, argv in procs():
+    prog, rest = (argv or [""])[0], argv[1:]
+    if re.fullmatch(r"(?i)python[\d.]*t?|(ba|da)?sh", os.path.basename(prog)):  # the script it runs; none for -c / -m
+        i = next((i for i, a in enumerate(rest) if not a.startswith("-")), None)
+        prog = "" if i is None or any(re.fullmatch(r"-[A-Za-z]*[cm]", a) for a in rest[:i]) else rest[i]
+    name, pairs = os.path.basename(prog), list(zip(argv, argv[1:]))
+    server = re.search(r"(^|/)serve/server\.py$", prog)
+    try:
+        if kind == "strata":
+            hit = server and ("--engine", "strata") in pairs
+        elif kind == "maya":
+            hit = server and ("--engine", "maya") in pairs or name == "maya.py" and any(a.split("=")[0] == "--config" for a in argv)
+        elif kind == "osmos":
+            hit = re.search(r"(^|/)bin/osmos-(api|serve)$", prog) and (not arg or os.path.realpath(
+                os.path.join(os.readlink(f"/proc/{pid}/cwd"), prog)).startswith(os.path.realpath(arg) + os.sep))
+        elif kind == "ciru":  # vLLM is any python process: only its served name says it is CIRU
+            hit = name == "loom-serve" and (not arg or arg in argv) or any(a == "--served-model-name" and b.startswith("ciru-") for a, b in pairs)
+        else:
+            hit = ("-a", "ling3.0-tiny") in pairs
+        if hit:
+            os.kill(pid, 0)  # not ours to signal (a root container's server): leave it out
+            print(pid)
+    except OSError:
+        pass
+PY
+}
 # refuse_second_copy NAME DIR SCRIPT...: exit 1 while a NAME from DIR runs. The 5 s: one just stopped may still be exiting.
 refuse_second_copy() {
   local name=$1 p _; shift

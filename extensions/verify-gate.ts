@@ -4,6 +4,7 @@
 // finish gate: no requirement checklist or file review, only "you never ran your change".
 // Off switch: VERIFY_GATE_DISABLED=1.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { editedPath } from "./harness-profile/index.ts";
 
 export const VERIFY_MESSAGE =
 	"You changed code after your last test or build run. Before you finish, run the relevant tests (or a quick check of the change) and fix any failure. Then finish with a short summary.";
@@ -17,7 +18,8 @@ const CHECK =
 export class VerifyTracker {
 	dirty = false;
 	observe(toolName: string, input: any): void {
-		if ((toolName === "edit" || toolName === "write") && SRC.test(String(input?.path ?? ""))) this.dirty = true;
+		const file = editedPath(toolName, input);
+		if (file !== undefined && SRC.test(file)) this.dirty = true;
 		else if (toolName === "bash" && CHECK.test(String(input?.command ?? ""))) this.dirty = false;
 	}
 }

@@ -110,4 +110,9 @@ test("paths as pi resolves them: ~/, @ and file:// reach the real file, never <c
 	expect((await run("@types/bad.ts"))?.content?.[0]?.text).toContain(`syntax check failed in ${cwd}/@types/bad.ts`);
 	expect(await run(`file://${cwd}/good.py`)).toBeUndefined();
 	expect(await run(`${viaHome}/missing.py`)).toBeUndefined(); // no file, no complaint (python failing to open it is not a syntax error)
+	// an edit made through Serena's tools is checked too (relative_path, not path)
+	fs.writeFileSync(`${cwd}/serena.py`, "def f(:\n");
+	const viaSerena = await onResult({ toolName: "mcp__serena__replace_symbol_body", isError: false, input: { relative_path: "serena.py", name_path: "f" }, content: [] }, { cwd });
+	expect(viaSerena?.content?.[0]?.text).toContain(`syntax check failed in ${cwd}/serena.py`);
+	expect(await onResult({ toolName: "mcp__serena__find_symbol", isError: false, input: { relative_path: "serena.py" }, content: [] }, { cwd })).toBeUndefined();
 });

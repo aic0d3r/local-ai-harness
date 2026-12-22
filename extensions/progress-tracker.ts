@@ -17,7 +17,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const PROGRESS_FILE = process.env.PI_PROGRESS_FILE || "PROGRESS.md";
 // pi's own config-dir rule (kept inline so bench/check-fixes.sh can import this file outside pi)
-const AGENT_DIR = process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent");
+// read on use, not at import: ling-tiny-commit imports this module too, and the agent dir is chosen per run
+const agentDir = () => process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent");
 const WRITE_INTERVAL = 5;
 
 // a continuation keeps the stored task label: short prompts naming one, or any prompt that
@@ -31,14 +32,14 @@ export function isContinuation(t: string): boolean {
 // ship its own. The sha256 of every file we write is kept under the agent dir, one file per checkpoint path (not one
 // shared index: two pi processes wrote that at once, last writer won).
 const sha = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
-const stampFile = (file: string) => path.join(AGENT_DIR, "progress", sha(file).slice(0, 16) + ".sha");
+const stampFile = (file: string) => path.join(agentDir(), "progress", sha(file).slice(0, 16) + ".sha");
 export const isOurs = (file: string, content: string): boolean => { try { return fs.readFileSync(stampFile(file), "utf8") === sha(content); } catch { return false; } };
 export const stamp = (file: string, content: string) => { try { fs.mkdirSync(path.dirname(stampFile(file)), { recursive: true }); fs.writeFileSync(stampFile(file), sha(content)); } catch {} };
 
 // Checkpoints live under the agent dir, one file per project folder: project folders stay clean (nothing to gitignore, nothing for
 // `git add -A` to pick up). PI_PROGRESS_FILE still names a file inside the project when set (one per task for parallel work).
 export const progressPath = (cwd: string) =>
-	process.env.PI_PROGRESS_FILE ? path.join(cwd, process.env.PI_PROGRESS_FILE) : path.join(AGENT_DIR, "progress", sha(cwd).slice(0, 16) + ".md");
+	process.env.PI_PROGRESS_FILE ? path.join(cwd, process.env.PI_PROGRESS_FILE) : path.join(agentDir(), "progress", sha(cwd).slice(0, 16) + ".md");
 
 function promptText(p: any): string {
 	if (typeof p === "string") return p;

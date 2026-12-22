@@ -41,8 +41,8 @@ all:
 serve:
 	@mkdir -p bin && printf '#!/bin/sh\n' > bin/osmos-serve && chmod +x bin/osmos-serve
 api:
-	@mkdir -p bin && { echo '#!/bin/sh'; echo '[ "$$1" = --version ] && { echo "osmos $(shell cat VERSION)"; exit 0; }'; \
-	  echo '[ "$(shell cat BROKEN 2>/dev/null)" = 1 ] && exit 1'; echo 'exec python3 $(FAKE) "$$0" "$$@"'; } > bin/osmos-api && chmod +x bin/osmos-api
+	@mkdir -p bin && { echo '#!/bin/bash'; echo '[ "$$1" = --version ] && { echo "osmos $(shell cat VERSION)"; exit 0; }'; \
+	  echo '[ "$(shell cat BROKEN 2>/dev/null)" = 1 ] && exit 1'; echo 'exec -a "$$0" python3 $(FAKE) "$$0" "$$@"'; } > bin/osmos-api && chmod +x bin/osmos-api
 MK
 printf 'top\nmid\nedit-me\n' > host.txt
 rel() { echo "$1" > VERSION; [ -n "${2:-}" ] && echo "$2" > BROKEN; [ -n "${3:-}" ] && echo "$3" > host.txt; git add -A; git commit -qm "$1"; git tag "v$1"; }

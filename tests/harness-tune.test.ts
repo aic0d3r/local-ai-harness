@@ -68,12 +68,21 @@ test("a settings.json linked from a dotfiles repo stays a link; the file it poin
 	fs.rmSync(SETTINGS);
 });
 
+test("compactAt below half the window is refused: the next start would reset it", async () => {
+	const t = tune(await ext("osmos", 262144));
+	await t.run("compactAt", "131"); // reserve 131144 >= 262144 / 2: setup/hw.py reserve_is_ours takes it back
+	expect(t.said.at(-1)).toContain("must be between 132 and 252");
+	expect(settings().compaction.reserveTokens).toBe(5000);
+	await t.run("compactAt", "132");
+	expect(settings().compaction.reserveTokens).toBeLessThan(262144 / 2);
+});
+
 test("set: every key is known, values are bounded, an unknown key is refused", async () => {
 	const t = tune(await ext("osmos", 131072));
 	await t.run("compactAt", "100");
 	expect(settings().compaction.reserveTokens).toBe(31072);
 	await t.run("compactAt", "999");
-	expect(t.said.at(-1)).toContain("must be between 10 and 121");
+	expect(t.said.at(-1)).toContain("must be between 66 and 121");
 	await t.run("nosuch", "1");
 	expect(t.said.at(-1)).toContain("unknown key 'nosuch'. keys: compactAt, maxTokens, temperature, ubatch");
 	await t.run("maxTokens", "2048");

@@ -67,21 +67,29 @@ const FETCH_VALUE = {
 };
 const LOOPBACK = /^(?:https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#)`]|$)/i;
 
+// options that can send a localhost URL somewhere else: a proxy, a remap, or a config file that may hold either
+const FETCH_REROUTE = {
+	curl: /^-[a-zA-Z]*[xK]|^--(preproxy|proxy(1\.0)?($|=)|socks|connect-to|resolve|config)/,
+	wget: /^-[a-zA-Z]*e|^--(execute|config)/,
+};
+const PROXY_ENV = /\b(https?|all|ftp)_proxy=/i;
+
 /** True only when every curl/wget segment in probe fetches from localhost/loopback alone (not ?localhost in a remote URL, not a
  *  remote host beside a local one, quoted or bare). */
 export const isLocalOnlyFetch = (probe: string) => {
 	const segs = probe.split(/[|;&\n]+/).filter((s) => /\b(curl|wget)\b/i.test(s));
-	if (segs.length === 0) return false;
+	if (segs.length === 0 || PROXY_ENV.test(probe)) return false;
 	return segs.every((s) => {
 		const words = (s.match(/(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"'])+/g) ?? []).map((w) => w.replace(/^(["'])([\s\S]*)\1$/, "$2"));
 		const at = words.findIndex((w) => /(?:^|[/=(`])(curl|wget)$/i.test(w));
 		if (at < 0) return false; // the fetch sits inside a quoted $( ): not proven local
-		const takesValue = FETCH_VALUE[/wget$/i.test(words[at]) ? "wget" : "curl"];
+		const tool = /wget$/i.test(words[at]) ? "wget" : "curl";
+		const takesValue = FETCH_VALUE[tool];
 		const urls: string[] = [];
 		for (let i = at + 1; i < words.length; i++) {
 			const w = words[i];
 			if (/^\d*[<>]/.test(w)) { if (/^\d*[<>]+$/.test(w)) i++; } // a redirection and its file
-			else if (w.startsWith("-")) { if (takesValue.test(w)) i++; }
+			else if (w.startsWith("-")) { if (FETCH_REROUTE[tool].test(w)) return false; if (takesValue.test(w)) i++; }
 			else urls.push(w);
 		}
 		return urls.length > 0 && urls.every((u) => LOOPBACK.test(u));
@@ -123,9 +131,27 @@ export function subagentSawOutside(details: any): boolean {
 	return false;
 }
 
+// shortcut: a `<<WORD` written inside a quoted string is taken for a heredoc too; that only makes the gate stricter
+const HEREDOC = /(?<!<)<<(?!<)-?[ \t]*\\?(["']?)([A-Za-z_]\w*)\1[^\n]*\n([\s\S]*?)^[ \t]*\2$/gm;
+
+/** The command cut at each heredoc body's start and end. Quotes pair within a piece only: the apostrophe in a body's
+ *  "Don't" opens no string over the commands that follow. */
+export const heredocSplit = (s: string): string[] => {
+	const cuts = [0];
+	for (const m of s.matchAll(HEREDOC)) cuts.push(m.index! + m[0].indexOf("\n") + 1, m.index! + m[0].length);
+	return cuts.map((c, i) => s.slice(c, cuts[i + 1]));
+};
+
 /** Is idx inside a quoted span? A quoted `rm` or `>` is data (grep pattern, commit message) unless the command runs a string.
  *  Shared by taint-gate and work-guard. */
 export const quotedAt = (s: string, idx: number) => {
+	for (const piece of heredocSplit(s)) {
+		if (idx < piece.length) return quotedIn(piece, idx);
+		idx -= piece.length;
+	}
+	return false;
+};
+const quotedIn = (s: string, idx: number) => {
 	let q: string | null = null;
 	for (let i = 0; i < idx; i++) {
 		const c = s[i];
@@ -166,6 +192,15 @@ export const isTainted = (): boolean => !!(globalThis as any).__harnessTainted &
 export const wrapBash = (command: string, cwd: string, callId?: string): string => {
 	const fn = getBashWrap();
 	return fn ? fn(command, cwd, callId) : command;
+};
+
+// Serena edits a file through its own tools: the same checks (syntax-guard, verify-gate) have to see them too
+const SERENA_EDIT = /^mcp__serena(?:__|t_?)(replace_symbol_body|insert_after_symbol|insert_before_symbol|replace_content|rename_symbol|safe_delete_symbol)$/;
+/** The path an editing tool changed: edit/write, or a Serena edit (relative_path, or path). */
+export const editedPath = (toolName: string, input: any): string | undefined => {
+	if (toolName === "edit" || toolName === "write") return typeof input?.path === "string" ? input.path : undefined;
+	if (!SERENA_EDIT.test(toolName)) return undefined;
+	return typeof input?.relative_path === "string" ? input.relative_path : typeof input?.path === "string" ? input.path : undefined;
 };
 
 // pi loads every extensions/<dir>/index.ts; this one only tags events with the session id, on globalThis since each

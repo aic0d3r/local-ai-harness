@@ -110,5 +110,5 @@ test("the tool against a fake pi child (its own process: mock.module is process-
 	const out = p.stdout.toString() + p.stderr.toString();
 	if (p.exitCode !== 0) console.log(out);
 	expect(p.exitCode).toBe(0);
-	expect(out).toContain("11 pass");
+	expect(out).toContain("12 pass");
 }, 30_000);

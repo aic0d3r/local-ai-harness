@@ -6,16 +6,16 @@
  * Usage in pi: /commit [optional extra instructions]
  */
 
+import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isMain, profile, sidecarOn, ev } from "./harness-profile/index.ts";
 import { ensureSidecar } from "./harness-profile/tiny.ts";
+import { isOurs, progressPath } from "./progress-tracker.ts";
 
 const TINY_MODEL = "ling3.0-tiny";
 // one JSON line per sidecar/NPU call; summarized by scripts/session-audit.sh --harness
-// crash-recovery checkpoint (progress-tracker) must never ride along in a commit
-const PROGRESS = (process.env.PI_PROGRESS_FILE || "PROGRESS.md").split(/[\\/]/).pop()!;
 
 // shortcut: quoted text is ignored, so `bash -c "git commit"` slips through; upgrade to a shell parser if agents start doing that
 const QUOTED = /<<-?\s*['"]?(\w+)['"]?[^\n]*\n[\s\S]*?\n\s*\1\b|'[^']*'|"(?:\\.|[^"\\])*"/g;
@@ -107,15 +107,33 @@ export default function (pi: ExtensionAPI) {
 		// something staged: someone picked what goes in (`git add -A` swept in untracked secrets and half-done files), so commit exactly that
 		const staged = (await git(["diff", "--cached", "--quiet", base])).code === 1;
 		const scope = staged ? ["--cached"] : [];
-		const [{ stdout: stat }, { stdout: diff }, { stdout: untracked }] = await Promise.all([
-			git(["diff", ...scope, base, "--stat"]),
-			git(["diff", ...scope, "-U1", base]),
-			staged ? { stdout: "" } : git(["ls-files", "--others", "--exclude-standard", ":/"]), // :/ = the whole repo, like the diff, even from a subfolder
+		const top = (await git(["rev-parse", "--show-toplevel"])).stdout.trim() || cwd || process.cwd();
+		const gitAt = (args: string[]) => pi.exec("git", args, { cwd: top });
+		// a checkpoint progress-tracker wrote must never ride along; a project's own PROGRESS.md is the project's file
+		const here = cwd ?? process.cwd();
+		const excluded = new Set<string>();
+		for (const p of [progressPath(here), path.join(here, "PROGRESS.md")]) {
+			const rel = path.relative(top, p);
+			if (rel.startsWith("..") || path.isAbsolute(rel)) continue;
+			try {
+				if (isOurs(p, fs.readFileSync(p, "utf8"))) excluded.add(rel.split(path.sep).join("/"));
+			} catch {}
+		}
+		const drop = (p: string) => `:(exclude,literal)${p}`;
+		const [{ stdout: stat }, { stdout: diff }, { stdout: untrackedRaw }, { stdout: trackedRaw }] = await Promise.all([
+			gitAt(["diff", ...scope, base, "--stat", "--", ":/", ...[...excluded].map(drop)]),
+			gitAt(["diff", ...scope, "-U1", base, "--", ":/", ...[...excluded].map(drop)]),
+			staged ? { stdout: "" } : gitAt(["ls-files", "--others", "--exclude-standard", "-z", ":/"]), // :/ = the whole repo, like the diff, even from a subfolder
+			staged ? { stdout: "" } : gitAt(["diff", "--name-only", "-z", base, "--", ":/", ...[...excluded].map(drop)]),
 		]);
+		// what the message is written from, recorded now: files that appear while the sidecar runs are not committed unseen
+		const untrackedAll = untrackedRaw.split("\0").filter(Boolean);
+		const toAdd = [...new Set([...trackedRaw.split("\0").filter(Boolean), ...untrackedAll])];
+		const untracked = untrackedAll.join("\n");
 
 		let untrackedBlock = "";
-		if (untracked.trim()) {
-			const files = untracked.split("\n").filter(Boolean).slice(0, 10);
+		if (untrackedAll.length) {
+			const files = untrackedAll.slice(0, 10);
 			const heads = (await Promise.all(files.map((f) => pi.exec("head", ["-c", "800", "--", f], { cwd }))))
 				.map(({ stdout: h }, i) => (h.trim() ? `--- NEW FILE ${files[i]} (head) ---\n${h}` : ""))
 				.filter(Boolean);
@@ -145,14 +163,11 @@ ${fullDiff}
 			if (!commitMessage) return notify("Empty commit message generated; aborting.", "warning");
 
 			if (!staged) {
-				// exclude pathspecs that name a gitignored path make `git add` exit 1, so only exclude un-ignored ones
-				const excludes: string[] = [];
-				for (const p of [PROGRESS, ".progress-log"]) {
-					const { code } = await git(["check-ignore", "-q", p]);
-					if (code !== 0) excludes.push(`:(exclude)${p}`);
+				// exactly the paths the message was written from (in batches: a huge change must not overflow argv)
+				for (let i = 0; i < toAdd.length; i += 200) {
+					const { code: aCode, stderr: aErr } = await gitAt(["add", "-A", "--", ...toAdd.slice(i, i + 200).map((p) => `:(literal)${p}`)]);
+					if (aCode !== 0) return notify(`git add failed: ${aErr}`, "error");
 				}
-				const { code: aCode, stderr: aErr } = await git(["add", "-A", "--", ":/", ...excludes]);
-				if (aCode !== 0) return notify(`git add failed: ${aErr}`, "error");
 			}
 			const { code: cCode, stdout: cOut, stderr: cErr } = await git(["commit", "-m", commitMessage]);
 			if (cCode !== 0) return notify(`git commit failed: ${cErr || cOut}`, "error");

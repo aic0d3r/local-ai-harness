@@ -83,6 +83,13 @@ def osmos_budget_row():
     return f"reuse{size} · {headroom}", "saves ~3 min; next start"
 
 
+def start_again(eng, others):
+    """A restart stopped eng and the start failed: bring it back with the setting already reverted."""
+    plan = _h.plan_start(eng, others, ask_start=False)
+    if plan is not None:
+        _h.start_engine(eng, others, plan)
+
+
 def switch_now(eng):
     """After a model change in ./harness config: download what is missing, (re)start eng on the new model, then rewire pi."""
     if not tui.ask_yn(f"Switch {common.ename(eng)} to {common.model_name(common.engine_model(eng))} now? downloads what is missing, then (re)starts it", True):
@@ -505,9 +512,13 @@ def _config_menu():
             if restart:
                 others = {k: v for k, v in running.items() if k != eng}
                 plan = _h.plan_start(eng, others, ask_start=False)
-                if not (plan is not None and _h.stop_engine(eng, running) and _h.start_engine(eng, others, plan)) and on:
+                stopped = plan is not None and _h.stop_engine(eng, running)
+                if not (stopped and _h.start_engine(eng, others, plan)) and on:
                     open(common.VISION, "w").write("0\n")
                     status = ("warn", "restart failed · vision stays off")
+                    if stopped:
+                        start_again(eng, others)
+                    pause_next = True  # the redraw would clear why
                     continue
                 pause_next = True
             mj = os.path.join(common.AGENT, "models.json")  # pi's entry follows, so it never sends screenshots a server cannot read
@@ -536,7 +547,8 @@ def _config_menu():
             if eng in running and tui.ask_yn(f"Restart {common.ename(eng)} now for preset {chosen}?", True):
                 others = {x: v for x, v in running.items() if x != eng}
                 plan = _h.plan_start(eng, others, ask_start=False)
-                if plan is not None and _h.stop_engine(eng, running) and _h.start_engine(eng, others, plan):
+                stopped = plan is not None and _h.stop_engine(eng, running)
+                if stopped and _h.start_engine(eng, others, plan):
                     _, tuned = _hw.measured(eng, p.get("model")) or (None, {})
                     _h.apply(eng, p.get("model"), tuned)
                     pause_next = True
@@ -546,6 +558,9 @@ def _config_menu():
                     else: st["ciru_preset"] = prev
                     common.jput(common.EXTRAS, st)
                     status = ("warn", "restart failed · preset unchanged")
+                    if stopped:
+                        start_again(eng, others)
+                    pause_next = True
         elif k == "parallel":
             hint = (f"CIRU preset {cpre} defaults auto to {auto_n}" if cpre else
                     f"{common.ename(eng)} measured {streams} stream{'s' if streams != 1 else ''}; auto leaves one to this session"

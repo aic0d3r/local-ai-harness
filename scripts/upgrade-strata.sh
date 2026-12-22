@@ -45,7 +45,9 @@ if [ -n "$IMAGE" ]; then
   if [ -z "$CID" ] && { [ -n "$(docker ps -q --filter "publish=$PORT" 2>/dev/null)" ] || curl -s -m 3 -o /dev/null "$URL/"; }; then
     echo "FAIL: something else serves :$PORT - stop it first (./harness config, running)"; exit 1
   fi
-  OLD=$(docker image inspect -f '{{index .RepoDigests 0}}' "$([ -n "$CID" ] && docker inspect -f '{{.Config.Image}}' "$CID" || echo "$IMAGE")" 2>/dev/null)
+  # down: the image a start would really run is the pinned one (after a rollback that is the old digest), not the moved tag
+  if [ -n "$CID" ]; then OLDREF=$(docker inspect -f '{{.Config.Image}}' "$CID"); else OLDREF=$(env -u STRATA_FLOAT -u STRATA_IMAGE bash "$REPO/server/start-strata.sh" --print-image); fi
+  OLD=$(docker image inspect -f '{{index .RepoDigests 0}}' "${OLDREF:-$IMAGE}" 2>/dev/null)
   # every failed check lands here: stop the new image, pull and restart the OLD DIGEST (the launcher would recompute the
   # moving tag and run the new one again), and confirm it answers before this script exits
   rollback(){
@@ -84,7 +86,9 @@ if [ -n "$IMAGE" ]; then
   # the image serves only with its key: without it the battery is a 401, and every upgrade "failed" and rolled back
   STRATA_KEY="$(key)" python3 "$REPO/scripts/engine-acceptance.py" "$URL" 15 || rollback "acceptance failed (log: $DLOG.server)"
   # float on the tag again (drops a rollback pin); the digest that ran before is the ./harness config rollback
-  pin_set STRATA_IMAGE "$IMAGE" "$IMAGE" "$([ "$OLD" != "$NEWD" ] && echo "$OLD")" || echo "${P}      WARN: could not write $PINS"
+  # (already on the newest image: keep the rollback that was offered before, do not drop it)
+  PREV=$([ "$OLD" != "$NEWD" ] && echo "$OLD"); [ -n "$PREV" ] || PREV=$(_pin_get PREV_STRATA_IMAGE)
+  pin_set STRATA_IMAGE "$IMAGE" "$IMAGE" "$PREV" || echo "${P}      WARN: could not write $PINS"
   # keep only the new image and the rollback: older ones go
   python3 "$REPO/setup/harness.py" prune strata --yes --images-only || echo "${P}      WARN: could not prune old versions (./harness prune)"
   NEWV=$(ver "$IMAGE")

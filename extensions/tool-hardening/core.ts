@@ -193,10 +193,6 @@ export function countLines(text: string): number {
 	return text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
 }
 
-export function formatSeconds(s: number): string {
-	return s < 60 ? `${s.toFixed(1)}s` : `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, "0")}s`;
-}
-
 // ---- POSIX background-safe shell execution ----
 
 function groupMembers(pgid: number): number[] {
@@ -311,14 +307,21 @@ export async function runPosixShell(
 	cwd: string,
 	timeoutS: number,
 	outDir: string,
-	opts?: { signal?: AbortSignal; onProgress?: (tail: string) => void; killGraceMs?: number; maxOutputBytes?: number },
+	opts?: {
+		signal?: AbortSignal;
+		onProgress?: (tail: string) => void;
+		onData?: (chunk: Buffer) => void;
+		env?: NodeJS.ProcessEnv;
+		killGraceMs?: number;
+		maxOutputBytes?: number;
+	},
 ): Promise<ShellRun> {
 	mkdirSync(outDir, { recursive: true, mode: 0o700 });
 	const outputFile = join(outDir, `bash-${process.pid}-${Date.now()}-${++runSeq}.log`);
 	const maxBytes = opts?.maxOutputBytes ?? MAX_OUTPUT_BYTES;
 	const fd = openSync(outputFile, "a", 0o600); // append: after a truncate a job writes from 0 again, not past a hole
 	const started = Date.now();
-	const child = spawn("bash", ["-c", command], { cwd, detached: true, stdio: ["ignore", fd, fd], env: shellEnv() });
+	const child = spawn("bash", ["-c", command], { cwd, detached: true, stdio: ["ignore", fd, fd], env: shellEnv(opts?.env ?? process.env) });
 
 	let exited = false;
 	let timedOut = false;
@@ -338,8 +341,33 @@ export async function runPosixShell(
 		void stopForeground(pgid, () => exited, opts?.killGraceMs ?? KILL_GRACE_MS);
 	}, timeoutS * 1000);
 
-	// Once a second: stop a command that floods the disk, and show the last 4 KB in the TUI (avoids 64 MiB log blowups).
+	// stop a command that floods the disk; stream new output to onData, and the last 4 KB to onProgress
 	let lastSize = 0;
+	let sent = 0;
+	const pump = () => {
+		try {
+			const sz = fstatSync(fd).size;
+			if (!opts?.onData || sz <= sent) return;
+			const readFd = openSync(outputFile, "r");
+			try {
+				for (; sent < sz; ) {
+					const n = Math.min(sz - sent, 1 << 20);
+					const buf = Buffer.alloc(n);
+					let got = 0;
+					while (got < n) {
+						const r = readSync(readFd, buf, got, n - got, sent + got);
+						if (r <= 0) break;
+						got += r;
+					}
+					sent += got;
+					opts.onData(buf.subarray(0, got));
+					if (got < n) break;
+				}
+			} finally {
+				closeSync(readFd);
+			}
+		} catch {}
+	};
 	const poll = setInterval(() => {
 		try {
 			const sz = fstatSync(fd).size;
@@ -357,7 +385,8 @@ export async function runPosixShell(
 				closeSync(readFd);
 			}
 		} catch {}
-	}, 1000);
+	}, opts?.onData ? 200 : 1000);
+	const stream = opts?.onData ? setInterval(pump, 150) : undefined; // progressive: the UI shows output while it runs
 
 	const onAbort = () => {
 		aborted = true;
@@ -367,26 +396,31 @@ export async function runPosixShell(
 
 	try {
 		const { code, sig } = await done;
-		const size = statSync(outputFile).size;
-		const readFd = openSync(outputFile, "r");
-		let output: string;
-		try {
-			if (size <= MAX_READ_BYTES) {
-				output = readRange(readFd, 0, size);
-			} else {
-				const omitted = size - HEAD_BYTES - TAIL_BYTES;
-				output =
-					readRange(readFd, 0, HEAD_BYTES) +
-					`\n[tool-hardening: ${omitted} bytes omitted from huge ${(size / (1024 * 1024)).toFixed(1)} MiB output]\n` +
-					readRange(readFd, size - TAIL_BYTES, TAIL_BYTES);
+		let output = "";
+		if (opts?.onData) {
+			pump(); // everything since the last poll, in full: the caller (pi) cuts or saves it
+		} else {
+			const size = statSync(outputFile).size;
+			const readFd = openSync(outputFile, "r");
+			try {
+				if (size <= MAX_READ_BYTES) {
+					output = readRange(readFd, 0, size);
+				} else {
+					const omitted = size - HEAD_BYTES - TAIL_BYTES;
+					output =
+						readRange(readFd, 0, HEAD_BYTES) +
+						`\n[tool-hardening: ${omitted} bytes omitted from huge ${(size / (1024 * 1024)).toFixed(1)} MiB output]\n` +
+						readRange(readFd, size - TAIL_BYTES, TAIL_BYTES);
+				}
+			} finally {
+				closeSync(readFd);
 			}
-		} finally {
-			closeSync(readFd);
 		}
 		return { exitCode: code, signal: sig, timedOut, aborted, flooded, seconds: (Date.now() - started) / 1000, output };
 	} finally {
 		clearTimeout(timer);
 		clearInterval(poll);
+		if (stream) clearInterval(stream);
 		opts?.signal?.removeEventListener("abort", onAbort);
 		// Unlinking while a background job holds the fd keeps the inode alive until it exits, leaking zero files.
 		try {
@@ -396,21 +430,26 @@ export async function runPosixShell(
 	}
 }
 
-export function formatBashResult(run: ShellRun, timeoutS: number): { text: string; isError: boolean } {
-	const notes: string[] = [];
-	if (run.aborted) notes.push("[command aborted]");
-	else if (run.flooded) notes.push("[stopped: it printed over 2 GiB. Filter the output (| tail -n 100) or redirect it to a file you watch.]");
-	else if (run.timedOut) {
-		notes.push(
-			`[timed out after ${formatSeconds(timeoutS)}: foreground command stopped; background jobs it started are still running. Pass a larger timeout (seconds) or run in the background (nohup CMD > /tmp/NAME.log 2>&1 &).]`,
-		);
-	} else if (run.exitCode !== 0) {
-		notes.push(run.exitCode === null ? `[killed by ${run.signal}]` : `[exit code ${run.exitCode}]`);
+/** Pi's BashOperations.exec on this machine: pi's own tool keeps the truncation, structured result, env and shell settings.
+ *  Chunks go to onData. Throws the errors pi knows: "aborted", "timeout:<s>"; a flood returns exit code 1 with a note. */
+export async function runBashForPi(
+	command: string,
+	cwd: string,
+	outDir: string,
+	opts: { onData: (chunk: Buffer) => void; signal?: AbortSignal; timeout?: number; env?: NodeJS.ProcessEnv },
+): Promise<{ exitCode: number }> {
+	const limit = opts.timeout && opts.timeout > 0 ? opts.timeout : DEFAULT_TIMEOUT_S;
+	const run = await runPosixShell(command, cwd, limit, outDir, { signal: opts.signal, env: opts.env, onData: opts.onData });
+	if (run.aborted) throw new Error("aborted");
+	if (run.timedOut) {
+		opts.onData(Buffer.from("\n[background jobs it started are still running. Pass a larger timeout (seconds) or run in the background (nohup CMD > /tmp/NAME.log 2>&1 &).]"));
+		throw new Error(`timeout:${limit}`);
 	}
-	if (!run.timedOut && run.seconds >= 30) notes.push(`[took ${formatSeconds(run.seconds)}]`);
-	const body = run.output.trim() === "" ? "(no output)" : run.output.replace(/\n+$/, "");
-	return {
-		text: notes.length ? `${body}\n${notes.join(" ")}` : body,
-		isError: run.aborted || run.flooded || run.timedOut || run.exitCode !== 0,
-	};
+	if (run.flooded) {
+		opts.onData(Buffer.from("\n[stopped: it printed over 2 GiB. Filter the output (| tail -n 100) or redirect it to a file you watch.]"));
+		return { exitCode: 1 };
+	}
+	if (run.exitCode !== null) return { exitCode: run.exitCode };
+	const sig = run.signal ? ({ SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGILL: 4, SIGTRAP: 5, SIGABRT: 6, SIGKILL: 9, SIGSEGV: 11, SIGPIPE: 13, SIGALRM: 14, SIGTERM: 15 } as Record<string, number>)[run.signal] ?? 9 : 1;
+	return { exitCode: 128 + sig };
 }
