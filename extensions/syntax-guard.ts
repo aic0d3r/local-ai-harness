@@ -44,11 +44,19 @@ export default function syntaxGuard(pi: ExtensionAPI) {
 		if (event.isError) return;
 		const target = event.input.path;
 		if (typeof target !== "string") return;
-		// the file pi wrote: it strips a leading @, expands ~/ and decodes file:// first (<cwd>/~/x.py does not exist, and python
-		// failing to open it read as a syntax error)
-		const p = target.replace(/^@/, "").replace(/^~(?=\/|$)/, os.homedir());
+		// the file pi wrote: pi >= 1.11 keeps a leading @ (@types/global.d.ts), while pi <= 1.10 stripped it;
+		// both expand ~/ and decode file:// (<cwd>/~/x.py does not exist, and python failing to open it read as a syntax error)
+		const resolveTarget = (raw: string) => {
+			const expanded = raw.replace(/^~(?=\/|$)/, os.homedir());
+			return resolve(ctx.cwd, expanded.startsWith("file://") ? fileURLToPath(expanded) : expanded);
+		};
 		let file: string;
-		try { file = resolve(ctx.cwd, p.startsWith("file://") ? fileURLToPath(p) : p); } catch { return; }
+		try {
+			file = resolveTarget(target);
+			if (!fs.existsSync(file) && target.startsWith("@")) file = resolveTarget(target.slice(1));
+		} catch {
+			return;
+		}
 		if (!fs.existsSync(file)) return;
 
 		let err = "";

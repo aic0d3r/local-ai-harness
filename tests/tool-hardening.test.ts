@@ -110,6 +110,10 @@ test("read image blocks are labeled with their file path", () => {
 		{ type: "image", data: "abc" },
 	];
 	expect(labelImageBlocks(blocks, "docs/shot.png")[0].text).toBe("Image docs/shot.png [image/png]");
+	// pi >= 1.11 already includes the file path in read's image text: leave it untouched without double-labeling
+	expect(labelImageBlocks([{ type: "text", text: "Read image file docs/shot.png [image/png]" }], "docs/shot.png")[0].text).toBe(
+		"Read image file docs/shot.png [image/png]",
+	);
 	expect(labelImageBlocks([{ type: "text", text: "plain file body" }], "a.txt")[0].text).toBe("plain file body");
 });
 

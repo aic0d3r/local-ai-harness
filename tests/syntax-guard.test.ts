@@ -64,6 +64,9 @@ test("paths as pi resolves them: ~/, @ and file:// reach the real file, never <c
 	const run = (p: string) => onResult({ toolName: "edit", isError: false, input: { path: p }, content: [] }, { cwd });
 	expect((await run(`${viaHome}/bad.py`))?.content?.[0]?.text).toContain(`syntax check failed in ${dir}/bad.py`);
 	expect(await run("@good.py")).toBeUndefined();
+	fs.mkdirSync(`${cwd}/@types`, { recursive: true });
+	fs.writeFileSync(`${cwd}/@types/bad.ts`, "const x: number = ;\n");
+	expect((await run("@types/bad.ts"))?.content?.[0]?.text).toContain(`syntax check failed in ${cwd}/@types/bad.ts`);
 	expect(await run(`file://${cwd}/good.py`)).toBeUndefined();
 	expect(await run(`${viaHome}/missing.py`)).toBeUndefined(); // no file, no complaint (python failing to open it is not a syntax error)
 });
