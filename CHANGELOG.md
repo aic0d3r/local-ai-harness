@@ -3,6 +3,20 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## 2.24.1 - 2026-12-22
+
+Strata upgrades work again after a model switch, plus halogen 0.23.12, Strata v0.2.37 and pi 1.11.0.
+
+### Changed
+- Bumped halogen's Qwen4 and Qwen3.8-27B default to `0.23.12`, which fixes streaming, disconnects and token counting in its Loom server.
+- Strata v0.2.37 notes in `config/profiles.json` and `docs/ENGINES.md`: Strata now drafts Qwen4 with DFlash 2 by default, and runs vision on the CPU on NVIDIA and AMD cards under 23 GB.
+- pi 1.11.0 is the tested version in `config/tested-versions.json`.
+- `docs/ENGINES.md` notes osmos v0.35.1, a kernel hardening release.
+
+### Fixed
+- `server/start-strata.sh`: Strata failed to start or upgrade after you switched models, and the rollback failed the same way. Strata v0.2.37 refuses saved launch settings that belong to another model, and the harness saved every model under one name. Each model now has its own (`harness-<model>`; `STRATA_PRESET` overrides it). Settings saved under the old `docker` name are not carried over.
+- `syntax-guard` checks files in folders that start with `@`, such as `@types/global.d.ts`. pi 1.11.0 keeps the `@`, which the guard used to strip.
+
 ## 2.24.0 - 2026-12-21
 
 17 new model builds across osmos v0.35.0, gufo, Strata, Kyojin, CIRU, halogen and Maya, and corrected model ids for Kyojin and halogen's Inkling preview.
