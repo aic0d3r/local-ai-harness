@@ -27,6 +27,7 @@ Complete runs only, one run per machine (its latest), sorted fastest-first by co
 | maya v1.2.19 | inkling-2-mini | MAYA-L | 62.9 | 45.0 | 1162.3 | 48.3 | 70W | 1 |
 | osmos v0.33.0 | osmos-nemochonk-nano | MXFP4+Q8_0+MXFP8+BF16+F32 | 59.7 | 48.5 | 1771.1 | 57.0 | 70W | 1 |
 | strix-llama.cpp b13672 | qwen4-q4 (MTP 12-04) | UD-Q4_K_XL | 58.4 | 51.3 | 1863.6 | 49.1 | 70W | 1 |
+| strata v0.2.37 | nemochonk-compact | ? | 57.4 | 47.7 | 737.3 | 49.5 | 70W | 1 |
 | osmos v0.32.0 | osmos-nemochonk-nano | MXFP4+Q8_0+MXFP8+BF16+F32 | 56.6 | 45.8 | 1253.8 | 56.2 | 70W | 1 |
 | osmos v0.22.1 | osmos-inkling-2-mini | NVFP4+MXFP8+BF16+F32 | 52.4 | 39.2 | 1237.3 | 49.6 | 70W | 1 |
 | osmos v0.21.2 | osmos-inkling-2-mini | NVFP4+MXFP8+BF16+F32 | 52.0 | 38.8 | 1263.4 | 44.5 | 70W | 1 |
@@ -42,7 +43,7 @@ Complete runs only, one run per machine (its latest), sorted fastest-first by co
 Each machine's latest run; earlier re-posts stay in `data/community-bench.jsonl`.
 
 <details>
-<summary>All 26 complete runs (latest per machine, sorted by code decode)</summary>
+<summary>All 27 complete runs (latest per machine, sorted by code decode)</summary>
 
 ### Strix Halo — 128 GB unified
 
@@ -65,6 +66,7 @@ Each machine's latest run; earlier re-posts stay in `data/community-bench.jsonl`
 | maya v1.2.19 | inkling-2-mini | 62.9 | 45.0 | 1162.3 | 70W | engine | @aic0d3r | [#32](https://github.com/aic0d3r/local-ai-harness/issues/32) | 2026-12-16 |
 | osmos v0.33.0 | osmos-nemochonk-nano | 59.7 | 48.5 | 1771.1 | 70W | engine | @aic0d3r | [#37](https://github.com/aic0d3r/local-ai-harness/issues/37) | 2026-12-19 |
 | strix-llama.cpp b13672 | qwen4-q4 (MTP 12-04) | 58.4 | 51.3 | 1863.6 | 70W | engine | @aic0d3r | [#15](https://github.com/aic0d3r/local-ai-harness/issues/15) | 2026-12-04 |
+| strata v0.2.37 | nemochonk-compact | 57.4 | 47.7 | 737.3 | 70W | engine | @aic0d3r | [#40](https://github.com/aic0d3r/local-ai-harness/issues/40) | 2026-12-22 |
 | osmos v0.32.0 | osmos-nemochonk-nano | 56.6 | 45.8 | 1253.8 | 70W | engine | @aic0d3r | [#35](https://github.com/aic0d3r/local-ai-harness/issues/35) | 2026-12-19 |
 | osmos v0.22.1 | osmos-inkling-2-mini | 52.4 | 39.2 | 1237.3 | 70W | engine | @aic0d3r | [#12](https://github.com/aic0d3r/local-ai-harness/issues/12) | 2026-12-03 |
 | osmos v0.21.2 | osmos-inkling-2-mini | 52.0 | 38.8 | 1263.4 | 70W | engine | @aic0d3r | [#6](https://github.com/aic0d3r/local-ai-harness/issues/6) | 2026-12-01 |
