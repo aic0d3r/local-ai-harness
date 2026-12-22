@@ -124,4 +124,7 @@ with tempfile.TemporaryDirectory() as td:
         w.dispatch_paseo = orig_disp
 
 assert set(w.TARGETS) == {"halogen", "gufo", "strata", "maya", "osmos", "ciru", "kyojin", "llamacpp", "toolchain"}
+# llamacpp tracks GitHub releases + HF repos only (no GHCR daily-rebuild churn)
+llamacpp_ids = {s["id"] for s in w.TARGETS["llamacpp"]["sources"]}
+assert "github" in llamacpp_ids and not any(i.startswith("ghcr:") for i in llamacpp_ids)
 print("test_watch_engines.py: all checks passed")
