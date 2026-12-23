@@ -347,6 +347,13 @@ breaking CLI or pack changes): fixes `FQ4` `W4A8` quantized `axsum` cancellation
 `W4A16`, `0.000526` with `--kv-q8`, zero speed regression), adds native `4096`-token Muse vision defaults and PNG alpha
 compositing over white, forwards Muse's secondary `<|end_of_text|>` EOS to `osmos-serve`, and adds pack-configurable
 `osmos.json` `"reasoning_effort"` (defaulting `muse-glimmer-1.5` to `"high"` when callers omit it).
+Libosmos v0.36.2 is a cross-family correctness, vision, kernel, and OpenAI API compliance pass (0-ULP bit-exact; no
+breaking CLI or pack changes): aligns native vision-token defaults (`4096` Qwen4 & Muse, `3025` Mistral 5 Pixtral; set
+`"vision": {"tokens": 1024}` for the old cap), adds JPEG EXIF orientation transpose, wires secondary EOS for Qwen4
+(`<|endoftext|>`) and MiniCPM5 (`</s>`) plus `osmos.json` `"reasoning_effort"` on DeepSeek/Inkling, hardens Q4X MTP
+ring wraparound and quant/softmax launch guards, and brings `osmos-api` to spec-exact OpenAI streaming usage chunks
+(`choices: []`), `X-Request-Id`/SSE proxy headers, and fail-closed standard request fields (`reasoning.effort`,
+`prompt_cache_key`, `service_tier`).
 
 For **Meta Muse-Glimmer-1.5-30B** (libosmos v0.33.0+, `muse-glimmer` architecture, `muse-glimmer-1.5` pack, Apache 2.0),
 libosmos pins Meta's official GGUFs directly by SHA-256 (`15.7 GB` INT4-QAT `Q4_K` trunk repacked in-place to tiled `FQ4`
