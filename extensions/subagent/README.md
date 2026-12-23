@@ -20,6 +20,7 @@ subagent/
 ├── agents.ts            # Agent discovery logic
 ├── confine.ts           # Limits what project-local agents may set (model, skills)
 ├── result.ts            # Exit codes and the {previous} placeholder
+├── panel.ts             # One live row per running subagent, above the editor
 ├── agents/              # Sample agent definitions
 │   ├── scout.md         # Fast recon, returns compressed context
 │   ├── planner.md       # Creates implementation plans
@@ -42,6 +43,7 @@ ln -sf "$(pwd)/extensions/subagent/index.ts" ~/.pi/agent/extensions/subagent/ind
 ln -sf "$(pwd)/extensions/subagent/agents.ts" ~/.pi/agent/extensions/subagent/agents.ts
 ln -sf "$(pwd)/extensions/subagent/confine.ts" ~/.pi/agent/extensions/subagent/confine.ts
 ln -sf "$(pwd)/extensions/subagent/result.ts" ~/.pi/agent/extensions/subagent/result.ts
+ln -sf "$(pwd)/extensions/subagent/panel.ts" ~/.pi/agent/extensions/subagent/panel.ts
 
 # Symlink agents
 mkdir -p ~/.pi/agent/agents

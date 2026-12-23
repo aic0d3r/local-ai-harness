@@ -29,6 +29,7 @@ import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { type AgentConfig, type AgentScope, appendSystemPromptFile, discoverAgents } from "./agents.ts";
 import { isTainted, markTainted, subagentSawOutside } from "../harness-profile/index.ts";
+import { activityOf, attach, track, untrack } from "./panel.ts";
 import { capThinking, exitCodeOf, formatParallelLive, formatParallelPerf, isEmptyOrFailed, killedNote, withPrevious, workersFor } from "./result.ts";
 
 const MAX_PARALLEL_TASKS = 8;
@@ -392,6 +393,7 @@ async function runSingleAgent(
 		}
 	};
 
+	const live = track(agent.name, task);
 	try {
 		if (promptText) {
 			const tmp = await writePromptToTempFile(agent.name, promptText);
@@ -459,6 +461,7 @@ async function runSingleAgent(
 					// subagentSawOutside look at assistant messages), and 40 tool calls added ~2 MB to the parent's session file
 					const msg = event.message as Message;
 					currentResult.messages.push(msg);
+					live.activity = activityOf(msg) ?? "finishing";
 					currentResult.usage.turns++;
 					const usage = msg.usage;
 					if (usage) {
@@ -526,6 +529,7 @@ async function runSingleAgent(
 		if (wasAborted) throw new Error("Subagent was aborted");
 		return currentResult;
 	} finally {
+		untrack(live);
 		if (tmpPromptPath)
 			try {
 				fs.unlinkSync(tmpPromptPath);
@@ -583,6 +587,7 @@ export default function (pi: ExtensionAPI) {
 		parameters: SubagentParams,
 
 		async execute(_toolCallId, params, signal, onUpdate, ctx) {
+			attach(ctx);
 			const agentScope: AgentScope = params.agentScope ?? "user";
 			const dispatchDefaults: DispatchDefaults = {
 				model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined,

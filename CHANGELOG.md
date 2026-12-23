@@ -3,6 +3,13 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## Unreleased
+
+### Added
+- `todo` extension: the agent's plan is pinned above the editor and ticked off as it works. `/todos` hides or shows it, `TODO_DISABLED=1` turns it off. It adds about 135 tokens to a cold prompt, and nothing in headless runs or subagents.
+- Running subagents each get a live row above the editor with their name, elapsed time and current tool.
+- A terminal notification when a run of 30 s or more finishes (`HARNESS_NOTIFY_SECS`, `0` = off). It does not show inside tmux.
+
 ## 2.25.0 - 2026-12-22
 
 halogen 0.23.13, Strata v0.2.38, osmos v0.35.2, security and sandbox hardening, compact edit diffs, and project logo.
