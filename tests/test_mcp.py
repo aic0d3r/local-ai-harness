@@ -62,6 +62,7 @@ mcp.cmd_write(fresh)
 fw = json.load(open(fresh))["mcpServers"]
 assert fw["serena"]["args"] == ["start-mcp-server", "--project-from-cwd", "--agent-interface", "tools"]
 assert fw["semble"]["args"] == ["--from", "semble[mcp]==0.9.2", "semble"]
+assert fw["ddg"]["args"] == ["--from", "duckduckgo-mcp-server[browser]==0.8.0", "duckduckgo-mcp-server"]
 
 # old shipped semble pin migrates to the current pin; a user-customised pin stays untouched
 put({"serena": {"args": ["--project-from-cwd"]}, "ddg": {}, "semble": {"args": ["--from", "semble[mcp]==0.6.2", "semble"]}})
@@ -70,6 +71,18 @@ assert get()["semble"]["args"] == mcp.SEMBLE_ARGS
 put({"serena": {"args": ["--project-from-cwd"]}, "ddg": {}, "semble": {"args": ["--from", "semble[mcp]==0.8.0", "semble"]}})
 mcp.cmd_migrate(p)
 assert get()["semble"]["args"] == ["--from", "semble[mcp]==0.8.0", "semble"]
+
+# old shipped ddg pin migrates to the current pin (migrate & refresh); a user-customised pin stays untouched
+put({"serena": {"args": ["--project-from-cwd"]}, "ddg": {"args": ["--from", "duckduckgo-mcp-server[browser]==0.7.0", "duckduckgo-mcp-server"]}, "semble": {}})
+mcp.cmd_migrate(p)
+assert get()["ddg"]["args"] == mcp.DDG_ARGS
+put({"serena": {"args": ["--project-from-cwd"]}, "ddg": {"args": ["--from", "duckduckgo-mcp-server[browser]==0.7.0", "duckduckgo-mcp-server"]}, "semble": {}})
+mcp.cmd_refresh(p)
+assert get()["ddg"]["args"] == mcp.DDG_ARGS
+put({"serena": {"args": ["--project-from-cwd"]}, "ddg": {"args": ["--from", "duckduckgo-mcp-server[browser]==0.7.1", "duckduckgo-mcp-server"]}, "semble": {}})
+mcp.cmd_migrate(p)
+mcp.cmd_refresh(p)
+assert get()["ddg"]["args"] == ["--from", "duckduckgo-mcp-server[browser]==0.7.1", "duckduckgo-mcp-server"]
 
 # Serena 2.x migration: adds --agent-interface tools only when Serena >= 2.0 is installed, and never duplicates it
 put({"serena": {"args": ["start-mcp-server", "--project-from-cwd"]}, "ddg": {}, "semble": {}})

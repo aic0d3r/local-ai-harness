@@ -63,7 +63,8 @@ SEMBLE_EXPOSURE = {"*": "codemode"}
 OLD_SEMBLE = {"search": "direct", "find_related": "direct", "*": "hidden"}
 
 DDG_COMMAND = "uvx"
-DDG_ARGS = ["--from", "duckduckgo-mcp-server[browser]==0.7.0", "duckduckgo-mcp-server"]
+DDG_ARGS = ["--from", "duckduckgo-mcp-server[browser]==0.8.0", "duckduckgo-mcp-server"]
+OLD_DDG_ARGS = (["--from", "duckduckgo-mcp-server[browser]==0.7.0", "duckduckgo-mcp-server"],)
 DDG_DESC = "DuckDuckGo web search + page reading (no API key; lightweight Jina alternative)"
 DDG_EXPOSURE = {"search": "direct", "fetch_content": "direct", "expand_link": "direct", "*": "hidden"}
 DDG_ENV = {"DDG_PARSE_MODE": "markdown"}
@@ -215,6 +216,10 @@ def cmd_migrate(path):
         servers["ddg"] = ddg_server()
         changed = True
         print("  ddg: added to existing mcp.json (search + fetch, no key)")
+    elif servers["ddg"].get("args") in OLD_DDG_ARGS:
+        servers["ddg"]["args"] = list(DDG_ARGS)
+        changed = True
+        print("  ddg: bumped pinned version to %s" % DDG_ARGS[1])
 
     if "semble" not in servers:
         servers["semble"] = semble_server()
@@ -244,6 +249,8 @@ def cmd_refresh(path):
     if "ddg" not in servers:
         servers["ddg"] = ddg_server()
         print("  ddg: added to existing mcp.json (search + fetch, no key)")
+    elif servers["ddg"].get("args") in OLD_DDG_ARGS:
+        servers["ddg"]["args"] = list(DDG_ARGS)
 
     s = servers.setdefault("serena", {})
     s.setdefault("command", SERENA_COMMAND)

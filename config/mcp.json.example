@@ -24,7 +24,7 @@
     },
     "ddg": {
       "command": "uvx",
-      "args": ["--from", "duckduckgo-mcp-server[browser]==0.7.0", "duckduckgo-mcp-server"],
+      "args": ["--from", "duckduckgo-mcp-server[browser]==0.8.0", "duckduckgo-mcp-server"],
       "enabled": true,
       "exposure": "hidden",
       "toolExposure": {

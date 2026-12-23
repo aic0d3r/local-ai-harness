@@ -18,8 +18,8 @@ assert "(older)" in v.compare("pi", "1.7.0", "1.6.9")[1]
 assert v.compare("uv", "0.14", "0.140.1")[0] == "warn"  # a prefix match needs the dot
 
 # MCP servers: the uvx pin in the user's mcp.json is what runs; no server, no line
-mcp = {"mcpServers": {"semble": {"args": ["--from", "semble[mcp]==0.7.0", "semble"]}, "ddg": {"args": ["--from", "duckduckgo-mcp-server[browser]==0.7.0", "x"]}}}
-assert v.installed("semble", mcp) == "0.7.0" and v.installed("duckduckgo-mcp-server", mcp) == "0.7.0" and v.installed("semble", {}) == ""
+mcp = {"mcpServers": {"semble": {"args": ["--from", "semble[mcp]==0.7.0", "semble"]}, "ddg": {"args": ["--from", "duckduckgo-mcp-server[browser]==0.8.0", "x"]}}}
+assert v.installed("semble", mcp) == "0.7.0" and v.installed("duckduckgo-mcp-server", mcp) == "0.8.0" and v.installed("semble", {}) == ""
 
 # check(): warnings first, then one ok line; a missing tool is skipped (other doctor lines report it)
 v.installed = lambda tool, m=None: {"pi": "1.12.0", "uv": "0.14.0"}.get(tool, "")
