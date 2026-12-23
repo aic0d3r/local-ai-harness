@@ -9,6 +9,8 @@
 - `todo` extension: the agent's plan is pinned above the editor and ticked off as it works. `/todos` hides or shows it, `TODO_DISABLED=1` turns it off. It adds about 135 tokens to a cold prompt, and nothing in headless runs or subagents.
 - Running subagents each get a live row above the editor with their name, elapsed time and current tool.
 - A terminal notification when a run of 30 s or more finishes (`HARNESS_NOTIFY_SECS`, `0` = off). It does not show inside tmux.
+- `/stop-agent` ends one running subagent and keeps the others' results. The main agent gets what the stopped one last wrote.
+- `/btw <question>` asks the session's model a side question without adding it to the conversation, also while the agent works. It reuses the cached prompt. A local engine without a measured second stream answers after the run instead.
 
 ### Changed
 - `./harness bench` prints one row per context depth, marks a number only when its runs differed by more than 10%, and shows the change since the last comparable run. `bench --streams` and `bench --share` show the change too, and `tune` and `--share` say what each speed measures. The protocols and the public post are the same; `harness-bench.json` still holds every spread.

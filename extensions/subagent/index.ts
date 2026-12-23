@@ -29,7 +29,7 @@ import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { type AgentConfig, type AgentScope, appendSystemPromptFile, discoverAgents } from "./agents.ts";
 import { isTainted, markTainted, subagentSawOutside } from "../harness-profile/index.ts";
-import { activityOf, attach, track, untrack } from "./panel.ts";
+import { activityOf, attach, stopAgent, track, untrack } from "./panel.ts";
 import { capThinking, exitCodeOf, formatParallelLive, formatParallelPerf, isEmptyOrFailed, killedNote, withPrevious, workersFor } from "./result.ts";
 
 const MAX_PARALLEL_TASKS = 8;
@@ -407,6 +407,7 @@ async function runSingleAgent(
 		args.push(`Task: ${task}`);
 		let wasAborted = false;
 		let timedOut = false;
+		let stoppedByUser = false;
 
 		const exitCode = await new Promise<number>((resolve) => {
 			const invocation = getPiInvocation(args);
@@ -442,6 +443,12 @@ async function runSingleAgent(
 				hardKill = setTimeout(() => {
 					if (proc.exitCode === null && proc.signalCode === null) killTree("SIGKILL"); // .killed is true once SIGTERM was sent
 				}, 5000);
+			};
+			live.stop = () => {
+				if (stoppedByUser) return;
+				stoppedByUser = true;
+				live.activity = "stopping";
+				stop();
 			};
 			// a hung child must not hold the parent turn for ever (PI_SUBAGENT_TIMEOUT_S, default 30 min; 0 = no limit)
 			const limitS = Number(process.env.PI_SUBAGENT_TIMEOUT_S ?? 1800);
@@ -527,6 +534,10 @@ async function runSingleAgent(
 
 		currentResult.exitCode = exitCode;
 		if (wasAborted) throw new Error("Subagent was aborted");
+		if (stoppedByUser) {
+			currentResult.stopReason = "aborted"; // a child may exit 0 on SIGTERM: it still did not finish
+			currentResult.errorMessage = `Stopped by the user. Do not start it again unless asked.\n\n${getFinalOutput(currentResult.messages)}`.trim();
+		}
 		return currentResult;
 	} finally {
 		untrack(live);
@@ -574,6 +585,10 @@ const SubagentParams = Type.Object({
 export default function (pi: ExtensionAPI) {
 	// A child is a leaf: with the tool registered in it, an agent that lists no `tools:` could fan out 8 children per level without end.
 	if (process.env.PI_SUBAGENT === "1") return;
+	pi.registerCommand("stop-agent", {
+		description: "Stop one running subagent and keep the others",
+		handler: async (_args, ctx) => stopAgent(ctx),
+	});
 	pi.registerTool({
 		name: "subagent",
 		exposure: "codemode", // script-only: its ~450-token declaration is re-read on every cold prompt

@@ -24,7 +24,7 @@ export const ev = (o: object) => {
 	} catch {}
 };
 
-export interface Profile { engine: string; provider: string; model: string; sidecarUrl: string; npu: boolean; npuUrl: string }
+export interface Profile { engine: string; provider: string; model: string; sidecarUrl: string; npu: boolean; npuUrl: string; streams?: number }
 const LEGACY: Profile = { engine: "halogen", provider: "halogen", model: "halogen-qwen3.8-flash-next", sidecarUrl: "http://127.0.0.1:8090", npu: true, npuUrl: "http://127.0.0.1:8731" };
 
 export const profile = (): Profile => {
@@ -179,6 +179,13 @@ const quotedIn = (s: string, idx: number) => {
 
 /** true when the session's model is the local engine this harness was set up for (false on cloud hybrid turns) */
 export const isMain = (ctx: any): boolean => ctx?.model?.provider === profile().provider;
+
+// Local inference providers vs cloud providers (cloud models hide server-side thinking before first delta or batch
+// multi-step ACP usage, making client-side t/s and prefill rates misleading).
+const LOCAL_PROVIDERS = new Set(["halogen", "strata", "gufo", "llamacpp", "llamacpp-tiny", "llama-server", "vllm", "ollama", "osmos", "ciru", "kyojin", "lmstudio"]);
+const LOCAL_HOST = /^https?:\/\/(localhost|127(?:\.\d{1,3}){3}|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:\/|$)/i;
+export const isLocalModel = (m?: { provider?: string; baseUrl?: string } | null): boolean =>
+	!!m && (LOCAL_PROVIDERS.has(m.provider ?? "") || (typeof m.baseUrl === "string" && LOCAL_HOST.test(m.baseUrl)));
 
 export type BashWrapFn = (command: string, cwd: string, callId?: string) => string;
 /** Shared bash command wrapper (e.g. taint-gate bwrap) stored on globalThis so separate extension bundles see it. */

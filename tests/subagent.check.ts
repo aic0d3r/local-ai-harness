@@ -53,8 +53,8 @@ const { default: subagentTool } = await import("../extensions/subagent/index.ts"
 const { markTainted } = await import("../extensions/harness-profile/index.ts");
 delete process.env.PI_TAINTED;
 
-let tool: any;
-subagentTool({ registerTool: (t: any) => { tool = t; } } as any);
+let tool: any, stopAgent: any;
+subagentTool({ registerTool: (t: any) => { tool = t; }, registerCommand: (_n: string, c: any) => { stopAgent = c.handler; } } as any);
 const ctx = { cwd: CWD, isProjectTrusted: () => true, hasUI: false } as any; // pi calls a repo with only .pi/agents trusted
 const run = (params: any, onUpdate?: (u: any) => void) => tool.execute("call", params, new AbortController().signal, onUpdate, ctx);
 const text = (r: any) => r.content[0].text as string;
@@ -233,6 +233,37 @@ test("chain: a step after one that read the web starts tainted, so {previous} ca
 	nextSpawn = child((c) => { c.say("local only"); c.end(0); });
 	await run({ chain: [{ agent: "worker", task: "a" }, { agent: "worker", task: "b {previous}" }] });
 	expect(spawns.map((c) => c.env.PI_TAINTED)).toEqual([undefined, undefined]);
+});
+
+test("/stop-agent ends the picked child only: its partial answer comes back as failed, the sibling's as completed", async () => {
+	spawns = [];
+	nextSpawn = (args) => { const c = new FakeChild(args); setImmediate(() => c.say(`partial ${args.at(-1)!.slice(-1)}`)); return c; };
+	const killed: number[] = [], kill = process.kill;
+	process.kill = ((pid: number) => { killed.push(pid); return true; }) as any;
+	try {
+		const done = run({ tasks: [{ agent: "worker", task: "a" }, { agent: "worker", task: "b" }] });
+		while (spawns.length < 2) await new Promise((r) => setTimeout(r, 5));
+		await new Promise((r) => setTimeout(r, 10));
+		const a = spawns.find((c) => c.args.at(-1) === "Task: a")!, b = spawns.find((c) => c !== a)!;
+		a.pid = 1111;
+		let rows: string[] = [];
+		const ui = { notify() {}, select: async (_t: string, r: string[]) => { rows = r; return undefined; } };
+		await stopAgent("", { ui }); // Escape in the picker stops nobody
+		expect(rows).toHaveLength(2);
+		expect(new Set(rows).size).toBe(2);
+		expect(killed).toEqual([]);
+		await stopAgent("", { ui: { ...ui, select: async (_t: string, r: string[]) => r[0] } });
+		expect(killed).toEqual([-1111]);
+		a.end(0); // exits cleanly on SIGTERM: still not a finished answer
+		b.end(0);
+		const out = text(await done);
+		expect(out).toContain("1/2 succeeded");
+		expect(out).toContain("Stopped by the user. Do not start it again unless asked.\n\npartial a");
+		expect(out).toContain("completed\n\npartial b");
+	} finally { process.kill = kill; }
+	const notes: string[] = [];
+	await stopAgent("", { ui: { notify: (m: string) => notes.push(m) } });
+	expect(notes).toEqual(["No subagent is running"]);
 });
 
 test("a reply cut off at the output cap is a failure that still hands the parent what was written", async () => {

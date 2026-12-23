@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { profile, sidecarOn, weights, ev } from "../harness-profile/index.ts";
+import { isLocalModel, profile, sidecarOn, weights, ev } from "../harness-profile/index.ts";
 import { fmtTurn, renderCustomFooter } from "./footer.ts";
 import { otherOwner } from "./session-lock.ts";
 
@@ -17,12 +17,7 @@ const recorded = (() => { try { return fs.readFileSync(path.join(getAgentDir(), 
 const REPO = process.env.HARNESS_REPO || recorded || path.join(os.homedir(), "coding", "local-ai-harness");
 const metric = (txt: string, k: string) => { const m = txt.match(new RegExp(`^${k.replace(":", ":")}\\s+([0-9.eE+-]+)`, "m")); return m ? Number(m[1]) : undefined; };
 
-// Local inference providers vs cloud providers (cloud models hide server-side thinking before first delta or batch
-// multi-step ACP usage, making client-side t/s and prefill rates misleading).
-const LOCAL_PROVIDERS = new Set(["halogen", "strata", "gufo", "llamacpp", "llamacpp-tiny", "llama-server", "vllm", "ollama", "osmos", "ciru", "kyojin", "lmstudio"]);
-const LOCAL_HOST = /^https?:\/\/(localhost|127(?:\.\d{1,3}){3}|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:\/|$)/i;
-export const isLocalModel = (m?: { provider?: string; baseUrl?: string } | null): boolean =>
-	!!m && (LOCAL_PROVIDERS.has(m.provider ?? "") || (typeof m.baseUrl === "string" && LOCAL_HOST.test(m.baseUrl)));
+export { isLocalModel };
 
 // background work can outlive its session (/new, print mode exiting): touching the stale ctx then throws, which crashes pi
 const background = (p: Promise<unknown>) => void p.catch(() => {});

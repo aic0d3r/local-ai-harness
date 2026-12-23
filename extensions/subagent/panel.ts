@@ -2,7 +2,7 @@
  * One line per running subagent above the editor: name, elapsed time, current tool. Display only, the model never sees it.
  * Redrawn once a second, not per event: 8 streaming children must not each repaint the terminal.
  */
-export type Live = { agent: string; task: string; start: number; activity?: string };
+export type Live = { agent: string; task: string; start: number; activity?: string; stop?: () => void };
 
 const live = new Set<Live>();
 let ui: any;
@@ -54,6 +54,21 @@ export function track(agent: string, task: string): Live {
 	timer ??= setInterval(draw, 1000);
 	(timer as any).unref?.();
 	return a;
+}
+
+/** `/stop-agent`: end one running subagent; its siblings and the call go on. */
+export async function stopAgent(ctx: any) {
+	const agents = [...live].filter((a) => a.stop);
+	if (!agents.length) return ctx.ui.notify("No subagent is running", "info");
+	let pick: Live | undefined = agents[0];
+	if (agents.length > 1) {
+		const rows = lines(agents, Date.now(), 76).map((l, i) => `${i + 1}. ${l.slice(2)}`); // numbered: two scouts can look the same
+		pick = agents[rows.indexOf(await ctx.ui.select("Stop which subagent?", rows))];
+	}
+	if (!pick) return;
+	if (!live.has(pick)) return ctx.ui.notify(`${pick.agent} had already finished`, "info");
+	pick.stop?.();
+	ctx.ui.notify(`Stopping ${pick.agent}`, "info");
 }
 
 export function untrack(a: Live) {
