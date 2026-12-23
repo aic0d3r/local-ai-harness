@@ -116,6 +116,13 @@ echo "0.99.4" > "$S/tagver:latest"; echo "0.99.4" > "$S/tagver:0.99.4"
 OUT6=$(bash "$REPO/scripts/upgrade-halogen.sh" 2>&1); RC6=$?
 check "qwen4-q4 upgrade skips NPU probes and pins HALOGEN_QWEN4_TAG=0.99.4" '[ "$RC6" = 0 ] && echo "$OUT6" | grep -q "skipping NPU" && grep -q "HALOGEN_QWEN4_TAG=0.99.4" "$PINS" && up "0.99.4"'
 
+echo "qwen4-ht5" > "$PI_CODING_AGENT_DIR/harness-model"
+mkdir -p "$HOME/.models/halogen-qwen4-35b-a3b-ht5"
+touch "$HOME/.models/halogen-qwen4-35b-a3b-ht5/qwen4-35b-a3b-ht5.hgn"
+echo "0.99.4b" > "$S/tagver:latest"; echo "0.99.4b" > "$S/tagver:0.99.4b"
+OUT6B=$(bash "$REPO/scripts/upgrade-halogen.sh" 2>&1); RC6B=$?
+check "qwen4-ht5 upgrade skips NPU probes and pins HALOGEN_QWEN4_TAG=0.99.4b" '[ "$RC6B" = 0 ] && echo "$OUT6B" | grep -q "skipping NPU" && grep -q "HALOGEN_QWEN4_TAG=0.99.4b" "$PINS" && up "0.99.4b"'
+
 echo "qwen38-27b" > "$PI_CODING_AGENT_DIR/harness-model"
 mkdir -p "$HOME/.models/halogen-qwen3.8-27b-ht4"
 touch "$HOME/.models/halogen-qwen3.8-27b-ht4/qwen38-27b-ht4.hgn"

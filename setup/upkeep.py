@@ -188,7 +188,7 @@ def engine_update(engine):
     if not u:
         return ""
     # upgrade-halogen.sh upgrades Flash-Next, Qwen4, and Qwen3.8-27B (Flint and Inkling run pinned preview images)
-    if engine == "halogen" and common.engine_model(engine) not in (common.DEFAULT_MODEL, "qwen4-q4", "qwen38-27b") and not os.environ.get("HALOGEN_CHECKPOINT"):
+    if engine == "halogen" and common.engine_model(engine) not in (common.DEFAULT_MODEL, "qwen4-q4", "qwen4-ht5", "qwen38-27b") and not os.environ.get("HALOGEN_CHECKPOINT"):
         return ""
     notes = ""
     try:
@@ -358,7 +358,7 @@ def model_pins(eng):
     m = common.engine_model(eng) if pins else ""
     if eng == "halogen":
         keep = ("HALOGEN_IMAGE_TAG", "HALOGEN_IMAGE_DIGEST") if m == common.DEFAULT_MODEL or os.environ.get("HALOGEN_CHECKPOINT") else \
-            ("HALOGEN_QWEN4_TAG", "HALOGEN_QWEN4_DIGEST") if m in ("qwen4-q4", "qwen38-27b") else ()  # Flint, Inkling: fixed preview images
+            ("HALOGEN_QWEN4_TAG", "HALOGEN_QWEN4_DIGEST") if m in ("qwen4-q4", "qwen4-ht5", "qwen38-27b") else ()  # Flint, Inkling: fixed preview images
     elif eng == "ciru":
         keep = ("CIRU_LOOM_VERSION", CIRU_REV_PINS[m]) if m in CIRU_REV_PINS else ("CIRU_TAG",) if m == "inkling2-mini" else ()
     elif eng == "llamacpp" and len(pins) > 1:  # one alone is the only upgrade there is to undo
@@ -723,6 +723,7 @@ def weight_sets(maya_top=None):
         sets += [("halogen", "Flash-Next weights", fn, ("halogen",)),
                  ("halogen", "Flash-Next NPU", os.path.join(fn, "npu"), ("halogen",)),
                  ("halogen", "Qwen4-35B-A3B ht4", os.path.join(d, "halogen-qwen4-35b-a3b-ht4"), ("halogen",)),
+                 ("halogen", "Qwen4-35B-A3B ht5", os.path.join(d, "halogen-qwen4-35b-a3b-ht5"), ("halogen",)),
                  ("halogen", "Qwen3.8-27B ht4", os.path.join(d, "halogen-qwen3.8-27b-ht4"), ("halogen",)),
                  ("halogen", "Inkling 2 Mini preview", os.path.join(d, "halogen-inkling-2-mini"), ("halogen",)),
                  ("halogen", "Flint INT4", os.path.join(d, "flint-v1.1-int4"), ("halogen",)),

@@ -15,8 +15,8 @@ DEFAULT_TAG=0.19.1
 # tags can be re-pushed; the digest is the real pin. HALOGEN_IMAGE_DIGEST= (empty) runs the bare tag
 # (upgrade-halogen.sh does that to test a new tag, then stores the new pin in harness-pins, not in this file)
 DEFAULT_DIGEST=sha256:7ab5c3dfd77acb2387603f1807069cac3494e678f413c0670745ba2df74c0f0e
-QWEN4_DEFAULT_TAG=0.23.13
-QWEN4_DEFAULT_DIGEST=sha256:57057aeceb58664427495bbf976900f9c78ca502a16098153a6b5a8e49054c4b
+QWEN4_DEFAULT_TAG=0.24.1
+QWEN4_DEFAULT_DIGEST=sha256:370c251632468808b5eb8c3577c9d1257fbac897909e97e5f58d6a6722a821f8
 SCRIPT_DIR=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 . "$SCRIPT_DIR/../scripts/lib-pins.sh"
 IMAGE_TAG="${HALOGEN_IMAGE_TAG:-$(pin_value HALOGEN_IMAGE_TAG "$DEFAULT_TAG")}"
@@ -42,7 +42,7 @@ follow_running() {
 own_model() {
   [ -z "${HALOGEN_CHECKPOINT:-}" ] || return 1
   case "$1" in ""|--print-image|--print-ckpt|--check|--install) ;; *) return 1 ;; esac
-  case "$HAL_FAM" in flint-q4|inkling2-mini|qwen38-27b|qwen4-q4) ;; *) return 1 ;; esac
+  case "$HAL_FAM" in flint-q4|inkling2-mini|qwen38-27b|qwen4-q4|qwen4-ht5) ;; *) return 1 ;; esac
 }
 if own_model "${1:-}"; then
   HUB=ghcr.io/peonist-ai/halogen-flash-server
@@ -71,10 +71,10 @@ if own_model "${1:-}"; then
       DIR=${HALOGEN_27B_DIR:-$MROOT/halogen-qwen3.8-27b-ht4}; CKPT=$DIR/qwen38-27b-ht4.hgn
       FILES=(qwen38-27b-ht4.hgn); MAIN=("${FILES[0]}"); EYES=qwen38-27b-vision.hgn
       OENV=(-e HALOGEN_CHECKPOINT=/models/qwen38-27b-ht4.hgn) ;;
-    qwen4-q4)  # ht4 + vision + drafter-v2 + dflash2-mixed block drafter; missing sidecars: --install fetches only them (510 + 305 MB)
-      LABEL=Qwen4 GB=40 HREPO=peonist-ai/halogen-qwen4-35b-a3b-ht4 HREV="${HALOGEN_QWEN4_REV:-56e6986268e809345f2cb909233c228f3062c40a}"
+    qwen4-q4)  # ht4 + vision + drafter-v2 + dflash2-ht5-mixed block drafter; missing sidecars: --install fetches only them (510 + 305 MB)
+      LABEL=Qwen4 GB=40 HREPO=peonist-ai/halogen-qwen4-35b-a3b-ht4 HREV="${HALOGEN_QWEN4_REV:-838adfc6ccda3718b028f827de1b190818eecf64}"
       DIR=${HALOGEN_QWEN4_DIR:-$MROOT/halogen-qwen4-35b-a3b-ht4}; CKPT=$DIR/qwen4-35b-a3b-ht4.hgn
-      FILES=(qwen4-35b-a3b-ht4.hgn qwen4-35b-a3b-ht4-ngram.hgn qwen4-35b-a3b-drafter-v2.hgn qwen4-35b-a3b-dflash2-mixed.hgn)
+      FILES=(qwen4-35b-a3b-ht4.hgn qwen4-35b-a3b-ht4-ngram.hgn qwen4-35b-a3b-drafter-v2.hgn qwen4-35b-a3b-dflash2-ht5-mixed.hgn)
       MAIN=("${FILES[0]}"); EYES=qwen4-35b-a3b-vision.hgn
       OENV=(-e HALOGEN_CHECKPOINT=/models/qwen4-35b-a3b-ht4.hgn)
       # abliterated (the saved weights answer; HALOGEN_WEIGHTS overrides): Quat3rnion's ht4 + its n-gram table and drafter beside
@@ -87,6 +87,12 @@ if own_model "${1:-}"; then
               -e HALOGEN_CK_OVERLAY=/models/qwen4-35b-a3b-abliterated-drafter-v1.hgn -e HALOGEN_TOKENIZER=/models/tokenizer
               -e HALOGEN_MODEL_ID=halogen-qwen4-35b-a3b)
       fi ;;
+    qwen4-ht5)  # 5-bit trellis quant + vision + dflash2-ht5-mixed block drafter (default) + drafter-v2 (HALOGEN_DRAFTER=mtp)
+      LABEL=Qwen4-ht5 GB=46 HREPO=peonist-ai/halogen-qwen4-35b-a3b-ht5 HREV="${HALOGEN_QWEN4_HT5_REV:-ccb62a81132e05aa158b0a1741265a1533b3157d}"
+      DIR=${HALOGEN_QWEN4_HT5_DIR:-$MROOT/halogen-qwen4-35b-a3b-ht5}; CKPT=$DIR/qwen4-35b-a3b-ht5.hgn
+      FILES=(qwen4-35b-a3b-ht5.hgn qwen4-35b-a3b-ht4-ngram.hgn qwen4-35b-a3b-drafter-v2.hgn qwen4-35b-a3b-dflash2-ht5-mixed.hgn)
+      MAIN=("${FILES[0]}"); EYES=qwen4-35b-a3b-vision.hgn
+      OENV=(-e HALOGEN_CHECKPOINT=/models/qwen4-35b-a3b-ht5.hgn -e HALOGEN_MODEL_ID=halogen-qwen4-35b-a3b-ht5) ;;
   esac
   case "${1:-}" in
     --print-image) echo "$OWN_IMAGE"; exit 0 ;;
@@ -113,10 +119,10 @@ if own_model "${1:-}"; then
   done
   follow_running
   [ "$VISION" = 1 ] && [ -n "$EYES" ] && [ -f "$DIR/$EYES" ] && OENV+=(-e HALOGEN_VISION_TOWER=1)
-  if [ "$HAL_FAM" = qwen4-q4 ]; then
+  if [ "$HAL_FAM" = qwen4-q4 ] || [ "$HAL_FAM" = qwen4-ht5 ]; then
     [ -n "${HALOGEN_DRAFTER:-}" ] && OENV+=(-e HALOGEN_DRAFTER="$HALOGEN_DRAFTER")
     [ -n "${HALOGEN_DF2_FILE:-}" ] && OENV+=(-e HALOGEN_DF2_FILE="$HALOGEN_DF2_FILE")
-    # 0.23.13 concurrency mode defaults to 8 streams (drafts up to 64 via HALOGEN_KV_SLOTS) over one pooled KV; cap at 4 on <96 GB hosts
+    # 0.24.1 concurrency mode defaults to 8 streams (drafts up to 64 via HALOGEN_KV_SLOTS) over one pooled KV; cap at 4 on <96 GB hosts
     MEM_GIB=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import hw; print(hw.mem_gb(hw.hardware()))' "$SCRIPT_DIR/../setup" 2>/dev/null || awk '/MemTotal:/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 0)
     SLOTS="${HALOGEN_KV_SLOTS:-$([ "${MEM_GIB:-0}" -ge 96 ] && echo 8 || echo 4)}"
   fi

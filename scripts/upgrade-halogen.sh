@@ -22,14 +22,18 @@ IS_QWEN4=0
 if [ -z "${HALOGEN_CHECKPOINT:-}" ]; then
   case "$HAL_MODEL" in
     flint-q4|inkling2-mini) echo "FAIL: $HAL_MODEL is the saved model (runs its own pinned preview image) - switch to Flash-Next, Qwen4, or Qwen3.8-27B first"; exit 1 ;;
-    qwen4-q4|qwen38-27b) IS_QWEN4=1 ;;
+    qwen4-q4|qwen4-ht5|qwen38-27b) IS_QWEN4=1 ;;
   esac
 fi
 if [ "$IS_QWEN4" = 1 ]; then
   DEF_TAG=$(grep -oE '^QWEN4_DEFAULT_TAG=[0-9.a-z]+' "$START" | cut -d= -f2)
   DEF_DIGEST=$(grep -oE '^QWEN4_DEFAULT_DIGEST=sha256:[0-9a-f]+' "$START" | cut -d= -f2)
   PIN_TAG=HALOGEN_QWEN4_TAG PIN_DIGEST=HALOGEN_QWEN4_DIGEST
-  MODEL_ID=$([ "$HAL_MODEL" = qwen38-27b ] && echo halogen-qwen3.8-27b || echo halogen-qwen4-35b-a3b)
+  case "$HAL_MODEL" in
+    qwen38-27b) MODEL_ID=halogen-qwen3.8-27b ;;
+    qwen4-ht5) MODEL_ID=halogen-qwen4-35b-a3b-ht5 ;;
+    *) MODEL_ID=halogen-qwen4-35b-a3b ;;
+  esac
 else
   DEF_TAG=$(grep -oE '^DEFAULT_TAG=[0-9.a-z]+' "$START" | cut -d= -f2)
   DEF_DIGEST=$(grep -oE '^DEFAULT_DIGEST=sha256:[0-9a-f]+' "$START" | cut -d= -f2)

@@ -254,7 +254,7 @@
           "engine": "halogen",
           "needs": "npu",
           "reported": true,
-          "why": "~134 t/s sampled decode (161 greedy) with draft head, ~3,400 t/s prefill at 8K / 3,300 at 32K, vision (halogen 0.22.3; 0.22.4's drafter-v2 adds ~4% greedy / ~5% sampled; 0.23.5 adds up to 10% faster prefill and 64-stream drafting; 0.23.6 adds the dflash2-mixed block drafter beside drafter-v2; 0.23.7 fixes a concurrent sampled strict-tools crash; 0.23.8 speeds up long-prompt prefill; 0.23.9 speeds up prose/long-prompt drafting and fixes a short-reply thinking exit; 0.23.10 speeds up long prompts and fixes draft acceptance reporting; 0.23.11 updates Loom programs with optional on-disk prompt cache and chat/image/reasoning/tool-call fixes; 0.23.12 deduplicates shared Loom prompts and fixes Loom streaming, disconnects, count_tokens, and metrics; 0.23.13 speeds up Qwen4 prefill and decode and defaults to drafter-v2 alone (HALOGEN_DRAFTER=block selects the block drafter); Strix Halo 128 GB; reported, not measured here)"
+          "why": "~134 t/s sampled decode (161 greedy) with draft head, ~3,400 t/s prefill at 8K / 3,300 at 32K, vision (halogen 0.22.3; 0.22.4's drafter-v2 adds ~4% greedy / ~5% sampled; 0.23.5 adds up to 10% faster prefill and 64-stream drafting; 0.23.6 adds the dflash2-mixed block drafter beside drafter-v2; 0.23.7 fixes a concurrent sampled strict-tools crash; 0.23.8 speeds up long-prompt prefill; 0.23.9 speeds up prose/long-prompt drafting and fixes a short-reply thinking exit; 0.23.10 speeds up long prompts and fixes draft acceptance reporting; 0.23.11 updates Loom programs with optional on-disk prompt cache and chat/image/reasoning/tool-call fixes; 0.23.12 deduplicates shared Loom prompts and fixes Loom streaming, disconnects, count_tokens, and metrics; 0.23.13 speeds up Qwen4 prefill and decode and defaults to drafter-v2 alone (HALOGEN_DRAFTER=block selects the block drafter); 0.24.0 speeds up long-prompt prefill on ht4 and adds the 5-bit qwen4-ht5 checkpoint (KL 0.035, 92.3% BF16 top-1) with dflash2-ht5-mixed block drafter default (~126 greedy / 113 sampled decode, 4,480 / 4,340 t/s prefill at 12K / 30K; HALOGEN_DRAFTER=mtp selects drafter-v2); 0.24.1 fixes Loom startup with a slot count set, under-load engine exits, and memory-pressure queueing (Qwen4 unchanged); Strix Halo 128 GB; reported, not measured here)"
         },
         {
           "engine": "ciru",
@@ -780,7 +780,7 @@
       "download_gb": 94
     },
     "qwen4-q4": {
-      "label": "Qwen4-35B-A3B, UD-Q4_K_XL (35B MoE, 3B active, 20B n-gram, vision, MTP; halogen 0.23.13: ht4 ~134 t/s + drafter-v2 default, opt-in dflash2-mixed via HALOGEN_DRAFTER=block; CIRU hrx-loom 0.3.0: MASTERCLASS ~153 t/s; gufo 0.40+: built-in MTP ~82 t/s; osmos 0.25+: 1M ctx ~73 t/s; Strata 0.2.26+ (0.2.37+: DFlash2 default on + universal CPU-miss MoE & auto KV-spill + multi-arch speedups); strix-llama.cpp v1.2.0+: Q8_0 MTP ~55-58 t/s; Maya: FITQ 4.0 bpw / UD-Q4_K_XL MTP 139 t/s on RX 7900 XTX)",
+      "label": "Qwen4-35B-A3B, UD-Q4_K_XL (35B MoE, 3B active, 20B n-gram, vision, MTP; halogen 0.24.1: ht4 ~134 t/s + drafter-v2 default, opt-in dflash2-ht5-mixed via HALOGEN_DRAFTER=block; CIRU hrx-loom 0.3.0: MASTERCLASS ~153 t/s; gufo 0.40+: built-in MTP ~82 t/s; osmos 0.25+: 1M ctx ~73 t/s; Strata 0.2.26+ (0.2.37+: DFlash2 default on + universal CPU-miss MoE & auto KV-spill + multi-arch speedups); strix-llama.cpp v1.2.0+: Q8_0 MTP ~55-58 t/s; Maya: FITQ 4.0 bpw / UD-Q4_K_XL MTP 139 t/s on RX 7900 XTX)",
       "tags": {
         "halogen": "vision, draft",
         "ciru": "94.0% BF16, MTP",
@@ -824,6 +824,19 @@
       "halogen_gb": 40,
       "ram_gb": 42,
       "download_gb": 40
+    },
+    "qwen4-ht5": {
+      "label": "Qwen4-35B-A3B, ht5 (5-bit trellis quant, KL 0.035 / 92.3% BF16 top-1, vision, dflash2-ht5-mixed block drafter default, opt-in HALOGEN_DRAFTER=mtp; halogen 0.24.0+: ~126 greedy / 113 sampled decode, 4,480 / 4,340 t/s prefill at 12K / 30K)",
+      "tags": {
+        "halogen": "5-bit, 92.3% BF16"
+      },
+      "served": "halogen-qwen4-35b-a3b-ht5",
+      "engines": [
+        "halogen"
+      ],
+      "halogen_label": "Qwen4-35B-A3B, ht5",
+      "halogen_gb": 46,
+      "download_gb": 46
     },
     "qwen4-crown": {
       "label": "Qwen4-35B-A3B, Ciru CROWN Q8-class (35B MoE, 3B active, vision, DFlash2 + MTP-3; CIRU hrx-loom 0.3.0: Sovereign-78 31.55 GiB core, 1M ctx, 131K output)",
