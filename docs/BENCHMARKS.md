@@ -302,6 +302,40 @@ turn per failure, guided by the closest-lines note, costs less than ~1k extra ou
 came from models that failed most edits (Grok Code Fast: 6.7% to 68%). Revisit only for a model whose match-failure
 rate is far above 13%.
 
+## Todo list, `/btw` and stopping a reply midway (2026-12-23)
+
+Real pi 1.11.0 sessions in RPC mode on CIRU, Qwen4-35B-A3B MASTERCLASS, thinking `medium`, 8 streams measured. Two small
+Python tasks of 5-6 steps, graded by a script the model never saw.
+
+**`todo` tool.** Every run passed its check. The model does not plan on its own, whatever the wording:
+
+| | runs that used the list |
+|---|---|
+| as shipped | 0/6 |
+| stronger tool description | 0/6 |
+| the same, plus a line in the prompt's rules | 0/6 |
+| a line at the end of `APPEND_SYSTEM.md` | 2/8 |
+| the user asks for a list | **4/4**, all closed |
+
+Declared but unused it cost nothing we could see: 26.3 s and 8.0 requests a run with the tool, 30.1 s and 6.7 without
+(6 runs each; single runs ranged from 13 to 53 s). It stays declared, with the short description.
+
+**`/btw`, ~25k tokens of context.** The side question matches the main run's prefix, but CIRU gives the cached conversation
+to whoever asked last:
+
+| asked | side question | main run |
+|---|---|---|
+| while the reply is generated (3 runs) | 0 cached, answer after 9-11 s | 13-15 text chunks/s instead of 25 |
+| after the run (4 runs) | ~24.6k cached, answer in 0.7-0.8 s | next turn re-reads everything: 7.6-7.7 s instead of 0.2-0.3 s |
+
+So on local engines `/btw` waits for the run to finish, whatever number of streams was measured. On Opus 5.6 it read 13,380
+tokens from cache and the main run kept its own.
+
+**Stopping a reply when it breaks a rule: tried and not built.** pi can do it (abort while the tool call streams, then
+continue with a reminder). Over 1,367 recorded sessions, stopping the bash commands `work-guard` rejected right after their
+first heredoc line would have saved at most 116k of 35.6M output tokens (0.33%). In the one live stop on CIRU, the retry
+re-read all 17.6k tokens of context.
+
 ## Install & ops
 
 **Install: fully automated, one prompt total.** Clone github.com/aic0d3r/local-ai-harness (tagged releases, MIT, changelog in the repo) and run `./setup.sh --halogen auto` (Strix Halo; for other hardware or cloud models see [Engines](ENGINES.md)). It installs pi via npm if missing, pulls the pinned halogen image, and if you don't have the model files it downloads them for you: ~124 GB resumable (that's the one prompt you'll see; it checks your free space first), then the pinned strix-llama.cpp image for the sidecar, the tiny GGUF sha256-verified against Hugging Face, the extension suite, prompt templates, theme, and the systemd keep-alive unit. Your own model entries and pi settings are never touched. `./setup.sh --doctor` verifies every piece with live probes; `./setup.sh --uninstall` backs everything up and returns pi to stock in one command.

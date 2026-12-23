@@ -1,25 +1,10 @@
 // /btw against a fake pi. Run by tests/btw.test.ts in its own process: mock.module is process-wide (see subagent.check.ts).
 import { expect, mock, test } from "bun:test";
-import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
 
-const AGENT = fs.mkdtempSync(path.join(os.tmpdir(), "btw-"));
-process.on("exit", () => fs.rmSync(AGENT, { recursive: true, force: true }));
-mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => AGENT, getMarkdownTheme: () => ({}), convertToLlm: (m: any) => m }));
+mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => "/nonexistent", getMarkdownTheme: () => ({}), convertToLlm: (m: any) => m }));
 mock.module("@earendil-works/pi-tui", () => ({ Markdown: class { constructor(public text: string) {} } }));
-const { default: btw, mustWait, transcript, withoutHidden } = await import("../extensions/btw.ts");
-const profile = (o: object) => fs.writeFileSync(path.join(AGENT, "harness-profile.json"), JSON.stringify(o));
+const { default: btw, transcript, withoutHidden } = await import("../extensions/btw.ts");
 const tick = () => new Promise((r) => setTimeout(r, 5));
-
-test("only a local engine without a measured second stream waits", () => {
-	profile({ provider: "ciru", streams: 8 });
-	expect(mustWait({ model: { provider: "ciru" } })).toBe(false);
-	expect(mustWait({ model: { provider: "anthropic" } })).toBe(false);
-	expect(mustWait({ model: { provider: "osmos" } })).toBe(true); // local, but the count is for another engine
-	profile({ provider: "ciru" });
-	expect(mustWait({ model: { provider: "ciru" } })).toBe(true);
-});
 
 test("transcript: starts as last sent, goes on with what came since; another history is taken from the session", () => {
 	const s = [1, 2, 3].map((timestamp) => ({ timestamp }));
@@ -36,7 +21,7 @@ test("tools pi hides from its own requests are left out, everything else is unto
 	expect(withoutHidden(m)).toBe(m);
 });
 
-function harness(reply: any, idle = true) {
+function harness(reply: any, idle = true, provider = "ciru") {
 	const h: any = { on: {}, entries: [], notes: [], usage: [], calls: [] };
 	let free!: () => void;
 	const gate = new Promise<void>((r) => { free = r; });
@@ -45,7 +30,7 @@ function harness(reply: any, idle = true) {
 		appendEntry: (_t: string, d: any) => h.entries.push(d), appendUsage: (u: any) => h.usage.push(u),
 	} as any);
 	const ctx: any = {
-		mode: "tui", model: { provider: "ciru", id: "m" }, thinkingLevel: "medium", isIdle: () => idle, waitForIdle: () => gate, getSystemPromptOptions: () => ({ hiddenTools: [] }),
+		mode: "tui", model: { provider, id: "m" }, thinkingLevel: "medium", isIdle: () => idle, waitForIdle: () => gate, getSystemPromptOptions: () => ({ hiddenTools: [] }),
 		ui: { notify: (m: string) => h.notes.push(m), setWidget: (_k: string, w: any) => { h.widget = w; } },
 		sessionManager: { buildSessionProjection: () => ({ messages: [{ role: "system", timestamp: 1 }, { role: "user", timestamp: 2 }] }) },
 		modelRegistry: { streamSimple: (...a: any[]) => { h.calls.push(a); return { result: async () => reply }; } },
@@ -68,7 +53,14 @@ test("the request is the transcript plus one message, with the run's thinking le
 	expect(h.widget).toBeUndefined();
 });
 
-test("one slot: waits for the run, one question at a time, bare /btw cancels", async () => {
+test("a cloud model answers during the run", async () => {
+	const h = harness(ok, false, "anthropic");
+	await h.ask("a");
+	await tick();
+	expect(h.entries).toHaveLength(1);
+});
+
+test("local engine: waits for the run, one question at a time, bare /btw cancels", async () => {
 	const h = harness(ok, false);
 	await h.ask("a");
 	await tick();

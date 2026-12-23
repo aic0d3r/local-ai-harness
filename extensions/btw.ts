@@ -1,15 +1,13 @@
 // btw: `/btw <question>` asks the session's model something on the side, also while the agent works. The question and its
 // answer show in the transcript but never enter the conversation. Bare `/btw` cancels the one in flight.
 // Cheap because the request is the main run's own transcript (same system prompt, tools, thinking level) plus one message, so
-// the engine reuses the cached prefix. On a local engine without a second slot it waits until the run is over: there it would
-// stall the run and push out its cache.
+// the engine reuses the cached prefix. On a local engine it waits until the run is over, however many streams there are: CIRU
+// (8 streams) hands the cached conversation to the side question. Asked during a reply it re-read all 25k tokens and the reply
+// took 18-21 s instead of 12; asked afterwards it answers in under 1 s, and the next main turn re-reads (7.6 s instead of 0.2).
 import * as piAgent from "@earendil-works/pi-coding-agent"; // namespace import: the tests mock only part of it
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Markdown } from "@earendil-works/pi-tui";
-import { isLocalModel, isMain, profile } from "./harness-profile/index.ts";
-
-/** Must this question wait for the run? Cloud models have room; a local engine only with 2+ streams measured by `./harness tune`. */
-export const mustWait = (ctx: any): boolean => isLocalModel(ctx.model) && !(isMain(ctx) && (profile().streams ?? 1) >= 2);
+import { isLocalModel } from "./harness-profile/index.ts";
 
 /** The session's transcript with its start as it was last sent: image-prune edits old messages per request, not in the session. */
 export function transcript(session: any[], sent: any[]): any[] {
@@ -47,7 +45,7 @@ export default function btw(pi: ExtensionAPI) {
 	pi.registerEntryRenderer("btw", (entry: any) => new Markdown(`**btw: ${entry.data.question}**\n\n${entry.data.answer}`, 1, 1, piAgent.getMarkdownTheme()));
 
 	async function answer(question: string, ctx: any, signal: AbortSignal) {
-		if (mustWait(ctx) && !ctx.isIdle()) {
+		if (isLocalModel(ctx.model) && !ctx.isIdle()) {
 			ctx.ui.setWidget("btw", ["btw: waiting for the run to finish (/btw cancels)"]);
 			await ctx.waitForIdle();
 			if (signal.aborted) return;

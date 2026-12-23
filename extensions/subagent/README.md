@@ -10,7 +10,7 @@ Delegate tasks to specialized subagents with isolated context windows.
 - **Markdown rendering**: Final output rendered with proper formatting (expanded view)
 - **Usage tracking**: Shows turns, tokens, cost, and context usage per agent
 - **Abort support**: Ctrl+C propagates to kill subagent processes
-- **Stop one agent**: `/stop-agent` ends a single subagent (with a picker when several run). The others go on, and the main agent gets what the stopped one last wrote, marked as stopped by you. In a chain, the chain ends there
+- **Stop one agent**: `/stop-agent` ends a single subagent (with a picker when several run). The others go on, and the main agent gets the last message the stopped one had finished, marked as stopped by you. In a chain, the chain ends there
 
 ## Structure
 

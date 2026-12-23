@@ -3,14 +3,16 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
-## Unreleased
+## 2.26.0 - 2026-12-23
+
+A live todo list, subagent rows, `/btw` side questions, `/stop-agent`, and clearer bench output.
 
 ### Added
 - `todo` extension: the agent's plan is pinned above the editor and ticked off as it works. `/todos` hides or shows it, `TODO_DISABLED=1` turns it off. It adds about 135 tokens to a cold prompt, and nothing in headless runs or subagents.
 - Running subagents each get a live row above the editor with their name, elapsed time and current tool.
-- A terminal notification when a run of 30 s or more finishes (`HARNESS_NOTIFY_SECS`, `0` = off). It does not show inside tmux.
-- `/stop-agent` ends one running subagent and keeps the others' results. The main agent gets what the stopped one last wrote.
-- `/btw <question>` asks the session's model a side question without adding it to the conversation, also while the agent works. It reuses the cached prompt. A local engine without a measured second stream answers after the run instead.
+- A terminal notification when a run of 30 s or more finishes (`HARNESS_NOTIFY_SECS`), or when the agent has waited 10 s for your answer. `HARNESS_NOTIFY_SECS=0` turns both off. They do not show inside tmux.
+- `/stop-agent` ends one running subagent and keeps the others' results. The main agent gets the last message the stopped one had finished.
+- `/btw <question>` asks the session's model a side question without adding it to the conversation, also while the agent works. It reuses the cached prompt. On a local engine it answers after the run instead, and the next main turn may re-read its context.
 
 ### Changed
 - `./harness bench` prints one row per context depth, marks a number only when its runs differed by more than 10%, and shows the change since the last comparable run. `bench --streams` and `bench --share` show the change too, and `tune` and `--share` say what each speed measures. The protocols and the public post are the same; `harness-bench.json` still holds every spread.
