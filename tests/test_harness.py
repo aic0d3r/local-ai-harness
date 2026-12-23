@@ -1262,7 +1262,7 @@ assert "osmos" not in [e["engine"] for e in R["flash-next"]["engines"]]  # depre
 ky_fn = next(e for e in R["flash-next"]["engines"] if e["engine"] == "kyojin")
 assert ky_fn["min_ram_gb"] == 110 and not h.best_engine({"engines": [ky_fn]}, {"npu": False, "ram_gb": 64})
 assert h.best_engine(R["qwen38-27b"], npu)["engine"] == "gufo" and h.best_engine(R["deepseek-1214"], plain)["engine"] == "osmos"
-assert "gufo" in [e["engine"] for e in R["deepseek-1214"]["engines"]]
+assert "gufo" in [e["engine"] for e in R["deepseek-1214"]["engines"]] and "strata" in [e["engine"] for e in R["deepseek-1214"]["engines"]]
 assert [e["engine"] for e in R["inkling2"]["engines"]] == ["ciru", "osmos", "strata", "gufo", "maya", "halogen"] and h.best_engine(R["inkling2"], plain)["engine"] == "ciru"  # measured here: CIRU 95.6 t/s, osmos 45-47, Strata 36.4
 assert all(e["engine"] in h.PROFILES["engines"] for r in R.values() if isinstance(r, dict) for e in r.get("engines", []))
 # measured here beats route order: CIRU's 114.5 t/s outranks halogen's 110.5, an unmeasured engine never wins over a measured one
@@ -1310,14 +1310,18 @@ def pick_q8(q, o, y, esc=None, notes=(), start=None):
 h.choose = pick_q8
 assert h.ask_model("strata") is True and h.model_pref() == "qwen36-q8", asked
 models = asked[0][1]
-assert len(models) == 9 and not any("UD-Q" in r for r in models), models  # Flash-Next, Qwen4, Qwen3.6, Ornith, Inkling, Hy4-Flash, Mistral 5 Nano, Muse-Glimmer-1.5-30B, Ling-3.2-air: one row each
+assert len(models) == 10 and not any("UD-Q" in r for r in models), models  # Flash-Next, Qwen4, Qwen3.6, Ornith, Inkling, DeepSeek-V4.1-1214, Hy4-Flash, Mistral 5 Nano, Muse-Glimmer-1.5-30B, Ling-3.2-air: one row each
 assert "~13-40 GB" in next(r for r in models if r.startswith("Qwen4")), models
 assert "~82 GB" in next(r for r in models if r.startswith("Ling-3.2-air")), models
 assert "~38-50 GB" in next(r for r in models if r.startswith("Mistral 5 Nano")), models
 assert "~14-18 GB" in next(r for r in models if r.startswith("Muse-Glimmer-1.5-30B")), models
+assert "~208-241 GB" in next(r for r in models if r.startswith("DeepSeek-V4.1-1214")), models
 assert h.catalog_id("nemochonk-ultra") == "mistral-5-nano" and h.catalog_id("nemochonk-compact") == "mistral-5-nano-compact"
 assert h.catalog_id("glimmer-gsq-rco-iq3_s") == "muse-glimmer-1.5" and h.catalog_id("glimmer-gsq-rco-iq2_xs") == "muse-glimmer-1.5-iq2_xs"
 assert h.catalog_id("glimmer-ud-q4_k_xl") == "muse-glimmer-1.5-q4" and h.catalog_id("muse-glimmer") == "muse-glimmer-1.5"
+assert h.catalog_id("deepseek-v4.1-flash-gsq-rco-iq1_s") == "deepseek-1214-strata"
+assert h.catalog_id("deepseek-v4.1-flash-gsq-rco-iq1_m") == "deepseek-1214-strata-iq1_m"
+assert h.catalog_id("deepseek-v4.1-flash-gsq-rco-iq2_xxs") == "deepseek-1214-strata-iq2_xxs"
 # one catalog entry, two minimums: Strata's IQ3_S fits 16 GB, osmos's pack needs 32
 _fit = lambda e, gb: h._hw.model_fits(e, "muse-glimmer-1.5", {"ram_gb": gb, "gpu": "amd"}, {"gpu_name": "Strix Halo", "vram_gb": 0})  # noqa: E731
 assert _fit("osmos", 16) == (False, 32) and _fit("osmos", 32) == (True, 32) and _fit("strata", 16) == (True, 16)

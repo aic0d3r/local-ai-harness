@@ -155,9 +155,9 @@ ARGS=(--rm -i --name "strata-$PORT"
   -e "PRESET=$PRESET"
   -e "PARALLEL=${STRATA_PARALLEL:-1}")  # one slot: the MoE prompt chunk grows 1024 -> 4096, measured 479 -> 692 t/s prefill
 [ -n "${STRATA_SET:-}" ] && ARGS+=(-e "STRATA_SET=$STRATA_SET")  # advanced engine settings (strata launch --set), e.g. prefill=4096
-[ -n "${STRATA_DRAFTING:-}" ] && ARGS+=(-e "DRAFTING=$STRATA_DRAFTING")  # auto | mtp | dflash2 | off (0.2.36+: mtp for NemoChonk DMTP-5; 0.2.37+: dflash2 default for Qwen4; 0.2.38+: dflash2 default for Muse-Glimmer)
+[ -n "${STRATA_DRAFTING:-}" ] && ARGS+=(-e "DRAFTING=$STRATA_DRAFTING")  # auto | mtp | dflash2 | off (0.2.36+: mtp for NemoChonk DMTP-5; 0.2.37+: dflash2 default for Qwen4; 0.2.38+: dflash2 default for Muse-Glimmer; 0.2.39+/0.2.40+: DSpark-3 default for DeepSeek-V4.1-Flash-1214)
 [ -n "${STRATA_LOOP:-}" ] && ARGS+=(-e "LOOP=$STRATA_LOOP")  # on | off, Qwen4-35B-A3B 2-step Loop (0.2.28+)
-[ -n "${STRATA_VISION:-}" ] && ARGS+=(-e "VISION=$STRATA_VISION")  # off | on | gpu | cpu (auto-routes <22-23.5 GiB discrete cards to CPU, >=23.5 GiB/UMA to GPU for NemoChonk, Qwen4 & Muse-Glimmer)
+[ -n "${STRATA_VISION:-}" ] && ARGS+=(-e "VISION=$STRATA_VISION")  # off | on | gpu | cpu (auto-routes <22-23.5 GiB discrete cards to CPU, >=23.5 GiB/UMA to GPU for NemoChonk, Qwen4, Muse-Glimmer & DeepSeek-V4.1-Flash-1214)
 RENDER=${RENDER_GID:-$(stat -c %g /dev/dri/renderD128 2>/dev/null || echo 44)}
 case "$IMAGE" in
   *cuda*) ARGS+=(--gpus all) ;;
