@@ -444,6 +444,7 @@ OLD_AGENTS = {
 }
 # same for config/APPEND_SYSTEM.md (git log -- config/APPEND_SYSTEM.md)
 OLD_APPEND_SYSTEM = {
+    "08203aa46cd1c9f16209b0906cb32f5ec1dd7b4828ea78585b89cb7f1bd70f73",
     "a9fdcd8cc32c463dc371db770f79b1d757f5b18dce55e41c973f99f0ea3d2115",
     "f80dcd5c4cf07fd22cb16e20b127c20437a5d905bf61b6d2909f8a274157126f",
 }

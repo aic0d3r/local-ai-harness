@@ -10,6 +10,13 @@
 - Running subagents each get a live row above the editor with their name, elapsed time and current tool.
 - A terminal notification when a run of 30 s or more finishes (`HARNESS_NOTIFY_SECS`, `0` = off). It does not show inside tmux.
 
+### Changed
+- `./harness bench` prints one row per context depth, marks a number only when its runs differed by more than 10%, and shows the change since the last comparable run. `bench --streams` and `bench --share` show the change too, and `tune` and `--share` say what each speed measures. The protocols and the public post are the same; `harness-bench.json` still holds every spread.
+- The shipped `APPEND_SYSTEM.md` tells the model to change source files with the edit tools, not bash. Before, it only found out when `work-guard` blocked a command.
+
+### Fixed
+- `work-guard` missed python patch scripts that open the file through a variable (`p='x.py'; open(p,'w')`). It no longer blocks scratch files in `/var/tmp`, or `sed -i` and `perl -pi` on docs and config files.
+
 ## 2.25.0 - 2026-12-22
 
 halogen 0.23.13, Strata v0.2.38, osmos v0.35.2, security and sandbox hardening, compact edit diffs, and project logo.

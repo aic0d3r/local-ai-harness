@@ -26,6 +26,35 @@ test("python writing a non-source file, or a heredoc that only mentions .write(,
 	expect(blocksBashEdit("python3 - <<'PY'\n# don't call .write(\nx = 1\nPY", PROJ)).toBe(false);
 });
 
+test("python writing a source file through a variable is a source edit", () => {
+	for (const c of [
+		"python3 - <<'PY'\np='setup/tui.py'; s=open(p).read()\nopen(p,'w').write(s)\nPY",
+		"python3 - <<'PY'\np = pathlib.Path(\"a.ts\"); p.write_text(s)\nPY",
+		"python3 - <<'PY'\ndef sub(path, a, b):\n    p = pathlib.Path(path); p.write_text(p.read_text().replace(a, b))\nsub('a.sh', 'x', 'y')\nPY",
+		"python3 - <<'PY'\nfor f in ['a.py', 'b.py']: open(f, 'w').write(s)\nPY",
+		"python3 -c \"open('a.py', 'w', encoding='utf-8').write(s)\"",
+	]) expect(blocksBashEdit(c, PROJ), c).toBe(true);
+	for (const c of [
+		"python3 - <<'PY'\np='config/profiles.json'; json.dump(d, open(p,'w'))\nPY",
+		"python3 - <<'PY'\ns=open('a.py').read(); out='report.txt'; open(out,'w').write(s)\nPY",
+		"python3 - <<'PY'\np='/tmp/a.py'; open(p,'w').write(s)\nPY",
+	]) expect(blocksBashEdit(c, PROJ), c).toBe(false);
+});
+
+test("sed -i on docs, config and scratch files passes; a source file or an unreadable target blocks", () => {
+	for (const c of ["sed -i 's/a/b/' CHANGELOG.md docs/x.md", "sed -i 's/a/b/' \"x.md\"", "sed -i s/a/b/ config/a.json", "sed -i 's/a/b/' /var/tmp/x.py", "perl -pi -e 's/a/b/' README.md"])
+		expect(blocksBashEdit(c, PROJ), c).toBe(false);
+	for (const c of ["sed -i 's/a/b/' x.md a.py", "sed -i 's/a/b/' x.md; sed -i 's/a/b/' a.py", "sed -i 's/a/b/' x.md \"a.py\"", "sed -i 's/a/b/' $f", "sed -i 's/a/b/' \"$f\""])
+		expect(blocksBashEdit(c, PROJ), c).toBe(true);
+});
+
+test("/var/tmp is scratch space too", () => {
+	expect(blocksBashEdit("cat > /var/tmp/t.sh <<'EOF'\nx\nEOF", PROJ)).toBe(false);
+	expect(blocksBashEdit("cd /var/tmp/audit/repo && sed -i s/a/b/ x.ts", PROJ)).toBe(false);
+	expect(blocksBashEdit("sed -i s/a/b/ x.go", "/var/tmp/x")).toBe(false);
+	expect(blocksBashEdit("echo x > /var/tmpx/a.py", PROJ)).toBe(true);
+});
+
 test("quoted text is data: grep/echo/commit messages that mention sed -i pass, a real sed -i still blocks", () => {
 	expect(blocksBashEdit(`grep -n "sed -i" setup.sh`, PROJ)).toBe(false);
 	expect(blocksBashEdit(`grep -n -e 'sed -i' -e "perl -pi" src/`, PROJ)).toBe(false);

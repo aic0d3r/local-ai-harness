@@ -339,7 +339,7 @@ instead) and skips auto-sizing; both modes are GPU-only and automatically omit `
 `OSMOS_INT4=0` to disable an `"int4"` key already written to `osmos.json`.
 
 **Measuring.** `./harness tune` is the quick subset of `bench` (same prompts and code path): 3 short-code decodes and one 8K cold prefill,
-medians, `protocol: bench-v1`. It is still short-code decode at near-zero context, so compare it only with `bench` cells, not with the battery or other projects'. `./harness bench` is the fixed protocol (`bench-v1`: warm-up, 3 runs, median and spread; cold prefill
+medians, `protocol: bench-v1`. It is still short-code decode at near-zero context, so compare it only with `bench` cells, not with the battery or other projects'. `./harness bench` is the fixed protocol (`bench-v1`: warm-up, 3 runs, medians, `*` = runs more than 10% apart; cold prefill
 at 2K/8K/32K, short code and prose decode, code decode at each depth; saved to `harness-bench.json`). Compare only results of the same
 protocol id, and note the power profile (`bench` records the ACPI profile, not watts). Raw `llama-bench` `tg128` or `gufo bench` rows run
 without speculative decoding and read lower than any of these.

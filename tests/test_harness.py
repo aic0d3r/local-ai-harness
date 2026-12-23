@@ -3210,7 +3210,7 @@ try:
     with contextlib.redirect_stdout(io.StringIO()) as out_ord:
         h.finish("llamacpp", "Qwen3-8B", False, share=True)
     txt_ord = out_ord.getvalue()
-    i_sum, i_par = txt_ord.index("155.1 t/s code"), txt_ord.index("8 streams -> 366.5 t/s total (45.8/stream)")
+    i_sum, i_par = txt_ord.index("155.1 t/s writing code"), txt_ord.index("8 streams -> 366.5 t/s total (45.8/stream)")
     assert i_sum < i_par and events == ["ask_post"], (i_sum, i_par, events, txt_ord)
 finally:
     (h.benchmarks.share_measure, h.benchmarks.want_share, h.benchmarks.aggregate_tps,
@@ -3245,6 +3245,27 @@ try:
     assert "4 streams" in out_bs.getvalue() and "180.0 t/s total" in out_bs.getvalue() and "45.0/stream" in out_bs.getvalue(), out_bs.getvalue()
 finally:
     (h.benchmarks.aggregate_tps, h.benchmarks.power_profile, h.common.active, h._hw.served_models) = saved_bs
+# bench output: a row per depth, a mark only on noisy cells, change against the last comparable run
+_bf = os.path.join(h.AGENT, "harness-bench.json")
+_saved_bf = h.jget(_bf, {})
+_run = lambda when, code, **kw: {"protocol": "bench-v1", "engine": "osmos", "model": "m", "when": when, "power": "70W", "shared": False, "weights": "stock",
+    "median": {"decode_code": code, "decode_prose": 20.0, "prefill_2048": 300.0, "decode_code_at_2048": 25.0},
+    "spread": {"decode_code": 1.0, "decode_prose": 0.5, "prefill_2048": 60.0, "decode_code_at_2048": 0.5}, **kw}
+h.jput(_bf, {})
+assert h.benchmarks.remember("a", _run("d1", 40.0)) is None
+h.benchmarks.remember("b", _run("d2", 10.0, shared=True))  # slowed by another client: never a baseline
+h.benchmarks.remember("c", _run("d3", 10.0, weights="abliterated"))
+_prev = h.benchmarks.remember("d", _run("d4", 50.0))
+assert _prev["when"] == "d1", _prev
+with contextlib.redirect_stdout(io.StringIO()) as _o:
+    h.benchmarks.print_bench(_run("d4", 50.0), _prev)
+_l = _o.getvalue().splitlines()
+assert _l[1].split() == ["~0", "-", "50.0", "t/s", "(+25%)", "20.0", "t/s", "(same)"], _l
+assert _l[2].split() == ["2K", "300.0", "t/s", "(same)", "*", "25.0", "t/s", "(same)", "-"] and "since d1" in _o.getvalue(), _l
+_sr = {"protocol": "share-v1", "status": "complete", "depth": 16384, "when": "d"}
+h.benchmarks.remember_share(_sr, "osmos 0.1", "m")
+assert "engine" not in _sr and h.benchmarks.remember("z", {**_sr, "engine": "osmos 0.2", "model": "m"}) and not h.benchmarks.remember("y", {**_sr, "engine": "Ollama 1", "model": "m"})
+h.jput(_bf, _saved_bf)
 print("ok: parallel stream probe, bench --streams, and profile")
 
 # osmos DeepSeek-V4.1-Flash abliterated support and consistent hw_key

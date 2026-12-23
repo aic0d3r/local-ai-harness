@@ -12,15 +12,15 @@ import { ev, quotedAt } from "./harness-profile/index.ts";
 
 const SRC = "(go|py|ts|tsx|js|jsx|mjs|rs|c|h|cpp|java|kt|swift|rb|php|css|scss|html|vue|svelte|astro|lua|sh)";
 // shortcut: regex heuristics on the command string; a determined agent can dodge them, the goal is stopping habit.
-const BASH_EDIT = [
-	/\bsed\s+(-[a-zA-Z]*i|--in-place)/,
-	/\bperl\s+-[a-zA-Z]*p[a-zA-Z]*i|\bperl\s+-[a-zA-Z]*i/,
-	// a source file opened for writing, or Path(...).write_text. No bare `.write(` rule: `open('out.txt','w')` and a
-	// heredoc comment saying `# don't call .write(` were blocked as source edits.
-	new RegExp(`\\bopen\\(\\s*['"][^'"]*\\.${SRC}['"]\\s*,\\s*['"][wa]\\+?['"]\\)|\\bPath\\(\\s*['"][^'"]*\\.${SRC}['"]\\s*\\)\\.write_text\\(`),
+const IN_PLACE = [
+	/\bsed\s+(-[a-zA-Z]*i|--in-place)[^;&|\n]*/g,
+	/\bperl\s+(-[a-zA-Z]*p[a-zA-Z]*i|-[a-zA-Z]*i)[^;&|\n]*/g,
 ];
+// python opening a file for writing, or .write_text on one: the target is a literal (1, 3) or a variable (2, 4). No bare
+// `.write(` rule: a heredoc comment saying `# don't call .write(` was blocked as a source edit.
+const PY_WRITE = /\bopen\(\s*(?:['"]([^'"]+)['"]|(\w+))\s*,\s*['"][wa]\+?['"]|(?:\bPath\(\s*['"]([^'"]+)['"]\s*\)|\b(\w+))\.write_text\(/g;
 // a shell redirect or tee into a source file; counted only where the > or tee is not quoted text
-const REDIRECT = new RegExp(`(>>?|\\btee\\s+(-a\\s+)?)\\s*["']?(?!/tmp/|/dev/)[^\\s"'|;&]*\\.${SRC}\\b`, "g");
+const REDIRECT = new RegExp(`(>>?|\\btee\\s+(-a\\s+)?)\\s*["']?(?!/tmp/|/var/tmp/|/dev/)[^\\s"'|;&]*\\.${SRC}\\b`, "g");
 // [\\/]: tool paths use backslashes on native Windows
 export const UI_PATH = /\.(css|scss|sass|less|html|vue|svelte|astro|tsx|jsx)$|(^|[\\/])(gui|ui|views?|components?|pages?|widgets?|screens?)[\\/]/i;
 export const SKILL = /ui-ux-work[\\/]SKILL\.md$/;
@@ -29,11 +29,12 @@ const IMAGE = /\.(png|jpe?g|webp|gif)$/i;
 // rule 2 points at a skill file; the installer ships none, so without it the guard stays silent instead of blocking every UI edit
 export const skillInstalled = (dir: string = getAgentDir()) => fs.existsSync(path.join(dir, "skills", "ui-ux-work", "SKILL.md"));
 
-const TMPDIR = process.env.TMPDIR || os.tmpdir();
-// a `cd /tmp` (TMPDIR) before the edit: the work happens in scratch space, wherever the session started. Not "the command
+const TMP = [process.env.TMPDIR || os.tmpdir(), "/tmp", "/var/tmp"].map((d) => d.replace(/[\\/]+$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+const IN_TMP = new RegExp(`^(${TMP})([\\\\/]|$)`);
+// a `cd /tmp` (or /var/tmp, TMPDIR) before the edit: the work happens in scratch space, wherever the session started. Not "the command
 // mentions /tmp": `cp src/app.py /tmp/app.py.orig && sed -i s/a/b/ src/app.py` is the backup habit this rule exists for.
 // shortcut: a later `cd` back to the project is not followed, upgrade when an agent actually writes that
-const CD_TMP = new RegExp(`(^|[;&|]\\s*)cd\\s+["']?${TMPDIR.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(/|["'\\s;&]|$)`);
+const CD_TMP = new RegExp(`(^|[;&|]\\s*)cd\\s+["']?(${TMP})(/|["'\\s;&]|$)`);
 // heredoc bodies are data, not commands the agent is about to run
 const stripHeredocs = (cmd: string) => cmd.replace(/<<-?['"]?(\w+)['"]?[\s\S]*?\n\1\b/g, "<<heredoc");
 
@@ -41,11 +42,33 @@ const stripHeredocs = (cmd: string) => cmd.replace(/<<-?['"]?(\w+)['"]?[\s\S]*?\
 // look at the command with quotes emptied. When the command runs a string (sh -c, eval, xargs) the quotes are the program, keep them.
 // The redirect rule reads the quotes itself: a quoted target (> "a.py") is still a file.
 const runsString = /\b(ba|z|da)?sh\s+-\w*c\b|\beval\b|\bxargs\b/;
-const emptyQuotes = (s: string) => s.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, '""');
+// a quoted bare file name stays readable (sed -i "s/a/b/" "x.md")
+const emptyQuotes = (s: string) => s.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, (q) => (/^.[\w.\/~-]+\.\w+.$/.test(q) ? q.slice(1, -1) : '""'));
+
+const IS_SRC = new RegExp(`\\.${SRC}$`);
+const isSource = (file: string) => IS_SRC.test(file) && !IN_TMP.test(file);
+
+// sed -i / perl -pi is fine when every file it names is a doc, config or scratch file; a target we can't read ($f, xargs, no
+// extension) still counts as source
+const editsInPlace = (segment: string): boolean => {
+	const files = segment.trim().split(/\s+/).slice(1).filter((t) => !t.startsWith("-") && t !== '""' && !/^s([|\/#,]).*\1/.test(t));
+	return !files.length || files.some((t) => isSource(t) || !(IN_TMP.test(t) || /\.\w+$/.test(t)));
+};
+
+// p = "x.py"; open(p, "w") is the usual patch script. A variable with no literal value here (a function argument, a loop)
+// counts when the script names any source file.
+const pyWritesSource = (code: string): boolean =>
+	[...code.matchAll(PY_WRITE)].some(([, lit, v, pathLit, pathVar]) => {
+		const literal = lit ?? pathLit;
+		if (literal) return isSource(literal);
+		const values = [...code.matchAll(new RegExp(`\\b${v ?? pathVar}\\s*=\\s*(?:[\\w.]*Path\\(\\s*)?['"]([^'"]+)['"]`, "g"))];
+		const names = values.length ? values : [...code.matchAll(/['"]([^'"\s]+)['"]/g)];
+		return names.some(([, name]) => isSource(name));
+	});
 
 // exported for tests: does this bash command edit project source (as opposed to build/test/run)?
 export const blocksBashEdit = (cmd: string, cwd = ""): boolean => {
-	if (cwd.startsWith(TMPDIR)) return false; // scratch work, wherever the session started
+	if (IN_TMP.test(cwd)) return false; // scratch work, wherever the session started
 	// a variable the same command fills from mktemp (H=$(mktemp -d); ... > $H/x.py) is a temp path: read as /tmp
 	for (const [, v] of cmd.matchAll(/\b(\w+)=\$\(mktemp\b/g)) cmd = cmd.replace(new RegExp(`\\$\\{?${v}\\}?(?=/)`, "g"), "/tmp");
 	if (CD_TMP.test(cmd)) return false;
@@ -54,7 +77,8 @@ export const blocksBashEdit = (cmd: string, cwd = ""): boolean => {
 	const probe = runsPython ? cmd : stripHeredocs(cmd);
 	const runs = runsString.test(probe);
 	const bare = runs ? probe : emptyQuotes(probe);
-	return BASH_EDIT.some((r, i) => (i === 2 ? runsPython && r.test(probe) : r.test(bare)))
+	return IN_PLACE.some((r) => [...bare.matchAll(r)].some(([segment]) => runs || editsInPlace(segment)))
+		|| (runsPython && pyWritesSource(probe))
 		|| [...probe.matchAll(REDIRECT)].some((m) => runs || !quotedAt(probe, m.index!));
 };
 

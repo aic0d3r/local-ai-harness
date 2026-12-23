@@ -491,29 +491,31 @@ def share_payload(r, fp, engine, model_id, ctx):
             "commit": common.run_out("git", "-C", common.REPO, "rev-parse", "--short", "HEAD") or "?", **r}
 
 
-def share_summary(p):
+def share_summary(p, prev=None):
     """Labeled summary rows a person reads before posting; 'View exact post' shows the table and JSON."""
     w, d = _term_width(), f"{p['depth'] // 1024}K"
+    tps = lambda k: f"{p[k]} t/s{change(p[k], (prev or {}).get(k))}"
     abl = " (abliterated)" if p["weights"] == "abliterated" else ""
     return "\n".join((
         tui.summary_row("tune", f"{p['status']} · measured {p['when']}", w),
         tui.summary_row("system", f"{p['gpu']}, {p['memory']} · {p['engine']} · {p['model']}{abl}", w),
-        tui.summary_row("decode", f"{p['decode']} t/s code · {p['decode_prose']} prose · {p['decode_at_depth']} after {d}", w),
-        tui.summary_row("prefill", f"{p['prefill']} t/s at {d}", w),
+        tui.summary_row("decode", f"{tps('decode')} writing code · {tps('decode_prose')} writing prose · {tps('decode_at_depth')} writing code after {d} of context", w),
+        tui.summary_row("prefill", f"{tps('prefill')} reading ({d} prompt)", w),
+        *([tui.summary_row("change", f"(%) is since {prev['when']}", w)] if prev else []),
     ))
 
 
 def probe_summary(tuned, was=None):
     """Labeled summary rows for a quick probe result; was: the decode before it, when there is one."""
     w = _term_width()
-    parts = ["short code"] + ([_hw.mtp_label(tuned["mtp"])] if tuned.get("mtp") else []) + ([f"median of {tuned['samples']}"] if tuned.get("samples") else [])
-    dec = f"{tuned['decode_tps']} t/s ({', '.join(parts)})"
+    parts = ["near-empty context"] + ([_hw.mtp_label(tuned["mtp"])] if tuned.get("mtp") else []) + ([f"median of {tuned['samples']}"] if tuned.get("samples") else [])
+    dec = f"{tuned['decode_tps']} t/s writing code ({', '.join(parts)})"
     if was:
         dec = f"{was} → {dec}"
     return "\n".join((
         tui.summary_row("tune", f"{'partial' if tuned.get('shared') else 'complete'} · measured {tuned.get('when', 'now')}", w),
         tui.summary_row("decode", dec, w),
-        tui.summary_row("prefill", f"{tuned['prefill_tps']} t/s at {tuned.get('prefill_depth', 8192) // 1024}K", w),
+        tui.summary_row("prefill", f"{tuned['prefill_tps']} t/s reading ({tuned.get('prefill_depth', 8192) // 1024}K prompt)", w),
     ))
 
 
@@ -666,12 +668,17 @@ def share_measure(eng, mod):
         return print(f"  the run stopped ({e}); probing without it")
 
 
+def remember_share(r, label, mid):
+    """remember() for a share-v1 run. The saved copy names the engine and model; r itself goes into the public post unchanged."""
+    return remember(f"{SHARE_ID}|{mid}|{r['when']} {time.strftime('%H:%M')}", {**r, "engine": label, "model": mid})
+
+
 def share_post(eng, mod, m, notes=(), rows=()):
     """Print the community summary, parallel rows, any local probe notes, then the post prompt; a post is remembered per engine version."""
     r, label, mid, ctx = m
     fp = fingerprint()
     payload = share_payload(r, fp, label, mid, ctx)
-    print(share_summary(payload))
+    print(share_summary(payload, remember_share(r, label, mid)))
     for row in rows:
         print(row)
     if notes:
@@ -723,13 +730,10 @@ def cmd_share(a):
         notes.append("another client had requests running on the server during the run (an agent session?): the speeds are low and the row is marked partial. Stop it and re-run.")
     if r["prompt_tokens"] and r["prompt_tokens"] < r["depth"] // 2:
         notes.append(f"the server read only {r['prompt_tokens']} of ~{r['depth']} tokens: it cuts long prompts (Ollama: OLLAMA_CONTEXT_LENGTH=32768). Fix that and re-run before posting.")
-    f = os.path.join(common.AGENT, "harness-bench.json")
-    c = common.jget(f, {})
-    c[f"{SHARE_ID}|{mid}|{r['when']} {time.strftime('%H:%M')}"] = r
-    common.jput(f, c)
+    prev = remember_share(r, label, mid)
     fp = fingerprint()
     payload, table = share_payload(r, fp, label, mid, ctx), share_row(r, fp, label, mid, ctx)
-    print(share_summary(payload))
+    print(share_summary(payload, prev))
     if notes:
         print()
         print_notes(notes)
@@ -738,6 +742,74 @@ def cmd_share(a):
     if not ask_post(payload, table):
         print(f"\nnot posted; ./harness bench --share in a terminal posts it, or paste the row at {SHARE_URL}")
     offer_star()
+
+
+NOISY = 0.10  # runs further apart than this share of the median get a mark
+
+
+def remember(key, r):
+    """Save a result in harness-bench.json; -> the latest earlier one it can be compared with, or None."""
+    f = os.path.join(common.AGENT, "harness-bench.json")
+    c = common.jget(f, {})
+    # the engine's version is not part of the match: an upgrade is what people want to see. Results saved before weights were recorded still count
+    ident = lambda o: (*(o.get(k) for k in ("protocol", "model", "status", "depth")), str(o.get("engine")).split()[0])
+    prev = None
+    if not r.get("shared") and r.get("status") != "nonconforming":  # nonconforming: another machine, maybe not the same one as last time
+        prev = next((o for k, o in reversed(list(c.items())) if k != key and ident(o) == ident(r) and not o.get("shared")
+                     and o.get("weights", r.get("weights")) == r.get("weights")), None)
+    c[key] = r
+    common.jput(f, c)
+    return prev
+
+
+def change(now, was, noise=0):
+    """' (+4%)' against an earlier value, ' (same)' within the runs' own variation, '' without one."""
+    if not was:
+        return ""
+    pct = round(100 * now / was - 100)
+    return " (same)" if not pct or abs(now - was) <= noise else f" ({pct:+d}%)"
+
+
+def print_footer(r, prev, noisy):
+    if noisy:
+        print(f"  * runs differed by more than {NOISY:.0%}: close other apps and re-run for a steadier number")
+    if prev:
+        power = f", power {prev.get('power') or 'unknown'} then, {r['power'] or 'unknown'} now" if prev.get("power") != r["power"] else ""
+        print(f"  (%) = change since {prev['when']}{power}; same = within run-to-run variation")
+    print(f"  saved {os.path.join(common.AGENT, 'harness-bench.json')}; power profile: {r['power'] or 'unknown'} (watts are not read: note them yourself)")
+
+
+def print_bench(r, prev=None):
+    """One row per context depth, median of the runs."""
+    med, spread, old = r["median"], r["spread"], prev or {"median": {}, "spread": {}}
+    noisy = False
+
+    def cell(k):
+        nonlocal noisy
+        if k not in med:
+            return "-"
+        mark = spread[k] > NOISY * med[k]
+        noisy = noisy or mark
+        return f"{med[k]:.1f} t/s{change(med[k], old['median'].get(k), max(spread[k], old['spread'].get(k, 0)))}{' *' if mark else ''}"
+    row = lambda *c: print(f"  {c[0]:<8}" + "".join(f"{x:>22}" for x in c[1:]))
+    row("context", "reading (prefill)", "writing code", "writing prose")
+    row("~0", "-", cell("decode_code"), cell("decode_prose"))
+    for d in (int(k.split("_")[1]) for k in med if k.startswith("prefill_")):
+        row(f"{d // 1024}K" if d >= 1024 else str(d), cell(f"prefill_{d}"), cell(f"decode_code_at_{d}"), "-")
+    print_footer(r, prev, noisy)
+
+
+def print_streams(r, prev=None):
+    old, noisy = (prev or {}).get("streams", {}), False
+    for b, row in r["streams"].items():
+        was = old.get(str(b), {})  # JSON keys are strings
+        mark = row["spread"] > NOISY * row["median"]
+        noisy = noisy or mark
+        print(f"  {b} stream{'s' if b != 1 else ' '} {row['median']:6.1f} t/s total   ({row['per_stream']:5.1f}/stream)"
+              f"{change(row['median'], was.get('median'), max(row['spread'], was.get('spread', 0)))}{' *' if mark else ''}")
+    if line := parallel_line(r["engine"], {"streams": r["best"], "streams_tps": r["best_tps"]}):
+        print(line)
+    print_footer(r, prev, noisy)
 
 
 def cmd_bench(a):
@@ -766,26 +838,13 @@ def cmd_bench(a):
             desc = f"streams {','.join(map(str, counts))}"
         print(f"== streams-v1: {_hw.engine_title(p['engine'], p['model'])}, {a.runs} runs, {desc} (nothing else should be running) ==")
         r = bench_streams(p["engine"], p["model"], a.runs, counts)
-        for b, row in r["streams"].items():
-            lbl = f"{b} stream{'s' if b != 1 else ''}"
-            print(f"  {lbl:10s} {row['median']:6.1f} t/s total   ({row['per_stream']:5.1f}/stream, spread {row['spread']})")
-        if line := parallel_line(p["engine"], {"streams": r["best"], "streams_tps": r["best_tps"]}):
-            print(line)
-        f = os.path.join(common.AGENT, "harness-bench.json")
-        c = common.jget(f, {})
-        c[f"streams|{p['engine']}|{p['model']}|{r['when']}"] = r
-        common.jput(f, c)
-        return print(f"  saved {f}; power profile: {r['power'] or 'unknown'} (watts are not read: note them yourself)")
+        r["weights"] = weights_of(p["engine"], p["model"])
+        return print_streams(r, remember(f"streams|{p['engine']}|{p['model']}|{r['when']}", r))
     depths = tuple(int(x) for x in a.depths.split(","))
     print(f"== {common.BENCH_ID}: {_hw.engine_title(p['engine'], p['model'])}, {a.runs} runs, depths {list(depths)} (minutes; nothing else should be running) ==")
     r = bench(p["engine"], p["model"], a.runs, depths)
-    for k, v in r["median"].items():
-        print(f"  {k:22s} {v:8.1f} t/s   (spread {r['spread'][k]})")
-    f = os.path.join(common.AGENT, "harness-bench.json")
-    c = common.jget(f, {})
-    c[f"{p['engine']}|{p['model']}|{r['when']}"] = r
-    common.jput(f, c)
-    print(f"  saved {f}; power profile: {r['power'] or 'unknown'} (watts are not read: note them yourself)")
+    r["weights"] = weights_of(p["engine"], p["model"])
+    print_bench(r, remember(f"{p['engine']}|{p['model']}|{r['when']}", r))
 
 
 def monitor_cmd(eng, url=None, once=False):
