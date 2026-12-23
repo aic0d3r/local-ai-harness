@@ -641,6 +641,9 @@ reported 62 t/s code decode with MTP and ~2,260 t/s prefill on Strix Halo), and 
 `mistral-5-nano` (`ciruai/Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS`) and `mistral-5-nano-crown`
 (`ciruai/Mistral-5-Nano-95B-A7B-Ciru-CROWN`). Both need a 128 GB Strix Halo: `server/start-ciru.sh` starts them as their model cards do,
 with an elastic pool of 104 GB (MASTERCLASS) or 105 GB (CROWN) and 64 MiB request bodies (`CIRU_LOOM_MEM_BYTES`, `CIRU_LOOM_REQ_BYTES`).
+Both packages include the tiled F16 WMMA FlashAttention-2 vision encoder (6-8x faster, with 90 redundant row-scale dispatches removed)
+and an optional bundled `engine/hrx_loom-0.3.0+ciru.5` wheel (multi-turn prefix caching, tool-call streaming, `--prefix_cache_dir` NVMe cache)
+while staying compatible with stock `hrx-loom 0.3.0`.
 
 ## Stock weights: one download for gufo and Strata
 

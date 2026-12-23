@@ -497,7 +497,7 @@
           "engine": "ciru",
           "min_ram_gb": 110,
           "reported": true,
-          "why": "~70 t/s MTP-2 decode (69.8-81.0, 81.0 code, 53.1 AR; 116.5 C4 / 137.7-143.5 C8 agg) and 2,051 / 2,163 / 1,823 t/s prefill (4K / 8K / 128K), 1M ctx, lossless BF16 Pixtral vision on Ciru MASTERCLASS (53.7 GiB, hrx-loom 0.3.0, Strix Halo 128 GB; CROWN: ~55 t/s MTP-2, 98.17% HumanEval, WT2 KLD 0.00129; reported, not measured here)"
+          "why": "~70 t/s MTP-2 decode (69.8-81.0, 81.0 code, 53.1 AR; 124.2 C4 / 153.3 C8 agg) and 2,051 / 2,163 / 1,823 t/s prefill (4K / 8K / 128K), 1M ctx, lossless BF16 Pixtral vision (tiled F16 WMMA FA2) on Ciru MASTERCLASS (53.7 GiB, hrx-loom 0.3.0, Strix Halo 128 GB; CROWN: ~55 t/s MTP-2, 107.0 C4 / 146.0 C8 agg, 98.17% HumanEval, WT2 KLD 0.00129; reported, not measured here)"
         },
         {
           "engine": "gufo",
