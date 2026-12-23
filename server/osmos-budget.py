@@ -112,6 +112,26 @@ def slot_shared_override():
     return None
 
 
+def dense_quant_override():
+    """opt-in engine-wide on-the-fly GPU dense quantization (libosmos v0.36.0+): OSMOS_DENSE_QUANT=q8|q5k -> 'q8'|'q5k', 0|off|false|no|none -> False, else None."""
+    raw = os.environ.get("OSMOS_DENSE_QUANT", "").strip().lower()
+    if raw in ("q8", "q5k"):
+        return raw
+    if raw in ("0", "off", "false", "no", "none"):
+        return False
+    return None
+
+
+def calib_override():
+    """opt-in activation calibration GGUF imatrix path (libosmos v0.36.0+): OSMOS_CALIB=<path> -> path, 0|off|false|no|none -> False, else None."""
+    raw = os.environ.get("OSMOS_CALIB", "").strip()
+    if not raw:
+        return None
+    if raw.lower() in ("0", "off", "false", "no", "none"):
+        return False
+    return raw
+
+
 def room(cfg):
     """What a sizing can fill, measured the way fit_room bounds it: GPU memory free, or RAM available past the kept."""
     gpu = 0
@@ -147,6 +167,9 @@ def key(cfg_path, osmos_dir):
     ct = cpu_threads_override()
     if ct is not None:
         h.update(f"cput{ct}".encode())
+    dq = dense_quant_override()
+    if dq is not None:
+        h.update(f"dq{dq}".encode())
     for b in ("osmos-serve", "osmos-api"):
         try:
             st = os.stat(os.path.join(osmos_dir, "bin", b))
@@ -219,6 +242,17 @@ def pick(cfg_path, osmos_dir):
             run["slots"] = slots
         else:
             run.pop("slots", None)
+    dq = dense_quant_override()
+    if dq in ("q8", "q5k"):
+        run["dense_quant"] = dq
+    elif dq is False:
+        run.pop("dense_quant", None)
+        run.pop("calib", None)     # libosmos v0.36.0+: osmos-api refuses calib without dense_quant
+    cal = calib_override()
+    if isinstance(cal, str):
+        run["calib"] = cal
+    elif cal is False:
+        run.pop("calib", None)
     why = None
     # libosmos v0.34.0+: --int4 (full, not "dense") takes all routed experts as W4H32 or refuses, skipping auto-sizing
     if not (mode() == "auto" or cfg.get("budget_gib") or cfg.get("drafted_budget_gib") or run.get("int4") is True):  # else sizing asked for, or the user's budget
@@ -292,6 +326,8 @@ if __name__ == "__main__":
         old_dev = os.environ.pop("OSMOS_DEVICES", None)
         old_ct = os.environ.pop("OSMOS_CPU_THREADS", None)
         old_ss = os.environ.pop("OSMOS_SLOT_SHARED", None)
+        old_dq = os.environ.pop("OSMOS_DENSE_QUANT", None)
+        old_cal = os.environ.pop("OSMOS_CALIB", None)
         try:
             assert fill_default() == 14  # sidecar never asked: it may wake (~6 GiB over the 8 GiB desktop reserve)
             open(SIDECAR, "w").write("0")
@@ -357,6 +393,24 @@ if __name__ == "__main__":
             assert "slots" not in r_v35d
             for k_env in ("OSMOS_KV_Q4", "OSMOS_DEVICES", "OSMOS_CPU_THREADS", "OSMOS_SLOT_SHARED"):
                 os.environ.pop(k_env, None)
+            # libosmos v0.36.0+: OSMOS_DENSE_QUANT=q8|q5k|0, OSMOS_CALIB=<path>|0
+            json.dump({"model": "m", "fill_gib": 6, "parallel": 2}, open(c, "w"))
+            k_base = key(c, d)
+            os.environ["OSMOS_DENSE_QUANT"] = "q5k"
+            os.environ["OSMOS_CALIB"] = "/tmp/imatrix.gguf"
+            assert key(c, d) != k_base
+            r_v36 = json.load(open(pick(c, d)[0]))
+            assert r_v36.get("dense_quant") == "q5k" and r_v36.get("calib") == "/tmp/imatrix.gguf"
+            json.dump({"model": "m", "fill_gib": 6, "parallel": 2, "dense_quant": "q8", "calib": "/tmp/imatrix.gguf"}, open(c, "w"))
+            os.environ["OSMOS_DENSE_QUANT"] = "0"
+            os.environ.pop("OSMOS_CALIB", None)
+            r_v36b = json.load(open(pick(c, d)[0]))
+            assert "dense_quant" not in r_v36b and "calib" not in r_v36b
+            os.environ.pop("OSMOS_DENSE_QUANT", None)
+            os.environ["OSMOS_CALIB"] = "0"
+            r_v36c = json.load(open(pick(c, d)[0]))
+            assert r_v36c.get("dense_quant") == "q8" and "calib" not in r_v36c
+            os.environ.pop("OSMOS_CALIB", None)
         finally:
             if old_par is not None:
                 os.environ["OSMOS_PARALLEL"] = old_par
@@ -372,4 +426,8 @@ if __name__ == "__main__":
                 os.environ["OSMOS_CPU_THREADS"] = old_ct
             if old_ss is not None:
                 os.environ["OSMOS_SLOT_SHARED"] = old_ss
+            if old_dq is not None:
+                os.environ["OSMOS_DENSE_QUANT"] = old_dq
+            if old_cal is not None:
+                os.environ["OSMOS_CALIB"] = old_cal
         print("ok")

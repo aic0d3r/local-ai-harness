@@ -335,6 +335,13 @@ re-download; no CLI, pack, or layout changes) by keeping the 5 GDP state-boundar
 `151.1 t/s` drafted `S=8` via `j_gdp_qo`/`j_moe` decode joins), and hardens Mistral 5 tool-call parsing in `osmos-api`
 (leading-whitespace headers, space-trimmed tool names, preserving complete calls on `max_tokens` truncation with
 `finish_reason: "length"`, and `"call_id"` alias support in orphan/loop matching).
+Libosmos v0.36.0 promotes `--q8-dense` and `--q5k-dense` into engine-wide on-the-fly GPU dense quantization across all 8
+model families (`"dense_quant": "q8" | "q5k"`, zero extra download; static overlays stay backwards-compatible when
+installed alone) paired with an on-device GGUF v3 `imatrix` activation calibrator (`--calib <imatrix.gguf>` / `"calib"`,
+`make calibrate-dense`), toggled at launch via `OSMOS_DENSE_QUANT=q8|q5k|0` and `OSMOS_CALIB=<path>|0` in
+`server/osmos-budget.py` (with `calib` checked by `start-osmos.sh --check`). It also extends truncated parallel tool-call
+preservation, orphaned call repair, out-of-order multimodal image binding, and parser/alias hardening across all 8 chat
+dialects (0-ULP bit-exact, 0 spills, 0 leaked GPU bytes).
 
 For **Meta Muse-Glimmer-1.5-30B** (libosmos v0.33.0+, `muse-glimmer` architecture, `muse-glimmer-1.5` pack, Apache 2.0),
 libosmos pins Meta's official GGUFs directly by SHA-256 (`15.7 GB` INT4-QAT `Q4_K` trunk repacked in-place to tiled `FQ4`
