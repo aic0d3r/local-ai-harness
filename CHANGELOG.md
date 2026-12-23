@@ -3,22 +3,9 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
-## Unreleased
+## 2.26.0 - 2026-12-24
 
-### Added
-- `qwen4-ht5` on halogen 0.24.0+: a 5-bit Qwen4-35B-A3B, closer to the full model than `qwen4-q4` (~46 GB download). Not measured here.
-- DeepSeek-V4.1-Flash-1214 on Strata v0.2.41+, in three sizes: `deepseek-1214-strata`, `-iq1_m` and `-iq2_xxs` (64 GB RAM, 208-241 GB download). Not measured here.
-- `OSMOS_DENSE_QUANT=q8` or `q5k` shrinks osmos v0.36.0+'s dense weights as they load, with no extra download. `OSMOS_CALIB=<file>` adds a calibration file to it.
-
-### Changed
-- Bumped halogen's Qwen4 and Qwen3.8-27B default to `0.24.1`. Its optional block drafter for `qwen4-q4` is a new 0.3 GB file.
-- Bumped Maya to `1.2.37`, and CIRU's Qwen4 and Mistral 5 Nano packages to their 2026-12-23 versions; the Qwen4 ones accept images in tool results.
-- Bumped `duckduckgo-mcp-server` to `0.8.0`. An `mcp.json` that still has the shipped `0.7.0` pin moves with it.
-- `docs/ENGINES.md` covers osmos up to v0.36.2.
-
-## 2.26.0 - 2026-12-23
-
-A live todo list, subagent rows, `/btw` side questions, `/stop-agent`, and clearer bench output.
+A live todo list, `/btw` side questions, `/stop-agent`, a 5-bit Qwen4 on halogen, and DeepSeek-V4.1-Flash-1214 on Strata.
 
 ### Added
 - `todo` extension: the agent's plan is pinned above the editor and ticked off as it works. `/todos` hides or shows it, `TODO_DISABLED=1` turns it off. It adds about 135 tokens to a cold prompt, and nothing in headless runs or subagents.
@@ -26,10 +13,17 @@ A live todo list, subagent rows, `/btw` side questions, `/stop-agent`, and clear
 - A terminal notification when a run of 30 s or more finishes (`HARNESS_NOTIFY_SECS`), or when the agent has waited 10 s for your answer. `HARNESS_NOTIFY_SECS=0` turns both off. They do not show inside tmux.
 - `/stop-agent` ends one running subagent and keeps the others' results. The main agent gets the last message the stopped one had finished.
 - `/btw <question>` asks the session's model a side question without adding it to the conversation, also while the agent works. It reuses the cached prompt. On a local engine it answers after the run instead, and the next main turn may re-read its context.
+- `qwen4-ht5` on halogen 0.24.0+: a 5-bit Qwen4-35B-A3B, closer to the full model than `qwen4-q4` (~46 GB download). Not measured here.
+- DeepSeek-V4.1-Flash-1214 on Strata v0.2.41+, in three sizes: `deepseek-1214-strata`, `-iq1_m` and `-iq2_xxs` (64 GB RAM, 208-241 GB download). Not measured here.
+- `OSMOS_DENSE_QUANT=q8` or `q5k` shrinks osmos v0.36.0+'s dense weights as they load, with no extra download. `OSMOS_CALIB=<file>` adds a calibration file to it.
 
 ### Changed
 - `./harness bench` prints one row per context depth, marks a number only when its runs differed by more than 10%, and shows the change since the last comparable run. `bench --streams` and `bench --share` show the change too, and `tune` and `--share` say what each speed measures. The protocols and the public post are the same; `harness-bench.json` still holds every spread.
 - The shipped `APPEND_SYSTEM.md` tells the model to change source files with the edit tools, not bash. Before, it only found out when `work-guard` blocked a command.
+- Bumped halogen's Qwen4 and Qwen3.8-27B default to `0.24.1`. Its optional block drafter for `qwen4-q4` is a new 0.3 GB file.
+- Bumped Maya to `1.2.37`, and CIRU's Qwen4 and Mistral 5 Nano packages to their 2026-12-23 versions; the Qwen4 ones accept images in tool results.
+- Bumped `duckduckgo-mcp-server` to `0.8.0`. An `mcp.json` that still has the shipped `0.7.0` pin moves with it.
+- `docs/ENGINES.md` covers osmos up to v0.36.2.
 
 ### Fixed
 - `work-guard` missed python patch scripts that open the file through a variable (`p='x.py'; open(p,'w')`). It no longer blocks scratch files in `/var/tmp`, or `sed -i` and `perl -pi` on docs and config files.
