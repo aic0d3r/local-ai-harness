@@ -536,18 +536,23 @@ assert h.engine_title("halogen", "halogen-flint") == "halogen · Flint 40B A2.5B
 q4_cat = h.catalog()["qwen4-q4"]
 assert q4_cat["strata"] == ["qwen4-35b-a3b", "UD-Q4_K_XL"] and q4_cat["run"] == "run-qwen4-35b-a3b-ud-q4_k_xl.sh", q4_cat
 q4_hal = os.path.join(h.REPO, "server", "start-halogen.sh")
-assert 'HALOGEN_DRAFTER' in open(q4_hal).read() and 'HALOGEN_DF2_FILE' in open(q4_hal).read() and 'qwen4-35b-a3b-dflash2-mixed.hgn' in open(q4_hal).read()
-assert ":0.23.13@" in subprocess.run(["bash", q4_hal, "--print-image"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4")).stdout
+assert 'HALOGEN_DRAFTER' in open(q4_hal).read() and 'HALOGEN_DF2_FILE' in open(q4_hal).read() and 'qwen4-35b-a3b-dflash2-ht5-mixed.hgn' in open(q4_hal).read()
+assert ":0.24.0@" in subprocess.run(["bash", q4_hal, "--print-image"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4")).stdout
+assert ":0.24.0@" in subprocess.run(["bash", q4_hal, "--print-image"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-ht5")).stdout
 assert subprocess.run(["bash", q4_hal, "--print-ckpt"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4", HALOGEN_WEIGHTS="stock")).stdout.strip().endswith("/qwen4-35b-a3b-ht4.hgn")
 assert subprocess.run(["bash", q4_hal, "--print-ckpt"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4", HALOGEN_WEIGHTS="abliterated")).stdout.strip().endswith("/qwen4-35b-a3b-ht4-abliterated.hgn")
-assert ":0.24.0" in subprocess.run(["bash", q4_hal, "--print-image"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4", HALOGEN_IMAGE_TAG="0.24.0", HALOGEN_IMAGE_DIGEST="")).stdout
+assert subprocess.run(["bash", q4_hal, "--print-ckpt"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-ht5")).stdout.strip().endswith("/qwen4-35b-a3b-ht5.hgn")
+assert h.catalog_id("halogen-qwen4-35b-a3b-ht5") == "qwen4-ht5" and h.engine_title("halogen", "halogen-qwen4-35b-a3b-ht5") == "halogen · Qwen4-35B-A3B, ht5"
+assert ":0.25.0" in subprocess.run(["bash", q4_hal, "--print-image"], capture_output=True, text=True, env=dict(os.environ, HALOGEN_FAMILY="qwen4-q4", HALOGEN_IMAGE_TAG="0.25.0", HALOGEN_IMAGE_DIGEST="")).stdout
 _q4m = open(h.MODEL_FILE).read() if os.path.exists(h.MODEL_FILE) else None
 open(h.MODEL_FILE, "w").write("qwen4-q4\n")
-assert h.engine_have("halogen") == "0.23.13"
+assert h.engine_have("halogen") == "0.24.0"
 _real_h_http, _real_h_open = h.http, urllib.request.urlopen
 h.http = lambda url, *a, **k: __import__("io").BytesIO(b'{"token": "t"}')
-urllib.request.urlopen = lambda req, *a, **k: __import__("io").BytesIO(b'{"tags": ["0.23.13", "0.24.0"]}')
-assert h.engine_update("halogen").startswith("halogen v0.23.13 → v0.24.0"), h.engine_update("halogen")
+urllib.request.urlopen = lambda req, *a, **k: __import__("io").BytesIO(b'{"tags": ["0.24.0", "0.25.0"]}')
+assert h.engine_update("halogen").startswith("halogen v0.24.0 → v0.25.0"), h.engine_update("halogen")
+open(h.MODEL_FILE, "w").write("qwen4-ht5\n")
+assert h.engine_have("halogen") == "0.24.0" and h.engine_update("halogen").startswith("halogen v0.24.0 → v0.25.0")
 h.http, urllib.request.urlopen = _real_h_http, _real_h_open
 open(h.MODEL_FILE, "w").write("flint-q4\n")
 assert h.engine_update("halogen") == ""  # Flint runs its own preview image
@@ -2269,7 +2274,7 @@ FN, Q4 = ("HALOGEN_IMAGE_TAG", "HALOGEN_IMAGE_DIGEST"), ("HALOGEN_QWEN4_TAG", "H
 pin("start-halogen.sh", *zip((*FN, *Q4), ("DEFAULT_TAG", "DEFAULT_DIGEST", "QWEN4_DEFAULT_TAG", "QWEN4_DEFAULT_DIGEST")))
 pin("start-ciru.sh", ("CIRU_TAG", "DEFAULT_TAG"), ("CIRU_LOOM_VERSION", "DEFAULT_LOOM_VERSION"), ("CIRU_QWEN4_REV", "DEFAULT_QWEN4_REV"), ("CIRU_CROWN_REV", "DEFAULT_CROWN_REV"))
 pin("start-qwen36.sh", ("LLAMACPP_VULKAN_IMAGE", "VULKAN_IMAGE"), ("LLAMACPP_ROCM_IMAGE", "ROCM_IMAGE"))
-for eng, m, want in (("halogen", "flash-next", FN), ("halogen", "qwen4-q4", Q4), ("halogen", "qwen38-27b", Q4), ("halogen", "flint-q4", ()),
+for eng, m, want in (("halogen", "flash-next", FN), ("halogen", "qwen4-q4", Q4), ("halogen", "qwen4-ht5", Q4), ("halogen", "qwen38-27b", Q4), ("halogen", "flint-q4", ()),
                      ("ciru", "inkling2-mini", ("CIRU_TAG",)), ("ciru", "qwen4-q4", ("CIRU_LOOM_VERSION", "CIRU_QWEN4_REV")),
                      ("ciru", "qwen4-crown", ("CIRU_LOOM_VERSION", "CIRU_CROWN_REV")), ("ciru", "tess-4.5", ())):
     open(h.MODEL_FILE, "w").write(m + "\n")
@@ -3380,6 +3385,14 @@ try:
     q4h_env = dict(os.environ, HALOGEN_FAMILY="qwen4-q4", HALOGEN_QWEN4_DIR=q4h_dir, HALOGEN_WEIGHTS="stock", HALOGEN_KV_SLOTS="6", PATH=fake_gbin + ":" + os.environ["PATH"])
     q4h_out = subprocess.run(["bash", os.path.join(h.REPO, "server", "start-halogen.sh")], env=q4h_env, capture_output=True, text=True).stdout
     assert "HALOGEN_CHECKPOINT=/models/qwen4-35b-a3b-ht4.hgn" in q4h_out and "HALOGEN_CTX=262144" in q4h_out and "HALOGEN_KV_SLOTS=6" in q4h_out, q4h_out
+    q4ht5_dir = os.path.join(hw_tmp, "halq4ht5"); os.makedirs(q4ht5_dir, exist_ok=True)
+    open(os.path.join(q4ht5_dir, "qwen4-35b-a3b-ht5.hgn"), "wb").write(b"x")
+    q4ht5_env = dict(os.environ, HALOGEN_FAMILY="qwen4-ht5", HALOGEN_QWEN4_HT5_DIR=q4ht5_dir, HALOGEN_DRAFTER="mtp", HALOGEN_KV_SLOTS="6", PATH=fake_gbin + ":" + os.environ["PATH"])
+    q4ht5_out = subprocess.run(["bash", os.path.join(h.REPO, "server", "start-halogen.sh")], env=q4ht5_env, capture_output=True, text=True).stdout
+    assert "HALOGEN_CHECKPOINT=/models/qwen4-35b-a3b-ht5.hgn" in q4ht5_out and "HALOGEN_MODEL_ID=halogen-qwen4-35b-a3b-ht5" in q4ht5_out and "HALOGEN_DRAFTER=mtp" in q4ht5_out and "HALOGEN_KV_SLOTS=6" in q4ht5_out, q4ht5_out
+    os.environ["HALOGEN_QWEN4_HT5_DIR"] = q4ht5_dir
+    assert h.has_weights("halogen", "qwen4-ht5")
+    os.environ.pop("HALOGEN_QWEN4_HT5_DIR", None)
     # already up: its log is followed, as on Flash-Next; a second docker run would fail on the port
     up_bin = os.path.join(hw_tmp, "upbin"); os.makedirs(up_bin, exist_ok=True)
     open(os.path.join(up_bin, "docker"), "w").write('#!/bin/sh\ncase "$1" in ps) echo c1 ;; inspect) echo ghcr.io/peonist-ai/halogen-flash-server:x ;; *) echo "docker $*" ;; esac\n')

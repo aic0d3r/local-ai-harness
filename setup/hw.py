@@ -402,6 +402,8 @@ def has_weights(engine, model):
             return _all_shards(os.path.join(base, rel))
     if engine == "halogen" and model == "qwen4-q4":
         return os.path.isfile(os.path.join(os.environ.get("HALOGEN_QWEN4_DIR") or os.path.join(hroot, "halogen-qwen4-35b-a3b-ht4"), "qwen4-35b-a3b-ht4.hgn"))
+    if engine == "halogen" and model == "qwen4-ht5":
+        return os.path.isfile(os.path.join(os.environ.get("HALOGEN_QWEN4_HT5_DIR") or os.path.join(hroot, "halogen-qwen4-35b-a3b-ht5"), "qwen4-35b-a3b-ht5.hgn"))
     if engine == "halogen" and model == "qwen38-27b":
         return os.path.isfile(os.path.join(os.environ.get("HALOGEN_27B_DIR") or os.path.join(hroot, "halogen-qwen3.8-27b-ht4"), "qwen38-27b-ht4.hgn"))
     if engine == "halogen" and model == "inkling2-mini":

@@ -44,6 +44,7 @@ TARGETS: dict[str, dict] = {
         "sources": [
             {"id": "ghcr", "kind": "ghcr_semver", "repo": "peonist-ai/halogen-flash-server"},
             {"id": "hf:qwen4", "kind": "hf", "repo": "peonist-ai/halogen-qwen4-35b-a3b-ht4"},
+            {"id": "hf:qwen4-ht5", "kind": "hf", "repo": "peonist-ai/halogen-qwen4-35b-a3b-ht5"},
             {"id": "hf:qwen38-27b", "kind": "hf", "repo": "peonist-ai/halogen-qwen3.8-27b-ht4"},
             {"id": "hf:inkling", "kind": "hf", "repo": "peonist-ai/halogen-inkling-2-mini"},
             {"id": "hf:flint", "kind": "hf", "repo": "RecursiveSI/flint-v1.1-int4"},
