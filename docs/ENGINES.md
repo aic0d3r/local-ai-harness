@@ -342,6 +342,11 @@ installed alone) paired with an on-device GGUF v3 `imatrix` activation calibrato
 `server/osmos-budget.py` (with `calib` checked by `start-osmos.sh --check`). It also extends truncated parallel tool-call
 preservation, orphaned call repair, out-of-order multimodal image binding, and parser/alias hardening across all 8 chat
 dialects (0-ULP bit-exact, 0 spills, 0 leaked GPU bytes).
+Libosmos v0.36.1 is a Muse-Glimmer-1.5 numerical fidelity, vision OCR, and API reliability pass (0-ULP bit-exact; no
+breaking CLI or pack changes): fixes `FQ4` `W4A8` quantized `axsum` cancellation across HIP/CUDA (`27.9×` lower KLD vs
+`W4A16`, `0.000526` with `--kv-q8`, zero speed regression), adds native `4096`-token Muse vision defaults and PNG alpha
+compositing over white, forwards Muse's secondary `<|end_of_text|>` EOS to `osmos-serve`, and adds pack-configurable
+`osmos.json` `"reasoning_effort"` (defaulting `muse-glimmer-1.5` to `"high"` when callers omit it).
 
 For **Meta Muse-Glimmer-1.5-30B** (libosmos v0.33.0+, `muse-glimmer` architecture, `muse-glimmer-1.5` pack, Apache 2.0),
 libosmos pins Meta's official GGUFs directly by SHA-256 (`15.7 GB` INT4-QAT `Q4_K` trunk repacked in-place to tiled `FQ4`
