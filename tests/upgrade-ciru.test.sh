@@ -97,6 +97,17 @@ NEW_M5_REV="1111111111111111111111111111111111111111"
 OUT_M5=$(HARNESS_NO_HF_VERIFY=1 bash "$REPO/scripts/upgrade-ciru.sh" "$NEW_M5_REV" 2>&1); RC_M5=$?
 check "mistral-5-nano HF rev upgrade passes and pins CIRU_M5N_REV" '[ "$RC_M5" = 0 ] && grep -q "CIRU_M5N_REV=$NEW_M5_REV" "$PINS"'
 
+M5CDIR="$CIRU_MODELS/Mistral-5-Nano-95B-A7B-Ciru-CROWN"
+mkdir -p "$M5CDIR/parameter"
+echo '{}' > "$M5CDIR/model.json"
+for f in nemochonk-base.safetensors nemochonk-mx.safetensors nemochonk-crown-dense.safetensors nemochonk-blk40-g4.safetensors nemochonk-phead128k-g4.safetensors nemochonk-vision.safetensors; do
+  echo x > "$M5CDIR/parameter/$f"
+done
+echo "mistral-5-nano-crown" > "$PI_CODING_AGENT_DIR/harness-model"
+NEW_M5C_REV="2222222222222222222222222222222222222222"
+OUT_M5C=$(HARNESS_NO_HF_VERIFY=1 bash "$REPO/scripts/upgrade-ciru.sh" "$NEW_M5C_REV" 2>&1); RC_M5C=$?
+check "mistral-5-nano-crown HF rev upgrade passes and pins CIRU_M5N_CROWN_REV" '[ "$RC_M5C" = 0 ] && grep -q "CIRU_M5N_CROWN_REV=$NEW_M5C_REV" "$PINS"'
+
 echo "tess-4.5" > "$PI_CODING_AGENT_DIR/harness-model"
 OUT3=$(bash "$REPO/scripts/upgrade-ciru.sh" v1.8.0 2>&1); RC3=$?
 check "tess-4.5 is refused" '[ "$RC3" = 1 ] && echo "$OUT3" | grep -q "bundled runtime"'
