@@ -317,6 +317,43 @@ findings; no pack, model, or installer layout changes). It adds SRPT prefill sch
 checkpointing for coding agents and compacted chats (`--slot-shared` / `osmos.json` `"slots": {"shared": true}`,
 toggled via `OSMOS_SLOT_SHARED=1|0`), and stricter `osmos-api` config validation (rejecting `kv_q8` + `kv_q4` together;
 `OSMOS_KV_Q4=1` strips `kv_q8` in `server/osmos-budget.py`).
+Libosmos v0.35.3 is an NVIDIA Blackwell (`sm_120` / `sm_120a`, CUDA 13.0) performance pass with zero AMD Strix Halo HIP
+regressions (0-ULP bit-exact; no CLI, pack, or layout changes): double-buffered VRAM expert staging (`Ds4StageRing`) and
+P2P multi-GPU handoff for 768B DeepSeek-V4.1-Flash, dual-micro-batch multi-GPU pipeline overlap (`PipeDriver`) on Qwen4
+and Mistral 5, discrete-GPU-only Phase-2 partial-chunk prefill packing (unified APUs keep v0.35.2 short-turn TTFT),
+CUDA-graph decode capture across Qwen4, Muse-Glimmer-1.5, and Mistral 5, and a zero-spill / `ldmatrix.x4` / TMA `FQ4`
+prefill kernel pass.
+Libosmos v0.35.4 is an AMD Strix Halo (`gfx1151`) Muse-Glimmer-1.5 `W4A8` (`FQ4`) verify/prefill and engine-hardening
+pass (0-ULP bit-exact; no CLI, pack, or layout changes): lifts reported Muse-Glimmer-1.5 session decode to `114.1` greedy
+/ `95.3` sampled t/s (`174.4 t/s` S=8, `662 / 599 / 480 t/s` prefill at 4K / 32K / 128K), adds 16K-token read checkpoints
+for cancelled long reads on `reads_apart` families, restores Muse-Glimmer SWA rollback reach (2048–4096 tokens, 0 extra
+VRAM) with Slots preservation on deep rollbacks, and fixes non-uniform trunk + `FQ4` drafter buffers plus GGUF/tokenizer
+and HIP `Q3_K`/`IQ3` GEMM coverage.
+Libosmos v0.35.5 upgrades Mistral 5 / NemoChonk `--q8-dense` and `--q5k-dense` overlays automatically at load time (zero
+re-download; no CLI, pack, or layout changes) by keeping the 5 GDP state-boundary and MoE-latent projections in base
+`BF16` (`+0.26 GiB` on Nano `--q8-dense`, `+0.36 GiB` on Nano `--q5k-dense`; `−30%` mean / `−66%` max KL vs lossless;
+`151.1 t/s` drafted `S=8` via `j_gdp_qo`/`j_moe` decode joins), and hardens Mistral 5 tool-call parsing in `osmos-api`
+(leading-whitespace headers, space-trimmed tool names, preserving complete calls on `max_tokens` truncation with
+`finish_reason: "length"`, and `"call_id"` alias support in orphan/loop matching).
+Libosmos v0.36.0 promotes `--q8-dense` and `--q5k-dense` into engine-wide on-the-fly GPU dense quantization across all 8
+model families (`"dense_quant": "q8" | "q5k"`, zero extra download; static overlays stay backwards-compatible when
+installed alone) paired with an on-device GGUF v3 `imatrix` activation calibrator (`--calib <imatrix.gguf>` / `"calib"`,
+`make calibrate-dense`), toggled at launch via `OSMOS_DENSE_QUANT=q8|q5k|0` and `OSMOS_CALIB=<path>|0` in
+`server/osmos-budget.py` (with `calib` checked by `start-osmos.sh --check`). It also extends truncated parallel tool-call
+preservation, orphaned call repair, out-of-order multimodal image binding, and parser/alias hardening across all 8 chat
+dialects (0-ULP bit-exact, 0 spills, 0 leaked GPU bytes).
+Libosmos v0.36.1 is a Muse-Glimmer-1.5 numerical fidelity, vision OCR, and API reliability pass (0-ULP bit-exact; no
+breaking CLI or pack changes): fixes `FQ4` `W4A8` quantized `axsum` cancellation across HIP/CUDA (`27.9×` lower KLD vs
+`W4A16`, `0.000526` with `--kv-q8`, zero speed regression), adds native `4096`-token Muse vision defaults and PNG alpha
+compositing over white, forwards Muse's secondary `<|end_of_text|>` EOS to `osmos-serve`, and adds pack-configurable
+`osmos.json` `"reasoning_effort"` (defaulting `muse-glimmer-1.5` to `"high"` when callers omit it).
+Libosmos v0.36.2 is a cross-family correctness, vision, kernel, and OpenAI API compliance pass (0-ULP bit-exact; no
+breaking CLI or pack changes): aligns native vision-token defaults (`4096` Qwen4 & Muse, `3025` Mistral 5 Pixtral; set
+`"vision": {"tokens": 1024}` for the old cap), adds JPEG EXIF orientation transpose, wires secondary EOS for Qwen4
+(`<|endoftext|>`) and MiniCPM5 (`</s>`) plus `osmos.json` `"reasoning_effort"` on DeepSeek/Inkling, hardens Q4X MTP
+ring wraparound and quant/softmax launch guards, and brings `osmos-api` to spec-exact OpenAI streaming usage chunks
+(`choices: []`), `X-Request-Id`/SSE proxy headers, and fail-closed standard request fields (`reasoning.effort`,
+`prompt_cache_key`, `service_tier`).
 
 For **Meta Muse-Glimmer-1.5-30B** (libosmos v0.33.0+, `muse-glimmer` architecture, `muse-glimmer-1.5` pack, Apache 2.0),
 libosmos pins Meta's official GGUFs directly by SHA-256 (`15.7 GB` INT4-QAT `Q4_K` trunk repacked in-place to tiled `FQ4`

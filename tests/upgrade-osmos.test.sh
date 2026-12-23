@@ -115,6 +115,11 @@ echo "{\"model\": \"$P/m-00001-of-00003.gguf\", \"drafter\": \"inline\", \"visio
 check "missing vision.mmproj fails --check" '[ "$(bash "$REPO/server/start-osmos.sh" --check)" = "$P/mmproj.gguf" ]'
 touch "$P/mmproj.gguf"
 check "present vision.mmproj passes --check" 'bash "$REPO/server/start-osmos.sh" --check'
+# Dynamic dense quantization calibration file (libosmos v0.36.0+ --calib): missing calib fails --check, present passes
+echo "{\"model\": \"$P/m-00001-of-00003.gguf\", \"dense_quant\": \"q5k\", \"calib\": \"$P/imatrix.gguf\"}" > "$P/osmos.json"
+check "missing calib fails --check" '[ "$(bash "$REPO/server/start-osmos.sh" --check)" = "$P/imatrix.gguf" ]'
+touch "$P/imatrix.gguf"
+check "present calib passes --check" 'bash "$REPO/server/start-osmos.sh" --check'
 
 echo "== another server on the port is neither stopped nor taken for osmos"
 pkill -f "$OSMOS_DIR/bin/osmos-api"; for _ in $(seq 1 20); do curl -sf -m1 "localhost:$PORT/health" >/dev/null || break; sleep 0.25; done
