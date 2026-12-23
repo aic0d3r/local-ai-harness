@@ -346,7 +346,7 @@ def vision_switch(engine):
     tower (the abliterated pack has none), strix-llama.cpp's Qwen4 mmproj. Not gufo: it auto-discovers the mmproj beside the
     model and has no off flag (0.40 serve llm --help)."""
     m = engine_model(engine)
-    return engine == "halogen" and (m == DEFAULT_MODEL or m == "qwen4-q4" and weights_pref() != "abliterated") \
+    return engine == "halogen" and (m in (DEFAULT_MODEL, "qwen4-ht5") or m == "qwen4-q4" and weights_pref() != "abliterated") \
         or engine == "llamacpp" and m == "qwen4-q4"
 
 

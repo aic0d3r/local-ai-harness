@@ -3,6 +3,19 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## Unreleased
+
+### Added
+- `qwen4-ht5` on halogen 0.24.0+: a 5-bit Qwen4-35B-A3B, closer to the full model than `qwen4-q4` (~46 GB download). Not measured here.
+- DeepSeek-V4.1-Flash-1214 on Strata v0.2.41+, in three sizes: `deepseek-1214-strata`, `-iq1_m` and `-iq2_xxs` (64 GB RAM, 208-241 GB download). Not measured here.
+- `OSMOS_DENSE_QUANT=q8` or `q5k` shrinks osmos v0.36.0+'s dense weights as they load, with no extra download. `OSMOS_CALIB=<file>` adds a calibration file to it.
+
+### Changed
+- Bumped halogen's Qwen4 and Qwen3.8-27B default to `0.24.1`. Its optional block drafter for `qwen4-q4` is a new 0.3 GB file.
+- Bumped Maya to `1.2.37`, and CIRU's Qwen4 and Mistral 5 Nano packages to their 2026-12-23 versions; the Qwen4 ones accept images in tool results.
+- Bumped `duckduckgo-mcp-server` to `0.8.0`. An `mcp.json` that still has the shipped `0.7.0` pin moves with it.
+- `docs/ENGINES.md` covers osmos up to v0.36.2.
+
 ## 2.26.0 - 2026-12-23
 
 A live todo list, subagent rows, `/btw` side questions, `/stop-agent`, and clearer bench output.

@@ -128,6 +128,8 @@ assert h._hw.build_entry("llamacpp", "q4", 32768, {})["models"][0]["input"] == [
 assert h._hw.build_entry("gufo", "q4", 32768, {})["models"][0]["input"] == ["text", "image"]  # gufo has no off switch
 open(h.MODEL_FILE, "w").write("flash-next\n")
 assert h.common.vision_switch("halogen") and not h.common.vision_switch("llamacpp")
+open(h.MODEL_FILE, "w").write("qwen4-ht5\n")
+assert h.common.vision_switch("halogen") and not h.common.vision_switch("llamacpp")
 os.remove(h.common.VISION); h._hw.server_input = _si
 open(h.MODEL_FILE, "w").write(_saved_model) if _saved_model is not None else os.remove(h.MODEL_FILE)
 # halogen: setup.sh's provider stays; Flint's preview adds its entry first (no NPU tools on it), Flash-Next moves back to first

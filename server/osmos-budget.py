@@ -247,12 +247,13 @@ def pick(cfg_path, osmos_dir):
         run["dense_quant"] = dq
     elif dq is False:
         run.pop("dense_quant", None)
-        run.pop("calib", None)     # libosmos v0.36.0+: osmos-api refuses calib without dense_quant
     cal = calib_override()
     if isinstance(cal, str):
         run["calib"] = cal
     elif cal is False:
         run.pop("calib", None)
+    if (dq is False or cal) and not run.get("dense_quant") and run.pop("calib", None) and cal:  # osmos-api refuses calib without dense_quant
+        print("osmos: OSMOS_CALIB ignored, it needs OSMOS_DENSE_QUANT=q8 or q5k", file=sys.stderr)
     why = None
     # libosmos v0.34.0+: --int4 (full, not "dense") takes all routed experts as W4H32 or refuses, skipping auto-sizing
     if not (mode() == "auto" or cfg.get("budget_gib") or cfg.get("drafted_budget_gib") or run.get("int4") is True):  # else sizing asked for, or the user's budget
@@ -406,6 +407,9 @@ if __name__ == "__main__":
             os.environ.pop("OSMOS_CALIB", None)
             r_v36b = json.load(open(pick(c, d)[0]))
             assert "dense_quant" not in r_v36b and "calib" not in r_v36b
+            os.environ["OSMOS_CALIB"] = "/tmp/imatrix.gguf"  # a calibration file alone would stop osmos from starting
+            r_v36d = json.load(open(pick(c, d)[0]))
+            assert "dense_quant" not in r_v36d and "calib" not in r_v36d
             os.environ.pop("OSMOS_DENSE_QUANT", None)
             os.environ["OSMOS_CALIB"] = "0"
             r_v36c = json.load(open(pick(c, d)[0]))
