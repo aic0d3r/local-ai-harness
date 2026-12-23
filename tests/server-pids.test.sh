@@ -12,15 +12,15 @@ D="$T/my engines"  # a space: paths are read from argv, not split out of one com
 mkdir -p "$D/.venv/bin" "$D/serve" "$D/bin"
 ln -s "$(command -v python3)" "$D/.venv/bin/python"
 for f in serve/server.py maya.py loom-serve vllm llama-server; do echo 'import time; time.sleep(60)' > "$D/$f"; done
-cp "$(command -v sleep)" "$D/bin/osmos-api"; cp "$(command -v sleep)" "$D/bin/osmos-serve"
+cp "$(command -v bash)" "$D/bin/osmos-api"; cp "$(command -v bash)" "$D/bin/osmos-serve"  # not sleep: Ubuntu's is a multi-call coreutils that refuses another name
 PY="$D/.venv/bin/python"
 bg() { "$@" & PIDS+=($!); }
 bg "$PY" "$D/serve/server.py" --engine strata --port 1; strata=$!
 cd "$D" || exit 1
 bg "$PY" maya.py --config c.json; maya=$!
 bg "$PY" -u serve/server.py --engine maya; child=$!
-bg bin/osmos-api 60; api=$!
-bg "$D/bin/osmos-serve" 60; serve=$!
+bg bin/osmos-api -c 'sleep 60; :'; api=$!
+bg "$D/bin/osmos-serve" -c 'sleep 60; :'; serve=$!
 bg "$PY" loom-serve --listen=127.0.0.1:18753; loom=$!
 bg "$PY" vllm serve m --served-model-name ciru-inkling-2-mini; vllm=$!
 bg "$PY" llama-server -m x.gguf -a ling3.0-tiny; tiny=$!
