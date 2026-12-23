@@ -104,10 +104,15 @@ for pid in ("muse-glimmer", "glimmer-gsq-rco-iq3_s", "glimmer-gsq-rco-iq2_xs", "
     assert mgs["reasoning"] is True and mgs["samplingParams"] == {"temperature": 1.0, "top_p": 0.95, "top_k": 64}, mgs
     assert mgs["thinkingLevelMap"] == {"off": None, "minimal": None, "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": None}, mgs
     assert mgs["input"] == ["text", "image"], mgs
-# Newly wired models: gufo DeepSeek-1214 (deepseek41*), osmos MiniCPM5 & osmos35b, Kyojin MiMo, Strata Ling 3.2 Air, CIRU Mistral 5 Nano
+# Newly wired models: gufo & Strata DeepSeek-1214 (deepseek41*, deepseek-v4.1-flash-gsq-rco-*), osmos MiniCPM5 & osmos35b, Kyojin MiMo, Strata Ling 3.2 Air, CIRU Mistral 5 Nano
 for gid in ("deepseek41", "deepseek41-q2", "deepseek41-q4"):
     gd = entries.build_provider("http://x/v1", "gufo", gid, 262144, ["text", "image"])["models"][0]
     assert gd["reasoning"] is True and gd["samplingParams"] == {"temperature": 1.0, "top_p": 1.0} and gd["compat"] == {"thinkingFormat": "openai"}, gd
+for sid in ("deepseek-v4.1-flash-gsq-rco-iq1_s", "deepseek-v4.1-flash-gsq-rco-iq1_m", "deepseek-v4.1-flash-gsq-rco-iq2_xxs"):
+    sd = entries.build_provider("http://x/v1", "strata", sid, 131072, ["text", "image"])["models"][0]
+    assert sd["reasoning"] is True and sd["samplingParams"] == {"temperature": 1.0, "top_p": 1.0} and sd["compat"] == {"thinkingFormat": "openai"}, sd
+    assert sd["thinkingLevelMap"] == {"off": "none", "minimal": None, "low": "low", "medium": None, "high": "high", "xhigh": None, "max": "max"}, sd
+    assert sd["input"] == ["text", "image"], sd
 mc = entries.build_provider("http://x/v1", "osmos", "osmos-minicpm5", 524288, ["text"])["models"][0]
 assert mc["name"] == "minicpm5 (osmos)" and mc["reasoning"] is True and mc["samplingParams"] == {"temperature": 1.0, "top_p": 0.95}, mc
 o35 = entries.build_provider("http://x/v1", "osmos", "osmos-osmos35b", 1048576, ["text"])["models"][0]

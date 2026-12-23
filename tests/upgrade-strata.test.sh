@@ -177,6 +177,9 @@ docker stop c1 >/dev/null 2>&1; sleep 0.5
 STRATA_MODEL=muse-glimmer-1.5 start; check "muse-glimmer-1.5 is up" 'wait_up'
 check "muse-glimmer-1.5 forwards FAMILY=glimmer, MODEL=GSQ-RCO-IQ3_S and its own preset" 'grep -q -- "-e FAMILY=glimmer" "$S/last_run_args" && grep -q -- "-e MODEL=GSQ-RCO-IQ3_S" "$S/last_run_args" && grep -q -- "-e PRESET=harness-muse-glimmer-1.5" "$S/last_run_args"'
 docker stop c1 >/dev/null 2>&1; sleep 0.5
+STRATA_MODEL=deepseek-1214-strata start; check "deepseek-1214-strata is up" 'wait_up'
+check "deepseek-1214-strata forwards FAMILY=deepseek41, MODEL=GSQ-RCO-IQ1_S and its own preset" 'grep -q -- "-e FAMILY=deepseek41" "$S/last_run_args" && grep -q -- "-e MODEL=GSQ-RCO-IQ1_S" "$S/last_run_args" && grep -q -- "-e PRESET=harness-deepseek-1214-strata" "$S/last_run_args"'
+docker stop c1 >/dev/null 2>&1; sleep 0.5
 
 echo "== source rollback waits until the restored server answers before exiting"
 docker stop c1 >/dev/null 2>&1 || true
