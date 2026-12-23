@@ -438,7 +438,7 @@
           "model": "deepseek-1214-strata",
           "min_ram_gb": 64,
           "reported": true,
-          "why": "Strata 0.2.40+ (--family deepseek41, GSQ-RCO IQ1_S 96.71 GiB / IQ1_M 112.73 GiB / IQ2_XXS 129.27 GiB + 103.00 GiB IQ4_NL Engram + DSpark-3 + vision; 12-16 GB GPUs up to 256K ctx, 24+ GB & UMA up to 1M ctx; unified-memory tuned on Strix Halo, no Strix Halo speed published; reported)"
+          "why": "Strata 0.2.41+ (--family deepseek41, GSQ-RCO IQ1_S 96.71 GiB / IQ1_M 112.73 GiB / IQ2_XXS 129.27 GiB + 103.00 GiB IQ4_NL Engram + DSpark-3 + vision; 12-16 GB GPUs up to 256K ctx, 24+ GB & UMA up to 1M ctx + --parallel N multi-stream; unified-memory tuned on Strix Halo, no Strix Halo speed published; reported)"
         }
       ]
     },
@@ -1284,7 +1284,7 @@
       "min_ram_gb": 180
     },
     "deepseek-1214-strata": {
-      "label": "DeepSeek-V4.1-1214, IQ1_S (Strata 0.2.40+ --family deepseek41 GSQ-RCO-IQ1_S: 96.71 GiB 5-shard GGUF + 103.00 GiB IQ4_NL Engram + 7.92 GiB DSpark-3 + 0.48 GiB vision, 12+ GB GPU + 64+ GB RAM or 64+ GB UMA, 256K on 12-16 GB / 1M on 24+ GB & UMA)",
+      "label": "DeepSeek-V4.1-1214, IQ1_S (Strata 0.2.41+ --family deepseek41 GSQ-RCO-IQ1_S: 96.71 GiB 5-shard GGUF + 103.00 GiB IQ4_NL Engram + 7.92 GiB DSpark-3 + 0.48 GiB vision, 12+ GB GPU + 64+ GB RAM or 64+ GB UMA, 256K on 12-16 GB / 1M on 24+ GB & UMA)",
       "tags": {
         "strata": "vision, 1M"
       },
@@ -1298,7 +1298,7 @@
         "deepseek41",
         "GSQ-RCO-IQ1_S"
       ],
-      "strata_min": "0.2.40",
+      "strata_min": "0.2.41",
       "run": "run-deepseek-v4.1-flash-gsq-rco-iq1_s.sh",
       "ctx": 1048576,
       "ram_gb": 64,
@@ -1306,7 +1306,7 @@
       "min_ram_gb": 64
     },
     "deepseek-1214-strata-iq1_m": {
-      "label": "DeepSeek-V4.1-1214, IQ1_M (Strata 0.2.40+ --family deepseek41 GSQ-RCO-IQ1_M: 112.73 GiB 5-shard GGUF + 103.00 GiB IQ4_NL Engram + 7.92 GiB DSpark-3 + 0.48 GiB vision, 128K-1M ctx)",
+      "label": "DeepSeek-V4.1-1214, IQ1_M (Strata 0.2.41+ --family deepseek41 GSQ-RCO-IQ1_M: 112.73 GiB 5-shard GGUF + 103.00 GiB IQ4_NL Engram + 7.92 GiB DSpark-3 + 0.48 GiB vision, 128K-1M ctx)",
       "tags": {
         "strata": "1.75 bpw"
       },
@@ -1320,7 +1320,7 @@
         "deepseek41",
         "GSQ-RCO-IQ1_M"
       ],
-      "strata_min": "0.2.40",
+      "strata_min": "0.2.41",
       "run": "run-deepseek-v4.1-flash-gsq-rco-iq1_m.sh",
       "ctx": 1048576,
       "ram_gb": 64,
@@ -1328,7 +1328,7 @@
       "min_ram_gb": 64
     },
     "deepseek-1214-strata-iq2_xxs": {
-      "label": "DeepSeek-V4.1-1214, IQ2_XXS (Strata 0.2.40+ --family deepseek41 GSQ-RCO-IQ2_XXS: 129.27 GiB 5-shard GGUF + 103.00 GiB IQ4_NL Engram + 7.92 GiB DSpark-3 + 0.48 GiB vision, 128K-1M ctx)",
+      "label": "DeepSeek-V4.1-1214, IQ2_XXS (Strata 0.2.41+ --family deepseek41 GSQ-RCO-IQ2_XXS: 129.27 GiB 5-shard GGUF + 103.00 GiB IQ4_NL Engram + 7.92 GiB DSpark-3 + 0.48 GiB vision, 128K-1M ctx)",
       "tags": {
         "strata": "2.0 bpw"
       },
@@ -1342,7 +1342,7 @@
         "deepseek41",
         "GSQ-RCO-IQ2_XXS"
       ],
-      "strata_min": "0.2.40",
+      "strata_min": "0.2.41",
       "run": "run-deepseek-v4.1-flash-gsq-rco-iq2_xxs.sh",
       "ctx": 1048576,
       "ram_gb": 64,

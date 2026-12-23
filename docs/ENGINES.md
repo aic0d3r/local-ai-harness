@@ -25,7 +25,7 @@ llama.cpp).
 
 **Which engine for which model (Strix Halo).** Setup asks for the model first and takes the engine `./harness tune` measured fastest on this box, else the first usable engine of its route
 (`routes` in `config/profiles.json`, each with the numbers behind the order and whether they were measured here or only reported):
-Flash-Next: halogen (NPU + 110 GB RAM) > gufo > Strata > Maya > Kyojin (`Qwen3.8-Flash-Next-EXL3-Yamz`, 110 GB RAM, reported; osmos retired `qwen38-ud-iq3_xxs` in v0.34.3); Qwen4-35B-A3B: halogen (NPU) > CIRU (110 GB RAM) > gufo (Q4/Q8) > osmos (Q4/FP8/GSQ/osmos35b) > Strata (UD-Q4_K_XL and native Compact/Balanced/Ultra `.strata`) > strix-llama.cpp > Maya; Qwen3.6-35B-A3B: strix-llama.cpp > Strata; Qwen3.8-27B: gufo (DFlash2 draft) > strix-llama.cpp (DFlash2) > halogen (ht4, reported); DeepSeek-V4.1-Flash-1214: osmos > gufo (`deepseek41` streamed + DSpark) > Maya > Strata (`0.2.40+`, `GSQ-RCO-IQ1_S`/`IQ1_M`/`IQ2_XXS` + DSpark-3 + vision, reported); DeepSeek-V4.1-Flash (1017): Maya (osmos retired `osmos-evo` in v0.34.3);
+Flash-Next: halogen (NPU + 110 GB RAM) > gufo > Strata > Maya > Kyojin (`Qwen3.8-Flash-Next-EXL3-Yamz`, 110 GB RAM, reported; osmos retired `qwen38-ud-iq3_xxs` in v0.34.3); Qwen4-35B-A3B: halogen (NPU) > CIRU (110 GB RAM) > gufo (Q4/Q8) > osmos (Q4/FP8/GSQ/osmos35b) > Strata (UD-Q4_K_XL and native Compact/Balanced/Ultra `.strata`) > strix-llama.cpp > Maya; Qwen3.6-35B-A3B: strix-llama.cpp > Strata; Qwen3.8-27B: gufo (DFlash2 draft) > strix-llama.cpp (DFlash2) > halogen (ht4, reported); DeepSeek-V4.1-Flash-1214: osmos > gufo (`deepseek41` streamed + DSpark) > Maya > Strata (`0.2.41+`, `GSQ-RCO-IQ1_S`/`IQ1_M`/`IQ2_XXS` + DSpark-3 + vision, reported); DeepSeek-V4.1-Flash (1017): Maya (osmos retired `osmos-evo` in v0.34.3);
 Hy4-Flash: Strata (`SQ-64`/`SQ-96`/`SQ-128`) > Maya (osmos retired `hy4-flash` in v0.34.3; Kyojin's Hy4-flash path is source-only and not in its Docker image); GLM-5.3-Flash: Kyojin (110 GB RAM, reported) > Maya; GLM-5.3 (744B): Maya (192 GB+);
 Mistral 5 Nano: osmos (`nemochonk-nano`) > CIRU (`MASTERCLASS`/`CROWN`, `hrx-loom`) > gufo (`nemochonk-nano-95b-a7b-q4`, MTP) > Maya > Strata (`Ultra`/`Compact`); Mistral 5 Flash: osmos (64 GB+ RAM, `nemochonk-flash`, 422B streamed, 1M ctx, reported);
 Ling-3.2-air: Strata (`SQ-96`, 80.88 GiB) > Maya (`Maya-S/M/L`); MiMo-V2.6-Flash: Kyojin (`MiMo-V2.6-Flash-MOPD-EXL3-Yamz`, 110 GB RAM); MiniCPM5-15B-A2.5B: osmos (`minicpm5`, 512K ctx);
@@ -558,7 +558,7 @@ for you). The list is `config/profiles.json` (`catalog`):
 | `hy4-flash` | osmos | Hy4-Flash Q3_K + DFly2 drafter (`hy4-flash` pack), 1M context streaming from SSD, text only (`libosmos` rejects image inputs); measured here at 29.5 t/s decode, 506.9 t/s prefill at 2K; thinking levels `none`, `low`, `high`, `max`. Deprecated for new installs in libosmos v0.34.3+ (existing installs still run) | 157 GB pack (`start-osmos.sh --install`, osmos <=0.34.2), 110 GB+ RAM |
 | `hy4-flash-sq64` / `-sq96` / `-sq128` | Strata | Hy4-Flash native Strata builds (`0.2.25+`) with DFly2 and vision, 128K default context (`run-hy4-flash-sq-64/96/128.sh`); not measured here | 64 / 96 / 128 GB RAM + 8+ GB GPU, 131 / 158 / 182 GB download |
 | `muse-glimmer-1.5` / `-iq2_xs` / `-q4` | osmos, Strata (`0.2.38+`) | Meta Muse-Glimmer 1.5 30B (dense 30B, Apache 2.0, DFlash-2 + ViT-G/14 vision, 128K-1M ctx). osmos (`0.33.0+`): Meta INT4-Q4_K repacked to FQ4 W4A8 (`18 GB`). Strata (`0.2.38+`, `--family glimmer`, `strata-glimmer` `0.1.90`, updated in `0.2.39` to `0.1.91` and bundled in Docker images): ISTA-DASLab `GSQ-RCO-IQ3_S` (`12.52 GiB`, default), `GSQ-RCO-IQ2_XS` (`10.23 GiB`, 11-12 GB cards), and Unsloth `UD-Q4_K_XL` (`14.61 GiB`) plus `1.53 GiB` DFlash-2 and `1.91 GiB` Q8_0 vision (`run-glimmer-*.sh`); not measured here | 16 / 16 / 24 GB RAM, 16 / 14 / 18 GB download |
-| `deepseek-1214-strata` / `-iq1_m` / `-iq2_xxs` | Strata (`0.2.40+`) | DeepSeek-V4.1-Flash-1214 (`--family deepseek41`, `strata-dsv41` `0.1.91`, bundled in Docker images from `0.2.39+`; `0.2.40` fixes official 5-shard HF downloads and companion filenames): ISTA-DASLab `GSQ-RCO-IQ1_S` (`96.71 GiB`, default), `GSQ-RCO-IQ1_M` (`112.73 GiB`), and `GSQ-RCO-IQ2_XXS` (`129.27 GiB`) + `103.00 GiB` `IQ4_NL` Engram + `7.92 GiB` DSpark-3 + `0.48 GiB` Q8_0 vision (`run-deepseek-v4.1-flash-gsq-rco-*.sh`), 256K on 12-16 GB GPUs / 1M on 24+ GB & UMA; not measured here | 64 GB RAM + 12+ GB GPU (or 64+ GB UMA), 208 / 224 / 241 GB download |
+| `deepseek-1214-strata` / `-iq1_m` / `-iq2_xxs` | Strata (`0.2.41+`) | DeepSeek-V4.1-Flash-1214 (`--family deepseek41`, `strata-dsv41` `0.1.93`, bundled in Docker images from `0.2.39+`; `0.2.40` fixes official 5-shard HF downloads and companion filenames; `0.2.41` fixes `--prompt-cache-spread` CLI launch and adds `--parallel N` multi-stream): ISTA-DASLab `GSQ-RCO-IQ1_S` (`96.71 GiB`, default), `GSQ-RCO-IQ1_M` (`112.73 GiB`), and `GSQ-RCO-IQ2_XXS` (`129.27 GiB`) + `103.00 GiB` `IQ4_NL` Engram + `7.92 GiB` DSpark-3 + `0.48 GiB` Q8_0 vision (`run-deepseek-v4.1-flash-gsq-rco-*.sh`), 256K on 12-16 GB GPUs / 1M on 24+ GB & UMA; not measured here | 64 GB RAM + 12+ GB GPU (or 64+ GB UMA), 208 / 224 / 241 GB download |
 | `glm-5.3-flash` | Kyojin | GLM-5.3-Flash EXL3 (320B MoE, 18B active, `glm-5.3-exl3`) with MTP + DFlash2 drafting and vision, 131K-512K context; reported ~27.4-36.8 t/s decode, 633 t/s prefill at 8K (not measured here) | 100.1 GB weights + ~11 GB container, 128 GB Strix Halo |
 
 Strata installs the non-default rows through its own `setup.sh --family F --model SIZE` (`scripts/install-strata.sh`,
@@ -599,29 +599,38 @@ at it with `./setup.sh --strata <url>`; nothing else here is set up for macOS.
 > on gufo's docs page (0.31.0 lists `--speculative dflash2` and `--dflash-model` in `serve llm --help`).
 > The tests cover the wizard, the launchers' file handling and the recommendation table, not a model start.
 
-**DeepSeek-V4.1-Flash-1214 on gufo `0.43.0+` and Strata `0.2.40+`.** gufo `0.41.0` removed the older
+**DeepSeek-V4.1-Flash-1214 on gufo `0.43.0+` and Strata `0.2.41+`.** gufo `0.41.0` removed the older
 DeepSeek V4 Flash and added DeepSeek V4.1 Flash, and `0.43.0` moved it to the `1214` release: `deepseek-1214-gufo`
 (`deepseek41`, `UD-IQ2_XXS` 300.5 GB + DSpark 4.9 GB + vision 1.0 GB, streamed experts with a 92 GiB cache on 128 GB
 Strix Halo), `deepseek-1214-gufo-q2` (`deepseek41-q2`, `UD-Q2_K_XL` 334.8 GB for 192 GB Gorgon Halo or two Strix Halo
 hosts), and `deepseek-1214-gufo-q4` (`deepseek41-q4`, `UD-Q4_K_XL` 506.9 GB). `server/start-gufo-flashnext.sh --install`
 fetches and checks each build through `gufo model install`.
-Strata `0.2.39` brings DeepSeek-V4.1-Flash-1214 back with the new `strata-dsv41` (`0.1.91`) engine bundled into its
+Strata `0.2.39` brings DeepSeek-V4.1-Flash-1214 back with the new `strata-dsv41` engine bundled into its
 Docker images (`tools/docker/fetch-engines.py`) across NVIDIA (CUDA 12/13, DGX Spark), AMD (Linux HIP
-`halo`/`rx9070`/`rx7900`/`rx6000` and Windows HIP), Intel Arc (SYCL), and Apple Silicon (Metal), and `0.2.40` (Control
+`halo`/`rx9070`/`rx7900`/`rx6000` and Windows HIP), Intel Arc (SYCL), and Apple Silicon (Metal); `0.2.40` (Control
 `0.1.92`) fixes the official 5-shard public Hugging Face downloads (`ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF`),
 companion filenames (`DeepSeek-V4.1-Flash-1214-Engram-IQ4_NL.gguf` 103.00 GiB, `dspark-DeepSeek-V4.1-Flash-1214-MXFP4.gguf`
 7.92 GiB, `mmproj-DeepSeek-V4.1-Flash-1214-Q8_0.gguf` 0.48 GiB), automatic tokenizer extraction, and Mac/Intel setup
-routing. `deepseek-1214-strata` (`GSQ-RCO-IQ1_S`, 96.71 GiB, `run-deepseek-v4.1-flash-gsq-rco-iq1_s.sh`),
-`deepseek-1214-strata-iq1_m` (`GSQ-RCO-IQ1_M`, 112.73 GiB), and `deepseek-1214-strata-iq2_xxs` (`GSQ-RCO-IQ2_XXS`,
-129.27 GiB) are wired into Strata's catalog (`--family deepseek41`, `strata_min: 0.2.40`, DSpark-3 + SuffixDrafter on by
-default, Vision auto-routed to CPU on `<23.5 GiB` discrete GPUs and GPU on `>=23.5 GiB` / UMA, single-chat turbo up to
-256K ctx on 12-16 GB cards and parallel + 1M ctx on 24+ GB / UMA). `models.osmos-deepseek-1214` matches
-`deepseek-v4.1-flash-gsq-rco-*` with DeepSeek-1214 sampling (`temperature: 1.0`, `top_p: 1.0`). Reported `v0.2.39`
-speeds with DSpark-3 drafting: 118-221 t/s on RTX PRO 6000, 57-91 t/s on RTX 5090, 24-39 t/s on 12-16 GB RTX cards
-(3060 / 5060 Ti / 5070 Ti), 40-45 t/s on AMD R9700, and unified-memory tuned on Strix Halo (not measured here).
-Strata `0.2.39` also raises the `/v1` API request body limit from 12 MiB to 128 MiB (`STRATA_MAX_BODY_MIB`), adds
-automatic read-only HF cache reuse and TUI local-model deletion, and fixes a Linux AMD Qwen4 conversation-cache page
-fault (`#10938`) and integrated Radeon auto-cache cap (`#10935`).
+routing; and `0.2.41` (engine `0.1.93`) fixes terminal/Docker CLI launch (`#11110`, omitting unsupported
+`--prompt-cache-spread` on shape engines), wires `--parallel N` multi-stream serving (`#11128`), and lifts Intel Arc
+Pro B70 speeds (+31-42.8% prefill, +26.2-37.2% decode). `deepseek-1214-strata` (`GSQ-RCO-IQ1_S`, 96.71 GiB,
+`run-deepseek-v4.1-flash-gsq-rco-iq1_s.sh`), `deepseek-1214-strata-iq1_m` (`GSQ-RCO-IQ1_M`, 112.73 GiB), and
+`deepseek-1214-strata-iq2_xxs` (`GSQ-RCO-IQ2_XXS`, 129.27 GiB) are wired into Strata's catalog (`--family deepseek41`,
+`strata_min: 0.2.41`, DSpark-3 + SuffixDrafter on by default, Vision auto-routed to CPU on `<23.5 GiB` discrete GPUs
+and GPU on `>=23.5 GiB` / UMA, single-chat turbo up to 256K ctx on 12-16 GB cards and parallel + 1M ctx on 24+ GB /
+UMA). `models.osmos-deepseek-1214` matches `deepseek-v4.1-flash-gsq-rco-*` with DeepSeek-1214 sampling
+(`temperature: 1.0`, `top_p: 1.0`). Reported `v0.2.39` speeds with DSpark-3 drafting: 118-221 t/s on RTX PRO 6000,
+57-91 t/s on RTX 5090, 24-39 t/s on 12-16 GB RTX cards (3060 / 5060 Ti / 5070 Ti), 40-45 t/s on AMD R9700, and
+unified-memory tuned on Strix Halo (not measured here).
+Strata `0.2.39`-`0.2.41` also raise the `/v1` API request body limit from 12 MiB to 128 MiB (`STRATA_MAX_BODY_MIB`),
+add raw-prompt `POST /v1/completions` (`#11115`), advertise run-config `"max_tokens"` in `/v1/models` and `/props`
+(`#11113`), add automatic read-only HF cache reuse and TUI local-model deletion, ship `strata-q4-lite 0.1.93` everywhere
+(`#11057`, fixing Linux AMD conversation-cache page faults `#10938`, integrated Radeon auto-cache cap `#10935`, 6-16 GB
+prefill crashes, and Linux ROCm 10 packaging `#11089`), add opt-in Kujirachan CHiPS-Abliterated catalog builds for
+Muse-Glimmer 1.5 and NemoChonk (`CHiPS-Ultra` / `CHiPS-Compact`), boost NemoChonk Windows CPU-assisted decode up to +86%
+(`#11072`) with short-prompt crash (`#11047`) and standalone `--port` image (`#11017`) fixes, and improve Muse-Glimmer
+1.5 (aspect-ratio-preserving Vision `#11109`, concurrent-response mixing fix `#10851`/`#10917`, nullable tool params
+`#10918`, and 4x Volta / +55-67% 32K quantized-KV / 4x Intel Arc B70 speedups).
 
 **Meta Muse-Glimmer 1.5 30B on Strata `0.2.38+`.** Strata `0.2.38` adds the unified `strata-glimmer` (`0.1.90`, upgraded
 to `0.1.91` and pre-bundled in Docker images in `0.2.39+`) engine
