@@ -510,7 +510,7 @@
           "engine": "gufo",
           "min_ram_gb": 64,
           "reported": true,
-          "why": "gufo 0.44.0+ native nemochonk-nano-95b-a7b-q4 (Unsloth UD-Q4_K_XL ~54 GB + Q8_0 MTP + Pixtral vision 3.4 GB; reported ~62 t/s code decode with MTP and ~2,260 t/s prefill on Strix Halo, not measured here)"
+          "why": "gufo 0.44.0+ native nemochonk-nano-95b-a7b-q4 (Unsloth UD-Q4_K_XL ~54 GB + Q8_0 MTP + Pixtral vision 3.4 GB; 0.45.0 lifts reported Strix Halo speeds to ~78 t/s decode / 2,532 t/s prefill at 4K, 302 t/s at 8 users, and adds automatic SSD expert streaming on 64 GB hosts; not measured here)"
         },
         {
           "engine": "maya",

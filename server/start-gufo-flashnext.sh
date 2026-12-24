@@ -106,8 +106,8 @@ fi
 MDIR=$ENGINE_DIR; MODEL_REL=$GUFO_MODEL; NAME=qwen3.8-flash-next; SPEC=(--speculative mtp --mtp-model "/models/$MTP")
 fi
 # pinned like halogen (0.12.0 measured in docs/ENGINES.md); scripts/upgrade-gufo.sh stores a newer validated pin in harness-pins, not here
-DEFAULT_VERSION=0.44.0  # the tag the digest below was pulled as; ./harness update-check compares against it
-DEFAULT_DIGEST=sha256:c8700c98daa1d75c2b3a719f08ef2a56f827a84e43d633d6c8288b3e6d9ea7d1
+DEFAULT_VERSION=0.45.0  # the tag the digest below was pulled as; ./harness update-check compares against it
+DEFAULT_DIGEST=sha256:1a01863b63d4342e5c0f2ca0fc2be33e152421cee1f3f1ffc2b1a37603d25946
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../scripts/lib-pins.sh"
 GUFO_IMAGE_SET=${GUFO_IMAGE:+1}
 GUFO_IMAGE=${GUFO_IMAGE:-ghcr.io/gufo-org/toolboxes/gufo-runtime@$(pin_value GUFO_DIGEST "$DEFAULT_DIGEST")}

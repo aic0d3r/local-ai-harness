@@ -701,8 +701,11 @@ on RTX PRO 6000, and 326.5 / 367.8 t/s on RTX 5090 (not measured here). All othe
 `models.nemochonk` matches `nemochonk-ultra`, `nemochonk-compact`, `nemochonk-nano-95b-a7b-q4`, and CIRU's
 `Mistral-5-Nano-Ciru-*` ids with the model card's sampling (`temperature: 1.0`, `top_p: 1.0`, `min_p: 0.005`) and
 thinking levels (`none` / `low` / `high` / `max`). gufo `0.44.0+` wires `mistral-5-nano` to its native
-`nemochonk-nano-95b-a7b-q4` extension (Unsloth `UD-Q4_K_XL` ~54 GB + Q8_0 MTP sidecar + Pixtral `mmproj-BF16.gguf`,
-reported 62 t/s code decode with MTP and ~2,260 t/s prefill on Strix Halo), and CIRU `hrx-loom 0.3.0` wires
+`nemochonk-nano-95b-a7b-q4` extension (Unsloth `UD-Q4_K_XL` ~54 GB + Q8_0 MTP sidecar + Pixtral `mmproj-BF16.gguf`;
+`0.45.0` lifts reported Strix Halo speeds to 78.0 t/s decode / 2,532 t/s prefill at 4K and 302 t/s across 8 users, adds
+automatic SSD expert streaming on 64 GB hosts, speeds up Qwen4-35B-A3B, Flash-Next, and DeepSeek-V4.1-Flash, fixes tool
+calls whose values do not fit their schema type, and lets `gufo serve` auto-load a model ID's installed default drafter
+and vision projector), and CIRU `hrx-loom 0.3.0` wires
 `mistral-5-nano` (`ciruai/Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS`) and `mistral-5-nano-crown`
 (`ciruai/Mistral-5-Nano-95B-A7B-Ciru-CROWN`). Both need a 128 GB Strix Halo: `server/start-ciru.sh` starts them as their model cards do,
 with an elastic pool of 104 GB (MASTERCLASS) or 105 GB (CROWN) and 64 MiB request bodies (`CIRU_LOOM_MEM_BYTES`, `CIRU_LOOM_REQ_BYTES`).
