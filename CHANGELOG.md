@@ -3,6 +3,11 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
+## Unreleased
+
+### Fixed
+- The "Waiting for your answer" notification was easy to miss: Ghostty took it down after 3 seconds, and tmux never showed it. On a Linux desktop it now goes through `notify-send` and stays up until you answer.
+
 ## 2.26.0 - 2026-12-24
 
 A live todo list, `/btw` side questions, `/stop-agent`, a 5-bit Qwen4 on halogen, and DeepSeek-V4.1-Flash-1214 on Strata.
