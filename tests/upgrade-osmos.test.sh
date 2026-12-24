@@ -120,6 +120,11 @@ echo "{\"model\": \"$P/m-00001-of-00003.gguf\", \"dense_quant\": \"q5k\", \"cali
 check "missing calib fails --check" '[ "$(bash "$REPO/server/start-osmos.sh" --check)" = "$P/imatrix.gguf" ]'
 touch "$P/imatrix.gguf"
 check "present calib passes --check" 'bash "$REPO/server/start-osmos.sh" --check'
+# Runtime residual-direction adapter (libosmos v0.37.0+ --adapter): missing adapter fails --check, present passes
+echo "{\"model\": \"$P/m-00001-of-00003.gguf\", \"adapter\": \"$P/adapter.gguf\"}" > "$P/osmos.json"
+check "missing adapter fails --check" '[ "$(bash "$REPO/server/start-osmos.sh" --check)" = "$P/adapter.gguf" ]'
+touch "$P/adapter.gguf"
+check "present adapter passes --check" 'bash "$REPO/server/start-osmos.sh" --check'
 
 echo "== another server on the port is neither stopped nor taken for osmos"
 pkill -f "$OSMOS_DIR/bin/osmos-api"; for _ in $(seq 1 20); do curl -sf -m1 "localhost:$PORT/health" >/dev/null || break; sleep 0.25; done

@@ -262,8 +262,7 @@ across all Qwen4-35B-A3B packs via compact `logit_rows` sizing, and adds decode/
 and DeepSeek-1214 (including `ud-q2_k_xl-1214` and 502 GB `ds1214-lossless`). On v0.30.2+, `start-osmos.sh --install` enables the 4.25 GB `--q5k-dense` overlay (`-0.8 GiB` VRAM, +7-10% decode on 1214-s/ud and +18-23% on `ud-q2_k_xl-1214`) by
 default on `osmos-evo-1214-s`, `ud-iq1_m-1214`, and `ud-q2_k_xl-1214` (opt-in on `osmos-evo-1214`, where libosmos v0.30.2 reports slower
 greedy/agent decode with it) and passes `--npu` when `osmos-serve` links XRT. Toggle `q5k-dense` in `./harness config`
-or with `OSMOS_Q5K_DENSE=0|1`. None of the 1214 packs have an abliterated overlay, so `start-osmos.sh` keeps
-stock weights and sends `temperature 1.0`, `top_p 1.0` (matching `packs.json`).
+or with `OSMOS_Q5K_DENSE=0|1`. None of the 1214 packs have a static abliterated overlay (libosmos v0.37.0+ adds an opt-in 20.8 KB `--liberated` runtime adapter via `osmos_install.py --liberated` that composes cleanly with `--q5k-dense` and `--int4`), so `start-osmos.sh` defaults to stock weights and sends `temperature 1.0`, `top_p 1.0` (matching `packs.json`).
 
 For **Mistral 5** (`mistral5` architecture, inline MoE MTP drafter, Tekken v15 tokenizer, deterministic `min_p: 0.005`,
 native Pixtral 30L `--vision` projector), libosmos ships four SHA-256-pinned packs:
@@ -354,6 +353,16 @@ breaking CLI or pack changes): aligns native vision-token defaults (`4096` Qwen4
 ring wraparound and quant/softmax launch guards, and brings `osmos-api` to spec-exact OpenAI streaming usage chunks
 (`choices: []`), `X-Request-Id`/SSE proxy headers, and fail-closed standard request fields (`reasoning.effort`,
 `prompt_cache_key`, `service_tier`).
+Libosmos v0.37.0 adds an engine-wide runtime residual-direction adapter (`--adapter <gguf>`, `--adapter-strength <(0,2]>`,
+`--adapter-rank <1..8>`, `--adapter-layers <lo:hi>`) across all 8 model families (0-ULP deterministic, 0 spills, 0 leaked
+GPU bytes, ~1–3% decode overhead), a universal pure-Python LoRA-to-adapter converter (`tools/install/adapter_lora.py`),
+and an on-device GPU direction extractor (`tools/convert/extract_adapter.py` via `osmos_tap()`, zero external LoRA). It
+wires opt-in `--liberated` runtime adapters into `osmos_install.py` for all four DeepSeek-V4.1-Flash-1214 packs
+(`ds1214-liberated`, 20.8 KB, `s=1.2`, composing cleanly with `--q5k-dense` and `--int4`/`--int4-dense`) and
+`muse-glimmer-1.5` (`muse-glimmer-1.5-liberated`, 26.9 KB, `s=1.1`), toggled at launch via `OSMOS_ADAPTER=<path>|0`,
+`OSMOS_ADAPTER_STRENGTH=<(0,2]>|0`, `OSMOS_ADAPTER_RANK=<1..8>|0`, and `OSMOS_ADAPTER_LAYERS=<lo:hi>|0` in
+`server/osmos-budget.py` (with `adapter` checked by `start-osmos.sh --check` and orphan overrides ignored without an
+active `adapter`).
 
 For **Meta Muse-Glimmer-1.5-30B** (libosmos v0.33.0+, `muse-glimmer` architecture, `muse-glimmer-1.5` pack, Apache 2.0),
 libosmos pins Meta's official GGUFs directly by SHA-256 (`15.7 GB` INT4-QAT `Q4_K` trunk repacked in-place to tiled `FQ4`
@@ -362,7 +371,7 @@ ViT-G/14 `mmproj`), paired with hybrid 39× SWA-2048 `F16` + 13× Global NoPE pa
 Libosmos v0.34.1 repacks all 36 DFlash-2 drafter layers to `FQ4` (`W4A8`) as well and adds coalesced double-buffered `Q4_1`
 global attention, cutting 1M-context all-resident VRAM to `23.1 GiB` drafted (`19.9 GiB` plain) and lifting reported speed
 to `106.0 t/s` greedy / `90.4 t/s` sampled session decode (`167.1 t/s` S=8, `613 / 413 / 329 / 291 t/s` prefill at 4K / 128K
-/ 256K / 340K, `-5.4%` decode drop 4K→128K, `98.0%` GSM8K-100, `92.1%` HumanEval-164). Stock weights only;
+/ 256K / 340K, `-5.4%` decode drop 4K→128K, `98.0%` GSM8K-100, `92.1%` HumanEval-164). Stock weights by default (libosmos v0.37.0+ adds an opt-in 26.9 KB `--liberated` runtime adapter via `osmos_install.py muse-glimmer-1.5 --liberated`);
 `muse-glimmer-1.5` always reasons under its Harmony ATEM dialect (`low`, `medium`, `high`, `xhigh` — `none` is rejected), so
 `config/profiles.json` (`models.muse-glimmer`) maps those four levels (`off`/`max` null) and sends `temperature 1.0`,
 `top_p 0.95`, `top_k 64`.
