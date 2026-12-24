@@ -174,6 +174,9 @@ echo "== a different saved model gets its own launch preset"
 STRATA_MODEL=mistral-5-nano-compact start; check "another model is up" 'wait_up'
 check "the other model uses its own preset" 'grep -q -- "-e PRESET=harness-mistral-5-nano-compact" "$S/last_run_args"'
 docker stop c1 >/dev/null 2>&1; sleep 0.5
+STRATA_MODEL=mistral-5-nano-iq3_s start; check "mistral-5-nano-iq3_s is up" 'wait_up'
+check "mistral-5-nano-iq3_s forwards FAMILY=nemochonk, MODEL=GSQ-RCO-IQ3_S and its own preset" 'grep -q -- "-e FAMILY=nemochonk" "$S/last_run_args" && grep -q -- "-e MODEL=GSQ-RCO-IQ3_S" "$S/last_run_args" && grep -q -- "-e PRESET=harness-mistral-5-nano-iq3_s" "$S/last_run_args"'
+docker stop c1 >/dev/null 2>&1; sleep 0.5
 STRATA_MODEL=muse-glimmer-1.5 start; check "muse-glimmer-1.5 is up" 'wait_up'
 check "muse-glimmer-1.5 forwards FAMILY=glimmer, MODEL=GSQ-RCO-IQ3_S and its own preset" 'grep -q -- "-e FAMILY=glimmer" "$S/last_run_args" && grep -q -- "-e MODEL=GSQ-RCO-IQ3_S" "$S/last_run_args" && grep -q -- "-e PRESET=harness-muse-glimmer-1.5" "$S/last_run_args"'
 docker stop c1 >/dev/null 2>&1; sleep 0.5

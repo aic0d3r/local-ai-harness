@@ -1320,10 +1320,12 @@ models = asked[0][1]
 assert len(models) == 10 and not any("UD-Q" in r for r in models), models  # Flash-Next, Qwen4, Qwen3.6, Ornith, Inkling, DeepSeek-V4.1-1214, Hy4-Flash, Mistral 5 Nano, Muse-Glimmer-1.5-30B, Ling-3.2-air: one row each
 assert "~13-40 GB" in next(r for r in models if r.startswith("Qwen4")), models
 assert "~82 GB" in next(r for r in models if r.startswith("Ling-3.2-air")), models
-assert "~38-50 GB" in next(r for r in models if r.startswith("Mistral 5 Nano")), models
+assert "~29-50 GB" in next(r for r in models if r.startswith("Mistral 5 Nano")), models
 assert "~14-18 GB" in next(r for r in models if r.startswith("Muse-Glimmer-1.5-30B")), models
 assert "~208-241 GB" in next(r for r in models if r.startswith("DeepSeek-V4.1-1214")), models
 assert h.catalog_id("nemochonk-ultra") == "mistral-5-nano" and h.catalog_id("nemochonk-compact") == "mistral-5-nano-compact"
+for suf in ("iq3_s", "iq3_xxs", "iq2_s", "iq2_xs", "iq2_xxs"):
+    assert h.catalog_id(f"nemochonk-gsq-rco-{suf}") == f"mistral-5-nano-{suf}"
 assert h.catalog_id("glimmer-gsq-rco-iq3_s") == "muse-glimmer-1.5" and h.catalog_id("glimmer-gsq-rco-iq2_xs") == "muse-glimmer-1.5-iq2_xs"
 assert h.catalog_id("glimmer-ud-q4_k_xl") == "muse-glimmer-1.5-q4" and h.catalog_id("muse-glimmer") == "muse-glimmer-1.5"
 assert h.catalog_id("deepseek-v4.1-flash-gsq-rco-iq1_s") == "deepseek-1214-strata"
