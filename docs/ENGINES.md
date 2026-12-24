@@ -363,6 +363,16 @@ wires opt-in `--liberated` runtime adapters into `osmos_install.py` for all four
 `OSMOS_ADAPTER_STRENGTH=<(0,2]>|0`, `OSMOS_ADAPTER_RANK=<1..8>|0`, and `OSMOS_ADAPTER_LAYERS=<lo:hi>|0` in
 `server/osmos-budget.py` (with `adapter` checked by `start-osmos.sh --check` and orphan overrides ignored without an
 active `adapter`).
+Libosmos v0.37.1 is an engine-wide deterministic performance and multi-agent concurrency pass (0-ULP bit-exact with
+v0.37.0, 0 new spills, 0 leaked GPU bytes; no pack or breaking CLI changes): speeds up shared HIP matmul/quant kernels,
+Muse-Glimmer-1.5 (`FQ4` epilogue + WMMA-aligned `B >= 15` multi-lane draft floor, `+6.0%` S=4 / `+10.4%` S=16),
+NemoChonk-Nano-95B (fused `CReLU2` MoE/matvec, zero-spill GDP + 256-token MALL-resident prefill, tuned inline MTP), and
+Qwen4-35B-A3B (single-wave 0-barrier GDN recurrence, batched attention, fast 96K `Q4_0` shortlist `mtp_head` lifting
+`Qwen4-FP8` drafted decode `+6.9–13.2%` up to `356.2 t/s` at S=16). In `osmos-serve`/`osmos-api`, it adds burst `GEN`
+coalescing, single-pass prompt marks (`m5`/`q4x`), per-token SSE burst streaming, 3-state `stream_ngram` (`true` /
+`false` / omitted = auto-resident, with `--no-stream-ngram`; Qwen4 packs stay `"stream_ngram": true` by default), and
+opt-in cold-prompt controls (`"cache_prompt": false` / `--no-cache-prompt`), toggled via `OSMOS_STREAM_NGRAM=1|0|auto`
+and `OSMOS_CACHE_PROMPT=0|1` in `server/osmos-budget.py`.
 
 For **Meta Muse-Glimmer-1.5-30B** (libosmos v0.33.0+, `muse-glimmer` architecture, `muse-glimmer-1.5` pack, Apache 2.0),
 libosmos pins Meta's official GGUFs directly by SHA-256 (`15.7 GB` INT4-QAT `Q4_K` trunk repacked in-place to tiled `FQ4`

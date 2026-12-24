@@ -180,6 +180,28 @@ def adapter_layers_override():
     return None
 
 
+def stream_ngram_override():
+    """opt-in 3-state Qwen4 Engram placement override (libosmos v0.37.1+): OSMOS_STREAM_NGRAM=1 -> True (stream), 0 -> False (resident), auto -> 'auto', else None."""
+    raw = os.environ.get("OSMOS_STREAM_NGRAM", "").strip().lower()
+    if raw in ("1", "on", "true", "yes"):
+        return True
+    if raw in ("0", "off", "false", "no"):
+        return False
+    if raw == "auto":
+        return "auto"
+    return None
+
+
+def cache_prompt_override():
+    """opt-in prompt prefix cache override (libosmos v0.37.1+): OSMOS_CACHE_PROMPT=0 -> False (--no-cache-prompt), 1 -> True (default), else None."""
+    raw = os.environ.get("OSMOS_CACHE_PROMPT", "").strip().lower()
+    if raw in ("1", "on", "true", "yes"):
+        return True
+    if raw in ("0", "off", "false", "no"):
+        return False
+    return None
+
+
 def room(cfg):
     """What a sizing can fill, measured the way fit_room bounds it: GPU memory free, or RAM available past the kept."""
     gpu = 0
@@ -218,6 +240,9 @@ def key(cfg_path, osmos_dir):
     dq = dense_quant_override()
     if dq is not None:
         h.update(f"dq{dq}".encode())
+    sn = stream_ngram_override()
+    if sn is not None:
+        h.update(f"sn{sn}".encode())
     for b in ("osmos-serve", "osmos-api"):
         try:
             st = os.stat(os.path.join(osmos_dir, "bin", b))
@@ -326,6 +351,16 @@ def pick(cfg_path, osmos_dir):
         dropped = [k for k in ("adapter_strength", "adapter_rank", "adapter_layers") if run.pop(k, None) is not None]
         if dropped and (ad_s or ad_r or ad_l):  # osmos-api refuses adapter_* overrides without adapter
             print("osmos: OSMOS_ADAPTER_* ignored, they need OSMOS_ADAPTER or adapter in osmos.json", file=sys.stderr)
+    sn = stream_ngram_override()
+    if sn is True or sn is False:
+        run["stream_ngram"] = sn
+    elif sn == "auto":
+        run.pop("stream_ngram", None)
+    cp = cache_prompt_override()
+    if cp is False:
+        run["cache_prompt"] = False
+    elif cp is True:
+        run.pop("cache_prompt", None)
     why = None
     # libosmos v0.34.0+: --int4 (full, not "dense") takes all routed experts as W4H32 or refuses, skipping auto-sizing
     if not (mode() == "auto" or cfg.get("budget_gib") or cfg.get("drafted_budget_gib") or run.get("int4") is True):  # else sizing asked for, or the user's budget
@@ -405,6 +440,8 @@ if __name__ == "__main__":
         old_ads = os.environ.pop("OSMOS_ADAPTER_STRENGTH", None)
         old_adr = os.environ.pop("OSMOS_ADAPTER_RANK", None)
         old_adl = os.environ.pop("OSMOS_ADAPTER_LAYERS", None)
+        old_sn = os.environ.pop("OSMOS_STREAM_NGRAM", None)
+        old_cp = os.environ.pop("OSMOS_CACHE_PROMPT", None)
         try:
             assert fill_default() == 14  # sidecar never asked: it may wake (~6 GiB over the 8 GiB desktop reserve)
             open(SIDECAR, "w").write("0")
@@ -531,6 +568,23 @@ if __name__ == "__main__":
             assert r_v37e.get("adapter") == "/tmp/a.gguf" and all(k not in r_v37e for k in ("adapter_strength", "adapter_rank", "adapter_layers"))
             for k_env in ("OSMOS_ADAPTER", "OSMOS_ADAPTER_STRENGTH", "OSMOS_ADAPTER_RANK", "OSMOS_ADAPTER_LAYERS"):
                 os.environ.pop(k_env, None)
+            # libosmos v0.37.1+: OSMOS_STREAM_NGRAM=1|0|auto, OSMOS_CACHE_PROMPT=0|1
+            json.dump({"model": "m", "fill_gib": 6, "parallel": 2, "stream_ngram": True}, open(c, "w"))
+            k_sn = key(c, d)
+            os.environ["OSMOS_STREAM_NGRAM"] = "0"
+            os.environ["OSMOS_CACHE_PROMPT"] = "0"
+            assert key(c, d) != k_sn
+            r_v371 = json.load(open(pick(c, d)[0]))
+            assert r_v371.get("stream_ngram") is False and r_v371.get("cache_prompt") is False
+            os.environ["OSMOS_STREAM_NGRAM"] = "auto"
+            os.environ["OSMOS_CACHE_PROMPT"] = "1"
+            r_v371b = json.load(open(pick(c, d)[0]))
+            assert "stream_ngram" not in r_v371b and "cache_prompt" not in r_v371b
+            os.environ["OSMOS_STREAM_NGRAM"] = "1"
+            r_v371c = json.load(open(pick(c, d)[0]))
+            assert r_v371c.get("stream_ngram") is True
+            for k_env in ("OSMOS_STREAM_NGRAM", "OSMOS_CACHE_PROMPT"):
+                os.environ.pop(k_env, None)
         finally:
             if old_par is not None:
                 os.environ["OSMOS_PARALLEL"] = old_par
@@ -558,4 +612,8 @@ if __name__ == "__main__":
                 os.environ["OSMOS_ADAPTER_RANK"] = old_adr
             if old_adl is not None:
                 os.environ["OSMOS_ADAPTER_LAYERS"] = old_adl
+            if old_sn is not None:
+                os.environ["OSMOS_STREAM_NGRAM"] = old_sn
+            if old_cp is not None:
+                os.environ["OSMOS_CACHE_PROMPT"] = old_cp
         print("ok")
