@@ -16,6 +16,7 @@ export interface FooterState {
 	cacheHitPercent?: number;
 	tps?: number;
 	pfTps?: number;
+	ttft?: number; // cloud models: seconds to the first token, shown where local models have prefill
 	halogenKv?: number;
 	halogenRun?: number;
 	halogenWait?: number;
@@ -158,14 +159,13 @@ export const buildPills = (state: FooterState, width: number): { primary: string
 		primary.push(pill(`${FG_MUTED}cache ${valColor}${pct}%`));
 	}
 
-	// Speed pill: decode + prefill (drops prefill below 90 cols in compact mode).
-	const showPf = state.pfTps && (state.full || width >= 90);
-	if (state.tps != null && state.tps > 0) {
-		const pf = showPf ? `${FG_DIM} · ${FG_MUTED}pf ${FG_PRIMARY}${fmtK(state.pfTps!)}/s` : "";
-		primary.push(pill(`${FG_PRIMARY}${fmtK(state.tps)} ${FG_MUTED}t/s${pf}`));
-	} else if (showPf) {
-		primary.push(pill(`${FG_MUTED}pf ${FG_PRIMARY}${fmtK(state.pfTps!)}/s`));
-	}
+	// Speed pill: decode + prefill, or time to first token on cloud (the second part drops below 90 cols in compact mode).
+	const second = !(state.full || width >= 90) ? ""
+		: state.pfTps ? `${FG_MUTED}pf ${FG_PRIMARY}${fmtK(state.pfTps)}/s`
+		: state.ttft ? `${FG_MUTED}first ${FG_PRIMARY}${state.ttft.toFixed(1)}s`
+		: "";
+	const decode = state.tps != null && state.tps > 0 ? `${FG_PRIMARY}${fmtK(state.tps)} ${FG_MUTED}t/s` : "";
+	if (decode || second) primary.push(pill([decode, second].filter(Boolean).join(`${FG_DIM} · `)));
 
 	// Task timer pill: amber while running, muted-to-primary once settled.
 	const extTimer = state.statuses.get("turn-timer");

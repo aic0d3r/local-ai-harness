@@ -12,7 +12,7 @@ fs.writeFileSync(path.join(AGENT, "harness-sidecar"), "1\n");
 process.on("exit", () => fs.rmSync(AGENT, { recursive: true, force: true }));
 mock.module("@earendil-works/pi-coding-agent", () => ({ getAgentDir: () => AGENT }));
 mock.module("@earendil-works/pi-tui", () => ({ truncateToWidth: (s: string) => s, visibleWidth: (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "").length }));
-const { default: harnessStatus, footerLabel, updateHint, lengthHint, isLocalModel, sumBranchUsage } = await import("../extensions/harness-status/index.ts");
+const { default: harnessStatus, footerLabel, updateHint, lengthHint, isLocalModel, cloudTps, sumBranchUsage } = await import("../extensions/harness-status/index.ts");
 const { fmtK, renderCustomFooter, renderGradientRule, stripAnsi } = await import("../extensions/harness-status/footer.ts");
 
 test("background checks: no update check without a UI, and one that outlives its session does not crash pi", async () => {
@@ -166,6 +166,68 @@ test("sumBranchUsage: deduplicates antigravity ACP running estimates and keeps n
 	expect(norm.input).toBe(2000);
 	expect(norm.output).toBe(500);
 	expect(Math.round(norm.cacheHitPercent!)).toBe(82);
+});
+
+test("speed pill: small prompts keep the last prefill rate, a model switch clears it, cloud shows decode and first-token time", async () => {
+	const on: Record<string, any[]> = {};
+	let footer: any, now = Date.now();
+	const realNow = Date.now;
+	Date.now = () => now;
+	const ctx: any = { hasUI: false, model: { provider: "ciru", id: "pf-test" }, sessionManager: {}, ui: {
+		setStatus() {}, notify() {}, theme: { fg: (_c: string, t: string) => t },
+		setFooter: (f: any) => (footer = f({ requestRender() {} }, {}, {})),
+	} };
+	harnessStatus({ on: (e: string, h: any) => (on[e] ??= []).push(h), registerCommand() {}, exec: async () => ({ code: 0 }) } as any);
+	const emit = async (e: string, arg: any = {}) => { for (const h of on[e] ?? []) await h(arg, ctx); };
+	const reply = async (input: number) => {
+		await emit("turn_start");
+		now += 1000;
+		for (let i = 0; i < 3; i++) await emit("message_update", { assistantMessageEvent: { type: "text_delta" } });
+		now += 1000;
+		await emit("message_end", { message: { role: "assistant", provider: "ciru", model: "pf-test", stopReason: "stop", usage: { input, output: 100 } } });
+	};
+	const pills = () => stripAnsi(footer.render(120)[2]);
+	try {
+		await emit("session_start");
+		ctx.hasUI = true; // only the footer: no update check
+		await emit("session_start");
+		await reply(1400);
+		expect(pills()).toContain("100 t/s · pf 1.4k/s");
+		await reply(40);
+		expect(pills()).toContain("100 t/s · pf 1.4k/s");
+		ctx.model = { provider: "anthropic", id: "cloud" };
+		await emit("model_select", { model: ctx.model });
+		expect(pills()).not.toContain("/s");
+
+		const cloud = async (api: string, types: string[], output: number, reasoning: number) => {
+			const message = { role: "assistant", provider: "anthropic", api, stopReason: "stop", usage: { input: 9, output, reasoning } };
+			await emit("turn_start");
+			for (const type of types) { now += 500; await emit("message_update", { message, assistantMessageEvent: { type } }); }
+			await emit("message_end", { message });
+		};
+		await cloud("agy-bridge", ["text_delta", "text_delta", "text_delta", "text_delta"], 300, 0);
+		expect(pills()).not.toContain("t/s");
+		// 5 s of hidden thinking is neither counted nor timed: 300 visible tokens in 1.5 s
+		await cloud("anthropic-messages", ["thinking_delta", ...Array(10).fill("thinking_delta"), "text_start", "text_delta", "text_delta", "toolcall_delta"], 1300, 1000);
+		expect(pills()).toContain("200 t/s · first 0.5s");
+		await cloud("anthropic-messages", ["text_start", "text_delta"], 4, 0); // too short: rate kept, wait updated
+		expect(pills()).toContain("200 t/s · first 1.0s");
+		await cloud("anthropic-messages", ["text_delta", "text_delta", "thinking_delta", "text_delta", "text_delta"], 900, 100);
+		expect(pills()).toContain("200 t/s");
+	} finally {
+		await emit("session_shutdown");
+		footer?.dispose();
+		Date.now = realNow;
+	}
+});
+
+test("cloudTps: skips short and bursty replies, counts z.ai's misreported reasoning tokens", () => {
+	expect(cloudTps("anthropic", { output: 746, reasoning: 57 }, 3873, 100)).toBeCloseTo(177.9, 1);
+	expect(cloudTps("anthropic", { output: 4 }, 5, 0)).toBeUndefined();
+	expect(cloudTps("deepseek", { output: 300 }, 750, 20)).toBe(400); // a fast model's whole answer
+	expect(cloudTps("deepseek", { output: 300 }, 300, 20)).toBeUndefined();
+	expect(cloudTps("openrouter", { output: 1000, reasoning: 0 }, 4913, 4723)).toBeUndefined();
+	expect(cloudTps("zai", { output: 835, reasoning: 834 }, 11_300, 96)).toBeCloseTo(73.9, 1);
 });
 
 test("isLocalModel: true for local engines and loopback baseUrls, false for cloud providers", () => {

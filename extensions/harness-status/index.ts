@@ -1,7 +1,8 @@
 // harness-status: /usage runs scripts/usage-stats.py inside pi; a footer status shows halogen load.
 //   /usage [--all] [--top N]     (HARNESS_REPO overrides the repo path)
 // Footer: "halogen kv 14% · 1 run · 0 wait · 62 t/s" polled from :8731/metrics every 5s; hidden when unreachable.
-// Any other provider: "speed pf 1.2k/s · 41 t/s" timed client-side per reply (the monitor dashboard reads /metrics
+// Cloud models: "150 t/s · first 0.7s", visible-output decode and time to first token, not logged.
+// Any other local engine: "speed pf 1.2k/s · 41 t/s" timed client-side per reply (the monitor dashboard reads /metrics
 // where the engine has one), each reply appended to <agent dir>/harness-speed.jsonl for `./harness monitor`.
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -21,6 +22,15 @@ export { isLocalModel };
 
 // background work can outlive its session (/new, print mode exiting): touching the stale ctx then throws, which crashes pi
 const background = (p: Promise<unknown>) => void p.catch(() => {});
+
+// APIs that stream tokens as they are made; antigravity's bridge (agy-bridge) delivers batches, so it gets no speeds.
+const CLOUD_TIMED = new Set(["anthropic-messages", "openai-completions"]);
+/** Decode rate of a cloud reply's visible output (hidden thinking left out), undefined when it is too short or too bursty to time. */
+export const cloudTps = (provider: string, u: { output?: number; reasoning?: number }, ms: number, gapMs: number): number | undefined => {
+	// z.ai reports tool-call tokens as reasoning, and streams its thinking: count and time everything
+	const tokens = (u.output ?? 0) - (provider === "zai" ? 0 : u.reasoning ?? 0);
+	return tokens >= 64 && ms >= 500 && gapMs <= ms / 2 ? tokens / (ms / 1000) : undefined;
+};
 
 // Sum branch usage while deduplicating antigravity ACP's intermediate running estimates (cacheRead === 0) within a turn,
 // which are superseded by the turn-end exact usage (cacheRead > 0) and otherwise inflate input/output and drag cache% down.
@@ -83,6 +93,7 @@ export default function harnessStatus(pi: ExtensionAPI) {
 	let lastTurn: string | undefined;
 	let liveTps: number | undefined;
 	let livePfTps: number | undefined;
+	let liveTtft: number | undefined;
 	let halogenKv: number | undefined;
 	let halogenRun: number | undefined;
 	let halogenWait: number | undefined;
@@ -138,7 +149,7 @@ export default function harnessStatus(pi: ExtensionAPI) {
 	// footer + polling only while a halogen model is selected; other providers get nothing
 	const stop = (ctx: any) => {
 		clearInterval(timer); timer = undefined;
-		prev = rate = liveTps = livePfTps = halogenKv = halogenRun = halogenWait = undefined;
+		prev = rate = liveTps = livePfTps = liveTtft = halogenKv = halogenRun = halogenWait = undefined;
 		ctx.ui.setStatus("halogen", undefined); ctx.ui.setStatus("speed", undefined);
 	};
 	// pi's footer shows the served id (osmos: osmos-osmos-evo); the engine's profiles.json model_label reads better (footerLabel)
@@ -181,6 +192,7 @@ export default function harnessStatus(pi: ExtensionAPI) {
 	// client-side speed: prefill = uncached prompt tokens / time to first stream event; decode = output / the rest.
 	// Time to first event includes queueing and network, so prefill reads a little low.
 	let t0 = 0, t1 = 0, deltas = 0;
+	let out0 = 0, outLast = 0, gap = 0; // cloud: first and latest visible output, longest pause between two
 	const speedLog = path.join(getAgentDir(), "harness-speed.jsonl");
 	const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)));
 	// size and wait beside the rate: short agent-turn prefills read far below ./harness tune's 8K figure (osmos: a 562-token prompt still streams 12 GB of experts)
@@ -206,22 +218,36 @@ export default function harnessStatus(pi: ExtensionAPI) {
 	};
 	// pi skips before_provider_request for built-in cloud providers (anthropic): turn_start starts the clock for every model,
 	// before_provider_request narrows it where it fires; a stale t0 from a side request once logged a 77 s "prefill"
-	const start = async () => { t0 = Date.now(); t1 = 0; deltas = 0; };
+	const start = async () => { t0 = Date.now(); t1 = deltas = out0 = outLast = gap = 0; };
 	pi.on("turn_start", start);
 	pi.on("before_provider_request", start);
 	// only real tokens: osmos sends an empty role chunk at 0.01s, long before prefill ends
 	pi.on("message_update", async (e: any) => {
-		if (!t0 || !String(e.assistantMessageEvent?.type).endsWith("_delta")) return;
-		deltas++;
-		t1 ||= Date.now();
+		const type = String(e.assistantMessageEvent?.type), now = Date.now();
+		if (!t0 || !/_(start|delta)$/.test(type)) return;
+		if (type.endsWith("_delta")) { deltas++; t1 ||= now; }
+		if (type.startsWith("thinking") && e.message?.provider !== "zai") { if (out0) gap = Infinity; return; } // thinking between outputs: not measurable
+		if (out0) gap = Math.max(gap, now - outLast);
+		out0 ||= now;
+		outLast = now;
 	});
 	pi.on("message_end", async (e: any, ctx: any) => {
 		if (e.message?.role === "assistant" && e.message.stopReason === "length") ctx.ui.notify(lengthHint(e.message), "warning");
 	});
 	pi.on("message_end", async (e: any, ctx: any) => {
 		const m = e.message;
-		if (m?.role !== "assistant" || !t0 || !t1 || m.provider === "halogen" || !isLocalModel(ctx.model ?? m) || m.stopReason === "error" || m.stopReason === "aborted") return;
-		const u = m.usage ?? {}, t2 = Date.now(), pt = (u.input ?? 0) + (u.cacheWrite ?? 0);
+		if (m?.role !== "assistant" || !t0 || !t1 || m.provider === "halogen" || m.stopReason === "error" || m.stopReason === "aborted") return;
+		const u = m.usage ?? {}, t2 = Date.now();
+		if (!isLocalModel(ctx.model ?? m)) {
+			if (CLOUD_TIMED.has(m.api)) {
+				liveTtft = (t1 - t0) / 1000;
+				liveTps = cloudTps(m.provider, u, t2 - out0, Math.max(gap, t2 - outLast)) ?? liveTps;
+				redraw();
+			}
+			t0 = 0;
+			return; // not logged: harness-speed.jsonl is for local engines
+		}
+		const pt = (u.input ?? 0) + (u.cacheWrite ?? 0);
 		const ttft = (t1 - t0) / 1000, dec = (t2 - t1) / 1000;
 		t0 = 0;
 		// a reply that arrived in one burst (osmos sends a whole tool call in one chunk) hides where prefill ended: no rates
@@ -230,7 +256,7 @@ export default function harnessStatus(pi: ExtensionAPI) {
 		const tps = streamed && u.output >= 16 ? u.output / dec : undefined;
 		if (pf || tps) {
 			liveTps = tps;
-			livePfTps = pf;
+			livePfTps = pf ?? livePfTps; // a prompt too small to measure keeps the last prefill rate
 			ctx.ui.setStatus("speed", speedText(pf, pt, ttft, tps));
 			redraw();
 		}
@@ -295,6 +321,7 @@ export default function harnessStatus(pi: ExtensionAPI) {
 						cacheHitPercent,
 						tps: liveTps,
 						pfTps: livePfTps,
+						ttft: liveTtft,
 						halogenKv,
 						halogenRun,
 						halogenWait,
