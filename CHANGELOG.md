@@ -3,9 +3,22 @@
 <!-- One block per section per release, in the order Added, Changed, Fixed. Add new entries to the
      existing block instead of opening a second one, so a release never has two "### Fixed" lists. -->
 
-## Unreleased
+## 2.27.0 - 2026-12-25
+
+Five more Mistral 5 Nano builds on Strata, reply speed for cloud models in the footer, and question notifications that stay up.
+
+### Added
+- Mistral 5 Nano on Strata v0.2.42+ in five more sizes, from `mistral-5-nano-iq3_s` (40 GB RAM, ~40 GB download) down to `mistral-5-nano-iq2_xxs` (30 GB RAM, ~29 GB download). Not measured here.
+- The footer shows decode speed and time to first token on cloud models (`150 t/s · first 0.7s`). Hidden thinking is left out, and replies too short or bursty to time keep the last speed. Antigravity shows none.
+- `OSMOS_ADAPTER=<file>` loads an adapter on osmos v0.37.0+, with `OSMOS_ADAPTER_STRENGTH`, `OSMOS_ADAPTER_RANK` and `OSMOS_ADAPTER_LAYERS` to tune it.
+- On osmos v0.37.1+, `OSMOS_STREAM_NGRAM=1`, `0` or `auto` sets whether Qwen4's n-gram table is read from disk or kept in memory, and `OSMOS_CACHE_PROMPT=0` turns prompt caching off.
+
+### Changed
+- Bumped halogen's Qwen4 default to `0.24.2`, gufo to `0.45.0` and Maya to `1.2.39`.
+- `docs/ENGINES.md` covers Strata v0.2.42 and osmos up to v0.37.1.
 
 ### Fixed
+- The footer's prefill speed went blank after a prompt too small to measure. It now keeps the last one until you switch models.
 - The "Waiting for your answer" notification was easy to miss: Ghostty took it down after 3 seconds, and tmux never showed it. On a Linux desktop it now goes through `notify-send` and stays up until you answer.
 
 ## 2.26.0 - 2026-12-24
