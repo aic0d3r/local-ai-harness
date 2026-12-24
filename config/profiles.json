@@ -522,7 +522,7 @@
           "engine": "strata",
           "min_ram_gb": 48,
           "reported": true,
-          "why": "Strata 0.2.36+ (--family nemochonk, Ultra 47.22 GiB / Compact 35.53 GiB, DMTP-5 + vision, 128K default / 1M max ctx; bundled in Docker images from 0.2.36; reported 53.1 / 55.8 t/s DMTP-5 on Strix Halo Windows HIP UMA, 344.0 / 353.1 t/s on RTX PRO 6000, 326.5 / 367.8 t/s on RTX 5090; reported, not measured here)"
+          "why": "Strata 0.2.36+ (--family nemochonk, Ultra 47.22 GiB / Compact 35.53 GiB; 0.2.42+ adds all 5 official ISTA-DASLab GSQ-RCO GGUFs IQ3_S 37.22 GiB down to IQ2_XXS 26.21 GiB, DMTP-5 + vision, 128K default / 1M max ctx; bundled in Docker images from 0.2.36; reported 53.1 / 55.8 t/s Ultra/Compact and 65.1 / 74.4 t/s IQ3_S/IQ2_XXS DMTP-5 @ 64K on Strix Halo Windows HIP UMA, 344.0 / 353.1 t/s on RTX PRO 6000, 247.3-351.2 t/s GSQ-RCO and 326.5 / 367.8 t/s Ultra/Compact on RTX 5090; reported, not measured here)"
         }
       ]
     },
@@ -1696,6 +1696,111 @@
       "ctx": 1048576,
       "ram_gb": 40,
       "download_gb": 38
+    },
+    "mistral-5-nano-iq3_s": {
+      "label": "Mistral 5 Nano, GSQ-RCO IQ3_S (NemoChonk-Nano-95B-A7B Strata 0.2.42+ ISTA-DASLab smartest GGUF: 37.22 GiB, 99.9% base quality + DMTP-5 + vision, 128K-1M ctx)",
+      "tags": {
+        "strata": "smartest GGUF"
+      },
+      "served": [
+        "nemochonk-gsq-rco-iq3_s"
+      ],
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "nemochonk",
+        "GSQ-RCO-IQ3_S"
+      ],
+      "strata_min": "0.2.42",
+      "run": "run-nemochonk-gsq-rco-iq3_s.sh",
+      "ctx": 1048576,
+      "ram_gb": 40,
+      "download_gb": 40
+    },
+    "mistral-5-nano-iq3_xxs": {
+      "label": "Mistral 5 Nano, GSQ-RCO IQ3_XXS (NemoChonk-Nano-95B-A7B Strata 0.2.42+ ISTA-DASLab near-lossless GGUF: 34.47 GiB, 99.8% base quality + DMTP-5 + vision, 128K-1M ctx)",
+      "tags": {
+        "strata": "3.0 bpw GGUF"
+      },
+      "served": [
+        "nemochonk-gsq-rco-iq3_xxs"
+      ],
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "nemochonk",
+        "GSQ-RCO-IQ3_XXS"
+      ],
+      "strata_min": "0.2.42",
+      "run": "run-nemochonk-gsq-rco-iq3_xxs.sh",
+      "ctx": 1048576,
+      "ram_gb": 38,
+      "download_gb": 37
+    },
+    "mistral-5-nano-iq2_s": {
+      "label": "Mistral 5 Nano, GSQ-RCO IQ2_S (NemoChonk-Nano-95B-A7B Strata 0.2.42+ ISTA-DASLab balanced GGUF: 31.71 GiB, 98.7% base quality + DMTP-5 + vision, 128K-1M ctx)",
+      "tags": {
+        "strata": "2.75 bpw GGUF"
+      },
+      "served": [
+        "nemochonk-gsq-rco-iq2_s"
+      ],
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "nemochonk",
+        "GSQ-RCO-IQ2_S"
+      ],
+      "strata_min": "0.2.42",
+      "run": "run-nemochonk-gsq-rco-iq2_s.sh",
+      "ctx": 1048576,
+      "ram_gb": 35,
+      "download_gb": 34
+    },
+    "mistral-5-nano-iq2_xs": {
+      "label": "Mistral 5 Nano, GSQ-RCO IQ2_XS (NemoChonk-Nano-95B-A7B Strata 0.2.42+ ISTA-DASLab compact GGUF: 28.95 GiB, 95.0% base quality + DMTP-5 + vision, fits 32 GB VRAM, 128K-1M ctx)",
+      "tags": {
+        "strata": "32 GB VRAM"
+      },
+      "served": [
+        "nemochonk-gsq-rco-iq2_xs"
+      ],
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "nemochonk",
+        "GSQ-RCO-IQ2_XS"
+      ],
+      "strata_min": "0.2.42",
+      "run": "run-nemochonk-gsq-rco-iq2_xs.sh",
+      "ctx": 1048576,
+      "ram_gb": 32,
+      "download_gb": 32
+    },
+    "mistral-5-nano-iq2_xxs": {
+      "label": "Mistral 5 Nano, GSQ-RCO IQ2_XXS (NemoChonk-Nano-95B-A7B Strata 0.2.42+ ISTA-DASLab smallest GGUF: 26.21 GiB, 95.8% base quality + DMTP-5 + vision, 8-32 GB GPUs, 128K-1M ctx)",
+      "tags": {
+        "strata": "smallest GGUF"
+      },
+      "served": [
+        "nemochonk-gsq-rco-iq2_xxs"
+      ],
+      "engines": [
+        "strata"
+      ],
+      "strata": [
+        "nemochonk",
+        "GSQ-RCO-IQ2_XXS"
+      ],
+      "strata_min": "0.2.42",
+      "run": "run-nemochonk-gsq-rco-iq2_xxs.sh",
+      "ctx": 1048576,
+      "ram_gb": 30,
+      "download_gb": 29
     },
     "mistral-5-nano-crown": {
       "label": "Mistral 5 Nano, Ciru CROWN (CIRU hrx-loom 0.3.0 Mistral-5-Nano-95B-A7B-Ciru-CROWN: 55.1 GiB all-G7U trunk + lossless MXFP4 experts + MTP-2 + BF16 Pixtral vision, 1M ctx)",

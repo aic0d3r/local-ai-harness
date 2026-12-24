@@ -27,7 +27,7 @@ llama.cpp).
 (`routes` in `config/profiles.json`, each with the numbers behind the order and whether they were measured here or only reported):
 Flash-Next: halogen (NPU + 110 GB RAM) > gufo > Strata > Maya > Kyojin (`Qwen3.8-Flash-Next-EXL3-Yamz`, 110 GB RAM, reported; osmos retired `qwen38-ud-iq3_xxs` in v0.34.3); Qwen4-35B-A3B: halogen (ht4/ht5, NPU) > CIRU (110 GB RAM) > gufo (Q4/Q8) > osmos (Q4/FP8/GSQ/osmos35b) > Strata (UD-Q4_K_XL and native Compact/Balanced/Ultra `.strata`) > strix-llama.cpp > Maya; Qwen3.6-35B-A3B: strix-llama.cpp > Strata; Qwen3.8-27B: gufo (DFlash2 draft) > strix-llama.cpp (DFlash2) > halogen (ht4, reported); DeepSeek-V4.1-Flash-1214: osmos > gufo (`deepseek41` streamed + DSpark) > Maya > Strata (`0.2.41+`, `GSQ-RCO-IQ1_S`/`IQ1_M`/`IQ2_XXS` + DSpark-3 + vision, reported); DeepSeek-V4.1-Flash (1017): Maya (osmos retired `osmos-evo` in v0.34.3);
 Hy4-Flash: Strata (`SQ-64`/`SQ-96`/`SQ-128`) > Maya (osmos retired `hy4-flash` in v0.34.3; Kyojin's Hy4-flash path is source-only and not in its Docker image); GLM-5.3-Flash: Kyojin (110 GB RAM, reported) > Maya; GLM-5.3 (744B): Maya (192 GB+);
-Mistral 5 Nano: osmos (`nemochonk-nano`) > CIRU (`MASTERCLASS`/`CROWN`, `hrx-loom`) > gufo (`nemochonk-nano-95b-a7b-q4`, MTP) > Maya > Strata (`Ultra`/`Compact`); Mistral 5 Flash: osmos (64 GB+ RAM, `nemochonk-flash`, 422B streamed, 1M ctx, reported);
+Mistral 5 Nano: osmos (`nemochonk-nano`) > CIRU (`MASTERCLASS`/`CROWN`, `hrx-loom`) > gufo (`nemochonk-nano-95b-a7b-q4`, MTP) > Maya > Strata (`Ultra`/`Compact` and `0.2.42+` `GSQ-RCO-IQ3_S`..`IQ2_XXS`); Mistral 5 Flash: osmos (64 GB+ RAM, `nemochonk-flash`, 422B streamed, 1M ctx, reported);
 Ling-3.2-air: Strata (`SQ-96`, 80.88 GiB) > Maya (`Maya-S/M/L`); MiMo-V2.6-Flash: Kyojin (`MiMo-V2.6-Flash-MOPD-EXL3-Yamz`, 110 GB RAM); MiniCPM5-15B-A2.5B: osmos (`minicpm5`, 512K ctx);
 Muse-Glimmer-1.5-30B: osmos (32 GB+ RAM, `muse-glimmer-1.5`, 1M ctx, DFlash-2, reported) > Strata (`0.2.38+`, `GSQ-RCO-IQ3_S`/`IQ2_XS`/`UD-Q4_K_XL`, DFlash-2 + vision, reported);
 Inkling 2 Mini: CIRU > osmos > Strata > gufo > Maya > halogen (`0.20.7-inkling-preview`, reported); Flint: strix-llama.cpp > halogen (`0.21.0-flint-preview`, Flint 1.1); Ornith: strix-llama.cpp > Strata; Tess 4.5: CIRU; Inkling 2 Small: osmos > Maya.
@@ -693,12 +693,25 @@ across NVIDIA (CUDA 12/13, DGX Spark), AMD Linux & Windows (per-family HIP build
 `strata-nemochonk` inside Strata's Docker images (`cuda12`, `cuda13`, `rocm-gfx120x`, `rocm-gfx110x`, `rocm-gfx1151`).
 `mistral-5-nano` (`Ultra`, 47.22 GiB, `run-nemochonk-ultra.sh`) and `mistral-5-nano-compact` (`Compact`, 35.53 GiB,
 `run-nemochonk-compact.sh`) are wired into Strata's catalog (`--family nemochonk`, optional DMTP-5 1.00 GiB and Vision
-1.62 GiB, 128K default / 1M max ctx, live context growth, Vision auto-routed to CPU on <22 GiB cards and GPU on 24+ GiB
-/ UMA; override with `STRATA_VISION=cpu|gpu|off` and `STRATA_DRAFTING=auto|mtp|off`). Reported `v0.2.36` DMTP-5 speeds
-at 128K context: 53.1 / 55.8 t/s (Ultra / Compact) on Strix Halo Windows HIP UMA (50.5 / 53.5 at 1M), 344.0 / 353.1 t/s
-on RTX PRO 6000, and 326.5 / 367.8 t/s on RTX 5090 (not measured here). All other Strata model engines (`Qwen4`,
-`Flash-Next`, `Qwen3.6`, `Hy4-Flash`, `Inkling-2-Mini`, `Ling-3.2-Air`) have zero code changes in `0.2.36`.
-`models.nemochonk` matches `nemochonk-ultra`, `nemochonk-compact`, `nemochonk-nano-95b-a7b-q4`, and CIRU's
+1.62 GiB, 128K default / 1M max ctx, live context growth; override with `STRATA_VISION=cpu|gpu|off` and
+`STRATA_DRAFTING=auto|mtp|off`). Strata `0.2.42` (engine `0.1.94`) adds all five official ISTA-DASLab GSQ-RCO GGUF builds
+(`ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF`), wired as `mistral-5-nano-iq3_s` (`GSQ-RCO-IQ3_S`, 37.22 GiB,
+99.9% quality), `mistral-5-nano-iq3_xxs` (`GSQ-RCO-IQ3_XXS`, 34.47 GiB), `mistral-5-nano-iq2_s` (`GSQ-RCO-IQ2_S`,
+31.71 GiB), `mistral-5-nano-iq2_xs` (`GSQ-RCO-IQ2_XS`, 28.95 GiB), and `mistral-5-nano-iq2_xxs` (`GSQ-RCO-IQ2_XXS`,
+26.21 GiB, `strata_min: 0.2.42`, `run-nemochonk-gsq-rco-*.sh`), with smarter hot-expert VRAM placement (up to 2x faster
+on 8-24 GB GPUs), zero-OOM Vision defaults (CPU on `<= 32 GB` discrete cards, GPU on `>= 40 GB` / UMA), 2-GPU NVIDIA
+GGUF peer-read fixes, 128K cold-prefill stability (`#11238`), fresh random default seeds, and Mac prefix checkpoints
+(`#11148`). Strata `0.2.42` also delivers portable Linux `x86_64` Intel Arc SYCL packages across all five engine
+components (`#11263`, refreshed `:0.2.42-sycl` image) with major Arc Pro B70 speedups across all four engines, fixes
+Muse-Glimmer 1.5 prefix caching for images/rollbacks/`--parallel >= 2` (`#11186`) plus RDNA2/Blackwell/macOS 15-26
+Metal compatibility (`#11178`, `#11201`), adds opt-in DeepSeek-V4.1-Flash-1214 `--gpu-mode peer` (`#11134`) and
+`--decode-graphs on` (`#11250`), fixes AMD HIP FP16 prompt garble (`#11196`) and Linux 1M-context AMDGPU accounting
+(`#11266`), and resolves P0 safety/update issues (Qwen4 model-delete isolation `#11199`, refuse delete while serving
+`#11195`, `strata update` 2-minute lock hang `#11176`, and automatic damaged-engine repair `#11252`). Reported DMTP-5
+speeds: 53.1 / 55.8 t/s (Ultra / Compact, 128K) and 65.1 / 74.4 t/s (`IQ3_S` / `IQ2_XXS` @ 64K) on Strix Halo Windows
+HIP UMA, 344.0 / 353.1 t/s on RTX PRO 6000, and 247.3-351.2 t/s (`GSQ-RCO`, 64K) / 326.5-367.8 t/s (Ultra / Compact) on
+RTX 5090 (not measured here).
+`models.nemochonk` matches `nemochonk-ultra`, `nemochonk-compact`, `nemochonk-gsq-rco-*`, `nemochonk-nano-95b-a7b-q4`, and CIRU's
 `Mistral-5-Nano-Ciru-*` ids with the model card's sampling (`temperature: 1.0`, `top_p: 1.0`, `min_p: 0.005`) and
 thinking levels (`none` / `low` / `high` / `max`). gufo `0.44.0+` wires `mistral-5-nano` to its native
 `nemochonk-nano-95b-a7b-q4` extension (Unsloth `UD-Q4_K_XL` ~54 GB + Q8_0 MTP sidecar + Pixtral `mmproj-BF16.gguf`,
